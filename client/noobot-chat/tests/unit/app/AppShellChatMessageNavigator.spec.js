@@ -58,6 +58,13 @@ const chatMessageNavigatorComponentSource = readFileSync(
   ),
   "utf8",
 );
+const chatMessageNavigatorItemSource = readFileSync(
+  path.resolve(
+    __dirname,
+    "../../../src/modules/chat/components/navigation/ChatMessageNavigatorItem.vue",
+  ),
+  "utf8",
+);
 const chatMessageNavItemsStateSource = readFileSync(
   path.resolve(__dirname, "../../../src/app/state/chatMessageNavItemsState.js"),
   "utf8",
@@ -221,10 +228,10 @@ describe("AppShell chat message navigator", () => {
     expect(chatMessageNavItemsStateSource).toContain(
       'title: `${messageIndex + 1}. ${roleLabel}${content ? `：${content}` : ""}`',
     );
-    expect(chatMessageNavigatorComponentSource).toContain(
+    expect(chatMessageNavigatorItemSource).toContain(
       'popper-class="chat-message-navigator-popover noobot-navigation-popover"',
     );
-    expect(chatMessageNavigatorComponentSource).not.toContain(':title="item.title"');
+    expect(chatMessageNavigatorItemSource).not.toContain(':title="item.title"');
     expect(chatMessageNavigatorPanelSource).toContain(
       "function handleSelectChatMessageNavItem(item)",
     );
@@ -236,7 +243,8 @@ describe("AppShell chat message navigator", () => {
       "function syncCurrentNavigatorItemIntoView()",
     );
     expect(chatMessageNavigatorComponentSource).toContain("currentLink?.scrollIntoView?.({");
-    expect(chatMessageNavigatorComponentSource).toContain(':data-chat-message-nav-id="item.id"');
+    expect(chatMessageNavigatorComponentSource).toContain(':id="item.id"');
+    expect(chatMessageNavigatorItemSource).toContain(':data-chat-message-nav-id="id"');
     expect(appShellSource).not.toContain("setScrollTop(top)");
     expect(appShellSource).not.toContain("scrollHeight");
     expect(appShellSource).not.toContain("scrollToBottom");

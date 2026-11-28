@@ -46,64 +46,35 @@ import {
 } from "./thinkingPanelAnalysis.js";
 import { selectThinkingDetailCount } from "../model/thinkingDetailCount.js";
 import {
-  projectThinkingDetailContentTimeline,
   reduceThinkingDetailContentTimelines,
   selectThinkingDetailContentTimeline,
 } from "@noobot/event-protocol/thinking-detail-content";
 import { thinkingDetailService } from "../../../infrastructure/api/thinking/thinkingDetailService.js";
 import { useThinkingDetailPagination } from "./thinkingDetailPagination.js";
+import { selectThinkingRoundTimeline } from "./thinkingRoundTimeline.js";
 
 export function useThinkingTimeline(
   props,
   getRuntimeView,
   { shouldLoadThinkingDetail = () => true } = {},
 ) {
-  const roundMessages = computed((previous) => {
-    const messageItem = props.messageItem || {};
-    const sessionId = getMessageSessionId(messageItem);
-    const turnScopeId = getMessageTurnScopeId(messageItem);
-    if (!turnScopeId || !Array.isArray(props.allMessages)) return [];
-    const members = props.allMessages.filter(
-      (candidate) =>
-        getMessageSessionId(candidate) === sessionId &&
-        getMessageTurnScopeId(candidate) === turnScopeId,
-    );
-    return previous?.length === members.length &&
-      members.every((member, index) => member === previous[index])
-      ? previous
-      : members;
-  });
-  const roundToolTimeline = computed(() =>
-    mergeToolTimelines(
-      ...roundMessages.value.map((candidate) =>
-        Array.isArray(candidate?.toolTimeline) ? candidate.toolTimeline : [],
-      ),
-    ),
+  const roundTimeline = computed(() =>
+    getMessageTurnScopeId(props.messageItem) && Array.isArray(props.allMessages)
+      ? selectThinkingRoundTimeline(props.allMessages, props.messageItem)
+      : null,
   );
-  const roundActivityTimeline = computed(() =>
-    mergeCanonicalActivityTimelines(...roundMessages.value.map(selectMessageActivityTimeline)),
-  );
-  const roundThinkingContentTimeline = computed(() =>
-    projectThinkingDetailContentTimeline(roundMessages.value, roundActivityTimeline.value),
-  );
-  const roundTimelineFacets = Object.freeze({
-    get toolTimeline() {
-      return roundToolTimeline.value;
-    },
-    get activityTimeline() {
-      return roundActivityTimeline.value;
-    },
-    get thinkingContentTimeline() {
-      return roundThinkingContentTimeline.value;
-    },
-  });
-  const isMultiMessageRound = computed(() => roundMessages.value.length > 1);
 
   function timelineMessage(messageItem = {}) {
     if (messageItem !== props.messageItem) return messageItem;
     if (props.variant === "details" && loadedThinkingDetail.value)
       return loadedThinkingDetail.value.messageItem;
-    return isMultiMessageRound.value ? roundTimelineFacets : messageItem;
+    return liveTimelineMessage(messageItem);
+  }
+
+  function liveTimelineMessage(messageItem) {
+    if (messageItem !== props.messageItem) return messageItem;
+    const round = roundTimeline.value;
+    return round?.members.value.length > 1 ? round.facets : messageItem;
   }
   const loadedThinkingDetail = ref(null);
   const detailPagination = useThinkingDetailPagination({
@@ -133,16 +104,18 @@ export function useThinkingTimeline(
     detailPagination.loading.value ? thinkingDetailLoadKey.value : "",
   );
   function selectActivityMessage(messageItem = props.messageItem) {
-    const current = timelineMessage(messageItem);
-    if (selectActivityTimelineLogs(current).length > 0) return current;
-    return timelineMessage(loadedThinkingDetail.value?.messageItem || current);
+    const current = liveTimelineMessage(messageItem);
+    return {
+      activityTimeline: mergeCanonicalActivityTimelines(
+        selectMessageActivityTimeline(loadedThinkingDetail.value?.messageItem || {}),
+        selectMessageActivityTimeline(current),
+      ),
+    };
   }
   const thinkingContentItems = computed(() =>
     reduceThinkingDetailContentTimelines(
-      selectThinkingDetailContentTimeline(
-        timelineMessage(loadedThinkingDetail.value?.messageItem || {}),
-      ),
-      selectThinkingDetailContentTimeline(timelineMessage(props.messageItem)),
+      selectThinkingDetailContentTimeline(loadedThinkingDetail.value?.messageItem || {}),
+      selectThinkingDetailContentTimeline(liveTimelineMessage(props.messageItem)),
     ).map((item = {}) => ({
       ...item,
       content: item.text,
@@ -235,7 +208,7 @@ export function useThinkingTimeline(
           ),
         }
       : current;
-    return selectToolTimelineLogs(message).slice(-EXECUTION_LOG_DISPLAY_LIMIT);
+    return selectToolTimelineLogs(message, { limit: EXECUTION_LOG_DISPLAY_LIMIT });
   });
   const currentExecutionTimelineProjection = computed(() =>
     projectExecutionTimeline(currentToolTimelineLogs.value),
@@ -247,14 +220,9 @@ export function useThinkingTimeline(
         ? currentExecutionTimelineProjection.value
         : buildExecutionTimelineProjection(messageItem);
     if (projection.visibleLogs.length > 0) return projection.visibleLogs;
-    if (messageItem === props.messageItem) {
-      const detailMessage = loadedThinkingDetail.value?.messageItem;
-      if (detailMessage) {
-        const detailProjection = buildExecutionTimelineProjection(detailMessage);
-        if (detailProjection.visibleLogs.length > 0) return detailProjection.visibleLogs;
-      }
-    }
-    return [];
+    if (messageItem !== props.messageItem) return [];
+    const detailMessage = loadedThinkingDetail.value?.messageItem;
+    return detailMessage ? buildExecutionTimelineProjection(detailMessage).visibleLogs : [];
   }
 
   function getExecutionLogs(messageItem = {}) {
@@ -290,9 +258,21 @@ export function useThinkingTimeline(
   }
 
   function getThinkingDetailCount(messageItem = {}) {
-    const count = selectThinkingDetailCount(timelineMessage(messageItem));
-    if (count > 0 || messageItem !== props.messageItem) return count;
-    return selectThinkingDetailCount(loadedThinkingDetail.value?.messageItem);
+    const current = timelineMessage(messageItem);
+    if (messageItem !== props.messageItem || props.variant === "details")
+      return selectThinkingDetailCount(current);
+    const detail = loadedThinkingDetail.value?.messageItem;
+    if (!detail) return selectThinkingDetailCount(current);
+    return selectThinkingDetailCount({
+      toolTimeline: mergeToolTimelines(
+        selectMessageToolTimeline(detail),
+        selectMessageToolTimeline(current),
+      ),
+      activityTimeline: mergeCanonicalActivityTimelines(
+        selectMessageActivityTimeline(detail),
+        selectMessageActivityTimeline(current),
+      ),
+    });
   }
 
   function getThinkingDetailForMessage(messageItem = {}) {
@@ -423,14 +403,25 @@ export function useThinkingTimeline(
       () => props.userId,
       () => props.fetchThinkingDetail,
       () => props.releaseThinkingDetail,
+      () => Boolean(getRuntimeView(props.messageItem).terminal),
     ],
-    async ([key]) => {
+    async (
+      [key, userId, fetchPage, releasePage],
+      [previousKey, previousUserId, previousFetch, previousRelease] = [],
+    ) => {
       let cancelled = false;
       onWatcherCleanup(() => {
         cancelled = true;
       });
       const released = detailPagination.invalidate();
-      loadedThinkingDetail.value = null;
+      if (
+        (key && key !== previousKey) ||
+        userId !== previousUserId ||
+        fetchPage !== previousFetch ||
+        releasePage !== previousRelease
+      ) {
+        loadedThinkingDetail.value = null;
+      }
       try {
         await released;
       } catch (cause) {

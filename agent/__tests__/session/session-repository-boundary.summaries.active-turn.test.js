@@ -288,6 +288,7 @@ test("active Turn summary marks its separately readable thinking timelines", asy
             canonicalActivity({
               eventId: "thinking-active",
               activityId: "analysis-active-1",
+              authorityPosition: 1,
               sequenceScopeId: "source-tool-message",
               sessionId: "active-timeline-session",
               dialogProcessId: "dialog-active-timeline",
@@ -320,6 +321,7 @@ test("active Turn summary marks its separately readable thinking timelines", asy
             canonicalActivity({
               eventId: "thinking-active-2",
               activityId: "analysis-active-2",
+              authorityPosition: 2,
               sequence: 2,
               sequenceScopeId: "source-tool-message-2",
               sessionId: "active-timeline-session",

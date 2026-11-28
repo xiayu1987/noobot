@@ -24,12 +24,35 @@ import {
   createAgentChannelFrame,
   createAgentDirectFrame,
   parseAgentTransportFrame,
+  parseAgentUpstreamFrame,
   validateAgentChannelState,
   hasAgentTransportNonEnvelopePayloadContract,
   validateAgentTransportNonEnvelopePayload,
   isInFlightAgentChannelState,
   isTerminalAgentChannelState,
 } from "../src/events.js";
+
+test("upstream frames retain explicit persistence scope without exposing it to clients", () => {
+  const persistenceScope = {
+    scopeId: "agent:child",
+    parentSessionId: "parent",
+    relativeDir: "runtime/agent/session/child",
+    allowedRoot: "runtime/agent/session",
+  };
+  const frame = { event: "turn_lifecycle", data: {}, persistenceScope };
+  assert.deepEqual(parseAgentUpstreamFrame(frame), frame);
+  assert.ok(Object.isFrozen(parseAgentUpstreamFrame(frame).persistenceScope));
+  assert.deepEqual(parseAgentUpstreamFrame({ ...frame, persistenceScope: null }), {
+    ...frame,
+    persistenceScope: null,
+  });
+  assert.throws(() => parseAgentUpstreamFrame({ ...frame, persistenceScope: {} }), TypeError);
+  assert.throws(() => parseAgentUpstreamFrame({ ...frame, extra: true }), TypeError);
+  assert.throws(
+    () => parseAgentTransportFrame({ ...frame, channelSessionId: "parent" }),
+    TypeError,
+  );
+});
 
 test("every channel state belongs to exactly one of terminal or in-flight", () => {
   const terminal = ["no_conversation", "completed", "user_stopped", "error", "expired"];

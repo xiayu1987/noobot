@@ -24,68 +24,13 @@ import { SESSION_CALLER } from "@noobot/shared/session-caller";
 import { createWebSocketAuthProtocols } from "@noobot/shared/websocket-auth";
 import { createAuthService } from "../../services/auth-service.js";
 
-async function sessionEventFile(workspaceRoot, sessionId, fileName) {
-  return path.join(await sessionDirPath(workspaceRoot, "u1", sessionId), "events", fileName);
-}
-
-async function waitForJsonLines(file, predicate = (records) => records.length > 0) {
-  const deadline = Date.now() + 2000;
-  for (;;) {
-    await flushJsonLineBatches();
-    try {
-      const records = (await fs.readFile(file, "utf8"))
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => JSON.parse(line));
-      if (predicate(records)) return records;
-    } catch (error) {
-      if (error?.code !== "ENOENT") throw error;
-    }
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${file}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-
-async function startLogServer({ resolveAuthByApiKey = () => ({ userId: "u1" }) } = {}) {
-  const server = createServer((_req, res) => {
-    res.statusCode = 404;
-    res.end("not-found");
-  });
-  const registered = registerLogWebSocketServer(server, { resolveAuthByApiKey });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { server, registered };
-}
-
-async function closeLogServer(server, registered) {
-  registered?.webSocketServer?.close?.();
-  await new Promise((resolve) => server.close(resolve));
-}
-
-function sendLogWs({
-  port,
-  payload,
-  pathName = "/logs/ws",
-  apiKey = "test-key",
-  terminalEvents = ["ack", "error"],
-} = {}) {
-  return new Promise((resolve, reject) => {
-    const messages = [];
-    const ws = new WebSocket(
-      `ws://127.0.0.1:${port}${pathName}`,
-      createWebSocketAuthProtocols(apiKey),
-    );
-    ws.on("open", () =>
-      ws.send(typeof payload === "string" ? payload : JSON.stringify(payload || {})),
-    );
-    ws.on("message", (raw) => {
-      const message = JSON.parse(String(raw || "{}"));
-      messages.push(message);
-      if (terminalEvents.includes(message.event)) ws.close();
-    });
-    ws.on("close", () => resolve(messages));
-    ws.on("error", reject);
-  });
-}
+import {
+  sessionEventFile,
+  waitForJsonLines,
+  startLogServer,
+  closeLogServer,
+  sendLogWs,
+} from "./log-websocket-server.test-helpers.js";
 
 test("log-websocket-server: writes session logs by category", () =>
   withRuntimeEventsRoot("noobot-session-logs-", async (workspaceRoot) => {
@@ -120,6 +65,61 @@ test("log-websocket-server: writes session logs by category", () =>
       assert.equal(record.sessionId, "s1");
       assert.equal(record.category, "state");
       assert.equal(record.event, "state.changed");
+    } finally {
+      await closeLogServer(server, registered);
+    }
+  }));
+
+test("log-websocket-server: detached scope writes through the session location contract", () =>
+  withRuntimeEventsRoot("noobot-detached-session-logs-", async (workspaceRoot) => {
+    await initializeSessionTree(workspaceRoot, "u1");
+    await persistSession(workspaceRoot, "u1", {
+      sessionId: "detached",
+      parentSessionId: "",
+      caller: SESSION_CALLER.USER,
+    });
+    const originalDir = await sessionDirPath(workspaceRoot, "u1", "detached");
+    const persistenceScope = {
+      scopeId: "agent:detached",
+      parentSessionId: "parent",
+      relativeDir: "runtime/agent/session/detached",
+      allowedRoot: "runtime/agent/session",
+    };
+    const sessionDir = path.join(workspaceRoot, "u1", persistenceScope.relativeDir);
+    await fs.mkdir(path.dirname(sessionDir), { recursive: true });
+    await fs.rename(originalDir, sessionDir);
+    const identities = [];
+    const bot = {
+      session: {
+        async locateSessionScope(identity) {
+          assert.equal(serviceBotAccess.getRetainedBot(), bot);
+          identities.push(identity);
+          return { sessionDir };
+        },
+      },
+    };
+    const serviceBotAccess = createServiceBotAccess({ getBot: () => bot });
+    const { server, registered } = await startLogServer({ serviceBotAccess });
+    try {
+      const messages = await sendLogWs({
+        port: server.address().port,
+        payload: {
+          source: "agent-proxy",
+          channel: "ws",
+          category: "transport",
+          event: "agentProxy.channel.terminalLifecycle.receipt",
+          scope: "session",
+          sessionId: "detached",
+          parentSessionId: "parent",
+          persistenceScope,
+        },
+      });
+      assert.equal(messages.at(-1).event, "ack");
+      const [record] = await waitForJsonLines(path.join(sessionDir, "events/transport.jsonl"));
+      assert.equal(record.sessionId, "detached");
+      assert.deepEqual(record.persistenceScope, persistenceScope);
+      assert.deepEqual(identities, [{ userId: "u1", sessionId: "detached", persistenceScope }]);
+      await assert.rejects(fs.access(originalDir), { code: "ENOENT" });
     } finally {
       await closeLogServer(server, registered);
     }

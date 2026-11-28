@@ -38,6 +38,28 @@ function streamResponse({ res, envelope, message, finishReason, usage }) {
   res.end();
 }
 
+function writeResponsesResponse(res, response, stream) {
+  if (!stream) {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(response));
+    return;
+  }
+  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+  const events = [
+    {
+      type: "response.output_text.delta",
+      item_id: response.output[0].id,
+      output_index: 0,
+      content_index: 0,
+      delta: response.output[0].content[0].text,
+    },
+    { type: "response.completed", response },
+  ];
+  for (const [sequence_number, event] of events.entries())
+    res.write(`event: ${event.type}\ndata: ${JSON.stringify({ ...event, sequence_number })}\n\n`);
+  res.end();
+}
+
 export function createMockModelServer() {
   return createServer(async (req, res) => {
     if (req.url === "/health") {
@@ -76,25 +98,23 @@ export function createMockModelServer() {
     }
     if (req.method === "POST" && req.url === "/v1/responses") {
       const body = JSON.parse(await readRequest(req));
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({
-          id: `resp_${randomUUID()}`,
-          object: "response",
-          status: "completed",
-          model: body.model,
-          output: [
-            {
-              id: `msg_${randomUUID()}`,
-              type: "message",
-              role: "assistant",
-              status: "completed",
-              content: [{ type: "output_text", text: "NOOBOT-PERF-PARSED-IMAGE", annotations: [] }],
-            },
-          ],
-          usage: { input_tokens: 100, output_tokens: 20, total_tokens: 120 },
-        }),
-      );
+      const response = {
+        id: `resp_${randomUUID()}`,
+        object: "response",
+        status: "completed",
+        model: body.model,
+        output: [
+          {
+            id: `msg_${randomUUID()}`,
+            type: "message",
+            role: "assistant",
+            status: "completed",
+            content: [{ type: "output_text", text: "NOOBOT-PERF-PARSED-IMAGE", annotations: [] }],
+          },
+        ],
+        usage: { input_tokens: 100, output_tokens: 20, total_tokens: 120 },
+      };
+      writeResponsesResponse(res, response, body.stream);
       return;
     }
     if (req.method !== "POST" || req.url !== "/v1/chat/completions") {
@@ -105,7 +125,10 @@ export function createMockModelServer() {
     try {
       const raw = await readRequest(req);
       const body = JSON.parse(raw);
-      const reply = nextReply(body);
+      const reply = nextReply(body, {
+        domain: req.headers["x-plugin-domain"],
+        purpose: req.headers["x-plugin-purpose"],
+      });
       const message = reply.tool
         ? {
             role: "assistant",

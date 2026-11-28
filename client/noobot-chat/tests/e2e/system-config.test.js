@@ -1,0 +1,211 @@
+/*
+ * Copyright (c) 2026 xiayu
+ * Contact: 126240622+xiayu1987@users.noreply.github.com
+ * SPDX-License-Identifier: MIT
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "@noobot/path-resolver";
+import { fileURLToPath } from "node:url";
+import express from "express";
+import vue from "@vitejs/plugin-vue";
+import { chromium, expect } from "@playwright/test";
+import { createTestViteServer } from "./helpers/vite-server.js";
+import { createGlobalConfigDocumentService } from "../../../../service/services/global-config-document-service.js";
+import { createServiceGlobalConfigSource } from "../../../../service/services/global-config-source.js";
+import { createGlobalConfigBuilder } from "../../../../agent/src/config/core/global-config-builder.js";
+import { createTestPartitionStorageBudget } from "../../../../agent/__tests__/helpers/partition-journal-cases.js";
+import { createAuthService } from "../../../../service/services/auth-service.js";
+import { registerConfigAndTemplateRoutes } from "../../../../service/routes/config-template-routes.js";
+
+test(
+  "system config edits persist through the real API in both languages",
+  { timeout: 60000 },
+  async (t) => {
+    const directory = await mkdtemp(path.join(tmpdir(), "noobot-system-config-browser-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const filePath = path.join(directory, "global.config.json");
+    await writeFile(
+      filePath,
+      JSON.stringify({
+        workspaceRoot: "/initial",
+        partitionSessionStorage: createTestPartitionStorageBudget(),
+        security: {
+          execution_isolation: { sandbox: { image: "noobot:initial" } },
+          path_policy: { resolution: { follow_symbolic_links: true } },
+        },
+        super_admin: { connect_code: "browser-only-initial" },
+        extension: { preserved: "${UNSET_TEST_KEY}" },
+      }),
+    );
+    const source = createServiceGlobalConfigSource({ filePath });
+    const service = createGlobalConfigDocumentService({
+      source,
+      builder: createGlobalConfigBuilder({ source }),
+      readWorkspaceConfigParams: async () => ({ values: {} }),
+    });
+    const auth = createAuthService({ translateText: (key) => key });
+    const apiKey = auth.issueApiKey({ userId: "browser-test", role: "super_admin" });
+    const api = express();
+    api.use(express.json());
+    registerConfigAndTemplateRoutes(api, { ...auth, globalConfigDocumentService: service });
+    const server = await createTestViteServer(t, {
+      configFile: false,
+      appType: "custom",
+      root: fileURLToPath(new URL("../..", import.meta.url)),
+      plugins: [vue()],
+      server: { host: "127.0.0.1", port: 0 },
+    });
+    server.middlewares.use("/api", api);
+    server.middlewares.use("/__system-config", async (_req, res) => {
+      const html = await server.transformIndexHtml(
+        "/__system-config",
+        `<!doctype html>
+      <div id="app"></div><script type="module">
+      import { createApp, h } from 'vue';
+      import ElementPlus from 'element-plus';
+      import 'element-plus/dist/index.css';
+      import '/src/shared/styles/style.css';
+      import Panel from '/src/modules/settings/panels/SystemConfigPanel.vue';
+      import { useLocale } from '/src/shared/i18n/useLocale.js';
+      const { setLocale } = useLocale();
+      window.setTestLocale = setLocale;
+      const fetcher = (url, options = {}) => fetch(url, {
+        ...options, headers: { ...options.headers, 'x-api-key': ${JSON.stringify(apiKey)} }
+      });
+      createApp({ render: () => h(Panel, { fetcher, active: true, connected: true }) })
+        .use(ElementPlus).mount('#app');
+      </script>`,
+      );
+      res.setHeader("Content-Type", "text/html");
+      res.end(html);
+    });
+    await server.listen();
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage();
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__system-config`);
+      const input = page.locator(".config-section-editor input").first();
+      await expect(input).toHaveValue("/initial");
+      async function selectSection(sectionPath) {
+        const keys = sectionPath.split("/");
+        for (let index = 1; index < keys.length; index++) {
+          const parent = page.locator(
+            `.el-tree-node[data-key="${keys.slice(0, index).join("/")}"]`,
+          );
+          if ((await parent.getAttribute("aria-expanded")) !== "true") {
+            await parent
+              .locator(":scope > .el-tree-node__content .el-tree-node__expand-icon")
+              .click();
+          }
+        }
+        await page
+          .locator(`.el-tree-node[data-key="${sectionPath}"] > .el-tree-node__content`)
+          .click();
+      }
+      const field = (key) =>
+        page.locator(".config-field").filter({
+          has: page.locator(".field-hint", { hasText: new RegExp(`^${key}$`) }),
+        });
+      for (const [locale, saveLabel] of [
+        ["zh-CN", "保存"],
+        ["en-US", "Save"],
+      ]) {
+        await page.evaluate((value) => window.setTestLocale(value), locale);
+        const nextPath = `/edited-${locale}`;
+        await selectSection("workspace_root");
+        await input.fill(nextPath);
+        const image = `noobot:${locale.toLowerCase()}`;
+        const password = `browser-only-${locale}`;
+        const batchWaitMs = locale === "zh-CN" ? 2 : 3;
+        const followLinks = locale !== "zh-CN";
+        const hostAccess = locale === "zh-CN" ? "deny" : "allow";
+        await selectSection("security/execution_isolation/sandbox");
+        await expect(field("image").locator(".field-name")).toHaveText(
+          locale === "zh-CN" ? "Docker 镜像" : "Docker image",
+        );
+        await field("image").locator("input").fill(image);
+        await selectSection("partitionSessionStorage/journalLimits");
+        await expect(page.locator(".config-value-editor")).toHaveCount(0);
+        await field("batchWaitMs").locator("input").fill(String(batchWaitMs));
+        await field("batchWaitMs").locator("input").blur();
+        await selectSection("security/path_policy/resolution");
+        await expect(page.locator(".config-value-editor")).toHaveCount(0);
+        if (
+          (await field("follow_symbolic_links").getByRole("switch").isChecked()) !== followLinks
+        ) {
+          await field("follow_symbolic_links").locator(".el-switch").click();
+        }
+        await expect(field("follow_symbolic_links").getByRole("switch")).toBeChecked({
+          checked: followLinks,
+        });
+        await selectSection("super_admin");
+        const code = field("connect_code").locator("input");
+        await selectSection("security/path_policy/roles/super_admin/host");
+        await field("access").locator(".el-select").click();
+        await page.getByRole("option", { name: hostAccess, exact: true }).click();
+        await expect(field("access").locator(".el-select")).toContainText(hostAccess);
+        await selectSection("super_admin");
+        await expect(code).toHaveAttribute("type", "password");
+        await field("connect_code").locator(".el-input__password").click();
+        await expect(code).toHaveAttribute("type", "text");
+        await field("connect_code").locator(".el-input__password").click();
+        await expect(code).toHaveAttribute("type", "password");
+        await code.fill(password);
+        const saved = page.waitForResponse((response) => response.request().method() === "PUT");
+        await page.getByRole("button", { name: saveLabel, exact: true }).click();
+        const response = await saved;
+        assert.equal(response.status(), 200);
+        assert.equal((await response.json()).restartRequired, true);
+        const document = JSON.parse(await readFile(filePath, "utf8"));
+        assert.equal(document.workspace_root, nextPath);
+        assert.equal(Object.hasOwn(document, "workspaceRoot"), false);
+        assert.equal(document.extension.preserved, "${UNSET_TEST_KEY}");
+        assert.equal(document.security.execution_isolation.sandbox.image, image);
+        assert.equal(document.partitionSessionStorage.journalLimits.batchWaitMs, batchWaitMs);
+        assert.equal(document.security.path_policy.resolution.follow_symbolic_links, followLinks);
+        assert.equal(document.security.path_policy.roles.super_admin.host.access, hostAccess);
+        assert.equal(document.super_admin.connect_code, password);
+        const freshBuild = await createGlobalConfigBuilder({ source }).build();
+        assert.equal(freshBuild.resolvedConfig.workspaceRoot, nextPath);
+        assert.equal(freshBuild.resolvedConfig.security.executionIsolation.sandbox.image, image);
+        assert.equal(
+          freshBuild.resolvedConfig.partitionSessionStorage.journalLimits.batchWaitMs,
+          batchWaitMs,
+        );
+        assert.equal(
+          freshBuild.resolvedConfig.security.pathPolicy.resolution.followSymbolicLinks,
+          followLinks,
+        );
+        assert.equal(freshBuild.resolvedConfig.superAdmin.connectCode, password);
+        assert.equal(
+          freshBuild.resolvedConfig.security.pathPolicy.roles.superAdmin.host.access,
+          hostAccess,
+        );
+        await page.reload();
+        await selectSection("workspace_root");
+        await expect(input).toHaveValue(nextPath);
+        await selectSection("security/execution_isolation/sandbox");
+        await expect(field("image").locator("input")).toHaveValue(image);
+        await selectSection("partitionSessionStorage/journalLimits");
+        await expect(field("batchWaitMs").locator("input")).toHaveValue(String(batchWaitMs));
+        await selectSection("security/path_policy/resolution");
+        await expect(field("follow_symbolic_links").getByRole("switch")).toBeChecked({
+          checked: followLinks,
+        });
+        await selectSection("super_admin");
+        await expect(code).toHaveValue(password);
+        await expect(code).toHaveAttribute("type", "password");
+        await selectSection("security/path_policy/roles/super_admin/host");
+        await expect(field("access").locator(".el-select")).toContainText(hostAccess);
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  },
+);

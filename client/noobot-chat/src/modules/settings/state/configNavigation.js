@@ -7,21 +7,26 @@
 import { MODEL_SAMPLING_FIELDS_KEY } from "@noobot/model-protocol";
 import {
   CONFIG_FORM_NODE_KIND,
-  USER_CONFIG_SECTIONS,
+  getConfigSections,
   isPlainObject,
 } from "./configStructureContract.js";
-import { ensureObjectAt } from "./configDocumentState.js";
 
 export const CONFIG_NAV_SEPARATOR = "/";
 
-const GROUP_KINDS = Object.freeze([CONFIG_FORM_NODE_KIND.OBJECT, CONFIG_FORM_NODE_KIND.COLLECTION]);
+const GROUP_KINDS = Object.freeze([
+  CONFIG_FORM_NODE_KIND.OBJECT,
+  CONFIG_FORM_NODE_KIND.COLLECTION,
+  CONFIG_FORM_NODE_KIND.ARRAY,
+]);
 
 export function isConfigGroupNode(node) {
   return GROUP_KINDS.includes(node?.kind);
 }
 
 export function isConfigContainerNode(node) {
-  return node?.kind === CONFIG_FORM_NODE_KIND.COLLECTION;
+  return (
+    node?.kind === CONFIG_FORM_NODE_KIND.COLLECTION || node?.kind === CONFIG_FORM_NODE_KIND.ARRAY
+  );
 }
 
 export function defaultValueForConfigNode(node) {
@@ -33,6 +38,7 @@ export function defaultValueForConfigNode(node) {
       return {};
     case CONFIG_FORM_NODE_KIND.STRING_LIST:
     case CONFIG_FORM_NODE_KIND.ENUM_LIST:
+    case CONFIG_FORM_NODE_KIND.ARRAY:
       return [];
     case CONFIG_FORM_NODE_KIND.BOOLEAN:
       return false;
@@ -42,11 +48,18 @@ export function defaultValueForConfigNode(node) {
 }
 
 function readValue(container, key) {
-  if (isPlainObject(container)) return container[key];
+  if (isPlainObject(container) || Array.isArray(container)) return container[key];
   return undefined;
 }
 
 export function configEntryNodes(node, value) {
+  if (node?.kind === CONFIG_FORM_NODE_KIND.ARRAY) {
+    if (!Array.isArray(value)) return [];
+    return Array.from(value.keys(), (index) => ({
+      node: { ...node.item, key: index },
+      key: index,
+    }));
+  }
   if (node?.kind === CONFIG_FORM_NODE_KIND.COLLECTION) {
     if (!isPlainObject(value)) return [];
     return Object.keys(value).map((entryKey) => ({
@@ -82,8 +95,8 @@ function buildNavNode({ node, key, container, parentPath }) {
   return { path, key, node, exists: value !== undefined, children };
 }
 
-export function buildConfigNavTree(document = {}) {
-  return USER_CONFIG_SECTIONS.map((section) =>
+export function buildConfigNavTree(document = {}, scope) {
+  return getConfigSections(scope).map((section) =>
     buildNavNode({ node: section, key: section.key, container: document, parentPath: "" }),
   );
 }
@@ -113,12 +126,19 @@ export function resolveConfigNavContainer(document, trail = []) {
   return container;
 }
 
+function ensureNavNodeContainer(container, navNode) {
+  if (container[navNode.key] === undefined) {
+    container[navNode.key] = navNode.node.kind === CONFIG_FORM_NODE_KIND.ARRAY ? [] : {};
+  }
+  return container[navNode.key];
+}
+
 export function ensureConfigNavContainer(document, trail = []) {
   let container = document;
   for (const [index, navNode] of trail.entries()) {
     if (index === trail.length - 1 && !isConfigGroupNode(navNode.node)) return container;
-    if (!isPlainObject(container)) return undefined;
-    container = ensureObjectAt(container, navNode.key);
+    if (!isPlainObject(container) && !Array.isArray(container)) return undefined;
+    container = ensureNavNodeContainer(container, navNode);
   }
   return container;
 }

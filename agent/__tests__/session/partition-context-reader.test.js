@@ -54,7 +54,7 @@ test("stopped partition context retains the natural user and latest injection pe
     assert.equal(result.result.turnTransition.applied, true);
   };
   const injection = (id, injectedBy, injectedMessageType) =>
-    user(id, { injectedMessage: true, injectedBy, injectedMessageType });
+    user(id, { injectedMessage: true, injectedBy, injectedMessageType, summarized: true });
   await transition(
     "accept",
     "turn.action_accepted",
@@ -101,6 +101,128 @@ test("stopped partition context retains the natural user and latest injection pe
     projected.map(({ content }) => content),
     ["original", "other-guidance", "planning", "new-guidance", stored.terminalStatus.description],
   );
+});
+
+test("summarized injection candidates remain bounded across pages and preserve independent history", async (t) => {
+  const { journal, sessionId, commit, root } = await fixture(t, { pageRecords: 4 });
+  const scope = { dialogProcessId: "dialog-injections", turnScopeId: "turn-injections" };
+  const user = (id, fields = {}) => {
+    const {
+      modelMessageId: _model,
+      presentationMessageId: _presentation,
+      ...entry
+    } = historical(sessionId, id);
+    return { ...entry, role: "user", ...fields };
+  };
+  const injection = (id, fields = {}) =>
+    user(id, {
+      ...scope,
+      role: "user",
+      injectedMessage: true,
+      injectedBy: "harness-plugin",
+      injectedMessageType: "guidance",
+      summarized: true,
+      ...fields,
+    });
+  await commit("seed-user", {
+    messages: [
+      user("user", {
+        ...scope,
+        role: "user",
+        messageOrigin: "natural",
+      }),
+    ],
+  });
+  for (let index = 0; index < 270; index += 10)
+    await commit(`injections-${index}`, {
+      messages: Array.from({ length: 10 }, (_, offset) => injection(`i-${index + offset}`)),
+    });
+  await using pinned = await open(journal, sessionId);
+  const options = { historyLimit: 1, limits: { ...CONTEXT_READ_LIMITS, candidates: 2 } };
+  assert.deepEqual(ids(await pinned.readContextSource(options)), ["user"]);
+  await commit("independent", { messages: [injection("visible", { summarized: false })] });
+  await commit("latest", { messages: [injection("latest")] });
+  await using current = await open(journal, sessionId);
+  assert.deepEqual(ids(await current.readContextSource({ historyLimit: 1 })), ["user", "visible"]);
+  assert.deepEqual(ids(await pinned.readContextSource(options)), ["user"]);
+  await current[Symbol.asyncDispose]();
+  await pinned[Symbol.asyncDispose]();
+  await journal.close();
+  const cold = await PartitionJournal.open({ root, sessionId });
+  t.after(() => cold.close());
+  await using reopened = await open(cold, sessionId);
+  assert.deepEqual(ids(await reopened.readContextSource({ historyLimit: 1 })), ["user", "visible"]);
+});
+
+test("injection directories isolate turns and survive suffix deletion and ordinal reuse", async (t) => {
+  const { journal, sessionId, commit, root } = await fixture(t);
+  const injection = (uid, turn) => {
+    const { content, ts, attachments, type, messageUid } = message(sessionId, uid);
+    return {
+      sessionId,
+      dialogProcessId: `dialog-${turn}`,
+      turnScopeId: `turn-${turn}`,
+      content,
+      ts,
+      attachments,
+      type,
+      messageUid,
+      role: "user",
+      injectedMessage: true,
+      injectedBy: "harness-plugin",
+      injectedMessageType: "guidance",
+      summarized: true,
+    };
+  };
+  const append = (operation, turn) =>
+    commit(operation, {
+      messages: [
+        injection(`${operation}-old`, turn),
+        injection(`${operation}-latest`, turn),
+        historical(sessionId, `${operation}-response`, {
+          dialogProcessId: `dialog-${turn}`,
+          turnScopeId: `turn-${turn}`,
+        }),
+      ],
+    });
+  await append("first", "a");
+  await append("second", "b");
+  const transactions = new PartitionTransactions(journal);
+  const candidateCounts = (keys) =>
+    journal.usingSnapshot(async (snapshot) => {
+      const dialogs = await transactions.getLatestMany({
+        snapshot,
+        collection: "dialogs",
+        keys,
+      });
+      return keys.map((key) => dialogs.get(key).value.contextCandidates.count);
+    });
+  await using pinned = await open(journal, sessionId);
+  assert.deepEqual(await candidateCounts(["dialog-a", "dialog-b"]), [2, 2]);
+  await commit("delete-b", {
+    messageDeletion: { commandId: "delete-b", anchor: { turnScopeId: "turn-b" } },
+  });
+  await append("replacement", "c");
+  await using current = await open(journal, sessionId);
+  assert.deepEqual(await candidateCounts(["dialog-a", "dialog-c"]), [2, 2]);
+  assert.deepEqual(ids(await current.readContextSource({ historyLimit: 2 })), [
+    "first-response",
+    "replacement-response",
+  ]);
+  assert.deepEqual(ids(await pinned.readContextSource({ historyLimit: 2 })), [
+    "first-response",
+    "second-response",
+  ]);
+  await current[Symbol.asyncDispose]();
+  await pinned[Symbol.asyncDispose]();
+  await journal.close();
+  const cold = await PartitionJournal.open({ root, sessionId });
+  t.after(() => cold.close());
+  await using reopened = await open(cold, sessionId);
+  assert.deepEqual(ids(await reopened.readContextSource({ historyLimit: 2 })), [
+    "first-response",
+    "replacement-response",
+  ]);
 });
 
 test("partition context reads indexed windows, observes metadata membership and pins the old snapshot", async (t) => {
@@ -354,7 +476,11 @@ test("dense context preserves order, large metadata and snapshot visibility acro
   const before = cold.work.readBytes;
   const source = await reader.readContextSource({ historyLimit: 1 });
   t.diagnostic(`Cold context: ${cold.work.readBytes - before} B; ${JSON.stringify(reads)}`);
-  assert.deepEqual(reads, { ownership: 1, positions: messages.length, bodies: messages.length });
+  assert.deepEqual(reads, {
+    ownership: Math.ceil(messages.length / cold.head.limits.pageRecords),
+    positions: messages.length,
+    bodies: messages.length,
+  });
   assert.deepEqual(
     ids(source),
     messages.map(({ messageUid }) => messageUid),
@@ -396,6 +522,27 @@ test("context projection traverses multiple collection pages under its own total
     ids(source),
     messages.map(({ messageUid }) => messageUid),
   );
+  assert.deepEqual(
+    source.messages.map(({ content }) => content),
+    messages.map(({ content }) => content),
+  );
+});
+
+test("context materializes bodies independently within a small collection byte budget", async (t) => {
+  const { journal, root, sessionId, commit } = await fixture(t, {
+    transactionBytes: 4096,
+    pageBytes: 4096,
+  });
+  const messages = [0, 1].map((index) => ({
+    ...message(sessionId, `m${index}`),
+    content: "x".repeat(2304),
+  }));
+  for (const entry of messages) await commit(`create-${entry.messageUid}`, { messages: [entry] });
+  await journal.close();
+  const cold = await PartitionJournal.open({ root, sessionId });
+  t.after(() => cold.close());
+  await using reader = await open(cold, sessionId);
+  const source = await reader.readContextSource({ historyLimit: 1 });
   assert.deepEqual(
     source.messages.map(({ content }) => content),
     messages.map(({ content }) => content),

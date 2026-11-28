@@ -12,15 +12,17 @@ import { registerChatWebSocketServer } from "../../ws/chat-websocket-server.js";
 import { createServiceBotAccess } from "../../services/service-bot-access.js";
 import { commitTurnLifecycle } from "@noobot/authoritative-state/application";
 import {
-  acknowledgeAuthorityEventDelivery,
   compactAuthorityEventOutbox,
   createEventEnvelope,
-  listPendingAuthorityEvents,
-  normalizeAuthorityEventOutbox,
-  recordAuthorityEventDeliveryAttempt,
   validateProtocolEvent,
   getEventFamily,
 } from "@noobot/event-protocol";
+import {
+  acknowledgeCommittedDelivery as acknowledgeAuthorityEventDelivery,
+  normalizeCommittedOutbox as normalizeAuthorityEventOutbox,
+  listPendingCommittedEvents as listPendingAuthorityEvents,
+  recordCommittedDeliveryAttempt as recordAuthorityEventDeliveryAttempt,
+} from "./committed-outbox.fixtures.js";
 import {
   AGENT_COMMAND,
   AGENT_COMMAND_RECEIPT_OUTCOME,
@@ -262,6 +264,7 @@ export async function startServerWithWs({
   let turnLifecycle = structuredClone(initialTurnLifecycle);
   let authorityEventOutbox = [];
   let authorityEventSequence = 0;
+  let committedOrdinal = 0;
   const authorityNow = "2026-01-01T00:00:00.000Z";
   const sessionAuthorities = {
     applyTurnLifecycleEvent: async (event = {}) => {
@@ -290,7 +293,7 @@ export async function startServerWithWs({
         if (result.committedEvent) {
           authorityEventOutbox = [
             ...authorityEventOutbox,
-            { ...result.committedEvent, deliveries: {} },
+            { ...result.committedEvent, ordinal: ++committedOrdinal, deliveries: {} },
           ];
         }
       }
@@ -420,6 +423,7 @@ export async function startServerWithWs({
         ...authorityEventOutbox,
         {
           eventId: envelope.identity.eventId,
+          ordinal: ++committedOrdinal,
           envelope,
           committedAt: envelope.occurredAt,
           deliveries: {},

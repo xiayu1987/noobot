@@ -69,6 +69,8 @@ const RuntimeRenderer = defineComponent({
 
 describe("SharedChatMessageItem", () => {
   beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(320);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(500);
     vi.stubGlobal(
       "matchMedia",
       vi.fn(() => ({
@@ -79,6 +81,7 @@ describe("SharedChatMessageItem", () => {
     );
   });
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     clearSessionTurnUiStates("session-content");
     clearExtensionRegistry();

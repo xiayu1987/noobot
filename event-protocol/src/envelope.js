@@ -10,7 +10,14 @@ import { selectFields } from "./normalize.js";
 const ENVELOPE_SECTION_FIELDS = Object.freeze({
   identity: Object.freeze(["eventId", "eventType", "sessionId", "turnScopeId", "executionId"]),
   causality: Object.freeze(["commandId", "causationId", "correlationId"]),
-  ordering: Object.freeze(["domain", "scopeId", "sequence", "revision", "aggregateVersion"]),
+  ordering: Object.freeze([
+    "domain",
+    "scopeId",
+    "sequence",
+    "revision",
+    "aggregateVersion",
+    "authorityPosition",
+  ]),
   producer: Object.freeze(["type", "id"]),
 });
 
@@ -111,6 +118,12 @@ const ENVELOPE_RULES = Object.freeze([
     field: "sequence",
     predicate: isIntegerAtLeast(0),
     error: "invalid_sequence",
+  },
+  {
+    section: "ordering",
+    field: "authorityPosition",
+    predicate: (value) => value === undefined || (Number.isSafeInteger(value) && value > 0),
+    error: "invalid_authority_position",
   },
   { field: "producer", predicate: isPlainObject, error: "invalid_producer" },
   {

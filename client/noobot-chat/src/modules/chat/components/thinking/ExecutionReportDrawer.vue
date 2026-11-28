@@ -5,10 +5,10 @@
 -->
 <script setup>
 import { computed, ref, watch } from "vue";
+import BaseDrawerSection from "../../../../shared/ui/BaseDrawerSection.vue";
 import {
   BaseEmptyHint,
   BaseLoadingState,
-  BaseSectionHeader,
   useMobileViewport,
 } from "../../../../shared/public-api/ui.js";
 import { getMessageDialogProcessId, getMessageSessionId } from "../../model/messageIdentity.js";
@@ -101,17 +101,16 @@ watch(
     <BaseLoadingState v-if="loading" :text="translate('message.executionReportLoading')" />
     <BaseEmptyHint v-else-if="errorText" :text="errorText" />
     <BaseEmptyHint v-else-if="!view" :text="translate('message.executionReportEmpty')" />
-    <div v-else class="execution-report-body" data-testid="execution-report-body">
-      <section
-        class="execution-report-section execution-report-overview"
+    <div v-else class="noobot-side-drawer__content" data-testid="execution-report-body">
+      <BaseDrawerSection
+        :title="translate('message.executionReportOverview')"
         data-testid="execution-report-overview"
       >
-        <div class="execution-report-overview-head">
-          <BaseSectionHeader :title="translate('message.executionReportOverview')" />
+        <template #actions>
           <span class="execution-report-status noobot-flat-chip" :data-tone="view.status.tone">
             <span class="execution-report-dot"></span>{{ view.status.text }}
           </span>
-        </div>
+        </template>
         <div class="execution-report-cards">
           <div
             v-for="item in view.cards"
@@ -123,26 +122,26 @@ watch(
             <span class="execution-report-card-label">{{ item.label }}</span>
           </div>
         </div>
-      </section>
+      </BaseDrawerSection>
 
-      <section v-if="view.error" class="execution-report-section">
-        <BaseSectionHeader :title="translate('message.executionReportError')" />
+      <BaseDrawerSection v-if="view.error" :title="translate('message.executionReportError')">
         <p class="execution-report-error">{{ view.error }}</p>
-      </section>
+      </BaseDrawerSection>
 
-      <section v-if="view.summaryError" class="execution-report-section">
-        <BaseSectionHeader :title="translate('message.executionReportSummaryError')" />
+      <BaseDrawerSection
+        v-if="view.summaryError"
+        :title="translate('message.executionReportSummaryError')"
+      >
         <p class="execution-report-error">{{ view.summaryError }}</p>
-      </section>
+      </BaseDrawerSection>
 
       <div v-if="metaSections.length" class="execution-report-grid">
-        <section
+        <BaseDrawerSection
           v-for="section in metaSections"
           :key="section.key"
-          class="execution-report-section execution-report-panel"
+          :title="translate(section.title)"
           :data-testid="`execution-report-${section.key}`"
         >
-          <BaseSectionHeader :title="translate(section.title)" />
           <dl class="execution-report-meta">
             <div
               v-for="item in section.rows"
@@ -155,15 +154,14 @@ watch(
               <dd>{{ item.value }}</dd>
             </div>
           </dl>
-        </section>
+        </BaseDrawerSection>
       </div>
 
-      <section
+      <BaseDrawerSection
         v-if="view.usage.length"
-        class="execution-report-section execution-report-panel"
+        :title="translate('message.executionReportUsageSection')"
         data-testid="execution-report-usage"
       >
-        <BaseSectionHeader :title="translate('message.executionReportUsageSection')" />
         <dl class="execution-report-usage-summary">
           <div v-for="item in usageSummary" :key="item.key">
             <dt>{{ item.label }}</dt>
@@ -186,10 +184,12 @@ watch(
             </div>
           </dl>
         </details>
-      </section>
+      </BaseDrawerSection>
 
-      <section v-if="view.risks.length" class="execution-report-section">
-        <BaseSectionHeader :title="translate('message.executionReportRiskSection')" />
+      <BaseDrawerSection
+        v-if="view.risks.length"
+        :title="translate('message.executionReportRiskSection')"
+      >
         <div class="execution-report-chips" data-testid="execution-report-risks">
           <span
             v-for="risk in view.risks"
@@ -200,15 +200,17 @@ watch(
             >{{ risk.level }} × {{ risk.count }}</span
           >
         </div>
-      </section>
+      </BaseDrawerSection>
 
-      <section v-if="view.tools.length" class="execution-report-section">
-        <BaseSectionHeader :title="translate('message.executionReportToolSection')" />
+      <BaseDrawerSection
+        v-if="view.tools.length"
+        :title="translate('message.executionReportToolSection')"
+      >
         <ul class="execution-report-tools" data-testid="execution-report-tools">
           <li
             v-for="tool in view.tools"
             :key="tool.tool"
-            class="execution-report-tool execution-report-panel"
+            class="execution-report-tool noobot-list-row"
           >
             <span class="execution-report-tool-name">{{ toolDisplayName(tool.tool) }}</span>
             <span class="execution-report-bar" aria-hidden="true">
@@ -242,14 +244,13 @@ watch(
             </dl>
           </li>
         </ul>
-      </section>
+      </BaseDrawerSection>
 
-      <section v-if="view.slowest.length" class="execution-report-section">
-        <BaseSectionHeader :title="translate('message.executionReportSlowestSection')" />
-        <ol
-          class="execution-report-slowest execution-report-panel"
-          data-testid="execution-report-slowest"
-        >
+      <BaseDrawerSection
+        v-if="view.slowest.length"
+        :title="translate('message.executionReportSlowestSection')"
+      >
+        <ol class="execution-report-slowest" data-testid="execution-report-slowest">
           <li v-for="call in view.slowest" :key="call.key">
             <span class="execution-report-rank" aria-hidden="true">{{ call.rank }}</span>
             <span class="execution-report-slowest-call">
@@ -285,41 +286,12 @@ watch(
             </span>
           </li>
         </ol>
-      </section>
+      </BaseDrawerSection>
     </div>
   </el-drawer>
 </template>
 
 <style scoped>
-.execution-report-body {
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  gap: var(--noobot-space-lg);
-  max-width: 1080px;
-  margin-inline: auto;
-  padding: var(--noobot-space-md) var(--noobot-space-lg);
-  color: var(--noobot-text-main);
-}
-.execution-report-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--noobot-space-sm);
-  min-width: 0;
-}
-.execution-report-panel,
-.execution-report-overview {
-  padding: var(--noobot-space-md);
-  border: 1px solid var(--noobot-panel-border);
-  border-radius: var(--noobot-radius-md);
-  background: var(--noobot-surface-soft);
-}
-.execution-report-overview-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--noobot-space-md);
-}
 .execution-report-cards {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -331,8 +303,7 @@ watch(
   gap: var(--noobot-space-xs);
   min-width: 0;
   padding: var(--noobot-space-md);
-  border-radius: var(--noobot-radius-sm);
-  background: var(--noobot-panel-muted);
+  border-left: 2px solid var(--noobot-divider);
   overflow-wrap: anywhere;
 }
 .execution-report-card-value {
@@ -401,8 +372,7 @@ watch(
   min-width: 0;
   justify-content: space-between;
   padding: var(--noobot-space-md);
-  border-radius: var(--noobot-radius-sm);
-  background: var(--noobot-panel-muted);
+  border-left: 2px solid var(--noobot-divider);
   overflow-wrap: anywhere;
 }
 .execution-report-usage-summary dt {
@@ -510,6 +480,7 @@ watch(
   flex-direction: column;
   gap: var(--noobot-space-sm);
   min-width: 0;
+  padding: var(--noobot-space-md);
 }
 .execution-report-tool .execution-report-tool-name {
   font-weight: var(--noobot-font-weight-medium);
@@ -560,6 +531,7 @@ watch(
   flex-direction: column;
   gap: var(--noobot-space-md);
   margin: 0;
+  padding: 0;
   list-style: none;
 }
 .execution-report-slowest li {
@@ -630,6 +602,16 @@ watch(
   }
 }
 @container (max-width: 480px) {
+  .execution-report-slowest li {
+    grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-areas:
+      "rank call"
+      "rank time"
+      "rank bar";
+  }
+  .execution-report-slowest-time {
+    align-items: flex-start;
+  }
   .execution-report-meta {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -642,11 +624,6 @@ watch(
   }
   .execution-report-usage-details .execution-report-meta {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (max-width: 768px) {
-  .execution-report-body {
-    padding: var(--noobot-space-sm);
   }
 }
 </style>

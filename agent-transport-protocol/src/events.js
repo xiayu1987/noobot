@@ -6,6 +6,7 @@
 
 import { text, isPlainObject, isCanonicalText } from "@noobot/shared/value";
 import { isSessionAggregateVersion } from "@noobot/session-protocol/session-command";
+import { createSessionPersistenceScope } from "@noobot/session-protocol/persistence-scope";
 import { SESSION_ERROR_CODE } from "@noobot/session-protocol/errors";
 import { TURN_SNAPSHOT_WIRE_EVENT } from "@noobot/session-protocol/turn-lifecycle";
 import { EXECUTION_QUERY_CONTRACT } from "@noobot/session-protocol/execution-lifecycle";
@@ -436,6 +437,7 @@ const DIRECT_TRANSPORT_EVENTS = new Set([
 ]);
 const DIRECT_FRAME_FIELDS = new Set(["event", "data"]);
 const CHANNEL_FRAME_FIELDS = new Set(["event", "data", "channelSessionId"]);
+const UPSTREAM_FRAME_FIELDS = new Set(["event", "data", "persistenceScope"]);
 
 function collectFrameErrors(frame, allowedFields) {
   if (!isPlainObject(frame)) return ["transport_frame_not_object"];
@@ -474,6 +476,16 @@ export function validateAgentChannelFrame(frame) {
 function freezeValidFrame(frame, validation) {
   if (!validation.valid) throw new TypeError(validation.errors.join(","));
   return Object.freeze(frame);
+}
+
+export function parseAgentUpstreamFrame(frame) {
+  const errors = collectFrameErrors(frame, UPSTREAM_FRAME_FIELDS);
+  if (errors.length) throw new TypeError(errors.join(","));
+  const result = { event: frame.event, data: frame.data };
+  if (Object.hasOwn(frame, "persistenceScope")) {
+    result.persistenceScope = createSessionPersistenceScope(frame.persistenceScope);
+  }
+  return Object.freeze(result);
 }
 
 export function createAgentDirectFrame({ event, data }) {

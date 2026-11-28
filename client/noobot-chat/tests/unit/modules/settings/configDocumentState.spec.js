@@ -136,7 +136,7 @@ describe("configDocumentState", () => {
       error = caught;
     }
     expect(error?.code).toBe("MISSING_CONFIG_FIELD");
-    expect(error?.field).toBe("providers.p1.model");
+    expect(error?.details.path).toBe("providers.p1.model");
   });
 
   it("rejects invalid collection entry keys", () => {
@@ -157,7 +157,7 @@ describe("configDocumentState", () => {
       error = caught;
     }
     expect(error?.code).toBe("EMPTY_CONFIG_FIELD");
-    expect(error?.field).toBe("scenarios.default");
+    expect(error?.details.path).toBe("scenarios.default");
   });
 
   it("serializes with a trailing newline", () => {

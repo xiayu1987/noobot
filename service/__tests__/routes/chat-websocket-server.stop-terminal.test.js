@@ -16,13 +16,13 @@ import {
   createProtocolTestCommand,
 } from "./chat-websocket-server.test-helpers.js";
 import { commitTurnLifecycle } from "@noobot/authoritative-state/application";
+import { compactAuthorityEventOutbox } from "@noobot/event-protocol";
 import {
-  acknowledgeAuthorityEventDelivery,
-  compactAuthorityEventOutbox,
-  normalizeAuthorityEventOutbox,
-  listPendingAuthorityEvents,
-  recordAuthorityEventDeliveryAttempt,
-} from "@noobot/event-protocol";
+  acknowledgeCommittedDelivery as acknowledgeAuthorityEventDelivery,
+  normalizeCommittedOutbox as normalizeAuthorityEventOutbox,
+  listPendingCommittedEvents as listPendingAuthorityEvents,
+  recordCommittedDeliveryAttempt as recordAuthorityEventDeliveryAttempt,
+} from "./committed-outbox.fixtures.js";
 import { createEmptyTurnLifecycle, TURN_EVENT } from "@noobot/session-protocol";
 import {
   AGENT_COMMAND_RECEIPT_OUTCOME,
@@ -297,6 +297,7 @@ test("chat-websocket-server: idle stop persists an authoritative user_stopped te
   let lifecycle = createEmptyTurnLifecycle();
   let authorityEventOutbox = [];
   let authorityEventSequence = 0;
+  let committedOrdinal = 0;
   const lifecycleEvents = [];
   const persistStoppedTurn = async (payload = {}) => {
     return {
@@ -374,7 +375,7 @@ test("chat-websocket-server: idle stop persists an authoritative user_stopped te
             if (result.committedEvent) {
               authorityEventOutbox = [
                 ...authorityEventOutbox,
-                { ...result.committedEvent, deliveries: {} },
+                { ...result.committedEvent, ordinal: ++committedOrdinal, deliveries: {} },
               ];
             }
           }

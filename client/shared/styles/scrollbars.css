@@ -1,0 +1,55 @@
+:root {
+  --noobot-scrollbar-size: 6px;
+  --noobot-scrollbar-thumb: color-mix(in srgb, var(--noobot-text-secondary) 45%, transparent);
+  --noobot-scrollbar-thumb-hover: color-mix(in srgb, var(--noobot-text-secondary) 70%, transparent);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+*::-webkit-scrollbar {
+  width: var(--noobot-scrollbar-size);
+  height: var(--noobot-scrollbar-size);
+}
+
+*::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: var(--noobot-radius-pill);
+}
+
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+@media (any-hover: hover) {
+  *:hover {
+    scrollbar-color: var(--noobot-scrollbar-thumb) transparent;
+  }
+
+  *:hover::-webkit-scrollbar-thumb {
+    background: var(--noobot-scrollbar-thumb);
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: var(--noobot-scrollbar-thumb-hover);
+  }
+}
+
+*:focus-visible,
+*:has(:focus-visible) {
+  scrollbar-color: var(--noobot-scrollbar-thumb) transparent;
+}
+
+*:focus-visible::-webkit-scrollbar-thumb,
+*:has(:focus-visible)::-webkit-scrollbar-thumb {
+  background: var(--noobot-scrollbar-thumb);
+}
+
+@media (forced-colors: active) {
+  * {
+    scrollbar-color: auto;
+  }
+}

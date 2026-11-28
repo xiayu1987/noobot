@@ -1,0 +1,44 @@
+.el-scrollbar {
+  --el-scrollbar-bg-color: var(--noobot-scrollbar-thumb);
+  --el-scrollbar-hover-bg-color: var(--noobot-scrollbar-thumb-hover);
+  --el-scrollbar-opacity: 1;
+  --el-scrollbar-hover-opacity: 1;
+}
+
+.el-scrollbar > .el-scrollbar__bar {
+  opacity: 0;
+  border-radius: var(--noobot-radius-pill);
+  transition: opacity var(--noobot-duration-normal) var(--noobot-ease-standard);
+}
+
+.el-scrollbar > .el-scrollbar__bar.is-vertical {
+  width: var(--noobot-scrollbar-size);
+}
+
+.el-scrollbar > .el-scrollbar__bar.is-horizontal {
+  height: var(--noobot-scrollbar-size);
+}
+
+@media (any-hover: hover) {
+  .el-scrollbar:hover > .el-scrollbar__bar {
+    opacity: 1;
+  }
+}
+
+.el-scrollbar:has(:focus-visible) > .el-scrollbar__bar {
+  display: block !important;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .el-scrollbar > .el-scrollbar__bar {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .el-scrollbar {
+    --el-scrollbar-bg-color: CanvasText;
+    --el-scrollbar-hover-bg-color: Highlight;
+  }
+}

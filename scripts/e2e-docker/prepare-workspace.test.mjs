@@ -28,7 +28,17 @@ test("Docker workspace refresh isolates MCP configuration and preserves runtime 
     mcp_servers: { remote: { baseUrl: "https://example.com" } },
     tools: { bindings: { read_file: { bindingName: "nb_read_file" } } },
   });
-  await writeFile(globalPath, JSON.stringify({ super_admin: { user_id: "admin" } }));
+  const sourceGlobal = {
+    super_admin: { user_id: "admin" },
+    partitionSessionStorage: { journalLimits: { batchWaitMs: 2 } },
+  };
+  const example = JSON.parse(
+    await readFile(
+      new URL("../../service/config/global.config.example.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  await writeFile(globalPath, JSON.stringify(sourceGlobal));
   await writeFile(path.join(source, "user.json"), JSON.stringify({ users: [{ userId: "admin" }] }));
   await writeFile(path.join(source, "admin", "config.json"), sourceConfig);
   const evidencePath = path.join(target, "admin", "runtime", "evidence.json");
@@ -41,6 +51,11 @@ test("Docker workspace refresh isolates MCP configuration and preserves runtime 
     for (const file of ["global.config.json", "admin/config.json"]) {
       const config = JSON.parse(await readFile(path.join(target, file), "utf8"));
       assert.deepEqual(config.mcp_servers, mcpTestServers());
+      if (file === "global.config.json")
+        assert.deepEqual(
+          config.partitionSessionStorage,
+          pass === 1 ? example.partitionSessionStorage : sourceGlobal.partitionSessionStorage,
+        );
       if (pass === 1) {
         assert.equal(config.providers[MOCK_MODEL.alias].use_responses_api, false);
         assert.deepEqual(Object.keys(config.tools.bindings).sort(), [...BUILTIN_TOOL_IDS].sort());
@@ -51,6 +66,7 @@ test("Docker workspace refresh isolates MCP configuration and preserves runtime 
     }
     assert.equal(await readFile(evidencePath, "utf8"), "preserve-session-and-audit");
     assert.equal(await readFile(path.join(source, "admin", "config.json"), "utf8"), sourceConfig);
+    assert.deepEqual(JSON.parse(await readFile(globalPath, "utf8")), sourceGlobal);
   }
 });
 

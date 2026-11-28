@@ -10,12 +10,14 @@ import {
   readPartitionLifecycleHeader,
   readPartitionScopedMetadata,
   readPartitionTurnDescriptor,
+  readPartitionTurnMembershipAndStates,
   readPartitionTurnState,
 } from "@noobot/session-protocol/partition-session-state";
 import { partitionJournalError } from "@noobot/session-protocol/partition-journal";
 import { capturePartitionSessionScope } from "@noobot/session-protocol/partition-transaction";
 import { readPartitionDialogTurnPage } from "@noobot/session-protocol/partition-session-dialogs";
 import { readPartitionReplacement } from "@noobot/session-protocol/partition-turn-visibility";
+import { requirePartitionTurnTimingRecord } from "@noobot/session-protocol/partition-session-messages";
 import {
   readTurnLifecycleReplacements,
   requireTurnLifecycleSourceSelection,
@@ -25,8 +27,40 @@ import { checkPartitionMessageStorage } from "./partition-message-record.js";
 import { PartitionTransactions } from "./partition-transactions.js";
 import { readPartitionMutationProjection } from "./partition-mutation-projection.js";
 import { partitionLifecycleIndex } from "./partition-lifecycle-index.js";
-import { readPartitionTurnTiming } from "./partition-turn-timings.js";
-import { readTurnPosition } from "./partition-message-reader.js";
+
+function appendLifecycleTurnPage(result, { keys, membership, timings }) {
+  for (const turnScopeId of keys) {
+    const turn = membership.states.get(turnScopeId);
+    if (!turn)
+      throw partitionJournalError(
+        "SESSION_STORAGE_CORRUPT",
+        "Lifecycle window references a missing turn",
+      );
+    Object.defineProperty(result.turns, turnScopeId, { value: turn, enumerable: true });
+    const timing = timings.get(turnScopeId);
+    if (timing)
+      result.turnTimings.push(
+        requirePartitionTurnTimingRecord(timing.value, turnScopeId, {
+          turns: membership.turns,
+          lifecycle: membership.states,
+        }),
+      );
+    const first = membership.anchors.get(turnScopeId);
+    if (first) result.messageTurns.push([turnScopeId, first.sessionOrdinal]);
+  }
+}
+
+async function readLifecycleTurnWindow(read, { snapshot, turnScopeIds, header, checkMessage }) {
+  const result = { turns: {}, messageTurns: [], turnTimings: [] };
+  for (let start = 0; start < turnScopeIds.length; start += snapshot.limits.pageRecords) {
+    const keys = turnScopeIds.slice(start, start + snapshot.limits.pageRecords);
+    const membership = await readPartitionTurnMembershipAndStates(read, keys, header, checkMessage);
+    const timings = await read({ collection: "timings", keys });
+    appendLifecycleTurnPage(result, { keys, membership, timings });
+  }
+  result.messageTurns.sort((left, right) => left[1] - right[1]);
+  return result;
+}
 
 export class PartitionSessionStateReader {
   #transactions;
@@ -52,9 +86,6 @@ export class PartitionSessionStateReader {
         const selected = await partitionLifecycleIndex.read(get, { terminalLimit });
         const scopes = new Set(selected.map(({ turnScopeId }) => turnScopeId));
         if (header.activeTurnScopeId) scopes.add(header.activeTurnScopeId);
-        const turns = {};
-        const messageTurns = [];
-        const turnTimings = [];
         const checkMessage = (record, messageUid) =>
           checkPartitionMessageStorage(record, {
             snapshot,
@@ -62,32 +93,12 @@ export class PartitionSessionStateReader {
             messageUid,
             generation: snapshot.sequence,
           });
-        for (const turnScopeId of scopes) {
-          const turn = await readPartitionTurnState(read, turnScopeId, header, checkMessage);
-          if (turn === null)
-            throw partitionJournalError(
-              "SESSION_STORAGE_CORRUPT",
-              "Lifecycle window references a missing turn",
-            );
-          Object.defineProperty(turns, turnScopeId, { value: turn, enumerable: true });
-          const timing = await readPartitionTurnTiming(read, turnScopeId, snapshot, scope);
-          if (timing !== null) turnTimings.push(timing);
-          const descriptor = await readPartitionTurnDescriptor(read, turnScopeId, checkMessage);
-          if (descriptor === null) continue;
-          const first = await readTurnPosition(
-            read,
-            {
-              snapshot,
-              scope,
-              generation: snapshot.sequence,
-              turnScopeId,
-              dialogProcessId: descriptor.dialogProcessId,
-            },
-            1,
-          );
-          messageTurns.push([turnScopeId, first.sessionOrdinal]);
-        }
-        messageTurns.sort((left, right) => left[1] - right[1]);
+        const { turns, messageTurns, turnTimings } = await readLifecycleTurnWindow(read, {
+          snapshot,
+          turnScopeIds: [...scopes],
+          header,
+          checkMessage,
+        });
         const replacedTurns = await readTurnLifecycleReplacements({
           sequence: header.sequence,
           turnScopeIds: reconcileTurnScopeIds,

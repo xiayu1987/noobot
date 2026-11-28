@@ -8,10 +8,14 @@ import { test } from "node:test";
 import { deepFreeze } from "@noobot/shared/deep-freeze";
 import {
   PARTITION_ENTITY_DIRECTORY_FORMAT,
+  applyPartitionEntityPageDelta,
+  decodePartitionEntityPageDelta,
   decodePartitionEntityDirectoryPage,
+  encodePartitionEntityPageDelta,
   encodePartitionEntityDirectoryPage,
   partitionEntityPageCapacity,
   requireEntityDirectoryNode,
+  sealPartitionEntityDirectoryNode,
 } from "../src/partition-entity-directory.js";
 import { partitionEntityKey } from "../src/partition-transaction.js";
 
@@ -40,6 +44,42 @@ function fixture() {
   return { head, node };
 }
 
+test("materialized deltas share sealed base entries and seal their new containers", () => {
+  const { head, node } = fixture();
+  const base = decodePartitionEntityDirectoryPage(encodePartitionEntityDirectoryPage(node), head);
+  const added = structuredClone(node.entries[0]);
+  added[0] = partitionEntityKey("messages", "n");
+  const next = { ...base, entries: [...base.entries, added] };
+  const position = { segment: 0, offset: 100, bytes: 20 };
+  const wire = encodePartitionEntityPageDelta(position, base, next);
+  const delta = decodePartitionEntityPageDelta(wire, head, { segment: 0, offset: 200, bytes: 20 });
+  const materialized = applyPartitionEntityPageDelta(base, delta, head);
+  assert.deepEqual(materialized, next);
+  assert.equal(materialized.entries[0], base.entries[0]);
+  assert.equal(materialized.entries[1], delta.entries[0]);
+  for (const entry of materialized.entries) {
+    for (const value of [
+      entry,
+      entry[1],
+      entry[1].owner,
+      entry[1].reference,
+      entry[1].reference.record,
+    ])
+      assert.ok(Object.isFrozen(value));
+  }
+  assert.ok(Object.isFrozen(materialized));
+  assert.ok(Object.isFrozen(materialized.entries));
+  assert.equal(base.entries.length, 1);
+  assert.throws(() => requireEntityDirectoryNode(materialized, { ...head, sequence: 7 }));
+  assert.throws(() =>
+    requireEntityDirectoryNode(materialized, { ...head, tail: { partition: 1 } }),
+  );
+  assert.throws(() => requireEntityDirectoryNode(materialized, { ...head, epoch: "e".repeat(32) }));
+  const invalid = structuredClone(delta);
+  invalid.entries[0][1].reference.record.sequence = 11;
+  assert.throws(() => applyPartitionEntityPageDelta(base, invalid, head));
+});
+
 test("decoded directory pages freeze every container and retain snapshot boundaries", () => {
   const { head, node } = fixture();
   const decoded = decodePartitionEntityDirectoryPage(
@@ -61,6 +101,39 @@ test("decoded directory pages freeze every container and retain snapshot boundar
   assert.equal(requireEntityDirectoryNode(decoded, head), decoded);
   assert.throws(() => requireEntityDirectoryNode(decoded, { ...head, sequence: 7 }));
   assert.throws(() => requireEntityDirectoryNode(decoded, { ...head, tail: { partition: 1 } }));
+});
+
+test("sealing owns mutable entries and reuses only immutable validated entries", () => {
+  const { head, node } = fixture();
+  const sealed = sealPartitionEntityDirectoryNode(node, head);
+  assert.notEqual(sealed, node);
+  assert.notEqual(sealed.entries, node.entries);
+  assert.notEqual(sealed.entries[0], node.entries[0]);
+  assert.deepEqual(sealed, node);
+  node.entries[0][1].reference.record.sequence = 99;
+  assert.equal(sealed.entries[0][1].reference.record.sequence, 8);
+  const derived = sealPartitionEntityDirectoryNode(
+    { ...sealed, entries: [...sealed.entries] },
+    head,
+  );
+  assert.equal(derived.entries[0], sealed.entries[0]);
+  assert.ok(Object.isFrozen(derived));
+  assert.ok(Object.isFrozen(derived.entries));
+  assert.ok(Object.isFrozen(derived.entries[0][1].reference.record));
+  assert.throws(() => sealPartitionEntityDirectoryNode(derived, { ...head, sequence: 7 }));
+  assert.throws(() =>
+    sealPartitionEntityDirectoryNode(derived, { ...head, tail: { partition: 1 } }),
+  );
+  assert.throws(() =>
+    sealPartitionEntityDirectoryNode(derived, { ...head, epoch: "e".repeat(32) }),
+  );
+  assert.throws(() => sealPartitionEntityDirectoryNode({ ...derived, historical: true }, head));
+  assert.throws(() =>
+    sealPartitionEntityDirectoryNode(
+      { ...derived, entries: [derived.entries[0], derived.entries[0]] },
+      head,
+    ),
+  );
 });
 
 test("immutable validation proofs preserve epoch, sequence and partition boundaries", () => {

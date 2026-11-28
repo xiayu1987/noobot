@@ -16,6 +16,7 @@ import {
   PARTITION_JOURNAL_FRAME,
   PARTITION_JOURNAL_PUBLICATION_LOCK,
   partitionJournalError,
+  planPartitionJournalFormatUpgrade,
   requirePartitionJournalHead,
   requirePartitionSessionStorageBudget,
 } from "@noobot/session-protocol/partition-journal";
@@ -56,9 +57,7 @@ import {
   verifyUpgradedPartitionSession,
 } from "./partition-format-session-upgrade.js";
 
-const LEGACY_FORMAT = "noobot.partition-journal-prototype/93";
-const TITLE_INDEX_FORMAT = "noobot.partition-journal-prototype/95";
-const STAGE = `.format-v49${PARTITION_MIGRATION_AUTHORITY.scratchSuffix}`;
+const STAGE = `.format-v51${PARTITION_MIGRATION_AUTHORITY.scratchSuffix}`;
 const JOURNAL_DATA_DIRECTORIES = [
   PARTITION_JOURNAL_DIRECTORIES.partitions,
   PARTITION_JOURNAL_DIRECTORIES.catalog,
@@ -68,7 +67,7 @@ const publisher = createDurableFilePublisher((file) => `${file}.format-upgrade.t
 });
 
 function requireUpgradeHead(head) {
-  if (head.format === LEGACY_FORMAT || head.format === TITLE_INDEX_FORMAT)
+  if (planPartitionJournalFormatUpgrade(head.format))
     return requirePartitionJournalHead({ ...head, format: PARTITION_JOURNAL_FORMAT });
   return requirePartitionJournalHead(head);
 }
@@ -178,7 +177,11 @@ async function prepareUpgradeStage(root, stage, source, signal) {
   await publishJournalHead(journalPublication(stage), requireUpgradeHead(source));
   const journal = await PartitionJournal.open({ root: stage, sessionId: source.sessionId });
   try {
-    await upgradePartitionFormatSession(journal, signal, source.format === LEGACY_FORMAT);
+    await upgradePartitionFormatSession(
+      journal,
+      signal,
+      planPartitionJournalFormatUpgrade(source.format),
+    );
   } finally {
     await journal.close();
   }

@@ -58,7 +58,7 @@ function normalizeTerminalStatus(status = {}) {
   };
 }
 
-function isOriginalUserMessage(message = {}) {
+export function isTerminalHistoryNaturalUserMessage(message = {}) {
   return (
     resolveContextMessageRole(message) === "user" &&
     resolveContextMessageOrigin(message) === MESSAGE_ORIGIN.NATURAL &&
@@ -68,19 +68,27 @@ function isOriginalUserMessage(message = {}) {
 
 export function isTerminalHistorySourceCandidate(message) {
   return (
-    isOriginalUserMessage(message) ||
-    (!isContextControlMessage(message) && Boolean(resolveContextInjectedMessageType(message)))
+    isTerminalHistoryNaturalUserMessage(message) || terminalHistoryInjectionKey(message) !== null
   );
+}
+
+export function terminalHistoryInjectionKey(message) {
+  if (isContextControlMessage(message)) return null;
+  const type = resolveContextInjectedMessageType(message);
+  if (!type) return null;
+  return JSON.stringify([
+    resolveContextMessageDialogProcessId(message),
+    resolveContextMessageTurnScopeId(message),
+    readContextMessageField(message, "injectedBy"),
+    type,
+  ]);
 }
 
 function latestInjectedMessages(messages = []) {
   const latestByOwnerAndType = new Map();
   (Array.isArray(messages) ? messages : []).forEach((message, index) => {
-    if (isContextControlMessage(message)) return;
-    const type = resolveContextInjectedMessageType(message);
-    if (!type) return;
-    const owner = readContextMessageField(message, "injectedBy");
-    latestByOwnerAndType.set(JSON.stringify([owner, type]), { message, index });
+    const key = terminalHistoryInjectionKey(message);
+    if (key !== null) latestByOwnerAndType.set(key, { message, index });
   });
   return [...latestByOwnerAndType.values()]
     .sort((left, right) => left.index - right.index)
@@ -150,7 +158,7 @@ export function projectTerminalHistoryMessages({ messages = [], terminalStatuses
     if (emittedTerminalIdentities.has(identity)) continue;
     emittedTerminalIdentities.add(identity);
     const scoped = messagesByIdentity.get(identity) || [];
-    const originalUser = scoped.find(isOriginalUserMessage);
+    const originalUser = scoped.find(isTerminalHistoryNaturalUserMessage);
     if (!originalUser) {
       throw new Error(
         `terminal history round is missing its canonical natural user message: ${status.turnScopeId}`,

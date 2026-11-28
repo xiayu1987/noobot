@@ -139,6 +139,7 @@ function dispose() {
   controls?.dispose();
   for (const player of players.values()) {
     player.mixer.stopAllAction();
+    player.mixer.uncacheRoot(player.model);
     disposeModel(player.model);
     URL.revokeObjectURL(player.objectUrl);
   }
@@ -191,6 +192,12 @@ function createKeyframeClip(segment, animationId, characterIndex, segmentIndex) 
 }
 
 function playCharacter(player, protocol, character, characterIndex) {
+  for (const action of player.segmentActions) {
+    if (action) {
+      action.stop();
+      player.mixer.uncacheClip(action.getClip());
+    }
+  }
   player.segmentActions = character.segments.map((segment, segmentIndex) => {
     let clip =
       segment.type === "native_clip"
@@ -765,10 +772,9 @@ defineExpose({ exportImage, exportVideo, restartPlayback, isRecording });
   flex: 1 1 auto;
 }
 .imported-character-viewer__canvas {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: 100%;
-}
-.imported-character-viewer.is-fill-container .imported-character-viewer__canvas {
   height: 100%;
 }
 :deep(.imported-character-viewer__webgl) {

@@ -12,21 +12,18 @@ import {
 import { PLATFORM, normalizePlatform } from "@noobot/platform-compatibility/platform";
 import { isPlainObject, text, isObjectLike } from "@noobot/shared/value";
 import { normalizeMountPath, normalizeWorkspacePath } from "@noobot/shared/locator";
-
-export const PATH_REF_VIEWS = Object.freeze({
-  WORKSPACE: "workspace",
-  HOST: "host",
-  MOUNT: "mount",
-  ATTACHMENT: "attachment",
-  TASK_LOCAL: "task-local",
-});
-const DISPLAY_PATH_VIEWS = Object.freeze({
-  LOGICAL: "logical",
-  RUNTIME: "runtime",
-  ATTACHMENT: "attachment",
-  TASK_LOCAL: "task-local",
-  NONE: "none",
-});
+import {
+  BUILTIN_PATH_POLICY,
+  HOST_FILESYSTEM_ROOT,
+  PATH_POLICY_CONTRACT,
+  PATH_REF_VIEWS,
+  TRUST_ALL_DIRECTORIES,
+} from "./path-policy-defaults.js";
+export {
+  BUILTIN_PATH_POLICY,
+  HOST_FILESYSTEM_ROOT,
+  PATH_REF_VIEWS,
+} from "./path-policy-defaults.js";
 
 export const PATH_CAPABILITIES = Object.freeze({
   FILE_READ: "file.read",
@@ -53,17 +50,6 @@ export const PLATFORM_PROTECTED_ROOTS = deepFreeze({
   [PLATFORM.WINDOWS]: [],
 });
 
-const TRUST_ALL_DIRECTORIES = "*";
-
-export const HOST_FILESYSTEM_ROOT = "<host-filesystem>";
-const WORKSPACE_ACCESS_LEVELS = Object.freeze(["deny", "read_only", "read_write"]);
-const HOST_ACCESS_LEVELS = Object.freeze(["deny", "allow"]);
-const HOST_ROLE_REQUIREMENTS = Object.freeze(["deny", "super_admin"]);
-const DISPLAY_PATH_POLICIES = Object.freeze([
-  ...Object.values(DISPLAY_PATH_VIEWS),
-  "identity",
-  "execution",
-]);
 const RESOLVED_PATH_POLICIES = new WeakSet();
 
 function deepFreeze(value) {
@@ -89,57 +75,6 @@ function mergePolicy(base, override) {
   }
   return output;
 }
-
-const DEFAULT_CAPABILITIES = {
-  "file.read": { acceptedViews: ["workspace", "mount", "host"], hostRequiresRole: "super_admin" },
-  "file.write": { acceptedViews: ["workspace", "mount", "host"], hostRequiresRole: "super_admin" },
-  "file.patch": { acceptedViews: ["workspace", "mount", "host"], hostRequiresRole: "super_admin" },
-  "file.search": { acceptedViews: ["workspace", "mount", "host"], hostRequiresRole: "super_admin" },
-  "document.input": {
-    acceptedViews: ["workspace", "mount", "attachment", "host"],
-    hostRequiresRole: "super_admin",
-  },
-  "multimodal.input": {
-    acceptedViews: ["workspace", "mount", "attachment", "host"],
-    hostRequiresRole: "super_admin",
-  },
-  "script.input": { acceptedViews: ["workspace", "mount", "attachment"], hostRequiresRole: "deny" },
-  "script.output": {
-    acceptedViews: ["workspace", "mount", "host"],
-    hostRequiresRole: "super_admin",
-  },
-  "native.input": {
-    acceptedViews: ["workspace", "mount", "attachment", "host"],
-    hostRequiresRole: "super_admin",
-  },
-};
-
-export const BUILTIN_PATH_POLICY = deepFreeze({
-  trustedDirectories: [TRUST_ALL_DIRECTORIES],
-  roles: {
-    regularUser: { workspace: { own: "read_write", others: "deny" } },
-    superAdmin: {
-      workspace: { own: "read_write", others: "read_write" },
-      host: {
-        access: "allow",
-        allowedRoots: [HOST_FILESYSTEM_ROOT],
-        deniedRoots: [],
-      },
-    },
-  },
-  capabilities: DEFAULT_CAPABILITIES,
-  resolution: {
-    followSymbolicLinks: false,
-  },
-  display: {
-    fileTools: "logical",
-    scriptTools: "logical",
-    nativeScript: "task-local",
-    attachments: "identity",
-    errors: "logical",
-    audit: "execution",
-  },
-});
 
 function toolPathContract(capability, execution, display) {
   return Object.freeze({
@@ -226,18 +161,24 @@ export function isPathWithinRoot(root, candidate) {
 }
 
 function assertPolicyOverrideShape(value, contract, path = "path policy") {
+  if (contract.kind === "array") {
+    if (!Array.isArray(value)) throw new TypeError(`${path} must be an array`);
+    value.forEach((item, index) =>
+      assertPolicyOverrideShape(item, contract.item, `${path}.${index}`),
+    );
+    return;
+  }
+  if (contract.kind !== "object") {
+    if (typeof value !== contract.kind) throw new TypeError(`${path} must be a ${contract.kind}`);
+    if (contract.nonEmpty && !value.trim()) throw new TypeError(`${path} must be non-empty`);
+    if (contract.values) assertEnum(value, contract.values, path);
+    return;
+  }
   if (!isPlainObject(value)) throw new TypeError(`${path} must be an object`);
   for (const [key, item] of Object.entries(value)) {
-    if (!Object.hasOwn(contract, key)) throw new TypeError(`unsupported ${path} field: ${key}`);
-    const contractItem = contract[key];
-    const itemPath = `${path}.${key}`;
-    if (isPlainObject(contractItem)) {
-      assertPolicyOverrideShape(item, contractItem, itemPath);
-    } else if (Array.isArray(contractItem)) {
-      if (!Array.isArray(item)) throw new TypeError(`${itemPath} must be an array`);
-    } else if (typeof item !== typeof contractItem) {
-      throw new TypeError(`${itemPath} must be a ${typeof contractItem}`);
-    }
+    if (!Object.hasOwn(contract.fields, key))
+      throw new TypeError(`unsupported ${path} field: ${key}`);
+    assertPolicyOverrideShape(item, contract.fields[key], `${path}.${key}`);
   }
 }
 
@@ -262,20 +203,9 @@ function assertAbsoluteRoot(root, path) {
 }
 
 function assertResolvedPathPolicy(policy) {
-  for (const role of ["regularUser", "superAdmin"]) {
-    const workspace = policy.roles[role].workspace;
-    assertEnum(workspace.own, WORKSPACE_ACCESS_LEVELS, `path policy.roles.${role}.workspace.own`);
-    assertEnum(
-      workspace.others,
-      WORKSPACE_ACCESS_LEVELS,
-      `path policy.roles.${role}.workspace.others`,
-    );
+  for (const [key, contract] of Object.entries(PATH_POLICY_CONTRACT.fields)) {
+    assertPolicyOverrideShape(policy[key], contract, `path policy.${key}`);
   }
-  assertEnum(
-    policy.roles.superAdmin.host.access,
-    HOST_ACCESS_LEVELS,
-    "path policy.roles.superAdmin.host.access",
-  );
   assertStringArray(
     policy.roles.superAdmin.host.allowedRoots,
     "path policy.roles.superAdmin.host.allowedRoots",
@@ -288,24 +218,6 @@ function assertResolvedPathPolicy(policy) {
     "path policy.roles.superAdmin.host.deniedRoots",
     (root) => assertAbsoluteRoot(root, "denied host root"),
   );
-  for (const [capability, rule] of Object.entries(policy.capabilities)) {
-    assertStringArray(
-      rule.acceptedViews,
-      `path policy.capabilities.${capability}.acceptedViews`,
-      (view) => assertEnum(view, Object.values(PATH_REF_VIEWS), `path policy capability view`),
-    );
-    assertEnum(
-      rule.hostRequiresRole,
-      HOST_ROLE_REQUIREMENTS,
-      `path policy.capabilities.${capability}.hostRequiresRole`,
-    );
-  }
-  if (typeof policy.resolution.followSymbolicLinks !== "boolean") {
-    throw new TypeError("path policy.resolution.followSymbolicLinks must be a boolean");
-  }
-  for (const [field, value] of Object.entries(policy.display)) {
-    assertEnum(value, DISPLAY_PATH_POLICIES, `path policy.display.${field}`);
-  }
 }
 
 function requireResolvedPathPolicy(pathPolicy) {
@@ -333,7 +245,7 @@ export function resolvePathPolicy({
   if (Object.hasOwn(policyOverride, "trustedDirectories")) {
     throw new TypeError("trusted directories must use the trustedDirectories contract field");
   }
-  assertPolicyOverrideShape(policyOverride, BUILTIN_PATH_POLICY);
+  assertPolicyOverrideShape(policyOverride, PATH_POLICY_CONTRACT);
   const executionPlatform = normalizePlatform(platform);
   if (!Object.hasOwn(PLATFORM_PROTECTED_ROOTS, executionPlatform)) {
     throw new TypeError(`unsupported path policy platform: ${String(platform || "<empty>")}`);

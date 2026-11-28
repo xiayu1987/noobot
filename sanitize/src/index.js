@@ -46,31 +46,28 @@ function normalizeSensitiveFieldText(input = "") {
 function canonicalSensitiveFieldText(input = "") {
   return normalizeSensitiveFieldText(input).replaceAll("_", "").replaceAll("-", "");
 }
-const normalizedPatterns = SENSITIVE_FIELD_PATTERNS.map(normalizeSensitiveFieldText);
 const canonicalPatterns = SENSITIVE_FIELD_PATTERNS.map(canonicalSensitiveFieldText);
 function matchesSensitiveFieldPattern(input = "") {
-  const normalized = normalizeSensitiveFieldText(input);
   const canonical = canonicalSensitiveFieldText(input);
-  if (!normalized && !canonical) return false;
-  return normalizedPatterns.some(
-    (pattern, index) =>
-      normalized.includes(pattern) || canonical.includes(canonicalPatterns[index]),
-  );
+  return canonicalPatterns.some((pattern) => canonical.includes(pattern));
 }
 function sanitizeSensitiveFields(value, depth = 0, options = {}) {
   const maxDepth = Number.isInteger(options.maxDepth) ? options.maxDepth : 32;
   const replacement = options.replacement || REDACTED_SENSITIVE_FIELD_VALUE;
-  if (depth > maxDepth) return options.maxDepthValue === undefined ? value : options.maxDepthValue;
-  if (Array.isArray(value))
-    return value.map((item) => sanitizeSensitiveFields(item, depth + 1, options));
-  if (!isObjectLike(value)) return value;
-  const out = {};
-  for (const [key, child] of Object.entries(value)) {
-    out[key] = matchesSensitiveFieldPattern(key)
-      ? replacement
-      : sanitizeSensitiveFields(child, depth + 1, options);
+  const sensitiveFields = new Map();
+  function sanitize(current, currentDepth) {
+    if (currentDepth > maxDepth)
+      return options.maxDepthValue === undefined ? current : options.maxDepthValue;
+    if (Array.isArray(current)) return current.map((item) => sanitize(item, currentDepth + 1));
+    if (!isObjectLike(current)) return current;
+    const out = {};
+    for (const [key, child] of Object.entries(current)) {
+      if (!sensitiveFields.has(key)) sensitiveFields.set(key, matchesSensitiveFieldPattern(key));
+      out[key] = sensitiveFields.get(key) ? replacement : sanitize(child, currentDepth + 1);
+    }
+    return out;
   }
-  return out;
+  return sanitize(value, depth);
 }
 function maskRangePreservingFormat(value = "") {
   return String(value).replace(/[\p{L}\p{N}]/gu, "x");

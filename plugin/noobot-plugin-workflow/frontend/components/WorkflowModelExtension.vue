@@ -5,7 +5,7 @@
 -->
 <script setup>
 import { computed } from "vue";
-import { BaseModelPicker } from "noobot-chat/plugin-api/ui";
+import { BaseModelOptionsSection, BaseModelPicker } from "noobot-chat/plugin-api/ui";
 import { useWorkflowLocale } from "../i18n/index.js";
 import { text } from "@noobot/shared/value";
 
@@ -29,11 +29,11 @@ function onWorkflowSemanticModelChange(value = "") {
 </script>
 
 <template>
-  <div class="plugin-model-card noobot-panel-card">
-    <div class="plugin-model-heading">
-      <div class="plugin-model-title">{{ translate("modelExtension.title") }}</div>
-      <p class="plugin-model-description">{{ translate("modelExtension.description") }}</p>
-    </div>
+  <BaseModelOptionsSection
+    :title="translate('modelExtension.title')"
+    :description="translate('modelExtension.description')"
+    :empty-text="hasModelOptions ? '' : translate('modelExtension.empty')"
+  >
     <label class="plugin-model-field workflow-model-field">
       <span class="plugin-model-label">{{ translate("modelExtension.field") }}</span>
       <BaseModelPicker
@@ -45,60 +45,5 @@ function onWorkflowSemanticModelChange(value = "") {
         @update:model-value="onWorkflowSemanticModelChange"
       />
     </label>
-    <span v-if="!hasModelOptions" class="plugin-empty-text">{{
-      translate("modelExtension.empty")
-    }}</span>
-  </div>
+  </BaseModelOptionsSection>
 </template>
-
-<style scoped>
-.plugin-model-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--noobot-space-lg);
-  padding: var(--noobot-space-xl);
-}
-
-.plugin-model-title {
-  font-size: var(--noobot-font-size-sm);
-  font-weight: var(--noobot-font-weight-bold);
-  color: var(--noobot-text-strong);
-}
-
-.plugin-model-description {
-  margin: var(--noobot-space-3xs) 0 0;
-  font-size: var(--noobot-font-size-xs);
-  line-height: var(--noobot-line-height-comfortable);
-  color: var(--noobot-text-secondary);
-}
-
-.plugin-model-field {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--noobot-space-xs);
-  min-width: 0;
-  padding: var(--noobot-space-md);
-  border: 1px solid color-mix(in srgb, var(--noobot-panel-border) 64%, transparent);
-  border-radius: var(--noobot-radius-md);
-  background: color-mix(in srgb, var(--noobot-control-bg) 88%, transparent);
-}
-
-.plugin-model-label {
-  font-size: var(--noobot-font-size-xs);
-  font-weight: var(--noobot-font-weight-semibold);
-  color: var(--noobot-text-main);
-}
-
-.plugin-empty-text {
-  font-size: var(--noobot-font-size-xs);
-  line-height: var(--noobot-line-height-balanced);
-  color: var(--noobot-text-secondary);
-}
-
-@media (max-width: 768px) {
-  .plugin-model-card {
-    padding: var(--noobot-space-lg);
-  }
-}
-</style>

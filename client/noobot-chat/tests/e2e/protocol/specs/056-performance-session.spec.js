@@ -19,6 +19,8 @@ import {
   setHarnessCapability,
   selectPlugins,
   stopActiveTurn,
+  openComposerOptions,
+  closeComposerOptions,
 } from "../helpers/browser-actions.js";
 import {
   assertContinuation,
@@ -27,6 +29,7 @@ import {
   settleSessionBeforeCleanup,
   waitForCommand,
   waitForLifecycle,
+  waitForTurnTerminal,
 } from "../helpers/scenario-assertions.js";
 import { findAgentCommands, findLifecycleEnvelopes } from "../helpers/websocket-capture.js";
 import {
@@ -153,16 +156,16 @@ async function runRound(noobot, capture, testInfo, round, connectorId, previous 
     await interaction.locator(".el-button--primary").click();
     await expect(interaction).toHaveCount(0);
   }
-  await waitForNaturalCompletion({
-    page: noobot.page,
-    capture,
-    sessionId: noobot.sessionId,
-    turnScopeId,
+  const completion = await waitForTurnTerminal(capture, noobot.sessionId, turnScopeId, {
     timeoutMs: DEVELOPMENT_THRESHOLDS.performance.warmTurnMaxMs,
   });
+  expect(completion.eventType, JSON.stringify(completion.failure || {})).toBe("turn.completed");
   await expect(
-    noobot.page.getByRole("paragraph").filter({ hasText: `NOOBOT-PERF-DONE:${filePath}` }),
-  ).toBeVisible();
+    noobot.page
+      .locator("body:not(:has(.stop-float-btn:visible))")
+      .getByRole("paragraph")
+      .filter({ hasText: `NOOBOT-PERF-DONE:${filePath}` }),
+  ).toBeVisible({ timeout: DEVELOPMENT_THRESHOLDS.performance.warmTurnMaxMs });
   const uiAtMs = performance.now();
   const processing = await waitForLifecycle(
     capture,
@@ -507,16 +510,19 @@ test("@perf PBE-058 Harness performance session", async ({
     await expect(noobot.page.locator(".character-animation-assets__preview-title")).toContainText(
       "RobotExpressive.glb",
     );
-    await noobot.page.locator(".composer-icon-btn").first().click();
-    const connectorOption = noobot.page.locator(".connector-option", {
+    const options = await openComposerOptions(noobot.page);
+    const connectorOption = options.locator(".connector-option", {
       hasText: connectorName,
     });
     await expect(connectorOption).toBeVisible();
     await connectorOption.click();
-    await noobot.page.locator(".more-collapse-btn").click();
+    await closeComposerOptions(noobot.page);
     timing.preparationMs = performance.now() - startedAtMs;
     for (const { round } of single ? PERF_ROUNDS.slice(0, 1) : PERF_ROUNDS) {
-      samples.push(await runRound(noobot, protocolCapture, testInfo, round, connectorId));
+      samples.push(
+        await test.step(`Performance round ${round}`, () =>
+          runRound(noobot, protocolCapture, testInfo, round, connectorId)),
+      );
       timing.totalMs = performance.now() - startedAtMs;
       await savePerformanceReport(testInfo, { samples, gate, stopContinues, history, timing });
       console.log(
@@ -532,7 +538,8 @@ test("@perf PBE-058 Harness performance session", async ({
     }
     for (let cycle = 1; cycle <= PERF_STOP_CONTINUE_CYCLES; cycle += 1) {
       stopContinues.push(
-        await runStopContinue(noobot, protocolCapture, testInfo, cycle, connectorId),
+        await test.step(`Performance stop/continue ${cycle}`, () =>
+          runStopContinue(noobot, protocolCapture, testInfo, cycle, connectorId)),
       );
       timing.totalMs = performance.now() - startedAtMs;
       await savePerformanceReport(testInfo, { samples, gate, stopContinues, history, timing });

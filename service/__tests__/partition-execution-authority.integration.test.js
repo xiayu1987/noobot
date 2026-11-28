@@ -24,6 +24,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MESSAGE_EVENT_TYPE, MESSAGE_RUNTIME_PRODUCER } from "@noobot/event-protocol/message-event";
 import { countCanonicalThinkingDetailEvents } from "@noobot/event-protocol/tool-timeline";
+import { buildThinkingDetailPayload } from "@noobot/event-protocol/thinking-detail-projection";
+import { projectAuthorityOutboxEnvelope } from "@noobot/event-protocol/outbox";
 import { createModelContext } from "@noobot/context-protocol/assembly/hook-context";
 import { createSummaryCheckpointInstruction } from "@noobot/context-protocol/policy/main-flow-control";
 import { createAcceptedAgentExecution } from "../../agent/__tests__/helpers/accepted-run-identity.js";
@@ -129,10 +131,9 @@ test("partition Bot persists and replays message timeline events without indexin
     ...identity,
     consumerId: "service.websocket",
   });
-  assert.deepEqual(
-    events.find((item) => item.eventId === envelope.identity.eventId)?.envelope,
-    envelope,
-  );
+  const replayed = events.find((item) => item.eventId === envelope.identity.eventId);
+  assert.ok(replayed);
+  assert.deepEqual(projectAuthorityOutboxEnvelope(replayed.envelope, replayed.ordinal), envelope);
   const { sessions } = await restarted.session.getSessionDisplayData(identity);
   assert.deepEqual(sessions[0].sessionArtifactEvents, []);
 });
@@ -220,18 +221,38 @@ test("session detail restores a turn's complete event count and both file mutati
   const { sessions } = await restarted.session.getSessionDisplayData(identity);
   const restored = sessions[0].messages.find(({ role }) => role === "assistant");
   assert.equal(restored.hasThinkingDetails, true);
-  assert.equal(countCanonicalThinkingDetailEvents(restored), 13);
-  assert.equal(restored.toolTimeline[1].resultEvent.eventId, "result-1");
-  assert.equal(restored.toolTimeline[1].resultEvent.sequence, 4);
   assert.deepEqual(
-    restored.toolTimeline
-      .slice(0, 2)
-      .map(({ tool, resultEvent }) => [tool, resultEvent.mutationRefs[0].mutationId]),
-    [
-      ["write_file", "mutation-create"],
-      ["patch_file", "mutation-update"],
-    ],
+    restored.toolTimeline.map(({ tool, resultEvent }) => [
+      tool,
+      resultEvent.mutationRefs[0].mutationId,
+    ]),
+    [["patch_file", "mutation-update"]],
   );
+  const page = await restarted.session.getSessionThinkingDetail({
+    ...identity,
+    turnScopeId: turn.turnScopeId,
+    dialogProcessId,
+    cursor: null,
+    limit: messages.length + 1,
+  });
+  assert.equal(page.exists, true);
+  assert.equal(page.messageCount, messages.length + 1);
+  assert.equal(page.messages[0].role, "user");
+  assert.equal(page.messages[0].userMessageId, first.userMessage.userMessageId);
+  assert.equal(page.nextCursor, null);
+  const { messageItem: detail } = buildThinkingDetailPayload({
+    ...turn,
+    contentRevision: String(page.generation),
+    messages: page.messages,
+  });
+  assert.equal(countCanonicalThinkingDetailEvents(detail), 13);
+  assert.equal(detail.toolTimeline[1].resultEvent.eventId, "result-1");
+  assert.equal(detail.toolTimeline[1].resultEvent.sequence, 4);
+  assert.deepEqual(detail.toolTimeline[0].resultEvent.mutationRefs, [mutations[0]]);
+  const restoredPatchResult = page.messages.find(
+    ({ messageUid }) => messageUid === patchResult.messageUid,
+  );
+  assert.deepEqual(restoredPatchResult.mutationRefs, [mutations[1]]);
 });
 
 test("execution reads observe lifecycle-only partition commits without metadata changes", async (t) => {

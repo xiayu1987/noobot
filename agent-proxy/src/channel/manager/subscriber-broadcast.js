@@ -39,8 +39,9 @@ function resolveBroadcastContext(envelope) {
   };
 }
 
-function terminalLogIdentity({ eventData, lifecycle }) {
+function terminalLogIdentity({ envelope, eventData, lifecycle }) {
   return {
+    persistenceScope: envelope.persistenceScope,
     sessionId: eventData?.identity?.sessionId,
     dialogProcessId: lifecycle.dialogProcessId,
     turnScopeId: eventData?.identity?.turnScopeId,
@@ -216,6 +217,7 @@ class SubscriberBroadcastMethods {
       this.logSessionEvent(delivery.channel, {
         category: "transport",
         event: "agentProxy.channel.terminalLifecycle.receipt",
+        persistenceScope: delivery.persistenceScope,
         sessionId: delivery.sessionId,
         dialogProcessId: delivery.dialogProcessId,
         turnScopeId: delivery.turnScopeId,
@@ -272,6 +274,7 @@ class SubscriberBroadcastMethods {
       this.logSessionEvent(channel, {
         category: "transport",
         event: "agentProxy.channel.lifecycle.superseded",
+        persistenceScope: envelope.persistenceScope,
         sessionId,
         dialogProcessId: text(eventData.dialogProcessId),
         turnScopeId,
@@ -291,6 +294,7 @@ class SubscriberBroadcastMethods {
       envelope: deliveryEnvelope,
       eventId,
       eventType: text(eventData.eventType),
+      persistenceScope: envelope.persistenceScope,
       sessionId,
       turnScopeId,
       dialogProcessId: text(eventData.dialogProcessId),
@@ -353,6 +357,7 @@ class SubscriberBroadcastMethods {
         category: "transport",
         level: "error",
         event: "agentProxy.channel.lifecycleReceipt.exhausted",
+        persistenceScope: delivery.persistenceScope,
         sessionId: delivery.sessionId,
         dialogProcessId: delivery.dialogProcessId,
         turnScopeId: delivery.turnScopeId,
@@ -378,6 +383,7 @@ class SubscriberBroadcastMethods {
         category: "transport",
         level: "warn",
         event: "agentProxy.channel.terminalLifecycle.receiptTimeout",
+        persistenceScope: delivery.persistenceScope,
         sessionId: delivery.sessionId,
         dialogProcessId: delivery.dialogProcessId,
         turnScopeId: delivery.turnScopeId,

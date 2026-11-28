@@ -12,16 +12,16 @@ import {
 
 import { createTestLifecycleEnvelope } from "./chat-websocket-server.turn-lifecycle.fixtures.js";
 
-function createPendingEvent(eventId, sessionId) {
+function createPendingEvent(eventId, sessionId, ordinal = 1) {
   const envelope = createTestLifecycleEnvelope({ eventId, sequence: 1, sessionId });
-  return { eventId: envelope.identity.eventId, envelope };
+  return { eventId: envelope.identity.eventId, envelope, ordinal };
 }
 
 const DISPATCHER_SERVER_NOW = "2026-01-01T00:00:00.000Z";
 
 test("authority dispatcher confirms the sent prefix before propagating a publisher error", async () => {
   const first = createPendingEvent("authority-prefix", "s-prefix");
-  const second = createPendingEvent("authority-retry", "s-prefix");
+  const second = createPendingEvent("authority-retry", "s-prefix", 2);
   let pending = [first, second];
   const failure = new Error("publisher unavailable");
   const sent = [];
@@ -46,6 +46,10 @@ test("authority dispatcher confirms the sent prefix before propagating a publish
     consumerId: AUTHORITY_EVENT_CONSUMER.WEBSOCKET,
     resolveBot: () => bot,
     sendEvent: async (_type, envelope) => {
+      assert.equal(
+        envelope.ordering.authorityPosition,
+        envelope.identity.eventId === first.eventId ? 1 : 2,
+      );
       if (envelope.identity.eventId === second.eventId) throw failure;
       sent.push(envelope.identity.eventId);
       return true;
@@ -55,16 +59,19 @@ test("authority dispatcher confirms the sent prefix before propagating a publish
   await assert.rejects(dispatch(payload), (error) => error === failure);
   assert.deepEqual(pending, [second]);
   const result = await dispatch(payload, async (_type, envelope) => {
+    assert.equal(envelope.ordering.authorityPosition, second.ordinal);
     sent.push(envelope.identity.eventId);
     return true;
   });
   assert.deepEqual(result, { dispatched: true, delivered: 1 });
   assert.deepEqual(sent, [first.eventId, second.eventId]);
   assert.deepEqual(pending, []);
+  assert.equal(first.envelope.ordering.authorityPosition, undefined);
+  assert.equal(second.envelope.ordering.authorityPosition, undefined);
 });
 
 test("authority dispatcher retains both publisher and acknowledgement failures", async () => {
-  const events = [createPendingEvent("prefix", "s-both"), createPendingEvent("retry", "s-both")];
+  const events = [createPendingEvent("prefix", "s-both"), createPendingEvent("retry", "s-both", 2)];
   const failure = new Error("publisher failed");
   const acknowledgementFailure = new Error("acknowledgement storage failed");
   let throwAcknowledgement = false;

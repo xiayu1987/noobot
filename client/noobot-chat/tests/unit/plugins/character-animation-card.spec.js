@@ -46,16 +46,24 @@ it("releases offscreen animation viewers and recreates them when visible", async
   try {
     expect(observe).toHaveBeenCalledWith(wrapper.element);
     expect(wrapper.find(".test-viewer").exists()).toBe(false);
+    expect(wrapper.find("header").exists()).toBe(false);
+    expect(wrapper.find(".character-animation-card__diagnostics").exists()).toBe(false);
     notify([{ isIntersecting: true }]);
     await flushPromises();
     expect(wrapper.find(".test-viewer").exists()).toBe(true);
+    expect(wrapper.find("header").exists()).toBe(true);
+    vi.spyOn(wrapper.element, "getBoundingClientRect").mockReturnValue({ height: 586 });
     notify([{ isIntersecting: false }]);
     await nextTick();
     expect(wrapper.find(".test-viewer").exists()).toBe(false);
+    expect(wrapper.find("header").exists()).toBe(false);
+    expect(wrapper.find(".character-animation-card__diagnostics").exists()).toBe(false);
+    expect(wrapper.element.style.height).toBe("586px");
     expect(wrapper.find(".character-animation-card__missing").exists()).toBe(false);
     notify([{ isIntersecting: true }]);
     await flushPromises();
     expect(wrapper.find(".test-viewer").exists()).toBe(true);
+    expect(wrapper.element.style.height).toBe("");
   } finally {
     wrapper.unmount();
   }

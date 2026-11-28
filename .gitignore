@@ -33,6 +33,8 @@ client/noobot-chat/deploy/bin/*
 workspaces/
 workspace/
 .e2e-workspace/
+.e2e-chat-perf-*/
+.e2e-*/
 service/config/global.config.json
 agent-proxy/agent-proxy.config.json
 model-proxy/model-proxy.config.json

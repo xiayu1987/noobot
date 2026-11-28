@@ -5,6 +5,7 @@
  */
 import { createHash } from "node:crypto";
 import { createNamespacedToolId } from "@noobot/model-protocol/tool-identity-node";
+import { buildExperiencePatchSchema } from "@noobot/memory-protocol/experience/schema";
 import { MCP_TEST_SERVICE } from "../mcp-test-service/config.mjs";
 import { characterSteps, PERF_PLUGIN_TOOLS } from "./character-scenario.mjs";
 import { PERF_HARNESS_MODELS } from "./performance-contract.mjs";
@@ -144,7 +145,24 @@ export function scenarioSteps(filePath, connectorId = "e2e-perf", repetition = 0
   ];
 }
 
-export function nextReply(body) {
+function memoryReply(purpose) {
+  if (purpose === "memory_consolidation") return { content: "NOOP" };
+  const stage = {
+    memory_experience_daily: "daily",
+    memory_experience_weekly: "weekly",
+    memory_experience_monthly: "monthly",
+    memory_experience_yearly: "yearly",
+  }[purpose];
+  if (!stage) throw new Error(`Unsupported memory purpose: ${purpose}`);
+  const schema = buildExperiencePatchSchema(stage);
+  const fields = [...schema.requiredFields, ...schema.contentFields.map(({ key }) => key)];
+  return {
+    content: `ADD ${schema.idPrefix}[1] ${fields.map((key) => `${key}="Performance"`).join(" ")}`,
+  };
+}
+
+export function nextReply(body, { domain, purpose: invocationPurpose } = {}) {
+  if (domain === "memory") return memoryReply(invocationPurpose);
   const messages = body.messages || [];
   const purpose = Object.entries(PERF_HARNESS_MODELS).find(
     ([, model]) => model === body.model,

@@ -14,6 +14,7 @@ import {
 import { safeSegment, sanitizeValue, serializeError } from "./sanitize.js";
 import { normalizeOptionalSessionId } from "./session-id.js";
 import { text } from "@noobot/shared/value";
+import { createSessionPersistenceScope } from "@noobot/session-protocol/persistence-scope";
 
 const scopes = new Set(Object.values(RUNTIME_EVENT_SCOPES));
 const levels = new Set(Object.values(RUNTIME_EVENT_LEVELS));
@@ -95,6 +96,9 @@ export function normalizeRuntimeEventEnvelope(event = {}) {
   }
   const parentSessionId = normalizeOptionalSessionId(event.parentSessionId);
   if (parentSessionId) record.parentSessionId = parentSessionId;
+  if (event.persistenceScope !== undefined) {
+    record.persistenceScope = createSessionPersistenceScope(event.persistenceScope);
+  }
   const error = event.error;
   if (error) record.error = serializeError(error);
   return record;

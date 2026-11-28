@@ -22,6 +22,12 @@ import { diagnoseConfigDocument } from "../contract/diagnostics.js";
 import { createConfigIssue } from "../contract/issues.js";
 import { AgentConfigProtocolError } from "../contract/errors.js";
 import { requireConfigDocument } from "../contract/documents.js";
+import {
+  validatesScalar,
+  validatesContract,
+  validatesStructureLeaf,
+  validatesStructureLeafType,
+} from "../contract/value-validation.js";
 
 const REMOVE_NODE = Symbol("remove_config_node");
 const VALID_SCOPES = new Set(Object.values(CONFIG_DOCUMENT_SCOPE));
@@ -32,62 +38,6 @@ function clone(value) {
 
 function pathText(path) {
   return path.length ? path.join(".") : "$";
-}
-
-function validatesScalarType(value, contract = {}) {
-  const type = contract.type;
-  if (type === "array") return Array.isArray(value);
-  if (type === "object") return isPlainObject(value);
-  if (type === "number" && (typeof value !== "number" || !Number.isFinite(value))) return false;
-  if (type === "integer" && !Number.isInteger(value)) return false;
-  if (!["number", "integer"].includes(type) && typeof value !== type) return false;
-  return true;
-}
-
-function validatesScalar(value, contract = {}, enforceValueConstraints = true) {
-  if (!validatesScalarType(value, contract)) return false;
-  if (!enforceValueConstraints) return true;
-  const type = contract.type;
-  if (type === "string" && contract.nonEmpty && !value.trim()) return false;
-  if (Array.isArray(contract.values) && !contract.values.includes(value)) return false;
-  if (typeof value === "number" && contract.minimum !== undefined && value < contract.minimum)
-    return false;
-  if (typeof value === "number" && contract.maximum !== undefined && value > contract.maximum)
-    return false;
-  return true;
-}
-
-function validatesContract(value, contract = {}, enforceValueConstraints = true) {
-  if (Array.isArray(contract.oneOf)) {
-    return contract.oneOf.some((variant) =>
-      validatesContract(value, variant, enforceValueConstraints),
-    );
-  }
-  if (!validatesScalar(value, contract, enforceValueConstraints)) return false;
-  if (contract.type === "array" && contract.items) {
-    return value.every((item) => validatesContract(item, contract.items, enforceValueConstraints));
-  }
-  if (contract.type !== "object") return true;
-  return validatesObjectContract(value, contract, enforceValueConstraints);
-}
-
-function validatesObjectContract(value, contract, enforceValueConstraints) {
-  const properties = isPlainObject(contract.properties) ? contract.properties : {};
-  for (const key of contract.required || []) {
-    if (!Object.prototype.hasOwnProperty.call(value, key)) return false;
-    if (!validatesContract(value[key], properties[key], enforceValueConstraints)) return false;
-  }
-  for (const [key, child] of Object.entries(value)) {
-    const childContract = Object.hasOwn(properties, key) ? properties[key] : undefined;
-    if (childContract && !validatesContract(child, childContract, enforceValueConstraints))
-      return false;
-    if (childContract) continue;
-    if (contract.additionalProperties === true) continue;
-    if (!isPlainObject(contract.additionalProperties)) return false;
-    if (!validatesContract(child, contract.additionalProperties, enforceValueConstraints))
-      return false;
-  }
-  return true;
 }
 
 function recordChange(changes, path, action, reason) {
@@ -516,35 +466,6 @@ function collectionValueKeys({ path, values }) {
   if (pathText(path) === "providers") return [];
   const declared = values.has(path) ? values.resolve(path) : null;
   return isPlainObject(declared) ? Object.keys(declared) : [];
-}
-
-function validatesStructureLeafType(value, node) {
-  const { kind } = node;
-  if (kind === CONFIG_STRUCTURE_KIND.ARRAY) {
-    if (!Array.isArray(value)) return false;
-    return node.item ? value.every((item) => validatesStructureLeaf(item, node.item)) : true;
-  }
-  if (kind === CONFIG_STRUCTURE_KIND.OBJECT) {
-    if (!isPlainObject(value)) return false;
-    if (node.open || node.delegatedContract) return true;
-    return Object.entries(node.fields).every(
-      ([key, child]) => value[key] === undefined || validatesStructureLeaf(value[key], child),
-    );
-  }
-  if (kind === CONFIG_STRUCTURE_KIND.INTEGER) return Number.isInteger(value);
-  if (kind === CONFIG_STRUCTURE_KIND.NUMBER)
-    return typeof value === "number" && Number.isFinite(value);
-  return typeof value === kind;
-}
-
-function validatesStructureLeaf(value, node) {
-  const { kind } = node;
-  if (!validatesStructureLeafType(value, node)) return false;
-  if (kind === CONFIG_STRUCTURE_KIND.STRING && node.nonEmpty && !value.trim()) return false;
-  if (Array.isArray(node.values) && !node.values.includes(value)) return false;
-  if (typeof value === "number" && node.minimum !== undefined && value < node.minimum) return false;
-  if (typeof value === "number" && node.maximum !== undefined && value > node.maximum) return false;
-  return true;
 }
 
 export function repairConfigDocument({

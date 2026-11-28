@@ -314,6 +314,18 @@ export default {
       name: "Client message list virtual overscan",
       description: "Count threshold used by client message list virtual overscan.",
     },
+    attachmentListEstimatedRowHeightPx: {
+      name: "Client attachment list estimated row height",
+      description: "Estimated row height before dynamic measurement; not editable at runtime.",
+    },
+    attachmentListViewportHeightPx: {
+      name: "Client attachment list viewport height",
+      description: "Maximum scrolling viewport height; not editable at runtime.",
+    },
+    attachmentListVirtualOverscan: {
+      name: "Client attachment list virtual overscan",
+      description: "Number of attachment cards rendered outside the viewport.",
+    },
     thinkingDetailEstimatedRowHeightPx: {
       name: "Client thinking detail estimated row height",
       description:

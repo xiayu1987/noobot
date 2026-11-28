@@ -8,7 +8,6 @@ import { computed, ref } from "vue";
 import { resolveToolBindingSettings } from "@noobot/agent-config-protocol";
 import { TOOL_BINDING_NAME_MAX_LENGTH } from "@noobot/model-protocol";
 import { useLocale } from "../../../shared/i18n/useLocale.js";
-import { resolveConfigFieldLabel } from "../state/configLabels.js";
 
 const props = defineProps({
   bindings: { type: Object, required: true },
@@ -36,8 +35,9 @@ function inheritedName(id) {
 }
 
 function toolLabel(id) {
-  const label = resolveConfigFieldLabel(translate, id);
-  return label === id ? id : `${label} (${id})`;
+  const key = `toolNames.${id}`;
+  const label = translate(key);
+  return label === key ? id : `${label} (${id})`;
 }
 
 function addTool() {

@@ -84,7 +84,7 @@ export const CHECK = defineCheck({
     },
   },
   exemptions: [],
-  baseline: { clones: 23, duplicatedLines: 287, exemptions: 0 },
+  baseline: { clones: 21, duplicatedLines: 263, exemptions: 0 },
   measure,
 });
 

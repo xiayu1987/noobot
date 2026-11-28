@@ -10,7 +10,10 @@ import { isCanonicalCommandReceipt } from "./command/command-receipt.js";
 import { partitionJournalError } from "./partition-journal.js";
 import { PARTITION_LIFECYCLE_HEADER, requirePartitionOutboxTail } from "./partition-transaction.js";
 import { requirePartitionMessageTurnOwnership } from "./partition-session-messages.js";
-import { readPartitionTurnMembershipVisibility } from "./partition-turn-visibility.js";
+import {
+  readPartitionTurnMembershipAnchors,
+  readPartitionTurnMembershipVisibility,
+} from "./partition-turn-visibility.js";
 import { projectSessionTurnDescriptor } from "./session-reader.js";
 import { requirePartitionContextDescriptor } from "./partition-context-index.js";
 import {
@@ -163,11 +166,15 @@ export async function readPartitionTurnMembershipAndStates(
       throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Turn state exceeds lifecycle head");
     candidates.set(key, turns.get(key));
   }
-  const visibility = await readPartitionTurnMembershipVisibility(read, candidates, checkMessage);
+  const { visibility, anchors } = await readPartitionTurnMembershipAnchors(
+    read,
+    candidates,
+    checkMessage,
+  );
   const states = new Map(
     [...visibility].filter(([, visible]) => visible).map(([key]) => [key, lifecycle.get(key)]),
   );
-  return { turns, states };
+  return { turns, states, anchors };
 }
 
 export async function readPartitionTurnDescriptor(read, turnScopeId, checkMessage) {

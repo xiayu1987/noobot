@@ -32,11 +32,6 @@
 
 .noobot-tabs .el-tabs__nav-wrap {
   overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.noobot-tabs .el-tabs__nav-wrap::-webkit-scrollbar {
-  display: none;
 }
 
 .noobot-tabs .el-tabs__nav {

@@ -116,6 +116,15 @@ async function prepareE2eWorkspace({ sourceRoot, targetRoot, globalConfigPath })
   const userIds = await readWorkspaceUserIds(source, configPath);
   await mkdir(target, { recursive: true });
   const globalConfig = JSON.parse(await readFile(configPath, "utf8"));
+  if (process.env.NOOBOT_E2E_PERF === "1") {
+    const example = JSON.parse(
+      await readFile(
+        new URL("../../service/config/global.config.example.json", import.meta.url),
+        "utf8",
+      ),
+    );
+    globalConfig.partitionSessionStorage = example.partitionSessionStorage;
+  }
   globalConfig.mcp_servers = mcpTestServers();
   configurePerformance(globalConfig);
   await writeFile(path.join(target, "global.config.json"), JSON.stringify(globalConfig, null, 2), {

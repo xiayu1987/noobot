@@ -41,17 +41,3 @@ summary,
   max-width: min(360px, 80vw);
   pointer-events: none;
 }
-
-*::-webkit-scrollbar {
-  width: var(--noobot-space-xs);
-  height: var(--noobot-space-xs);
-}
-
-*::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--noobot-text-secondary) 45%, transparent);
-  border-radius: var(--noobot-radius-pill);
-}
-
-*::-webkit-scrollbar-track {
-  background: var(--noobot-surface-soft);
-}

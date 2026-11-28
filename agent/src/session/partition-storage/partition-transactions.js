@@ -49,13 +49,48 @@ function rejectOwner() {
   );
 }
 
-function createCollectionReadState(snapshot, mutationCacheLimit) {
+const journalMutations = new WeakMap();
+
+function getJournalMutations(journal) {
+  let cache = journalMutations.get(journal);
+  if (!cache) {
+    cache = { records: new Map(), bytes: 0, slots: 0 };
+    journalMutations.set(journal, cache);
+  }
+  return cache;
+}
+
+function mergeRecordSlots(slots, previous) {
+  for (const [slot, entry] of previous) if (!slots.has(slot)) slots.set(slot, entry);
+}
+
+function retainRecordSlots(cache, identity, slots, limits) {
+  const previous = cache.records.get(identity);
+  if (previous) {
+    mergeRecordSlots(slots, previous.slots);
+    cache.records.delete(identity);
+    cache.bytes -= previous.bytes;
+    cache.slots -= previous.slots.size;
+  }
+  const bytes = [...slots.values()].reduce((sum, entry) => sum + entry.encodedBytes, 0);
+  if (bytes > limits.pageBytes || slots.size > limits.pageRecords) return;
+  while (cache.bytes + bytes > limits.pageBytes || cache.slots + slots.size > limits.pageRecords) {
+    const oldest = cache.records.keys().next().value;
+    const entry = cache.records.get(oldest);
+    cache.records.delete(oldest);
+    cache.bytes -= entry.bytes;
+    cache.slots -= entry.slots.size;
+  }
+  cache.records.set(identity, { slots, bytes });
+  cache.bytes += bytes;
+  cache.slots += slots.size;
+}
+
+function createCollectionReadState(snapshot) {
   const budget = createPartitionCollectionReadBudget(snapshot);
   return {
     budget,
     readWindow: budget.readWindow,
-    mutations: new Map(),
-    mutationCacheLimit,
     references: new Map(),
   };
 }
@@ -66,7 +101,7 @@ function collectionQueryReads(snapshot, reads, consumeOperationBytes) {
     budget: {
       consume: createPartitionCollectionReadBudget(snapshot, consumeOperationBytes).consume,
       frameScope: reads.budget,
-      frameLimit: reads.mutationCacheLimit,
+      frameLimit: snapshot.limits.pageRecords,
     },
   };
 }
@@ -105,11 +140,10 @@ function cacheCollectionRead(cache, key, entry, limit) {
   if (cache.size > limit) cache.delete(cache.keys().next().value);
 }
 
-function selectRecordBatch(batch, { cache, cacheLimit, collection, select }) {
+function selectRecordBatch(batch, { cache, limits, collection, select }) {
   for (const result of batch) {
     if (result.status === "rejected") throw result.reason;
     const { identity, record, entries, slots } = result.value;
-    cacheCollectionRead(cache, identity, slots, cacheLimit);
     for (const [key, slot, owner] of entries) {
       const entry = slots.get(slot);
       validateMutation({
@@ -119,8 +153,9 @@ function selectRecordBatch(batch, { cache, cacheLimit, collection, select }) {
         key,
         owner,
       });
-      select(key, entry, owner, Boolean(cache));
+      select(key, entry, owner);
     }
+    retainRecordSlots(cache, identity, slots, limits);
   }
 }
 
@@ -194,7 +229,7 @@ export class PartitionTransactions {
     };
     const receipt = await this.journal.appendTransaction(identity, {
       validateScope: async (snapshot) => {
-        const reads = createCollectionReadState(snapshot, snapshot.limits.pageRecords);
+        const reads = createCollectionReadState(snapshot);
         await validateScope(snapshot, view(snapshot, null, reads, snapshot.sequence), input);
         readsBySnapshot.set(snapshot, reads);
       },
@@ -374,8 +409,6 @@ export class PartitionTransactions {
         directoryEntries: entries,
         readBudget,
         staged,
-        cache: reads?.mutations,
-        cacheLimit: reads?.mutationCacheLimit,
         includeOwner,
       });
     });
@@ -392,25 +425,18 @@ export class PartitionTransactions {
     for (const entry of loaded) records.set(...entry);
   }
 
-  async #readReferences({
-    query,
-    directoryEntries,
-    readBudget,
-    staged,
-    cache,
-    cacheLimit,
-    includeOwner,
-  }) {
+  async #readReferences({ query, directoryEntries, readBudget, staged, includeOwner }) {
     const { snapshot, collection } = query;
+    const cache = getJournalMutations(this.journal);
     const values = new Map();
     const transactions = new Map();
     const consumeSlotBytes = createPartitionCollectionSlotBudget(snapshot);
-    const select = (key, { mutation, encodedBytes }, owner, clone) => {
+    const select = (key, { mutation, encodedBytes }, owner) => {
       consumeSlotBytes(encodedBytes);
-      const value = clone ? structuredClone(mutation) : mutation;
+      const value = structuredClone(mutation);
       values.set(key, includeOwner ? { owner: structuredClone(owner), mutation: value } : value);
     };
-    for (const [key, entry] of staged ?? []) select(key, entry, entry.owner, true);
+    for (const [key, entry] of staged ?? []) select(key, entry, entry.owner);
     for (const [key, entry] of directoryEntries) {
       if (entry === null) {
         values.set(key, null);
@@ -419,7 +445,7 @@ export class PartitionTransactions {
       const { reference, owner } = entry;
       requirePartitionEntityReference(reference, snapshot);
       const { record, slot } = reference;
-      const identity = `${record.partition}:${record.sequence}`;
+      const identity = `${record.epoch}:${record.partition}:${record.sequence}`;
       if (!transactions.has(identity)) transactions.set(identity, { record, entries: [] });
       transactions.get(identity).entries.push([key, slot, owner]);
     }
@@ -428,12 +454,12 @@ export class PartitionTransactions {
     for (let start = 0; start < groups.length; start += concurrency) {
       const batch = await Promise.allSettled(
         groups.slice(start, start + concurrency).map(async ([identity, group]) => {
-          const slots = cache?.get(identity) ?? new Map();
+          const slots = new Map(cache.records.get(identity)?.slots);
           await this.#loadRecordSlots({ snapshot, ...group, readBudget }, slots);
           return { identity, ...group, slots };
         }),
       );
-      selectRecordBatch(batch, { cache, cacheLimit, collection, select });
+      selectRecordBatch(batch, { cache, limits: snapshot.limits, collection, select });
     }
     return new Map(query.keys.map((key) => [key, values.get(key)]));
   }

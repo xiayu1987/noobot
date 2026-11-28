@@ -288,6 +288,18 @@ export const WORKSPACE_LAYOUT_UPGRADES = Object.freeze([
     owner: WORKSPACE_LAYOUT_UPGRADE_OWNER.SESSION_PARTITION_FORMAT,
     rebuildSessionTree: true,
   }),
+  Object.freeze({
+    id: "session-context-injection-index-v50",
+    toVersion: 50,
+    owner: WORKSPACE_LAYOUT_UPGRADE_OWNER.SESSION_PARTITION_FORMAT,
+    rebuildSessionTree: true,
+  }),
+  Object.freeze({
+    id: "session-thinking-event-index-v51",
+    toVersion: 51,
+    owner: WORKSPACE_LAYOUT_UPGRADE_OWNER.SESSION_PARTITION_FORMAT,
+    rebuildSessionTree: true,
+  }),
 ]);
 
 function layoutStateError(message) {

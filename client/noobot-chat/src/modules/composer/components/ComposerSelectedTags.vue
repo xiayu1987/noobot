@@ -138,7 +138,6 @@ function onRemoveUpload(clientAttachmentId) {
     margin-bottom: var(--noobot-space-xs);
     overflow-x: auto;
     flex-wrap: nowrap;
-    scrollbar-width: none;
   }
 
   .selected-connector-name {

@@ -58,10 +58,14 @@ export async function planAuthorityEventCommit(service, reader, request, descrip
     ],
   });
   return async (commit) => {
-    await commit(prepared);
+    const committed = await commit(prepared);
+    const committedEnvelope = committed.result.events.find(
+      (item) => item.identity.eventId === envelope.identity.eventId,
+    );
+    if (!committedEnvelope) throw new TypeError("Committed authority event is missing");
     return {
       committed: true,
-      envelope,
+      envelope: committedEnvelope,
       ...(concurrency ? { aggregateVersion: concurrency.nextAggregateVersion } : {}),
     };
   };

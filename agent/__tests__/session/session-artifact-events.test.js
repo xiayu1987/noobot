@@ -142,6 +142,11 @@ async function assertOutboxCommits(reader, initialEvents, commits) {
     events.slice(initialEvents.length).map(({ eventId }) => eventId),
     commits.map(({ envelope }) => envelope.identity.eventId),
   );
+  assert.deepEqual(
+    commits.map(({ envelope }) => envelope.ordering.authorityPosition),
+    events.slice(initialEvents.length).map(({ ordinal }) => ordinal),
+  );
+  assert.ok(events.every(({ envelope }) => envelope.ordering.authorityPosition === undefined));
 }
 
 test("workflow node facts persist in the parent turn without creating a child turn there", async (t) => {

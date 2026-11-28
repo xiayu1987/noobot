@@ -192,7 +192,7 @@ export class SessionCrudService {
     try {
       const summary = await this.sessionRepo.readSessionDisplaySummary(userId, node.sessionId, {
         persistenceContext: this.sessionRepo.treePersistenceContext(userId, node.sessionId),
-        includeThinkingTimeline: true,
+        includeThinkingTimeline: false,
       });
       projected = await projectSessionAttachmentState({
         attachmentService: this.attachmentService,

@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { projectMessagePersistenceChange } from "@noobot/session-protocol/session-changes";
 import {
   PARTITION_MESSAGE_COLLECTIONS,
+  partitionMessageEntryKey,
   partitionMessageContentVersion,
 } from "@noobot/session-protocol/partition-session-messages";
 import { PartitionJournal } from "../../src/session/partition-storage/partition-journal.js";
@@ -16,6 +17,7 @@ import {
   readPartitionContentRange,
 } from "../../src/session/partition-storage/partition-message-content.js";
 import { PartitionTransactions } from "../../src/session/partition-storage/partition-transactions.js";
+import { readPartitionMessageBody } from "../../src/session/partition-storage/partition-message-reader.js";
 import { observeStorageIo } from "../helpers/storage-io-observation.js";
 import {
   committedAt,
@@ -25,6 +27,52 @@ import {
   openTestMessages,
   createMessageCase,
 } from "./partition-session-messages.test-helpers.js";
+
+test("body reads preserve Unicode and chunk boundaries across message pages", async () => {
+  const records = [];
+  const values = new Map();
+  const expected = [];
+  for (const [index, chunks] of [["中", "😀", '\\"'], [""], ["last"]].entries()) {
+    const messageUid = `batch-${index}`;
+    let offset = 1;
+    for (const [chunk, content] of chunks.entries()) {
+      values.set(
+        partitionMessageEntryKey(PARTITION_MESSAGE_COLLECTIONS.content, messageUid, chunk + 7),
+        {
+          value: [offset, content],
+        },
+      );
+      offset += Buffer.byteLength(JSON.stringify(content)) - 2;
+    }
+    records.push({
+      message: { messageUid },
+      firstChunk: 7,
+      lastChunk: 6 + chunks.length,
+      contentBytes: offset + 1,
+    });
+    expected.push(chunks.join(""));
+  }
+  const pages = [];
+  const read = async ({ collection, keys }) => {
+    assert.equal(collection, PARTITION_MESSAGE_COLLECTIONS.content);
+    pages.push(keys.length);
+    return new Map(keys.map((key) => [key, values.get(key)]));
+  };
+  const snapshot = { limits: { pageRecords: 2 } };
+  const actual = [];
+  for (const record of records) actual.push(await readPartitionMessageBody(read, snapshot, record));
+  assert.deepEqual(actual, expected);
+  assert.deepEqual(pages, [2, 1, 1, 1]);
+  const lastKey = [...values.keys()].at(-1);
+  values.set(lastKey, { value: [2, "last"] });
+  await assert.rejects(readPartitionMessageBody(read, snapshot, records.at(-1)), {
+    code: "SESSION_STORAGE_CORRUPT",
+  });
+  values.delete(lastKey);
+  await assert.rejects(readPartitionMessageBody(read, snapshot, records.at(-1)), {
+    code: "SESSION_STORAGE_CORRUPT",
+  });
+});
 
 test("empty content requires exactly one chunk before a byte range can read storage", async () => {
   const record = {
@@ -391,7 +439,7 @@ test("message content pages share one storage-read budget across header and chun
       assert.equal(chunks.join(""), content + content);
       await assert.rejects(read(null, 4), {
         code: "SESSION_QUERY_BUDGET",
-        message: /read byte budget/,
+        message: "Entity slots exceed result byte budget",
       });
     });
   await verifyPages(journal, repository);

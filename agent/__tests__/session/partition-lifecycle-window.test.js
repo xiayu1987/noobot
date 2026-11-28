@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { openPartitionSessionReader } from "../../src/session/partition-storage/partition-session-reader.js";
 import { PartitionJournal } from "../../src/session/partition-storage/partition-journal.js";
 import { PartitionTransactions } from "../../src/session/partition-storage/partition-transactions.js";
+import { PartitionSessionTransactions } from "../../src/session/partition-storage/partition-session-transactions.js";
 import { commitFixtureTransaction } from "../helpers/partition-journal-cases.js";
 import {
   createMessageCase,
@@ -16,8 +17,8 @@ import {
   message,
 } from "./partition-session-messages.test-helpers.js";
 
-async function fixture(t) {
-  const state = await createMessageCase(t, { transactionBytes: 16 * 1024 });
+async function fixture(t, limits = {}) {
+  const state = await createMessageCase(t, { transactionBytes: 16 * 1024, ...limits });
   const repository = openTestMessages(state.journal, state.sessionId);
   const transition = async (turnScopeId, eventType, phase, extra = {}, messages = []) => {
     const commandId = `${turnScopeId}:${eventType}`;
@@ -99,6 +100,62 @@ test("terminal window keeps a fixed snapshot, includes active turn and retires d
   assert.deepEqual(Object.keys(retained.turnLifecycle.turns), ["first"]);
   assert.deepEqual(retained.messageTurnScopeIds, ["first"]);
 });
+
+for (const pageBytes of [16 * 1024, 128 * 1024]) {
+  test(`lifecycle windows batch validated anchors within ${pageBytes} bytes`, async (t) => {
+    const { journal, sessionId, start, finish } = await fixture(t, { pageBytes });
+    const expected = [];
+    for (let index = 0; index < 9; index += 1) {
+      const turnScopeId = `terminal-${index}`;
+      await finish(turnScopeId);
+      expected.push(turnScopeId);
+    }
+    await start("active");
+    expected.push("active");
+    await using reader = await open(journal, sessionId);
+    const queries = [];
+    const original = PartitionSessionTransactions.prototype.read;
+    t.mock.method(
+      PartitionSessionTransactions.prototype,
+      "read",
+      function (snapshot, operation, options) {
+        return original.call(
+          this,
+          snapshot,
+          (read, ...args) =>
+            operation(
+              Object.assign(async (query) => {
+                queries.push(query);
+                return read(query);
+              }, read),
+              ...args,
+            ),
+          options,
+        );
+      },
+    );
+    if (pageBytes === 16 * 1024) {
+      await assert.rejects(reader.readLifecycleSource({ terminalLimit: 9 }), {
+        code: "SESSION_QUERY_BUDGET",
+      });
+      return;
+    }
+    const result = await reader.readLifecycleSource({ terminalLimit: 9 });
+    assert.deepEqual(result.messageTurnScopeIds, expected);
+    assert.deepEqual(Object.keys(result.turnLifecycle.turns), [
+      ...expected.slice(0, -1).reverse(),
+      "active",
+    ]);
+    for (const collection of ["turnMessages", "messages", "timings"]) {
+      const selected = queries.filter((query) => query.collection === collection);
+      assert.equal(selected.length, 2);
+      assert.deepEqual(
+        selected.map(({ keys }) => keys.length),
+        [8, 2],
+      );
+    }
+  });
+}
 
 test("terminal window rejects a missing index instead of scanning lifecycle", async (t) => {
   const { journal, sessionId, finish } = await fixture(t);

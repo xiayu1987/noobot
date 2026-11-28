@@ -3,7 +3,8 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile, rename, rm, stat } from "node:fs/promises";
+import { writeFileAtomic } from "@noobot/platform-compatibility/atomic-file-write";
 import { resolveGlobalConfigPath } from "@noobot/runtime-topology-protocol/workspace-root";
 
 export function resolveServiceGlobalConfigPath({
@@ -25,6 +26,17 @@ export function createServiceGlobalConfigSource({
     name: "service-file-source",
     async loadRawConfig() {
       return JSON.parse(await readFileFn(resolvedPath, "utf8"));
+    },
+    async saveRawConfig(document) {
+      const { mode } = await stat(resolvedPath);
+      await writeFileAtomic({
+        filePath: resolvedPath,
+        content: `${JSON.stringify(document, null, 2)}\n`,
+        writeFile: (temporary, content, encoding) =>
+          writeFile(temporary, content, { encoding, mode: mode & 0o777 }),
+        rename,
+        remove: rm,
+      });
     },
     getResolvedPath() {
       return resolvedPath;

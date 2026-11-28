@@ -238,7 +238,7 @@ class ChannelStoreMethods {
     return false;
   }
 
-  pushChannelEvent(channel, eventName, data) {
+  pushChannelEvent(channel, eventName, data, persistenceScope) {
     if (
       eventName === INTERACTION_EVENT_TYPE.REQUEST &&
       !this.admitInteractionRequest(channel, data)
@@ -250,7 +250,7 @@ class ChannelStoreMethods {
       this.recordSuccessfulDataPlaneOperation("channelEvents");
       return channel.eventJournal.transient(eventName, data);
     }
-    const envelope = channel.eventJournal.append(eventName, data);
+    const envelope = channel.eventJournal.append(eventName, data, persistenceScope);
     if (envelope.event === TURN_LIFECYCLE_WIRE_EVENT) {
       this.recordTurnLifecycleEnvelope(channel, envelope.data);
     }
@@ -266,6 +266,7 @@ class ChannelStoreMethods {
           dialogProcessId: interaction.dialogProcessId,
           turnScopeId: protocolEnvelope.identity.turnScopeId,
           state: AGENT_CHANNEL_STATE.SENDING,
+          persistenceScope,
           sourceEvent: INTERACTION_EVENT_TYPE.REQUEST,
           seq: protocolEnvelope.ordering.sequence,
           sessionId: protocolEnvelope.identity.sessionId,
@@ -279,6 +280,7 @@ class ChannelStoreMethods {
           turnScopeId: protocolEnvelope.identity.turnScopeId,
           state: AGENT_CHANNEL_STATE.INTERACTION_PENDING,
           sourceEvent: INTERACTION_EVENT_TYPE.REQUEST,
+          persistenceScope,
           seq: protocolEnvelope.ordering.sequence,
           sessionId: protocolEnvelope.identity.sessionId,
           requestId,
@@ -286,7 +288,7 @@ class ChannelStoreMethods {
       }
     }
     if (envelope.event === TURN_LIFECYCLE_WIRE_EVENT) {
-      this._applyAuthoritativeConversationState(channel, envelope.data);
+      this._applyAuthoritativeConversationState(channel, envelope.data, persistenceScope);
     }
     return envelope;
   }
@@ -335,6 +337,7 @@ class ChannelStoreMethods {
       seq,
       requestId = "",
       broadcast = true,
+      persistenceScope,
     },
   ) {
     const stateKey =
@@ -367,6 +370,7 @@ class ChannelStoreMethods {
     this.logSessionEvent(channel, {
       category: "state",
       event: "agentProxy.conversation.state",
+      persistenceScope,
       sessionId: stateItem.sessionId,
       parentSessionId: stateItem.parentSessionId,
       dialogProcessId: stateItem.dialogProcessId,
@@ -386,7 +390,7 @@ class ChannelStoreMethods {
     return stateItem;
   }
 
-  _applyAuthoritativeConversationState(channel, eventData) {
+  _applyAuthoritativeConversationState(channel, eventData, persistenceScope) {
     const lifecycle = eventData.payload;
     const scope = readLifecycleScope(eventData);
     const nextState = resolveLifecycleConversationState(scope.eventName, lifecycle);
@@ -403,6 +407,7 @@ class ChannelStoreMethods {
       turnScopeId: scope.turnScopeId,
       state: nextState,
       sourceEvent: scope.eventName,
+      persistenceScope,
       seq: scope.seq,
       sessionId: scope.sessionId,
       parentSessionId: scope.parentSessionId,

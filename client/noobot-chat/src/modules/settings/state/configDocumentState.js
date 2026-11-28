@@ -6,18 +6,17 @@
 
 import {
   CONFIG_FORM_NODE_KIND,
-  USER_CONFIG_SECTIONS,
+  getConfigSections,
   isPlainObject,
 } from "./configStructureContract.js";
 import {
   CONFIG_DOCUMENT_SCOPE,
   projectConfigDocumentForScope,
   resolveToolBindingSettings,
+  requireConfigEditDocument,
 } from "@noobot/agent-config-protocol";
 
 export const CONFIG_DOCUMENT_PATH = "config.json";
-
-const COLLECTION_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
 export function parseConfigDocument(text = "") {
   let parsed;
@@ -44,12 +43,6 @@ export function cloneConfigDocument(document = {}) {
   return isPlainObject(document) ? JSON.parse(JSON.stringify(document)) : {};
 }
 
-export function ensureObjectAt(container, key) {
-  if (!isPlainObject(container)) return {};
-  if (!isPlainObject(container[key])) container[key] = {};
-  return container[key];
-}
-
 function isEmptyNodeValue(node, value) {
   if (value === undefined || value === null) return true;
   if (
@@ -62,48 +55,8 @@ function isEmptyNodeValue(node, value) {
   return false;
 }
 
-function assertNode(node, container, trail) {
-  if (!isPlainObject(container)) return;
-  const value = container[node.key];
-  if (value === undefined) {
-    if (!node.required) return;
-    const error = new Error(`${trail} is required`);
-    error.code = "MISSING_CONFIG_FIELD";
-    error.field = trail;
-    throw error;
-  }
-
-  if (node.kind === CONFIG_FORM_NODE_KIND.OBJECT) {
-    for (const child of node.children) assertNode(child, value, `${trail}.${child.key}`);
-    return;
-  }
-
-  if (node.kind === CONFIG_FORM_NODE_KIND.COLLECTION) {
-    if (!isPlainObject(value)) return;
-    for (const entryKey of Object.keys(value)) {
-      if (!COLLECTION_KEY_PATTERN.test(entryKey)) {
-        const error = new Error(`Invalid entry key: ${entryKey || "(empty)"}`);
-        error.code = "INVALID_CONFIG_ENTRY_KEY";
-        error.field = `${trail}.${entryKey}`;
-        throw error;
-      }
-      assertNode({ ...node.entry, key: entryKey }, value, `${trail}.${entryKey}`);
-    }
-    return;
-  }
-
-  if (node.nonEmpty && isEmptyNodeValue(node, value)) {
-    const error = new Error(`${trail} must not be empty`);
-    error.code = "EMPTY_CONFIG_FIELD";
-    error.field = trail;
-    throw error;
-  }
-}
-
-export function assertConfigDocument(document = {}) {
-  for (const section of USER_CONFIG_SECTIONS) {
-    assertNode(section, document, section.key);
-  }
+export function assertConfigDocument(document = {}, scope) {
+  requireConfigEditDocument(document, { scope });
   return true;
 }
 
@@ -142,18 +95,24 @@ function pruneNode(node, container, baselineContainer) {
   if (!baselineKept && isEmptyNodeValue(node, value)) delete container[node.key];
 }
 
-export function pruneConfigDocument(document = {}, baseline = {}) {
+export function pruneConfigDocument(document = {}, baseline = {}, scope) {
   const pruned = cloneConfigDocument(document);
-  for (const section of USER_CONFIG_SECTIONS) pruneNode(section, pruned, baseline);
+  for (const section of getConfigSections(scope)) pruneNode(section, pruned, baseline);
   return pruned;
 }
 
-export function buildConfigDocumentForSave(document = {}, baseline = {}, declarations = {}) {
-  const pruned = pruneConfigDocument(document, baseline);
-  const userDocument = projectConfigDocumentForScope(pruned, {
-    scope: CONFIG_DOCUMENT_SCOPE.USER,
-  });
-  assertConfigDocument(userDocument);
-  resolveToolBindingSettings(declarations.toolBindings, userDocument.tools?.bindings);
-  return userDocument;
+export function buildConfigDocumentForSave(
+  document = {},
+  baseline = {},
+  declarations = {},
+  scope = CONFIG_DOCUMENT_SCOPE.USER,
+) {
+  const pruned = pruneConfigDocument(document, baseline, scope);
+  const scopedDocument =
+    scope === CONFIG_DOCUMENT_SCOPE.GLOBAL
+      ? pruned
+      : projectConfigDocumentForScope(pruned, { scope });
+  assertConfigDocument(scopedDocument, scope);
+  resolveToolBindingSettings(declarations.toolBindings, scopedDocument.tools?.bindings);
+  return scopedDocument;
 }

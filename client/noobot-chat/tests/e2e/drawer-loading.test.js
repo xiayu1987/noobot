@@ -169,6 +169,9 @@ test(
                 skeleton.top - body.top,
               ),
               width: skeleton.width,
+              padding: ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft"].map(
+                (property) => Number.parseFloat(getComputedStyle(node)[property]),
+              ),
               overflow: getComputedStyle(node).overflow,
               contained: items.every(
                 (item) =>
@@ -180,11 +183,15 @@ test(
               label: node.getAttribute("aria-label"),
             };
           });
+          assert.deepEqual(bounds.padding, [10, 10, 10, 10]);
           assert.ok(
-            bounds.gap >= 10,
+            Number(bounds.gap.toFixed(6)) >= 10,
             `${kind} loading padding at ${width}px: ${JSON.stringify(bounds)}`,
           );
-          assert.ok(bounds.bodyGap >= 10, `${kind} drawer padding at ${width}px`);
+          assert.ok(
+            Number(bounds.bodyGap.toFixed(6)) >= 10,
+            `${kind} drawer padding at ${width}px`,
+          );
           assert.ok(bounds.width <= 512.5, `${kind} skeleton has a maximum width`);
           assert.equal(bounds.overflow, "hidden");
           assert.equal(bounds.contained, true, `${kind} skeleton fits its host`);

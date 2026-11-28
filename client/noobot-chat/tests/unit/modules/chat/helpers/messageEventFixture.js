@@ -14,7 +14,12 @@ import { projectCanonicalActivityTimelineEvent } from "@noobot/event-protocol/ac
 
 const IDENTITY_FIELDS = new Set(["eventId", "sessionId", "turnScopeId"]);
 const CAUSALITY_FIELDS = new Set(["commandId", "causationId", "correlationId"]);
-const ORDERING_FIELDS = new Set(["sequence", "sequenceDomain", "sequenceScopeId"]);
+const ORDERING_FIELDS = new Set([
+  "sequence",
+  "sequenceDomain",
+  "sequenceScopeId",
+  "authorityPosition",
+]);
 const FORBIDDEN_FIELDS = ["messageId", "revision", "aggregateVersion"];
 
 export function canonicalMessageEvent(overrides = {}) {
@@ -84,6 +89,9 @@ export function canonicalMessageEvent(overrides = {}) {
       domain: values.sequenceDomain || MESSAGE_EVENT_SEQUENCE_DOMAIN,
       scopeId: values.sequenceScopeId || values.presentationMessageId,
       sequence: transient ? TRANSIENT_MESSAGE_EVENT_SEQUENCE : values.sequence,
+      ...(values.authorityPosition === undefined
+        ? {}
+        : { authorityPosition: values.authorityPosition }),
     },
     producer: { type: "test", id: "client-message-event-fixture" },
     occurredAt: values.occurredAt,

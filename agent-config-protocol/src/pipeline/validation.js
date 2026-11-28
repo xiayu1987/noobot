@@ -6,6 +6,7 @@
 
 import { AgentConfigProtocolError, CONFIG_ERROR_CODE } from "../contract/errors.js";
 import { requirePartitionSessionStorageBudget } from "@noobot/session-protocol/partition-journal-budget";
+import { requireConfigStructureValues } from "../contract/value-validation.js";
 import { isFunction, isPlainObject, text } from "@noobot/shared/value";
 
 export function normalizeConfigValidators(validators) {
@@ -52,8 +53,22 @@ export async function validateEffectiveConfig({
   context = {},
   requirePartitionStorage = false,
 } = {}) {
-  if (requirePartitionStorage || Object.hasOwn(resolvedConfig, "partitionSessionStorage"))
-    validatePartitionStorageBudget(resolvedConfig.partitionSessionStorage);
+  requireConfigDocumentValues(resolvedConfig, { requirePartitionStorage });
+  return validateConfigExtensions({ rawConfig, resolvedConfig, validators, context });
+}
+
+export function requireConfigDocumentValues(document, { requirePartitionStorage = false } = {}) {
+  if (requirePartitionStorage || Object.hasOwn(document, "partitionSessionStorage"))
+    validatePartitionStorageBudget(document.partitionSessionStorage);
+  return requireConfigStructureValues(document);
+}
+
+export async function validateConfigExtensions({
+  rawConfig = {},
+  resolvedConfig = {},
+  validators,
+  context = {},
+} = {}) {
   const warnings = [];
   for (const validator of normalizeConfigValidators(validators)) {
     const result = normalizeValidatorResult(

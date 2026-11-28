@@ -56,9 +56,33 @@ test("a snapshot reader reuses descriptors across partitions with a fixed bound"
       result,
       records.map((_, index) => index + 1),
     );
-    assert.equal(work.openCalls, 12, "four partitions are shared; the fifth uses per-record I/O");
+    assert.equal(
+      work.openCalls,
+      10,
+      "each visited partition shares its body and index descriptors",
+    );
     const { work: separate } = await observeStorageIo(root, () => read(records[2]));
     assert.equal(separate.openCalls, 2, "sealed partition descriptors do not outlive the scope");
+  });
+});
+
+test("concurrent partition reads beyond the descriptor bound finish without closing active files", async (t) => {
+  const { journal } = await createJournalCase(t, { partitionRecords: 2 });
+  const records = [];
+  for (let sequence = 1; sequence <= 16; sequence++)
+    records.push(await journal.append(journalRequest(journal, sequence)));
+  await journal.usingSnapshot(async (snapshot) => {
+    const result = await journal.withRecordReader(snapshot, () =>
+      Promise.all(
+        [...records, ...records.slice().reverse()].map(({ reference }) =>
+          journal.readRecord({ snapshot, reference }),
+        ),
+      ),
+    );
+    assert.deepEqual(
+      result.map(({ request }) => request.sequence),
+      [...records, ...records.slice().reverse()].map(({ reference }) => reference.sequence),
+    );
   });
 });
 

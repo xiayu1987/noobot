@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { lstat, mkdir, readFile } from "node:fs/promises";
+import { isDeepStrictEqual } from "node:util";
 import { filePath as path } from "@noobot/path-resolver";
 import { WORKSPACE_LAYOUT } from "@noobot/workspace-protocol";
 import { resolveSessionTreeChain } from "@noobot/workspace-protocol/session-tree";
@@ -329,6 +330,7 @@ async function upgradeSessionTree({ base, backupBase, missingOnly, rebuild = fal
         },
       );
   }
+  if (rebuild && isDeepStrictEqual(current.document, upgrade.tree)) return null;
   const retirements = planUnplacedSessions(documents, upgrade.tree);
   const plan = requireTreeUpgradePlan(
     {

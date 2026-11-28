@@ -10,15 +10,17 @@ import {
   selectAuthoritativeActiveTurn,
 } from "@noobot/authoritative-state/application";
 import {
-  acknowledgeAuthorityEventDelivery,
   compactAuthorityEventOutbox,
-  normalizeAuthorityEventOutbox,
   createEventEnvelope,
   EVENT_FAMILY,
-  listPendingAuthorityEvents,
-  recordAuthorityEventDeliveryAttempt,
   getEventFamily,
 } from "@noobot/event-protocol";
+import {
+  acknowledgeCommittedDelivery as acknowledgeAuthorityEventDelivery,
+  normalizeCommittedOutbox as normalizeAuthorityEventOutbox,
+  listPendingCommittedEvents as listPendingAuthorityEvents,
+  recordCommittedDeliveryAttempt as recordAuthorityEventDeliveryAttempt,
+} from "./committed-outbox.fixtures.js";
 import {
   createEmptyTurnLifecycle,
   createTurnLifecycleEnvelope,
@@ -122,6 +124,7 @@ export function createAuthoritativeBot({ persistSummary = true, failureAt = "" }
   let lifecycle = createEmptyTurnLifecycle();
   let eventOutbox = [];
   let eventIdSequence = 0;
+  let committedOrdinal = 0;
   const committed = [];
   const commitInputs = [];
   let runCount = 0;
@@ -200,7 +203,10 @@ export function createAuthoritativeBot({ persistSummary = true, failureAt = "" }
         if (result.applied) {
           lifecycle = result.lifecycle;
           if (result.committedEvent) {
-            eventOutbox = [...eventOutbox, { ...result.committedEvent, deliveries: {} }];
+            eventOutbox = [
+              ...eventOutbox,
+              { ...result.committedEvent, ordinal: ++committedOrdinal, deliveries: {} },
+            ];
           }
           committed.push(input.eventType);
         }

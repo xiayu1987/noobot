@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { filePath as path } from "@noobot/path-resolver";
 import { createPluginArtifactEnvelope } from "@noobot/event-protocol/plugin-artifact-event";
+import { projectAuthorityOutboxEnvelope } from "@noobot/event-protocol/outbox";
 import { PartitionJournal } from "../../src/session/partition-storage/partition-journal.js";
 import { PartitionSessionMessages } from "../../src/session/partition-storage/partition-session-messages.js";
 import { createTransactionCase } from "../helpers/partition-journal-cases.js";
@@ -91,7 +92,7 @@ test("partition artifacts publish versions, projection and delivery atomically a
     artifactEvents: [event],
   });
   const first = await repository.commit(request);
-  assert.deepEqual(first.result.events, [event.envelope]);
+  assert.deepEqual(first.result.events, [projectAuthorityOutboxEnvelope(event.envelope, 1)]);
   assert.equal(first.result.turnTransition, undefined);
   const oldSnapshot = await journal.snapshot();
   const replacement = artifact(sessionId, version + 2, 2);
@@ -116,7 +117,7 @@ test("partition artifacts publish versions, projection and delivery atomically a
   );
   const replay = await reopened.commit(request);
   assert.equal(replay.replayed, true);
-  assert.deepEqual(replay.result.events, [event.envelope]);
+  assert.deepEqual(replay.result.events, first.result.events);
   assert.equal((await page(cold, reopened)).events.length, 2);
 });
 

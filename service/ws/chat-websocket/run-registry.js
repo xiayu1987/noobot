@@ -205,7 +205,7 @@ export function isRunTransportAttached(handle = {}, binding = null) {
   return Boolean(handle && binding && handle.transportBinding === binding);
 }
 
-export async function publishRunEvent(handle, eventName, data) {
+export async function publishRunEvent(handle, eventName, data, transportContext = {}) {
   const binding = handle.transportBinding;
   const diagnostic = {
     eventName,
@@ -218,6 +218,7 @@ export async function publishRunEvent(handle, eventName, data) {
   try {
     const delivered =
       (await binding.send(eventName, data, {
+        ...transportContext,
         runHandleId: diagnostic.runHandleId,
         bindingId: diagnostic.bindingId,
       })) === true;

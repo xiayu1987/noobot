@@ -12,6 +12,55 @@ function memorySource(loadRawConfig) {
   return { name: "memory-source", loadRawConfig };
 }
 
+test("global config applies the same structural validation to disk and edited documents", async () => {
+  for (const document of [
+    { workspace_root: 123 },
+    { attachments: { max_file_count: 1.5 } },
+    { preferences: { language: "invalid" } },
+    { providers: { custom: { model: 123 } } },
+    { providers: { custom: { model: "custom", temparature: 0.5 } } },
+    { providers: { custom: { model: "custom", adapterId: "override" } } },
+  ]) {
+    const builder = createGlobalConfigBuilder({ source: memorySource(async () => document) });
+    for (const options of [{}, { document }]) {
+      await assert.rejects(builder.build(options), /Invalid configuration value/);
+    }
+  }
+});
+
+test("global config validates after migrations and preserves templates and number precision", async () => {
+  const document = {
+    preferences: { language: "old" },
+    providers: {
+      custom: {
+        model: "custom-model",
+        reasoning_effort_parameter: "reasoning_effort",
+        reasoning_effort_options: [],
+        sampling_fields: ["temperature"],
+        temperature: 0.123456,
+      },
+    },
+  };
+  const builder = createGlobalConfigBuilder({
+    source: memorySource(async () => document),
+    migrations: [
+      {
+        name: "language-template",
+        migrate: ({ config }) => ({
+          ...config,
+          preferences: { language: "${LANGUAGE}" },
+        }),
+      },
+    ],
+  });
+  const disk = await builder.build({ configParams: { LANGUAGE: "en-US" }, env: {} });
+  const edited = await builder.build({ document, configParams: { LANGUAGE: "en-US" }, env: {} });
+  assert.deepEqual(edited, disk);
+  assert.equal(edited.persistedConfig.preferences.language, "${LANGUAGE}");
+  assert.equal(edited.resolvedConfig.preferences.language, "en-US");
+  assert.equal(edited.resolvedConfig.providers.custom.temperature, 0.123456);
+});
+
 test("global config builds with missing optional credentials and preserves editable templates", async () => {
   const reasoning = {
     reasoning_effort_parameter: "reasoning_effort",
@@ -20,20 +69,20 @@ test("global config builds with missing optional credentials and preserves edita
   const builder = createGlobalConfigBuilder({
     source: memorySource(async () => ({
       providers: {
-        gemini: { ...reasoning, model: "gemini-3-flash", apiKey: "${GEMINI_API_KEY}" },
-        configured: { ...reasoning, model: "gpt-5.5", apiKey: "${CONFIGURED_API_KEY}" },
+        gemini: { ...reasoning, model: "gemini-3-flash", api_key: "${GEMINI_API_KEY}" },
+        configured: { ...reasoning, model: "gpt-5.5", api_key: "${CONFIGURED_API_KEY}" },
       },
-      services: { search: { apiKey: "${SEARCH_API_KEY}" } },
+      services: { search: { handler: "search", endpoints: {}, api_key: "${SEARCH_API_KEY}" } },
     })),
   });
   const built = await builder.build({
     configParams: { CONFIGURED_API_KEY: "configured-key" },
     env: {},
   });
-  assert.equal(built.resolvedConfig.providers.gemini.apiKey, "");
-  assert.equal(built.resolvedConfig.providers.configured.apiKey, "configured-key");
-  assert.equal(built.resolvedConfig.services.search.apiKey, "");
-  assert.equal(built.persistedConfig.providers.gemini.apiKey, "${GEMINI_API_KEY}");
+  assert.equal(built.resolvedConfig.providers.gemini.api_key, "");
+  assert.equal(built.resolvedConfig.providers.configured.api_key, "configured-key");
+  assert.equal(built.resolvedConfig.services.search.api_key, "");
+  assert.equal(built.persistedConfig.providers.gemini.api_key, "${GEMINI_API_KEY}");
 });
 
 test("createGlobalConfigBuilder: 支持 source + migrations + validators", async () => {
@@ -224,8 +273,6 @@ test("createGlobalConfigBuilder: providers 只通过唯一 ModelSpec 规范化�
           model: "gpt-5.5",
           reasoning_effort_parameter: "reasoning_effort",
           reasoning_effort_options: ["none", "low", "medium", "high"],
-          providerId: "openai",
-          adapterId: "openai-compatible",
           sampling_fields: ["temperature"],
         },
         unselected: {
@@ -310,7 +357,7 @@ test("createGlobalConfigBuilder: custom provider facts do not resolve from the l
   assert.equal(provider.description, "custom provider");
 });
 
-test("createGlobalConfigBuilder: derives protocol identities and removes providerId overrides", async () => {
+test("createGlobalConfigBuilder: derives runtime identities from declared model configuration", async () => {
   const builder = createGlobalConfigBuilder({
     source: memorySource(async () => ({
       providers: {
@@ -318,8 +365,6 @@ test("createGlobalConfigBuilder: derives protocol identities and removes provide
           model: "gpt-4",
           reasoning_effort_parameter: "reasoning_effort",
           reasoning_effort_options: ["none", "low", "medium", "high"],
-          providerId: "untrusted-override",
-          adapterId: "untrusted-override",
         },
       },
     })),

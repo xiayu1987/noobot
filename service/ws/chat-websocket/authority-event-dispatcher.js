@@ -6,6 +6,7 @@
 import {
   assertAuthorityOutboxRequest,
   assertAuthorityOutboxAcknowledgementResult,
+  projectAuthorityOutboxEnvelope,
 } from "@noobot/event-protocol/outbox";
 import { validateSessionPersistenceScope } from "@noobot/session-protocol";
 import { isFunction } from "@noobot/shared/value";
@@ -22,12 +23,18 @@ function scopeKey(persistenceScope) {
   return persistenceScope === null ? "" : persistenceScope.scopeId;
 }
 
-async function publishAuthorityEvents(events, publishEvent) {
+async function publishAuthorityEvents(events, publishEvent, persistenceScope) {
   const acknowledgements = [];
   for (const item of events) {
     let sent;
     try {
-      sent = await publishEvent(item.envelope.identity.eventType, item.envelope);
+      sent = await publishEvent(
+        item.envelope.identity.eventType,
+        projectAuthorityOutboxEnvelope(item.envelope, item.ordinal),
+        {
+          persistenceScope,
+        },
+      );
     } catch (error) {
       return { acknowledgements, sendFailed: true, publishFailure: { error } };
     }
@@ -70,6 +77,7 @@ async function dispatchAuthorityBatch({
   const { acknowledgements, sendFailed, publishFailure } = await publishAuthorityEvents(
     events,
     publishEvent,
+    identity.persistenceScope,
   );
   let drained;
   if (acknowledgements.length) {

@@ -24,12 +24,15 @@ function bumpRevision(mutate) {
 
 export const contributeExtension = bumpRevision(registry.contribute);
 export const listExtensionContributions = registry.list;
-export const resolveExtensionPoint = registry.resolve;
+export function resolveExtensionPoint(point = "", context = {}) {
+  void extensionRegistryRevision.value;
+  return registry.resolve(point, context);
+}
 export const resolveExtensionProps = registry.resolveProps;
 export const resolveExtensionListeners = registry.resolveListeners;
 export const provideResolvedExtensionValues = registry.provide;
 export function provideExtensionValues(point = "", context = {}) {
-  return registry.provide(registry.resolve(point, context), context);
+  return registry.provide(resolveExtensionPoint(point, context), context);
 }
 export const clearExtensionRegistry = bumpRevision(registry.clear);
 export const createExtensionRegistryGeneration = registry.createGeneration;

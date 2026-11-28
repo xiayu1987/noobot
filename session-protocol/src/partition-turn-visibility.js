@@ -103,14 +103,19 @@ export async function readPartitionEventTurnVisibility(read, turnScopeIds, check
 }
 
 export async function readPartitionTurnMembershipVisibility(read, turns, checkMessage) {
+  return (await readPartitionTurnMembershipAnchors(read, turns, checkMessage)).visibility;
+}
+
+export async function readPartitionTurnMembershipAnchors(read, turns, checkMessage) {
   const visibility = new Map();
+  const anchorsByTurn = new Map();
   const members = [];
   for (const [turnScopeId, entry] of turns) {
     const membership = entry?.mutation;
     visibility.set(turnScopeId, !membership?.remove);
     if (membership && !membership.remove) members.push([turnScopeId, membership.value]);
   }
-  if (!members.length) return visibility;
+  if (!members.length) return { visibility, anchors: anchorsByTurn };
   const { order, messages } = PARTITION_MESSAGE_COLLECTIONS;
   const keys = members.map(([turnScopeId]) => partitionMessageEntryKey(order, turnScopeId, 1));
   const positions = await read({ collection: order, keys });
@@ -141,7 +146,9 @@ export async function readPartitionTurnMembershipVisibility(read, turns, checkMe
     count,
     { records: anchors },
   );
-  for (const [index, [turnScopeId]] of members.entries())
+  for (const [index, [turnScopeId]] of members.entries()) {
     visibility.set(turnScopeId, visible[index]);
-  return visibility;
+    anchorsByTurn.set(turnScopeId, anchors[index]);
+  }
+  return { visibility, anchors: anchorsByTurn };
 }

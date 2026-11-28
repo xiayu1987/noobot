@@ -37,6 +37,8 @@ const RUNTIME_PARAM_FIXED_KEYS = Object.freeze({
   "quantity.client.messageAnchorCurrentThresholdPx": "presentation",
   "quantity.client.messageListEstimatedRowHeightPx": "presentation",
   "quantity.client.messageListInitialViewportHeightPx": "presentation",
+  "quantity.client.attachmentListEstimatedRowHeightPx": "presentation",
+  "quantity.client.attachmentListViewportHeightPx": "presentation",
   "quantity.client.thinkingDetailEstimatedRowHeightPx": "presentation",
   "quantity.client.thinkingDetailInitialViewportHeightPx": "presentation",
 });

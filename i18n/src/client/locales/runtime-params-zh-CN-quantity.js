@@ -298,6 +298,18 @@ export default {
       name: "客户端消息列表虚拟预渲染",
       description: "客户端消息列表虚拟预渲染使用的数量阈值。",
     },
+    attachmentListEstimatedRowHeightPx: {
+      name: "客户端附件列表估计行高度",
+      description: "附件列表动态测量前的估计行高度，不支持运行时修改。",
+    },
+    attachmentListViewportHeightPx: {
+      name: "客户端附件列表视口高度",
+      description: "附件列表滚动视口的最大高度，不支持运行时修改。",
+    },
+    attachmentListVirtualOverscan: {
+      name: "客户端附件列表虚拟预渲染",
+      description: "附件列表视口外预渲染的卡片数量。",
+    },
     thinkingDetailEstimatedRowHeightPx: {
       name: "客户端思考详情估计行高度",
       description: "客户端思考详情估计行高度的固定约束，不支持运行时修改。",

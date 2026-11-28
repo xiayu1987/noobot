@@ -26,6 +26,9 @@ import {
 } from "../session/partition-storage/partition-session-title.js";
 import { PartitionSessionTransactions } from "../session/partition-storage/partition-session-transactions.js";
 import { PartitionTransactions } from "../session/partition-storage/partition-transactions.js";
+import { rebuildPartitionContextCandidates } from "./partition-context-index-upgrade.js";
+import { rebuildPartitionThinkingReferences } from "./partition-thinking-index-upgrade.js";
+import { rebuildPartitionActivityOrder } from "./partition-activity-order-upgrade.js";
 
 async function readSourceMetadata(transactions, journal) {
   return journal.withPublicationSnapshot((snapshot) =>
@@ -181,14 +184,21 @@ async function verifyTitleCandidates(context, signal) {
   return firstTitle;
 }
 
-export async function upgradePartitionFormatSession(journal, signal, rebuildTitles) {
+export async function upgradePartitionFormatSession(
+  journal,
+  signal,
+  { rebuildTitles, migrateMetadata, rebuildContext },
+) {
   if (journal.head.sequence === 0) return;
   const transactions = new PartitionTransactions(journal);
   const source = await readSourceMetadata(transactions, journal);
   const context = { journal, transactions, source, rebuildTitles };
   signal?.throwIfAborted();
   if (rebuildTitles) await rebuildTitleCandidates(context, signal);
-  else await appendSessionChanges(context, [], true);
+  else if (migrateMetadata) await appendSessionChanges(context, [], true);
+  if (rebuildContext) await rebuildPartitionContextCandidates(context, signal);
+  await rebuildPartitionThinkingReferences(context, signal);
+  await rebuildPartitionActivityOrder(context, signal);
   await verifyUpgradedPartitionSession(journal, signal);
 }
 

@@ -87,6 +87,7 @@ export async function createHeadlessRuntime({
   const appDependencies = await createAppDependencies({
     serviceDir: cwd,
     startupContext,
+    globalConfigSource,
     globalConfigBuilder,
     buildWorkspaceTree,
     connectorAccessPort,

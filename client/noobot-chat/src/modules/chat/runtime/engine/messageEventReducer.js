@@ -32,7 +32,7 @@ import {
   summarizeToolLogWindow,
   summarizeToolLogWindowItem,
 } from "../../../debug/loggers/toolLogWindowDebugLogger.js";
-import { mergeTransferEnvelopes } from "@noobot/semantic-transfer-protocol";
+import { sealTransferEnvelopes } from "@noobot/semantic-transfer-protocol";
 import { getMessageTransferEnvelopes } from "../../model/transferEnvelopes.js";
 import { getMessageAttachments } from "../../model/messageModel.js";
 
@@ -65,7 +65,7 @@ function applyFinalMessage(targetMessage, payload) {
   const existingEnvelopes = getMessageTransferEnvelopes(targetMessage);
   Object.assign(targetMessage, projection);
   if (projection.transferEnvelopes !== undefined) {
-    targetMessage.transferEnvelopes = mergeTransferEnvelopes(
+    targetMessage.transferEnvelopes = sealTransferEnvelopes(
       existingEnvelopes,
       projection.transferEnvelopes,
     );
@@ -140,7 +140,7 @@ export function reduceMessageEvent({ targetMessage, state, event }) {
       event.payload.transferEnvelopes.length
     ) {
       const existingEnvelopes = getMessageTransferEnvelopes(targetMessage);
-      targetMessage.transferEnvelopes = mergeTransferEnvelopes(
+      targetMessage.transferEnvelopes = sealTransferEnvelopes(
         existingEnvelopes,
         event.payload.transferEnvelopes,
       );

@@ -10,10 +10,13 @@ import { ChannelManager } from "../../src/channel/channel-manager.js";
 import { createChannelKey } from "../../src/shared/utils.js";
 import { AGENT_CHANNEL_STATE } from "@noobot/agent-transport-protocol";
 import { CONVERSATION_SOURCE_EVENT } from "../../src/shared/constants.js";
-import { canonicalMessageEvent } from "./channel-manager.state-consistency.test-helpers.js";
+import {
+  canonicalMessageEvent,
+  createMockSocket,
+} from "./channel-manager.state-consistency.test-helpers.js";
 import { MESSAGE_EVENT_WIRE_EVENT } from "@noobot/event-protocol/message-event";
 import { authoritativeLifecycle } from "./channel-manager.state-consistency.reconnect.fixtures.js";
-import { TURN_EVENT } from "@noobot/session-protocol";
+import { TURN_EVENT, createTurnLifecycleReceipt } from "@noobot/session-protocol";
 
 test("child lifecycle states preserve authoritative parent identity in state and log", () => {
   const records = [];
@@ -49,6 +52,58 @@ test("child lifecycle states preserve authoritative parent identity in state and
     channel.conversationStateByScope.get("child-turn").parentSessionId,
     "parent-session",
   );
+});
+
+test("detached lifecycle scope survives upstream delivery, receipt and replay logging", () => {
+  const records = [];
+  const manager = new ChannelManager(
+    { OPEN: 1 },
+    { sessionLogClient: { log: (_key, event) => records.push(event) } },
+  );
+  const channel = manager.ensureChannel(
+    createChannelKey({ userId: "user-1", sessionId: "parent-session" }),
+  );
+  const socket = createMockSocket();
+  manager.attachSubscriber(channel, socket);
+  const persistenceScope = {
+    scopeId: "agent:child",
+    parentSessionId: "parent-session",
+    relativeDir: "runtime/agent/session/child-session",
+    allowedRoot: "runtime/agent/session",
+  };
+  const data = authoritativeLifecycle({
+    eventId: "detached-completed",
+    sessionId: "child-session",
+    parentSessionId: "parent-session",
+    turnScopeId: "child-turn",
+    dialogProcessId: "child-dialog",
+    eventType: TURN_EVENT.COMPLETED,
+    state: "completed",
+    revision: 3,
+    sequence: 3,
+  });
+  records.length = 0;
+  manager.handleUpstreamMessage(
+    channel,
+    JSON.stringify({ event: "turn_lifecycle", data, persistenceScope }),
+  );
+  const receipt = createTurnLifecycleReceipt({
+    eventId: data.identity.eventId,
+    sessionId: data.identity.sessionId,
+    turnScopeId: data.identity.turnScopeId,
+  });
+  assert.equal(manager.acknowledgeTurnLifecycleDelivery(socket, receipt).acknowledged, true);
+  const replay = createMockSocket();
+  manager.replayChannelEvents(channel, replay, 0);
+  assert.equal(manager.acknowledgeTurnLifecycleDelivery(replay, receipt).acknowledged, true);
+  const sessionRecords = records.filter((record) => record.scope === "session");
+  assert.equal(sessionRecords.filter((record) => record.event.endsWith(".receipt")).length, 2);
+  for (const record of sessionRecords) assert.deepEqual(record.persistenceScope, persistenceScope);
+  assert.equal(
+    channel.eventJournal.events[0].data,
+    channel.lifecycleWindowsBySessionId.get("child-session")[0],
+  );
+  assert.equal(socket.sentEvents.at(-1).persistenceScope, undefined);
 });
 
 test("ChannelManager omits successful data-plane logs but retains state logs", () => {

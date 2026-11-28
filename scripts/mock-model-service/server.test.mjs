@@ -12,6 +12,11 @@ import { createMockModelServer } from "./server.mjs";
 import { nextReply, scenarioSteps } from "./scenario.mjs";
 import { PERF_HARNESS_MODELS } from "./performance-contract.mjs";
 import { createNamespacedToolId } from "@noobot/model-protocol/tool-identity-node";
+import { parseLongMemoryPatch } from "@noobot/memory-protocol/long-memory";
+import {
+  parseDailyExperienceOutput,
+  normalizeDomainSummaryOutput,
+} from "@noobot/memory-protocol/experience/summary-output";
 import { projectAuxiliaryHistoryMessages } from "../../context-protocol/src/assembly/auxiliary-history.js";
 
 const marker =
@@ -200,10 +205,15 @@ test("MCP replay uses the protocol tool identity and completes after its result"
   );
 });
 
-function requestMockServer(url, { method = "GET", body } = {}) {
+function requestMockServer(url, { method = "GET", body, headers } = {}) {
   return new Promise((resolve, reject) => {
-    const request = httpRequest(url, { method }, (response) => {
-      resolve(new Response(Readable.toWeb(response), { status: response.statusCode }));
+    const request = httpRequest(url, { method, headers }, (response) => {
+      resolve(
+        new Response(Readable.toWeb(response), {
+          status: response.statusCode,
+          headers: response.headers,
+        }),
+      );
     });
     request.on("error", reject);
     request.end(body);
@@ -221,6 +231,44 @@ test("mock HTTP provider supports streaming tool deltas, plain responses, and in
       ),
   );
   const url = `http://127.0.0.1:${server.address().port}`;
+  for (const purpose of [
+    "memory_consolidation",
+    "memory_experience_daily",
+    "memory_experience_weekly",
+    "memory_experience_monthly",
+    "memory_experience_yearly",
+  ]) {
+    const memory = await requestMockServer(`${url}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "X-Plugin-Domain": "memory", "X-Plugin-Purpose": purpose },
+      body: JSON.stringify({ model: "e2e_mock", messages: [], tools: [] }),
+    });
+    assert.equal(memory.status, 200);
+    const output = (await memory.json()).choices[0].message.content;
+    const errors = [];
+    if (purpose === "memory_consolidation")
+      assert.deepEqual(parseLongMemoryPatch(null, output), []);
+    else if (purpose === "memory_experience_daily")
+      assert.equal(
+        parseDailyExperienceOutput(output, { onParseError: (error) => errors.push(error) }).length,
+        1,
+      );
+    else
+      assert.equal(
+        normalizeDomainSummaryOutput({
+          schemaKey: purpose.slice("memory_experience_".length),
+          rawContent: output,
+          fallbackDomainName: "Performance",
+          onParseError: (error) => errors.push(error),
+        }).categories.length,
+        1,
+      );
+    assert.deepEqual(errors, []);
+  }
+  assert.throws(
+    () => nextReply({}, { domain: "memory", purpose: "unknown" }),
+    /Unsupported memory purpose/,
+  );
   assert.equal((await requestMockServer(`${url}/health`)).status, 200);
   assert.equal((await requestMockServer(`${url}/unknown`)).status, 404);
   const search = await requestMockServer(`${url}/search?q=NOOBOT-PERF-SEARCH`);
@@ -236,6 +284,22 @@ test("mock HTTP provider supports streaming tool deltas, plain responses, and in
     body: JSON.stringify({ model: "e2e_mock", input: [] }),
   });
   assert.equal((await parsed.json()).output[0].content[0].text, "NOOBOT-PERF-PARSED-IMAGE");
+  const streamedParse = await requestMockServer(`${url}/v1/responses`, {
+    method: "POST",
+    body: JSON.stringify({ model: "e2e_mock", input: [], stream: true }),
+  });
+  assert.equal(streamedParse.headers.get("content-type"), "text/event-stream");
+  const parseEvents = (await streamedParse.text())
+    .split("\n")
+    .filter((line) => line.startsWith("data: "))
+    .map((line) => JSON.parse(line.slice(6)));
+  assert.deepEqual(
+    parseEvents.map(({ type }) => type),
+    ["response.output_text.delta", "response.completed"],
+  );
+  assert.equal(parseEvents[0].delta, "NOOBOT-PERF-PARSED-IMAGE");
+  assert.equal(parseEvents[1].response.output[0].content[0].text, parseEvents[0].delta);
+  assert.equal(parseEvents[1].response.status, "completed");
   const request = (body) =>
     requestMockServer(`${url}/v1/chat/completions`, {
       method: "POST",

@@ -8,32 +8,30 @@ import { partitionJournalHasCapacity } from "./partition-journal-capacity.js";
 import { exactObject, positive } from "./partition-journal-fields.js";
 import { PARTITION_JOURNAL_FRAME } from "./partition-journal-frame-layout.js";
 
+export const PARTITION_JOURNAL_LIMIT_FIELDS = Object.freeze([
+  "partitionBytes",
+  "partitionRecords",
+  "transactionBytes",
+  "queueBytes",
+  "batchBytes",
+  "batchRecords",
+  "batchWaitMs",
+  "receiptBytes",
+  "receiptRecords",
+  "entityProjectionBytes",
+  "entityProjectionRecords",
+  "retentionRecords",
+  "pageBytes",
+  "pageRecords",
+  "quotaBytes",
+  "quotaPartitions",
+  "quotaInodes",
+  "reserveBytes",
+  "reserveInodes",
+]);
+
 export function requirePartitionJournalLimits(limits) {
-  exactObject(
-    limits,
-    [
-      "partitionBytes",
-      "partitionRecords",
-      "transactionBytes",
-      "queueBytes",
-      "batchBytes",
-      "batchRecords",
-      "batchWaitMs",
-      "receiptBytes",
-      "receiptRecords",
-      "entityProjectionBytes",
-      "entityProjectionRecords",
-      "retentionRecords",
-      "pageBytes",
-      "pageRecords",
-      "quotaBytes",
-      "quotaPartitions",
-      "quotaInodes",
-      "reserveBytes",
-      "reserveInodes",
-    ],
-    "partition journal limits",
-  );
+  exactObject(limits, PARTITION_JOURNAL_LIMIT_FIELDS, "partition journal limits");
   for (const [key, value] of Object.entries(limits))
     if (key !== "batchWaitMs") positive(value, key);
 

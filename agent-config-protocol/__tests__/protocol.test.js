@@ -29,6 +29,7 @@ import {
   MODEL_PROVIDER_AGENT_CONFIG_CONTRACT,
   projectUserVisibleConfigDeclarations,
   resolveConfigNodeSemantics,
+  sanitizeUserConfig,
 } from "../src/index.js";
 import { MODEL_PROVIDER_CONFIG_CONTRACT } from "@noobot/model-protocol";
 
@@ -56,6 +57,27 @@ test("config source and edit access form four independent quadrants", () => {
       ),
     /unsupported config node access/,
   );
+});
+
+test("config projection preserves scalar values and isolates mutable leaves", () => {
+  for (const value of [null, "model", true, 0, -0, NaN, Infinity, 42n]) {
+    const projected = sanitizeUserConfig({ defaultProvider: value });
+    assert.ok(Object.is(projected.defaultProvider, structuredClone(value)));
+  }
+  const input = {
+    tools: { bindings: { read_file: { bindingName: "read" } } },
+    defaultProvider: { nested: ["model"] },
+  };
+  const projected = sanitizeUserConfig(input);
+  projected.tools.bindings.read_file.bindingName = "changed";
+  projected.defaultProvider.nested.push("changed");
+  assert.equal(input.tools.bindings.read_file.bindingName, "read");
+  assert.deepEqual(input.defaultProvider.nested, ["model"]);
+  for (const value of [Symbol("model"), () => "model"]) {
+    assert.throws(() => sanitizeUserConfig({ defaultProvider: value }), {
+      name: "DataCloneError",
+    });
+  }
 });
 
 test("every config contract node explicitly declares source and access", () => {

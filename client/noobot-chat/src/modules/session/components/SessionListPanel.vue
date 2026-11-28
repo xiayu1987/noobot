@@ -390,7 +390,7 @@ watch(
                       :class="sessionTitleClasses(sessionItem)"
                       :aria-label="
                         sessionItem.isUnavailable
-                          ? `${sessionDisplayTitle(sessionItem)}: ${translate('common.sessionUnavailableLegacyProtocol')}`
+                          ? `${sessionDisplayTitle(sessionItem)}: ${translate('common.sessionUnavailable')}`
                           : `${sessionDisplayTitle(sessionItem)}: ${formatSessionStatus(sessionRuntimeStatus(sessionItem))}`
                       "
                     >
@@ -423,7 +423,7 @@ watch(
               <div class="session-popover noobot-navigation-popover__body">
                 <div class="session-popover__title">{{ sessionDisplayTitle(sessionItem) }}</div>
                 <div v-if="sessionItem.isUnavailable" class="session-popover__reason">
-                  {{ translate("common.sessionUnavailableLegacyProtocol") }}<br />
+                  {{ translate("common.sessionUnavailable") }}<br />
                   {{ sessionItem.unavailableReason?.message }}
                 </div>
                 <ul class="session-popover__meta">

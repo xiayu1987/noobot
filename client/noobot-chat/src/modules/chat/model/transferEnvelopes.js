@@ -30,7 +30,7 @@ function getTransferAttachments(envelopes = []) {
 }
 
 function getMessageTransferAttachments(messageItem = {}) {
-  return getTransferAttachments(getMessageTransferEnvelopes(messageItem));
+  return getTransferAttachments(messageItem.transferEnvelopes);
 }
 
 export { getMessageTransferAttachments, getMessageTransferEnvelopes };

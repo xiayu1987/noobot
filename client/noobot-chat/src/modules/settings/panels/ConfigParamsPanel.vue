@@ -32,6 +32,7 @@ import {
 import { buildConfigNavTree, firstConfigNavPath } from "../state/configNavigation.js";
 import { text } from "@noobot/shared/value";
 import RuntimeParamsPanel from "./RuntimeParamsPanel.vue";
+import SystemConfigPanel from "./SystemConfigPanel.vue";
 
 const props = defineProps({
   fetcher: { type: Function, required: true },
@@ -42,7 +43,6 @@ const props = defineProps({
 });
 
 const CONFIG_SCOPE = "config";
-const PARAM_SCOPES = Object.freeze(["user", "system"]);
 
 const activeScope = ref("user");
 const loading = ref(false);
@@ -74,6 +74,9 @@ const visibleScopes = computed(() => [
   { name: "user", label: translate("settings.userParams") },
   ...(props.isSuperAdmin ? [{ name: "system", label: translate("settings.systemParams") }] : []),
   { name: CONFIG_SCOPE, label: translate("settings.userConfig") },
+  ...(props.isSuperAdmin
+    ? [{ name: "global-config", label: translate("settings.systemConfig") }]
+    : []),
   ...(props.isSuperAdmin ? [{ name: "runtime", label: translate("runtimeParams.title") }] : []),
 ]);
 const editorActions = computed(() => [
@@ -196,11 +199,11 @@ function resolveConfigErrorText(error) {
     case "INVALID_CONFIG_JSON":
       return translate("settings.invalidConfigJson");
     case "INVALID_CONFIG_ENTRY_KEY":
-      return translate("settings.invalidConfigEntryKey", { field: error.field || "" });
+      return translate("settings.invalidConfigEntryKey", { field: error.details.path });
     case "MISSING_CONFIG_FIELD":
-      return translate("settings.missingConfigField", { field: error.field || "" });
+      return translate("settings.missingConfigField", { field: error.details.path });
     case "EMPTY_CONFIG_FIELD":
-      return translate("settings.emptyConfigField", { field: error.field || "" });
+      return translate("settings.emptyConfigField", { field: error.details.path });
     default:
       return error?.message || translate("settings.saveConfigFailed");
   }
@@ -281,7 +284,7 @@ function selectConfigPath(navPath = "") {
 }
 
 function loadActiveScope(scope = activeScope.value) {
-  if (scope === "runtime") return;
+  if (["runtime", "global-config"].includes(scope)) return;
   if (scope === CONFIG_SCOPE) {
     loadConfigDocument();
     return;
@@ -291,12 +294,9 @@ function loadActiveScope(scope = activeScope.value) {
 
 function onScopeChanged(scope = "user") {
   const nextScope = String(scope || "user");
-  activeScope.value =
-    nextScope === CONFIG_SCOPE ||
-    (nextScope === "runtime" && props.isSuperAdmin) ||
-    PARAM_SCOPES.includes(nextScope)
-      ? nextScope
-      : "user";
+  activeScope.value = visibleScopes.value.some((item) => item.name === nextScope)
+    ? nextScope
+    : "user";
   loadActiveScope(activeScope.value);
 }
 
@@ -324,7 +324,7 @@ watch(
 watch(
   () => props.isSuperAdmin,
   (isSuperAdmin) => {
-    if (!isSuperAdmin && ["system", "runtime"].includes(activeScope.value)) {
+    if (!isSuperAdmin && ["system", "runtime", "global-config"].includes(activeScope.value)) {
       onScopeChanged("user");
     }
   },
@@ -354,6 +354,12 @@ watch(
         :fetcher="fetcher"
         :connected="connected"
         :active="active && activeScope === 'runtime'"
+      />
+      <SystemConfigPanel
+        v-else-if="scopeItem.name === 'global-config' && isSuperAdmin"
+        :fetcher="fetcher"
+        :connected="connected"
+        :active="active && activeScope === 'global-config'"
       />
       <ConfigDocumentForm
         v-else-if="scopeItem.name === CONFIG_SCOPE"

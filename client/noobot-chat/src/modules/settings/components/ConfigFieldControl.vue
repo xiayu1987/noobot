@@ -4,9 +4,10 @@
   SPDX-License-Identifier: MIT
 -->
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed } from "vue";
 import { createClientModelOptions } from "@noobot/agent-config-protocol";
 import BaseModelPicker from "../../../shared/ui/BaseModelPicker.vue";
+import ConfigValueEditor from "./ConfigValueEditor.vue";
 import { MODEL_SAMPLING_FIELDS, MODEL_SAMPLING_FIELDS_KEY } from "@noobot/model-protocol";
 import { useLocale } from "../../../shared/i18n/useLocale.js";
 import { CONFIG_FORM_NODE_KIND } from "../state/configStructureContract.js";
@@ -30,12 +31,10 @@ const props = defineProps({
 
 const { translate } = useLocale();
 const KIND = CONFIG_FORM_NODE_KIND;
-const rawDraft = ref("");
-const rawError = ref("");
 
 const value = computed(() => props.container?.[props.node.key]);
 const isKind = (kind) => props.node.kind === kind;
-const label = computed(() => resolveConfigFieldLabel(translate, props.node.key));
+const label = computed(() => resolveConfigFieldLabel(translate, props.node.labelKey));
 const hint = computed(() => resolveConfigNodeHint(translate, props.node.key));
 const description = computed(() => resolveConfigFieldDescription(translate, props.node.key));
 const constraintText = computed(() => resolveConfigConstraintText(props.node));
@@ -62,7 +61,8 @@ const modelOptions = computed(() =>
 );
 
 function writeValue(next) {
-  props.container[props.node.key] = next;
+  if (next === undefined) delete props.container[props.node.key];
+  else props.container[props.node.key] = next;
 }
 
 function writeScalar(next) {
@@ -88,49 +88,16 @@ function writeSamplingSelected(checked) {
   );
 }
 
-watch(
-  value,
-  (next) => {
-    if (!isKind(KIND.RAW)) return;
-    rawDraft.value = next === undefined ? "" : JSON.stringify(next, null, 2);
-    rawError.value = "";
-  },
-  { immediate: true },
-);
-
-watch(
-  selectOptions,
-  (options) => {
-    if (isKind(KIND.ENUM)) {
-      if (typeof value.value === "string" && value.value && !options.includes(value.value)) {
-        delete props.container[props.node.key];
-      }
-      return;
-    }
-    if (!isKind(KIND.ENUM_LIST) || !Array.isArray(value.value)) return;
-    const allowed = new Set(options);
-    const next = value.value.filter((item) => allowed.has(item));
-    if (next.length === value.value.length) return;
-    if (next.length) writeValue(next);
-    else delete props.container[props.node.key];
-  },
-  { immediate: true },
-);
-
-function syncRawDraft(text) {
-  rawDraft.value = String(text ?? "");
-  if (!rawDraft.value.trim()) {
-    delete props.container[props.node.key];
-    rawError.value = "";
-    return;
-  }
-  try {
-    writeValue(JSON.parse(rawDraft.value));
-    rawError.value = "";
-  } catch (error) {
-    rawError.value = error?.message || translate("settings.fixJsonError");
-  }
-}
+const invalidSelections = computed(() => {
+  if (value.value === undefined) return [];
+  const closed =
+    isKind(KIND.ENUM) ||
+    isKind(KIND.ENUM_LIST) ||
+    (isOpenOptionField.value && selectOptions.value.length > 0);
+  if (!closed) return [];
+  const selected = Array.isArray(value.value) ? value.value : [value.value];
+  return selected.filter((item) => !selectOptions.value.includes(item));
+});
 </script>
 
 <template>
@@ -166,7 +133,7 @@ function syncRawDraft(text) {
           :min="node.minimum ?? undefined"
           :max="node.maximum ?? undefined"
           :step="isKind(KIND.INTEGER) ? 1 : 0.1"
-          :precision="isKind(KIND.INTEGER) ? 0 : 2"
+          :precision="isKind(KIND.INTEGER) ? 0 : undefined"
           controls-position="right"
           class="field-input"
           @update:model-value="writeScalar($event)"
@@ -185,7 +152,7 @@ function syncRawDraft(text) {
         :model-value="value ?? ''"
         clearable
         filterable
-        :disabled="selectOptions.length === 0"
+        :disabled="selectOptions.length === 0 && value === undefined"
         popper-class="noobot-select-popper"
         class="field-input"
         :placeholder="translate('settings.configSelectPlaceholder')"
@@ -233,27 +200,26 @@ function syncRawDraft(text) {
         :placeholder="translate('settings.configListPlaceholder')"
         @update:model-value="writeValue($event)"
       />
-      <template v-else-if="isKind(KIND.RAW)">
-        <el-input
-          :model-value="rawDraft"
-          type="textarea"
-          :autosize="{ minRows: 3, maxRows: 12 }"
-          spellcheck="false"
-          class="field-input"
-          :placeholder="translate('settings.configRawPlaceholder')"
-          @update:model-value="syncRawDraft"
-        />
-        <div v-if="rawError" class="field-error">{{ rawError }}</div>
-      </template>
+      <ConfigValueEditor
+        v-else-if="isKind(KIND.RAW)"
+        :model-value="value"
+        @update:model-value="writeValue"
+      />
       <el-input
         v-else
         :model-value="typeof value === 'string' ? value : ''"
+        :type="node.sensitive ? 'password' : 'text'"
+        :show-password="node.sensitive === true"
+        :autocomplete="node.sensitive ? 'new-password' : undefined"
         clearable
         class="field-input"
         :placeholder="translate('settings.configValuePlaceholder')"
         @update:model-value="writeScalar($event)"
       />
     </div>
+    <p v-if="invalidSelections.length" role="alert" class="field-meta">
+      {{ translate("settings.configInvalidSelection", { values: invalidSelections.join(", ") }) }}
+    </p>
   </div>
 </template>
 
@@ -327,11 +293,5 @@ function syncRawDraft(text) {
 
 .field-sampling-toggle {
   flex: none;
-}
-
-.field-error {
-  margin-top: var(--noobot-space-2xs);
-  color: var(--noobot-status-error);
-  font-size: var(--noobot-font-size-xs);
 }
 </style>

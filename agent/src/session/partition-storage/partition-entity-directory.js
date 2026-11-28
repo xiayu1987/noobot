@@ -712,7 +712,7 @@ async function publishDeferredEntityUpdates(journal, previous) {
   const head = await planEntityUpdateProjection(writer, previous, entries);
   await writer.persist();
   await publishJournalHead(journal, head);
-  writer.cachePublishedPages();
+  writer.cachePublishedPages(head);
   return head;
 }
 

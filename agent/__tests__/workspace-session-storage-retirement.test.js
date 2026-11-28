@@ -41,6 +41,70 @@ async function oldSession(base, id) {
   return dir;
 }
 
+test("quarantine readiness synchronizes each retained directory once and still checks every identity", async (t) => {
+  const base = await fixture(t);
+  for (const id of ["first", "second", "third"]) await oldSession(base, id);
+  await retireUnsupportedSessionStorage({ base, scopedSessionRoots: [] });
+  const adapter = getFsAdapter();
+  const identities = [];
+  const synchronized = [];
+  setFsAdapter({
+    ...adapter,
+    lstat(file, ...args) {
+      identities.push(file);
+      return adapter.lstat(file, ...args);
+    },
+    syncDirectory(directory) {
+      synchronized.push(directory);
+      return adapter.syncDirectory(directory);
+    },
+  });
+  try {
+    await assertWorkspaceQuarantineEmpty(base);
+    const units = await listQuarantinedUnits({ base });
+    assert.equal(units.length, 3);
+    for (const unit of units) assert.ok(identities.includes(join(base, unit.quarantinePath)));
+    assert.deepEqual(synchronized, [
+      join(base, WORKSPACE_LAYOUT.MIGRATION_QUARANTINE_DIR, "session-storage-retirement"),
+    ]);
+  } finally {
+    setFsAdapter(adapter);
+  }
+});
+
+test("quarantine readiness preserves verification and synchronization failures together", async (t) => {
+  const base = await fixture(t);
+  for (const id of ["first", "second"]) await oldSession(base, id);
+  await retireUnsupportedSessionStorage({ base, scopedSessionRoots: [] });
+  const adapter = getFsAdapter();
+  const identityFailure = Object.assign(new Error("identity read failed"), { code: "EIO" });
+  const syncFailure = Object.assign(new Error("directory sync failed"), { code: "EIO" });
+  let identities = 0;
+  let synchronized = 0;
+  setFsAdapter({
+    ...adapter,
+    lstat(file, ...args) {
+      if (++identities === 2) throw identityFailure;
+      return adapter.lstat(file, ...args);
+    },
+    syncDirectory() {
+      synchronized++;
+      throw syncFailure;
+    },
+  });
+  try {
+    await assert.rejects(assertWorkspaceQuarantineEmpty(base), (error) => {
+      assert.ok(error instanceof AggregateError);
+      assert.deepEqual(error.errors, [identityFailure, syncFailure]);
+      return true;
+    });
+    assert.equal(synchronized, 1);
+  } finally {
+    setFsAdapter(adapter);
+  }
+  await assertWorkspaceQuarantineEmpty(base);
+});
+
 test("historical failures retain their evidence without blocking upgrade or inventing a format", async (t) => {
   const base = await fixture(t);
   const held = await oldSession(base, "held");

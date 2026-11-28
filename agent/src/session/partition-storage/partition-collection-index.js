@@ -35,7 +35,7 @@ export function attachPartitionCollectionPublication(journal) {
             publication.collectionRoots.set(partition, collectionRoot);
         }
       },
-      published: ({ state }) => state?.cachePublishedPages(),
+      published: ({ state, snapshot }) => state?.cachePublishedPages(snapshot),
     });
     attached.add(journal);
   }

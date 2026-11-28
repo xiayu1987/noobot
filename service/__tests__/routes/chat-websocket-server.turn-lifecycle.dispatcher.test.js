@@ -7,13 +7,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { WebSocket } from "ws";
 import { commitTurnLifecycle } from "@noobot/authoritative-state/application";
+import { createPluginArtifactEnvelope, PLUGIN_ARTIFACT_EVENT } from "@noobot/event-protocol";
+import { projectAuthorityOutboxEnvelope } from "@noobot/event-protocol/outbox";
 import {
-  acknowledgeAuthorityEventDelivery,
-  createPluginArtifactEnvelope,
-  listPendingAuthorityEvents,
-  PLUGIN_ARTIFACT_EVENT,
-  recordAuthorityEventDeliveryAttempt,
-} from "@noobot/event-protocol";
+  acknowledgeCommittedDelivery as acknowledgeAuthorityEventDelivery,
+  listPendingCommittedEvents as listPendingAuthorityEvents,
+  recordCommittedDeliveryAttempt as recordAuthorityEventDeliveryAttempt,
+} from "./committed-outbox.fixtures.js";
 import {
   createEmptyTurnLifecycle,
   TURN_EVENT,
@@ -51,7 +51,7 @@ test("plugin artifact outbox commit is sent through the active WebSocket before 
     turnScopeId: "turn-artifact-live",
     data: { protocol: { animationId: "animation.live" }, assets: [] },
   });
-  let pending = [{ eventId: envelope.identity.eventId, envelope }];
+  let pending = [{ eventId: envelope.identity.eventId, envelope, ordinal: 1 }];
   let acknowledged = 0;
   const bot = {
     session: {
@@ -105,7 +105,13 @@ test("plugin artifact outbox commit is sent through the active WebSocket before 
     });
 
     assert.deepEqual(result, { dispatched: true, delivered: 1 });
-    assert.deepEqual(packets, [{ event: PLUGIN_ARTIFACT_EVENT, data: envelope }]);
+    assert.deepEqual(packets, [
+      {
+        event: PLUGIN_ARTIFACT_EVENT,
+        data: projectAuthorityOutboxEnvelope(envelope, 1),
+        persistenceScope: null,
+      },
+    ]);
     assert.equal(acknowledged, 1);
     assert.equal(
       logs.some(
@@ -142,7 +148,7 @@ test("authority dispatcher keeps a failed send pending and reconnect retries the
     },
   });
   assert.equal(committed.applied, true);
-  eventOutbox = [{ ...committed.committedEvent, deliveries: {} }];
+  eventOutbox = [{ ...committed.committedEvent, ordinal: 1, deliveries: {} }];
 
   const sent = [];
   let socketAvailable = false;
@@ -227,7 +233,7 @@ test("authority dispatcher keeps a failed send pending and reconnect retries the
   assert.deepEqual(retried, { dispatched: true, delivered: 1 });
   assert.equal(sent.length, 1);
   assert.equal(sent[0].identity.eventId, "authority-event-send-retry");
-  assert.deepEqual(sent[0], committed.envelope);
+  assert.deepEqual(sent[0], projectAuthorityOutboxEnvelope(committed.envelope, 1));
   assert.equal(
     listPendingAuthorityEvents(eventOutbox, { consumerId: AUTHORITY_EVENT_CONSUMER.WEBSOCKET })
       .length,
@@ -267,7 +273,7 @@ test("authority dispatcher preserves the child persistence scope through idle ma
         calls.push({ method: "prepare", input });
         return {
           found: true,
-          events: pending ? [{ eventId: envelope.identity.eventId, envelope }] : [],
+          events: pending ? [{ eventId: envelope.identity.eventId, envelope, ordinal: 1 }] : [],
         };
       },
       async acknowledgeAuthorityEvents(input) {
@@ -340,6 +346,7 @@ test("a detached child lifecycle commit drains its complete scoped outbox to the
     const eventId = `child-authority-${index + 1}`;
     return {
       eventId,
+      ordinal: index + 1,
       envelope: createTestLifecycleEnvelope({
         eventId,
         eventType,
@@ -436,7 +443,7 @@ test("authority dispatcher sees a commit during send in its next read without an
     sessionId: "child-session",
     parentSessionId: "root-session",
   });
-  const pending = new Map([[envelope.identity.eventId, envelope]]);
+  const pending = new Map([[envelope.identity.eventId, { envelope, ordinal: 1 }]]);
   const bot = {
     session: {
       readServerNow: () => new Date().toISOString(),
@@ -444,7 +451,7 @@ test("authority dispatcher sees a commit during send in its next read without an
         reads += 1;
         return {
           found: true,
-          events: Array.from(pending, ([eventId, envelope]) => ({ eventId, envelope })),
+          events: Array.from(pending, ([eventId, event]) => ({ eventId, ...event })),
         };
       },
       async compactAuthorityEvents() {
@@ -486,7 +493,7 @@ test("authority dispatcher sees a commit during send in its next read without an
 
   const first = dispatch(payload);
   await sending.promise;
-  pending.set(later.identity.eventId, later);
+  pending.set(later.identity.eventId, { envelope: later, ordinal: 2 });
   const second = dispatch(payload);
   assert.equal(first, second);
   sendBarrier.resolve();
@@ -504,6 +511,7 @@ test("authority dispatcher repeats a scoped drain when a lifecycle commit arrive
   let pending = [
     {
       eventId: "authority-event-running",
+      ordinal: 1,
       envelope: createTestLifecycleEnvelope({
         eventId: "authority-event-running",
         eventType: TURN_EVENT.PROCESSING_STARTED,
@@ -568,6 +576,7 @@ test("authority dispatcher repeats a scoped drain when a lifecycle commit arrive
   await ackObserved;
   pending.push({
     eventId: "authority-event-completed",
+    ordinal: 2,
     envelope: createTestLifecycleEnvelope({
       eventId: "authority-event-completed",
       eventType: TURN_EVENT.COMPLETED,
@@ -609,7 +618,7 @@ test("authority dispatcher leaves an event pending when acknowledgement persiste
     },
   });
   assert.equal(committed.applied, true);
-  eventOutbox = [{ ...committed.committedEvent, deliveries: {} }];
+  eventOutbox = [{ ...committed.committedEvent, ordinal: 1, deliveries: {} }];
 
   let acknowledgementAvailable = false;
   const sentEventIds = [];
@@ -732,7 +741,7 @@ test("CLI dispatcher acknowledges immediately and schedules idle compaction", as
         calls.push({ method: "prepare", input });
         return {
           found: true,
-          events: pending ? [{ eventId: envelope.identity.eventId, envelope }] : [],
+          events: pending ? [{ eventId: envelope.identity.eventId, envelope, ordinal: 1 }] : [],
         };
       },
       async acknowledgeAuthorityEvents(input) {

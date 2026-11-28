@@ -327,10 +327,9 @@ defineExpose({
         destroy-on-close
         class="workspace-drawer noobot-side-drawer composer-more-drawer"
       >
-        <div class="more-panel-content">
+        <div class="noobot-side-drawer__content">
           <ConnectorSelectorPanel
             v-if="connectorPanelState !== null"
-            embedded
             :connector-panel-state="connectorPanelState"
             @selection-change="onConnectorSelectionChange"
           />
@@ -492,16 +491,6 @@ defineExpose({
   box-shadow: var(--noobot-focus-ring), var(--noobot-shadow-raised);
 }
 
-.more-panel-content {
-  min-height: 0;
-  width: 100%;
-  max-width: var(--noobot-content-max-width);
-  margin-inline: auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--noobot-space-lg);
-}
-
 @media (max-width: 768px) {
   .composer-wrapper {
     --composer-row-gap: var(--noobot-space-xs);
@@ -521,9 +510,6 @@ defineExpose({
   .composer {
     padding: var(--noobot-space-md) var(--noobot-space-lg);
     border-radius: var(--noobot-radius-md);
-  }
-  .more-panel-content {
-    gap: var(--noobot-space-md);
   }
 }
 </style>

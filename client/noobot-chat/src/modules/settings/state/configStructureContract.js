@@ -8,7 +8,7 @@ import {
   CONFIG_DOCUMENT_SCOPE,
   CONFIG_STRUCTURE,
   CONFIG_STRUCTURE_KIND,
-  isConfigNodeUserEditable,
+  isConfigNodeEditable,
 } from "@noobot/agent-config-protocol";
 import { MODEL_PROVIDER_CONFIG_VALUE_TYPE } from "@noobot/model-protocol";
 import { isPlainObject } from "@noobot/shared/value";
@@ -18,6 +18,7 @@ export { isPlainObject };
 export const CONFIG_FORM_NODE_KIND = Object.freeze({
   OBJECT: "object",
   COLLECTION: "collection",
+  ARRAY: "array",
   RAW: "raw",
   STRING: "string",
   ENUM: "enum",
@@ -60,6 +61,8 @@ const DELEGATED_META_KEYS = Object.freeze([
   "scopes",
   "policy",
   "optionsField",
+  "sensitive",
+  "labelKey",
 ]);
 
 function delegatedMeta(spec) {
@@ -81,6 +84,7 @@ function fromDelegatedSpec(spec, inheritedMeta = {}) {
     return {
       kind: CONFIG_STRUCTURE_KIND.OBJECT,
       fields: spec.properties,
+      additionalProperties: spec.additionalProperties,
       requiredFields: Array.isArray(spec.required) ? spec.required : [],
       delegated: true,
       ...meta,
@@ -119,6 +123,8 @@ function formNodeBase(node, path, key, required) {
     ...(node.initialValue === undefined ? {} : { initialValue: node.initialValue }),
     path: path.join("."),
     key,
+    labelKey: node.labelKey ?? key,
+    sensitive: node.sensitive === true,
     itemType: node.itemType,
     access: node.access,
     required: required === true,
@@ -129,7 +135,7 @@ function formNodeBase(node, path, key, required) {
 }
 
 function buildObjectNode(node, context, base) {
-  if (node.open || !isPlainObject(node.fields)) {
+  if (node.open || !isPlainObject(node.fields) || !Object.keys(node.fields).length) {
     return { ...base, kind: CONFIG_FORM_NODE_KIND.RAW };
   }
   const requiredFields = new Set(Array.isArray(node.requiredFields) ? node.requiredFields : []);
@@ -145,7 +151,15 @@ function buildObjectNode(node, context, base) {
       }),
     )
     .filter(Boolean);
-  return children.length ? { ...base, kind: CONFIG_FORM_NODE_KIND.OBJECT, children } : null;
+  return children.length
+    ? {
+        ...base,
+        kind: CONFIG_FORM_NODE_KIND.OBJECT,
+        children,
+        fieldKeys: Object.keys(node.fields),
+        additionalProperties: node.additionalProperties,
+      }
+    : null;
 }
 
 function buildCollectionNode(node, context, base) {
@@ -173,10 +187,15 @@ function buildArrayNode(node, context, base) {
       options: itemOptions,
     };
   }
-  const error = new Error(`Unsupported config array item kind at ${context.path.join(".")}`);
-  error.code = "UNSUPPORTED_CONFIG_ARRAY_ITEM";
-  error.field = context.path.join(".");
-  throw error;
+  const item = buildNode({
+    rawNode: itemRaw,
+    path: [...context.path, "*"],
+    key: "*",
+    scope: context.scope,
+    required: false,
+    delegated: node.delegated === true,
+  });
+  return item ? { ...base, kind: CONFIG_FORM_NODE_KIND.ARRAY, item } : null;
 }
 
 function buildScalarNode(node, base) {
@@ -196,7 +215,8 @@ function buildScalarNode(node, base) {
 function buildNode(context) {
   const { rawNode, path, key, scope, required, delegated } = context;
   const node = resolveNode(rawNode, delegated);
-  if (!node?.kind || (path.length && !isConfigNodeUserEditable(node, scope))) return null;
+  if (!node?.kind) return null;
+  if (path.length && !isConfigNodeEditable(node, scope)) return null;
   const base = formNodeBase(node, path, key, required);
   if (node.kind === CONFIG_STRUCTURE_KIND.OBJECT) return buildObjectNode(node, context, base);
   if (node.kind === CONFIG_STRUCTURE_KIND.COLLECTION)
@@ -216,8 +236,19 @@ export function buildConfigFormTree(scope = CONFIG_DOCUMENT_SCOPE.USER) {
   });
 }
 
-const USER_CONFIG_FORM_TREE = Object.freeze(buildConfigFormTree(CONFIG_DOCUMENT_SCOPE.USER));
+const CONFIG_SECTIONS_BY_SCOPE = new Map();
 
-export const USER_CONFIG_SECTIONS = Object.freeze(
-  (USER_CONFIG_FORM_TREE?.children || []).map((child) => Object.freeze(child)),
-);
+export function getConfigSections(scope = CONFIG_DOCUMENT_SCOPE.USER) {
+  if (!Object.values(CONFIG_DOCUMENT_SCOPE).includes(scope)) {
+    throw new TypeError(`Unsupported config document scope: ${scope}`);
+  }
+  if (!CONFIG_SECTIONS_BY_SCOPE.has(scope)) {
+    CONFIG_SECTIONS_BY_SCOPE.set(
+      scope,
+      Object.freeze(buildConfigFormTree(scope).children.map((child) => Object.freeze(child))),
+    );
+  }
+  return CONFIG_SECTIONS_BY_SCOPE.get(scope);
+}
+
+export const USER_CONFIG_SECTIONS = getConfigSections();

@@ -49,7 +49,7 @@ test("authority outbox publishes child lifecycle under the persisted child sessi
         identities.push(identity);
         return {
           found: true,
-          events: delivered ? [] : [{ eventId: envelope.identity.eventId, envelope }],
+          events: delivered ? [] : [{ eventId: envelope.identity.eventId, envelope, ordinal: 1 }],
         };
       },
       async compactAuthorityEvents() {

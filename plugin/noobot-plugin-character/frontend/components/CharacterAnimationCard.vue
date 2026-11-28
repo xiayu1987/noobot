@@ -19,6 +19,8 @@ const { translate } = useCharacterLocale();
 const viewer = ref();
 const host = ref();
 const visible = ref(false);
+const placeholderHeight = ref(null);
+const renderContent = computed(() => visible.value === true || exporting.value === true);
 let visibilityObserver;
 const exportError = ref("");
 const exporting = ref(false);
@@ -58,6 +60,9 @@ function replay() {
 }
 onMounted(() => {
   visibilityObserver = new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting && visible.value) {
+      placeholderHeight.value = host.value.getBoundingClientRect().height;
+    }
     visible.value = entry.isIntersecting;
   });
   visibilityObserver.observe(host.value);
@@ -65,8 +70,17 @@ onMounted(() => {
 onBeforeUnmount(() => visibilityObserver?.disconnect());
 </script>
 <template>
-  <article ref="host" class="character-animation-card" :data-animation-id="card.animationId">
-    <header>
+  <article
+    ref="host"
+    class="character-animation-card"
+    :data-animation-id="card.animationId"
+    :style="
+      !renderContent && placeholderHeight !== null
+        ? { height: `${placeholderHeight}px`, boxSizing: 'border-box' }
+        : {}
+    "
+  >
+    <header v-if="renderContent">
       <div class="character-animation-card__title">
         <strong>{{ card.animationId }}</strong>
         <span>
@@ -97,7 +111,7 @@ onBeforeUnmount(() => visibilityObserver?.disconnect());
         </button>
       </div>
     </header>
-    <div class="character-animation-card__diagnostics">
+    <div v-if="renderContent" class="character-animation-card__diagnostics">
       <div
         v-for="item in characterDiagnostics"
         :key="item.characterId"
@@ -128,9 +142,11 @@ onBeforeUnmount(() => visibilityObserver?.disconnect());
         </dl>
       </div>
     </div>
-    <p v-if="exportError" class="character-animation-card__error">{{ exportError }}</p>
+    <p v-if="renderContent && exportError" class="character-animation-card__error">
+      {{ exportError }}
+    </p>
     <ImportedCharacterViewer
-      v-if="assets.length === assetIds.length && (visible || exporting)"
+      v-if="renderContent && assets.length === assetIds.length"
       ref="viewer"
       :assets="assets"
       :protocol="card.protocol"
@@ -139,7 +155,10 @@ onBeforeUnmount(() => visibilityObserver?.disconnect());
       :suspend-resize="props.suspendResize"
       :resize-revision="props.resizeRevision"
     />
-    <p v-if="assets.length !== assetIds.length" class="character-animation-card__missing">
+    <p
+      v-if="renderContent && assets.length !== assetIds.length"
+      class="character-animation-card__missing"
+    >
       {{ translate("character.missingArtifactAssets") }}
     </p>
   </article>

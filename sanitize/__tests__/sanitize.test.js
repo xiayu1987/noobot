@@ -6,11 +6,38 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  matchesSensitiveFieldPattern,
+  sanitizeSensitiveFields,
   sanitizePersonalInformation,
   sanitizeSecrets,
   sanitizeUrl,
   sanitizeToolResultText,
 } from "../src/index.js";
+
+test("sensitive field matching preserves separator and case normalization", () => {
+  for (const field of ["API_KEY", "api-key", " api.key ", "ApiKey", "ssh / key", "myTOKEN"])
+    assert.equal(matchesSensitiveFieldPattern(field), true, field);
+  for (const field of ["", "---", "content", "用户名称", "maxDepth"])
+    assert.equal(matchesSensitiveFieldPattern(field), false, field);
+});
+
+test("recursive field sanitization preserves depth, options and input isolation", () => {
+  const input = [{ content: { token: "first", visible: 1 } }, { content: { token: "second" } }];
+  assert.deepEqual(sanitizeSensitiveFields(input), [
+    { content: { token: "[Redacted]", visible: 1 } },
+    { content: { token: "[Redacted]" } },
+  ]);
+  assert.deepEqual(sanitizeSensitiveFields(input, 0, { maxDepth: 1, maxDepthValue: "cut" }), [
+    { content: "cut" },
+    { content: "cut" },
+  ]);
+  assert.deepEqual(sanitizeSensitiveFields(input[0], 0, { replacement: "hidden" }), {
+    content: { token: "hidden", visible: 1 },
+  });
+  assert.equal(input[0].content.token, "first");
+  input[0].content.token = "changed";
+  assert.equal(sanitizeSensitiveFields(input)[0].content.token, "[Redacted]");
+});
 
 test("masks personal information while preserving length and punctuation", () => {
   const input = "mail jane.doe@example.com phone +86 13812345678";

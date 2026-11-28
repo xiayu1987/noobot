@@ -140,6 +140,12 @@ export const DEFAULT_QUANTITY_THRESHOLDS = deepFreeze({
 
     messageListVirtualOverscan: QUANTITY_TIERS.localContext,
 
+    attachmentListEstimatedRowHeightPx: 48,
+
+    attachmentListViewportHeightPx: 320,
+
+    attachmentListVirtualOverscan: QUANTITY_TIERS.localContext,
+
     thinkingDetailEstimatedRowHeightPx: 32,
 
     thinkingDetailInitialViewportHeightPx: 600,

@@ -212,6 +212,14 @@ export function requireEntityDirectoryNode(node, head) {
   return validateDirectoryNode(node, head, false);
 }
 
+export function sealPartitionEntityDirectoryNode(node, head) {
+  requireEntityDirectoryNode(node, head);
+  const entries = Array.from(node.entries, (entry) =>
+    verifiedEntries.has(entry) ? entry : deepFreeze(structuredClone(entry)),
+  );
+  return validateDirectoryNode({ ...node, entries }, head, true);
+}
+
 function validateDirectoryNode(node, head, decoded) {
   const verified = verifiedNodes.get(node);
   if (
@@ -684,5 +692,5 @@ export function applyPartitionEntityPageDelta(base, delta, head) {
     if (change[1] !== null) entries.push(change);
   }
   while (slot < base.entries.length) entries.push(base.entries[slot++]);
-  return requireEntityDirectoryNode(deepFreeze({ ...base, entries }), head);
+  return validateDirectoryNode({ ...base, entries }, head, true);
 }

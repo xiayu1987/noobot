@@ -85,7 +85,28 @@ export {
   requiresImmediatePartitionProjection,
 } from "./partition-journal-capacity.js";
 
-export const PARTITION_JOURNAL_FORMAT = "noobot.partition-journal-prototype/96";
+export const PARTITION_JOURNAL_FORMAT = "noobot.partition-journal-prototype/98";
+
+const partitionFormatUpgrades = new Map(
+  [
+    [93, { rebuildTitles: true, migrateMetadata: true, rebuildContext: true }],
+    [95, { rebuildTitles: false, migrateMetadata: true, rebuildContext: true }],
+    [96, { rebuildTitles: false, migrateMetadata: true, rebuildContext: true }],
+    [97, { rebuildTitles: false, migrateMetadata: false, rebuildContext: false }],
+  ].map(([version, steps]) => [
+    `noobot.partition-journal-prototype/${version}`,
+    Object.freeze(steps),
+  ]),
+);
+
+export function planPartitionJournalFormatUpgrade(format) {
+  if (format === PARTITION_JOURNAL_FORMAT) return null;
+  const steps = partitionFormatUpgrades.get(format);
+  if (!steps)
+    throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Invalid partition journal format");
+  return steps;
+}
+
 export const PARTITION_JOURNAL_PUBLICATION_LOCK = "publication.lock";
 export const PARTITION_SNAPSHOT_FORMAT = "noobot.partition-snapshot/1";
 export const PARTITION_SNAPSHOT_OWNERSHIP_DIRECTORY = "retention-owners";

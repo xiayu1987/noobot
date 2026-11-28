@@ -7,6 +7,7 @@
 import { nextTick, ref, watch } from "vue";
 import { useLocale } from "../../../../shared/i18n/useLocale.js";
 import { text } from "@noobot/shared/value";
+import ChatMessageNavigatorItem from "./ChatMessageNavigatorItem.vue";
 
 const props = defineProps({
   items: { type: Array, default: () => [] },
@@ -20,7 +21,7 @@ const { translate } = useLocale();
 const navigatorRef = ref(null);
 
 function syncCurrentNavigatorItemIntoView() {
-  const root = navigatorRef.value?.$el || navigatorRef.value;
+  const root = navigatorRef.value?.$el;
   const currentId = text(props.currentId);
   if (!root || !currentId) return;
   const currentLink = root.querySelector?.(`[data-chat-message-nav-id="${CSS.escape(currentId)}"]`);
@@ -51,52 +52,18 @@ watch(
     :bound="80"
     @click.prevent
   >
-    <el-anchor-link
+    <ChatMessageNavigatorItem
       v-for="item in items"
       :key="item.id"
-      :href="`#${item.id}`"
-      :data-chat-message-nav-id="item.id"
-      :class="{ 'is-current': item.id === currentId }"
-      @click="emit('select', item)"
-    >
-      <el-popover
-        trigger="hover"
-        :disabled="isMobile"
-        placement="left"
-        :width="264"
-        :show-after="220"
-        :hide-after="80"
-        popper-class="chat-message-navigator-popover noobot-navigation-popover"
-      >
-        <template #reference>
-          <span
-            class="chat-message-navigator__item"
-            :class="`is-${
-              String(item.role || 'session')
-                .trim()
-                .toLowerCase() || 'session'
-            }`"
-            :aria-label="`${item.roleLabel || item.role}: ${item.preview || ''}`"
-          >
-            <span v-if="item.preview" class="chat-message-navigator__content">{{
-              item.preview
-            }}</span>
-          </span>
-        </template>
-        <div class="chat-nav-popover noobot-navigation-popover__body">
-          <ul class="chat-nav-popover__meta">
-            <li>
-              <span class="k">{{ translate("common.navRole") }}</span>
-              <span class="v">{{ item.roleLabel || item.role }}</span>
-            </li>
-            <li v-if="item.content">
-              <span class="k">{{ translate("common.navContent") }}</span>
-              <span class="v">{{ item.content }}</span>
-            </li>
-          </ul>
-        </div>
-      </el-popover>
-    </el-anchor-link>
+      :id="item.id"
+      :role="item.role"
+      :role-label="item.roleLabel"
+      :preview="item.preview"
+      :content="item.content"
+      :is-current="item.id === currentId"
+      :is-mobile="isMobile"
+      @select="emit('select', item)"
+    />
     <span v-if="!items.length" class="chat-message-navigator__empty">
       {{ translate("common.noMessages") }}
     </span>
@@ -114,9 +81,6 @@ watch(
   --el-anchor-marker-bg-color: var(--noobot-accent);
   --el-anchor-bg-color: transparent;
   --el-anchor-text-color: var(--noobot-text-secondary);
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--noobot-accent) 30%, transparent)
-    color-mix(in srgb, var(--noobot-panel-border) 20%, transparent);
 }
 
 .chat-message-navigator.is-empty {
@@ -156,29 +120,6 @@ watch(
   line-height: var(--noobot-line-height-balanced);
 }
 
-.chat-message-navigator__item {
-  display: block;
-  min-width: 0;
-  width: 100%;
-  color: var(--noobot-text-secondary);
-}
-
-.chat-message-navigator__item.is-user {
-  color: var(--noobot-msg-user-text);
-}
-
-.chat-message-navigator__item.is-assistant {
-  color: var(--noobot-accent);
-}
-
-.chat-message-navigator__content {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 @media (max-width: 768px) {
   .chat-message-navigator {
     max-height: calc(100dvh - 120px);
@@ -192,36 +133,5 @@ watch(
     padding: var(--noobot-space-sm) var(--noobot-space-lg);
     font-size: var(--noobot-font-size-md);
   }
-}
-</style>
-
-<style>
-.chat-nav-popover__meta {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--noobot-space-2xs);
-}
-
-.chat-nav-popover__meta li {
-  display: flex;
-  gap: var(--noobot-space-xs);
-  font-size: var(--noobot-font-size-sm);
-  line-height: var(--noobot-line-height-comfortable);
-}
-
-.chat-nav-popover__meta .k {
-  flex: 0 0 auto;
-  min-width: 40px;
-  color: var(--noobot-text-secondary);
-}
-
-.chat-nav-popover__meta .v {
-  flex: 1;
-  min-width: 0;
-  color: var(--noobot-text-strong);
-  word-break: break-word;
 }
 </style>

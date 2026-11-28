@@ -20,6 +20,7 @@ import {
   RUNTIME_EVENT_SCOPES,
 } from "./constants.js";
 import { text, isObjectLike } from "@noobot/shared/value";
+import { createSessionPersistenceScope } from "@noobot/session-protocol/persistence-scope";
 
 export const SESSION_CHANNELS = Object.freeze({
   WEB_SOCKET: RUNTIME_EVENT_CHANNELS.WEB_SOCKET,
@@ -229,5 +230,8 @@ export function buildSessionLogRecord(event = {}) {
   }
   const parentSessionId = normalizeOptionalSessionId(event.parentSessionId);
   if (parentSessionId) record.parentSessionId = parentSessionId;
+  if (event.persistenceScope !== undefined) {
+    record.persistenceScope = createSessionPersistenceScope(event.persistenceScope);
+  }
   return record;
 }

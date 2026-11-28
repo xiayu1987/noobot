@@ -215,7 +215,7 @@ for (const failureMode of ["return-false", "throw"]) {
         sequence,
         sessionId: identity.sessionId,
       });
-      return { eventId: envelope.identity.eventId, envelope };
+      return { eventId: envelope.identity.eventId, envelope, ordinal: sequence };
     });
     bot.session.prepareAuthorityEventDelivery = async () => ({ found: true, events });
     const acknowledged = [];

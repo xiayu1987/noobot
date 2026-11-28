@@ -6,13 +6,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { commitTurnLifecycle } from "@noobot/authoritative-state/application";
+import { compactAuthorityEventOutbox } from "@noobot/event-protocol";
 import {
-  acknowledgeAuthorityEventDelivery,
-  compactAuthorityEventOutbox,
-  normalizeAuthorityEventOutbox,
-  listPendingAuthorityEvents,
-  recordAuthorityEventDeliveryAttempt,
-} from "@noobot/event-protocol";
+  acknowledgeCommittedDelivery as acknowledgeAuthorityEventDelivery,
+  normalizeCommittedOutbox as normalizeAuthorityEventOutbox,
+  listPendingCommittedEvents as listPendingAuthorityEvents,
+  recordCommittedDeliveryAttempt as recordAuthorityEventDeliveryAttempt,
+} from "./committed-outbox.fixtures.js";
 import { AGENT_TRANSPORT_EVENT } from "@noobot/agent-transport-protocol";
 import {
   MESSAGE_REMOVED_FIELD_NAME,
@@ -265,6 +265,7 @@ test("deduplicated lifecycle commands do not bypass the acknowledged authority o
   let lifecycle = createEmptyTurnLifecycle();
   let eventOutbox = [];
   let eventIdSequence = 0;
+  let committedOrdinal = 0;
   const bot = {
     session: {
       readServerNow: () => new Date().toISOString(),
@@ -281,7 +282,10 @@ test("deduplicated lifecycle commands do not bypass the acknowledged authority o
         if (result.applied) {
           lifecycle = result.lifecycle;
           if (result.committedEvent) {
-            eventOutbox = [...eventOutbox, { ...result.committedEvent, deliveries: {} }];
+            eventOutbox = [
+              ...eventOutbox,
+              { ...result.committedEvent, ordinal: ++committedOrdinal, deliveries: {} },
+            ];
           }
         }
         return result;

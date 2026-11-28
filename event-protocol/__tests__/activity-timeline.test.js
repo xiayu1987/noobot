@@ -12,6 +12,7 @@ import {
   mergeCanonicalActivityTimelines,
   projectCanonicalActivityTimelineEvent,
   reduceCanonicalActivityTimeline,
+  resolveStoredActivityTimelineFact,
 } from "../src/activity-timeline.js";
 import { projectThinkingEventTimeline } from "../src/thinking-detail-projection.js";
 import { createEventEnvelope, validateEventEnvelope } from "../src/envelope.js";
@@ -54,6 +55,91 @@ function activityEnvelope(overrides = {}, envelopeOverrides = {}) {
     },
   });
 }
+
+test("authority positions order scopes and versions independently of local sequence or wall clock", () => {
+  const oldEnvelope = activityEnvelope(
+    { text: "old" },
+    { ordering: { sequence: 80, scopeId: "old-scope", authorityPosition: 9 } },
+  );
+  const newEnvelope = activityEnvelope(
+    { text: "new" },
+    {
+      identity: { eventId: "new-event" },
+      ordering: { sequence: 1, scopeId: "new-scope", authorityPosition: 10 },
+    },
+  );
+  const old = projectCanonicalActivityTimelineEvent(oldEnvelope);
+  const current = projectCanonicalActivityTimelineEvent(newEnvelope);
+  for (const facts of [
+    [old, current],
+    [current, old],
+  ]) {
+    assert.deepEqual(mergeCanonicalActivityTimelines(facts), [current]);
+    assert.deepEqual(
+      projectThinkingEventTimeline(facts.map((fact) => ({ activityTimeline: [fact] })))
+        .activityTimeline,
+      [current],
+    );
+  }
+  assert.deepEqual(reduceCanonicalActivityTimeline([current], oldEnvelope), [current]);
+  const other = { ...current, activityId: "another", eventId: "another" };
+  assert.deepEqual(mergeCanonicalActivityTimelines([other], [old]), [old, other]);
+  const { authorityPosition: _position, ...unpositioned } = other;
+  assert.throws(
+    () => mergeCanonicalActivityTimelines([old], [unpositioned]),
+    /requires authority positions/,
+  );
+});
+
+test("stored activity retains its local sequence and acquires a global position only from its own committed event", () => {
+  const envelope = activityEnvelope();
+  const fact = projectCanonicalActivityTimelineEvent(envelope);
+  const message = { sessionId: fact.sessionId, turnScopeId: fact.turnScopeId };
+  const event = { envelope, ordinal: 9 };
+  assert.equal(resolveStoredActivityTimelineFact(fact, message, null), fact);
+  const positioned = resolveStoredActivityTimelineFact(fact, message, event);
+  assert.deepEqual(positioned, { ...fact, authorityPosition: 9 });
+  const invalid = { code: ACTIVITY_TIMELINE_ERROR_CODE.FACT_INVALID };
+  assert.throws(() => resolveStoredActivityTimelineFact(positioned, message, null), invalid);
+  assert.throws(
+    () => resolveStoredActivityTimelineFact(positioned, message, { ...event, ordinal: 10 }),
+    invalid,
+  );
+  assert.throws(
+    () => resolveStoredActivityTimelineFact({ ...fact, eventId: "other" }, message, event),
+    invalid,
+  );
+  assert.throws(
+    () => resolveStoredActivityTimelineFact(fact, { ...message, turnScopeId: "other" }, null),
+    invalid,
+  );
+});
+
+test("late activity deltas cannot replace completed analysis in live reduction", () => {
+  const completed = projectCanonicalActivityTimelineEvent(
+    activityEnvelope({}, { ordering: { authorityPosition: 10 } }),
+  );
+  const lateDelta = activityEnvelope(
+    {
+      eventType: MESSAGE_EVENT_TYPE.ACTIVITY_DELTA,
+      activityEventType: MESSAGE_EVENT_TYPE.MODEL_ANALYSIS,
+      text: "late",
+    },
+    { identity: { eventId: "late-delta" }, ordering: { sequence: 0 } },
+  );
+  assert.deepEqual(reduceCanonicalActivityTimeline([completed], lateDelta), [completed]);
+});
+
+test("authority positions reject nonpositive, fractional and unsafe values at the envelope boundary", () => {
+  const envelope = activityEnvelope();
+  for (const authorityPosition of [null, 0, -1, 1.5, "1", Number.MAX_SAFE_INTEGER + 1]) {
+    assert.deepEqual(
+      validateEventEnvelope({ ...envelope, ordering: { ...envelope.ordering, authorityPosition } })
+        .errors,
+      ["invalid_authority_position"],
+    );
+  }
+});
 
 test("long-turn activity projection keeps canonical versions and order without argument expansion", () => {
   const current = projectCanonicalActivityTimelineEvent(

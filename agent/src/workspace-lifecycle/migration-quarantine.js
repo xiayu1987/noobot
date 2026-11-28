@@ -18,6 +18,7 @@ import {
   durableJsonPublicationTarget,
   ensureDurableStorageDirectory,
   syncStorageDirectory,
+  withStorageCleanup,
   writeDurableJsonFile,
 } from "../shared/storage/durable-file.js";
 
@@ -258,28 +259,38 @@ export function assertWorkspaceQuarantineEmpty(base) {
 }
 
 async function assertRetainedQuarantines(base) {
-  for await (const { file, held, reason: stored } of readQuarantineInventory(base)) {
-    const record = classifyHistoricalMigrationQuarantine(stored);
-    if (record.sessionStorage === undefined)
-      throw quarantineBlocked(base, [stored.moved && !stored.restored ? held : file]);
-    if (record !== stored) {
-      await writeDurableJsonFile(file, `${JSON.stringify(record, null, 2)}\n`);
-    }
-    if (record.moved && !record.restored && !record.deleting)
-      await completeSessionStorageQuarantine(base, held, record);
-  }
+  const directories = new Set();
+  return withStorageCleanup(
+    async () => {
+      for await (const { file, held, reason: stored } of readQuarantineInventory(base)) {
+        const record = classifyHistoricalMigrationQuarantine(stored);
+        if (record.sessionStorage === undefined)
+          throw quarantineBlocked(base, [stored.moved && !stored.restored ? held : file]);
+        if (record !== stored) {
+          await writeDurableJsonFile(file, `${JSON.stringify(record, null, 2)}\n`);
+        }
+        if (record.moved && !record.restored && !record.deleting)
+          await completeSessionStorageQuarantine(base, held, record, directories);
+      }
+    },
+    async () => {
+      for (const directory of directories) await syncStorageDirectory(directory);
+    },
+  );
 }
 
-async function completeSessionStorageQuarantine(base, held, record) {
+async function completeSessionStorageQuarantine(base, held, record, directories) {
   const original = path.join(base, record.path);
   const heldIdentity = await readQuarantineIdentity(held);
   if (heldIdentity === record.moveIdentity) {
-    await syncStorageDirectory(path.dirname(held));
+    directories.add(path.dirname(held));
   } else if (
     heldIdentity === null &&
     (await readQuarantineIdentity(original)) === record.moveIdentity
   ) {
-    await moveQuarantineEntry(original, held);
+    await fsRename(original, held);
+    directories.add(path.dirname(original));
+    directories.add(path.dirname(held));
   } else throw quarantineConflict(held);
 }
 

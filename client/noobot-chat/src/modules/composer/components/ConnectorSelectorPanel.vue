@@ -7,10 +7,10 @@
 import { computed } from "vue";
 import { Connection } from "@element-plus/icons-vue";
 import { useLocale } from "../../../shared/i18n/useLocale.js";
+import BaseDrawerSection from "../../../shared/ui/BaseDrawerSection.vue";
 
 const props = defineProps({
   connectorPanelState: { type: Object, required: true },
-  embedded: { type: Boolean, default: false },
 });
 const emit = defineEmits(["selection-change"]);
 const { translate } = useLocale();
@@ -22,11 +22,15 @@ const selectedConnectorIds = computed(() => props.connectorPanelState.selectedCo
 </script>
 
 <template>
-  <section class="connector-selector noobot-flat-card">
-    <header class="connector-selector-header">
-      <el-icon><Connection /></el-icon>
-      <span>{{ translate("composer.connectors") }}</span>
-    </header>
+  <BaseDrawerSection class="connector-selector">
+    <template #header>
+      <h3
+        class="connector-selector-header noobot-side-drawer__section-title noobot-workspace-title"
+      >
+        <el-icon><Connection /></el-icon>
+        <span>{{ translate("composer.connectors") }}</span>
+      </h3>
+    </template>
     <el-checkbox-group
       class="connector-options"
       :model-value="selectedConnectorIds"
@@ -45,13 +49,10 @@ const selectedConnectorIds = computed(() => props.connectorPanelState.selectedCo
     <div v-if="!connectedConnectors.length" class="connector-empty">
       {{ translate("composer.noAvailableConnections") }}
     </div>
-  </section>
+  </BaseDrawerSection>
 </template>
 
 <style scoped>
-.connector-selector {
-  padding: var(--noobot-space-md);
-}
 .connector-selector-header {
   display: flex;
   align-items: center;
@@ -61,13 +62,18 @@ const selectedConnectorIds = computed(() => props.connectorPanelState.selectedCo
 .connector-options {
   display: grid;
   gap: var(--noobot-space-xs);
-  margin-top: var(--noobot-space-sm);
 }
 .connector-option {
   width: 100%;
   min-width: 0;
+  height: auto;
   margin: 0;
   padding: var(--noobot-space-xs);
+}
+.connector-option :deep(.el-checkbox__label) {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .connector-name {
   font-weight: var(--noobot-font-weight-semibold);

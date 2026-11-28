@@ -3,11 +3,18 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { EVENT_FAMILY, getEventFamily } from "@noobot/event-protocol";
+import { getEventFamily } from "@noobot/event-protocol";
 import { MESSAGE_EVENT_TYPE } from "@noobot/event-protocol/message-event";
+import {
+  displayThinkingEventKey,
+  projectCanonicalActivityTimelineEvent,
+  compareCanonicalActivityOrder,
+} from "@noobot/event-protocol/activity-timeline";
 import {
   PARTITION_OUTBOX_DELIVERY_COMPACTIONS,
   PARTITION_SESSION_ARTIFACT_EVENTS,
+  partitionThinkingIndexKey,
+  requirePartitionThinkingReferences,
 } from "@noobot/session-protocol/partition-collections";
 import {
   createPartitionMutationReader,
@@ -378,8 +385,9 @@ export async function preparePartitionOutbox({ view, mutations, changes, scope, 
     }),
   );
   const result = {};
-  if (authorityEvents.length)
+  if (authorityEvents.length) {
     result.eventIds = await admitAuthorityEvents(staged, authorityEvents, scope);
+  }
   const sequence = await readOutboxTail(staged.get);
   if (deliveries.length)
     result.deliveries = await prepareDeliveries(staged, deliveries, { scope, sequence, limit });
@@ -439,51 +447,49 @@ export async function readPartitionOutboxEvent(read, scope, snapshot, eventId) {
   return readVisibleOutboxEvent(view, snapshot, eventRecord(stored, eventId, scope));
 }
 
-function scanCommittedTurnInterjections(events, turnScopeId, remaining) {
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const { envelope } = events[index];
-    if (envelope.identity.turnScopeId !== turnScopeId) continue;
-    if (
-      envelope.protocol.family === EVENT_FAMILY.MESSAGE_TIMELINE &&
-      envelope.payload.eventType === MESSAGE_EVENT_TYPE.USER_INTERJECTION
-    ) {
-      return { remaining, interjection: envelope.payload.contentFact };
-    }
-    if (--remaining === 0) break;
-  }
-  return { remaining, interjection: null };
-}
-
-export async function readPartitionLatestUserInterjection(readPage, scope, snapshot, turnScopeId) {
-  const range = await readPage(async (read) => {
+export async function readPartitionLatestThinking(readPage, scope, snapshot, turnScopeId) {
+  const thinking = { activityTimeline: [], interjection: null };
+  const { range, references } = await readPage(async (read) => {
     const view = outboxReadView(read, scope, snapshot);
     const stored = await view.get("turnOutbox", turnScopeId);
-    return stored === null ? null : turnRange(stored, turnScopeId, await readOutboxTail(view.get));
+    const index = await view.get("metadata", partitionThinkingIndexKey(turnScopeId));
+    if (stored !== null && index === null) corrupt("Missing thinking event reference index");
+    return {
+      range:
+        stored === null ? null : turnRange(stored, turnScopeId, await readOutboxTail(view.get)),
+      references:
+        stored === null && index === null ? [] : requirePartitionThinkingReferences(index),
+    };
   });
-  if (range === null) return null;
-  let remaining = range.eventCount;
-  let end = range.lastOrdinal;
-  const limit = partitionOutboxPageLimit(snapshot);
-  while (remaining > 0 && end > range.removedThrough) {
-    const length = Math.min(limit, end - range.removedThrough);
-    const committedEvents = await readPage((read) => {
+  if (range === null && references.length) corrupt("Thinking references have no turn range");
+  for (const reference of references) {
+    if (reference.ordinal <= range.removedThrough) continue;
+    const envelope = await readPage(async (read) => {
       const view = outboxReadView(read, scope, snapshot);
-      return read.readWindow(length, async (index) => {
-        const ordinal = end - index;
-        const id = requireCommittedEventId(
-          await view.get("eventOrder", authorityOutboxPositionKey(ordinal)),
-        );
-        return committedEvent(await view.get("events", id), id, scope, ordinal);
-      });
+      const event = committedEvent(
+        await view.get("events", reference.eventId),
+        reference.eventId,
+        scope,
+        reference.ordinal,
+      );
+      await requireCommittedEventPosition(view.get, event);
+      if (
+        reference.ordinal > range.lastOrdinal ||
+        event.envelope.identity.turnScopeId !== turnScopeId ||
+        displayThinkingEventKey(event.envelope) !== reference.key
+      )
+        corrupt("Thinking reference disagrees with authority event");
+      return event.envelope;
     });
-    committedEvents.reverse();
-    const page = scanCommittedTurnInterjections(committedEvents, turnScopeId, remaining);
-    if (page.interjection !== null) return page.interjection;
-    remaining = page.remaining;
-    end -= committedEvents.length;
+    if (envelope.payload.eventType === MESSAGE_EVENT_TYPE.USER_INTERJECTION)
+      thinking.interjection = envelope.payload.contentFact;
+    else
+      thinking.activityTimeline.push(
+        projectCanonicalActivityTimelineEvent(envelope, { authorityPosition: reference.ordinal }),
+      );
   }
-  if (remaining !== 0) corrupt("Partition outbox turn range event count mismatch");
-  return null;
+  thinking.activityTimeline.sort(compareCanonicalActivityOrder);
+  return thinking;
 }
 
 async function readIndexedArtifactEvent(view, { scope, snapshot, id, membership }) {

@@ -42,11 +42,26 @@ function resourcesForMessage(message) {
   if (!resources) {
     resources = {
       attachments: computed(() => getMessageAttachments(message)),
+      attachmentRefIndexes: new Map(),
       links: computed(() => selectToolLinkSnapshots(message, 0)),
     };
     messageResources.set(message, resources);
   }
   return resources;
+}
+
+function attachmentIndexForMessage(message, userId) {
+  const resources = resourcesForMessage(message);
+  let index = resources.attachmentRefIndexes.get(userId);
+  if (!index) {
+    index = computed(() => {
+      const result = new Map();
+      appendAttachments(result, resources.attachments.value, userId);
+      return result;
+    });
+    resources.attachmentRefIndexes.set(userId, index);
+  }
+  return index.value;
 }
 
 function identityKey(message) {
@@ -87,28 +102,15 @@ function createSessionResources(messages) {
     const key = JSON.stringify([getMessageSessionId(message), getMessageTurnScopeId(message)]);
     return (assistantsByTurn.value.get(key) || []).filter((candidate) => candidate !== message);
   }
-  const precedingIndexes = new Map();
-  function indexesForUser(userId) {
-    let indexes = precedingIndexes.get(userId);
-    if (!indexes) {
-      indexes = computed(() => {
-        let preceding = new Map();
-        return messages.map((message) => {
-          const visible = preceding;
-          if (getMessageRole(message) === "assistant") {
-            const attachments = resourcesForMessage(message).attachments.value;
-            if (attachments.length) {
-              preceding = new Map(preceding);
-              appendAttachments(preceding, attachments, userId);
-            }
-          }
-          return visible;
-        });
-      });
-      precedingIndexes.set(userId, indexes);
-    }
-    return indexes.value;
-  }
+  const attachmentGroups = computed(() => {
+    const groups = [];
+    messages.forEach((message, messageIndex) => {
+      if (getMessageRole(message) !== "assistant") return;
+      const attachments = resourcesForMessage(message).attachments.value;
+      if (attachments.length) groups.push({ messageIndex, message });
+    });
+    return groups;
+  });
   const linkSnapshots = computed(() =>
     messages.flatMap((message, messageIndex) =>
       getMessageRole(message) === "assistant"
@@ -117,7 +119,13 @@ function createSessionResources(messages) {
     ),
   );
   function attachmentRefIndex(message, displayedAttachments, userId) {
-    const index = new Map(indexesForUser(userId)[messageIndex(message)]);
+    const position = messageIndex(message);
+    const index = new Map();
+    for (const group of attachmentGroups.value) {
+      if (group.messageIndex >= position) break;
+      for (const [key, value] of attachmentIndexForMessage(group.message, userId))
+        index.set(key, value);
+    }
     appendAttachments(index, displayedAttachments, userId);
     return index;
   }

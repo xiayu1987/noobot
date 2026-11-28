@@ -9,6 +9,7 @@ import { DocumentAdd, Download, EditPen } from "@element-plus/icons-vue";
 import { BaseFileCardList, BaseLoadingState } from "../../../../shared/public-api/ui.js";
 import MutationDiffSplit from "./MutationDiffSplit.vue";
 import MutationFileContent from "./MutationFileContent.vue";
+import MessageAttachmentList from "../message/MessageAttachmentList.vue";
 import { text, isFunction } from "@noobot/shared/value";
 import { locatorDisplayPath } from "@noobot/shared/locator";
 import "../../../../shared/ui/file-card-common.css";
@@ -118,37 +119,41 @@ async function openCompactPreview(mutation) {
 <template>
   <section v-if="mutations.length" class="file-mutation-preview" :class="{ 'is-compact': compact }">
     <BaseFileCardList v-if="compact" embedded>
-      <div
-        v-for="mutation in mutations"
-        :key="mutation.mutationId"
-        class="mutation-file-item base-file-card noobot-flat-card"
-        role="button"
-        tabindex="0"
-        @click="openCompactPreview(mutation)"
-        @keydown.enter.prevent="openCompactPreview(mutation)"
-        @keydown.space.prevent="openCompactPreview(mutation)"
+      <MessageAttachmentList
+        :items="mutations"
+        :get-item-key="(mutation) => mutation.mutationId"
+        v-slot="{ item: mutation }"
       >
-        <span class="mutation-file-icon file-icon">
-          <el-icon><component :is="mutationIcon" /></el-icon>
-        </span>
-        <span class="file-meta">
-          <span class="file-name-row">
-            <span class="file-name" :title="locatorDisplayPath(mutation.locator)">{{
-              mutation.fileName
-            }}</span>
-          </span>
-          <div class="file-size">{{ mutationSummary(mutation) }}</div>
-        </span>
-        <button
-          type="button"
-          class="attachment-download-btn noobot-icon-button noobot-flat-icon-btn"
-          :title="translate('message.downloadFile', { name: mutation.fileName })"
-          :disabled="mutation.snapshot !== 'available'"
-          @click.stop="emit('download', mutation)"
+        <div
+          class="mutation-file-item base-file-card noobot-flat-card"
+          role="button"
+          tabindex="0"
+          @click="openCompactPreview(mutation)"
+          @keydown.enter.prevent="openCompactPreview(mutation)"
+          @keydown.space.prevent="openCompactPreview(mutation)"
         >
-          <el-icon><Download /></el-icon>
-        </button>
-      </div>
+          <span class="mutation-file-icon file-icon">
+            <el-icon><component :is="mutationIcon" /></el-icon>
+          </span>
+          <span class="file-meta">
+            <span class="file-name-row">
+              <span class="file-name" :title="locatorDisplayPath(mutation.locator)">{{
+                mutation.fileName
+              }}</span>
+            </span>
+            <div class="file-size">{{ mutationSummary(mutation) }}</div>
+          </span>
+          <button
+            type="button"
+            class="attachment-download-btn noobot-icon-button noobot-flat-icon-btn"
+            :title="translate('message.downloadFile', { name: mutation.fileName })"
+            :disabled="mutation.snapshot !== 'available'"
+            @click.stop="emit('download', mutation)"
+          >
+            <el-icon><Download /></el-icon>
+          </button>
+        </div>
+      </MessageAttachmentList>
     </BaseFileCardList>
     <template v-if="!compact">
       <el-select

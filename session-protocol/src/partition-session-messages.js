@@ -402,7 +402,11 @@ function projectCheckpointResult({ key, turnScopeId, duplicate }, checkpoints) {
   };
 }
 
-export function projectPartitionMessageResult(outcome, mutations, decodeEvent) {
+export function projectPartitionMessageResult(
+  outcome,
+  mutations,
+  { decodeEvent, projectEnvelope },
+) {
   const commandResult = projectCommandMessageResult(outcome, mutations);
   if (commandResult) return commandResult;
   const { messageReceipts, changedTurns, header, commandReceipt, events, checkpoints } =
@@ -413,7 +417,8 @@ export function projectPartitionMessageResult(outcome, mutations, decodeEvent) {
       const event = events.get(eventId);
       if (!event)
         throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Missing committed authority event");
-      return decodeEvent(event).envelope;
+      const { envelope, ordinal } = decodeEvent(event);
+      return projectEnvelope(envelope, ordinal);
     });
   if (outcome.result?.deliveries) result.deliveries = outcome.result.deliveries;
   if (outcome.result?.outboxCursors) result.outboxCursors = outcome.result.outboxCursors;

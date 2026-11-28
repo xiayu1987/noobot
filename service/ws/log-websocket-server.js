@@ -41,9 +41,26 @@ function logDiagnostic(message, data = {}) {
   });
 }
 
-export async function writeSessionLogEvent(event = {}) {
+export async function writeSessionLogEvent(event = {}, { serviceBotAccess } = {}) {
   requireSessionLogChannel(event.channel);
-  const result = await writeRuntimeEvent(event);
+  const persist = () =>
+    writeRuntimeEvent(event, {
+      ...(event.persistenceScope
+        ? {
+            locationResolver: {
+              locateSessionScope: (userId, sessionId) =>
+                serviceBotAccess.session.locateSessionScope({
+                  userId,
+                  sessionId,
+                  persistenceScope: event.persistenceScope,
+                }),
+            },
+          }
+        : {}),
+    });
+  const result = event.persistenceScope
+    ? await serviceBotAccess.runOperation(persist)
+    : await persist();
   if (result.ok && !result.skipped)
     logDiagnostic("written", {
       file: result.file,
@@ -63,7 +80,11 @@ function sendUpgradeError(socket, statusCode = HTTP_STATUS.UNAUTHORIZED, message
 
 export function registerLogWebSocketServer(
   server,
-  { resolveAuthByApiKey, writeLogEvent = writeSessionLogEvent } = {},
+  {
+    resolveAuthByApiKey,
+    serviceBotAccess,
+    writeLogEvent = (event) => writeSessionLogEvent(event, { serviceBotAccess }),
+  } = {},
 ) {
   const wss = new WebSocketServer({ noServer: true });
   logDiagnostic("registered", {

@@ -12,7 +12,8 @@ import {
   normalizeConfigValidators,
   normalizeKnownConfigKeys,
   resolveConfigTemplates,
-  validateEffectiveConfig,
+  requireConfigDocumentValues,
+  validateConfigExtensions,
 } from "@noobot/agent-config-protocol";
 import { resolveConfiguredPathPolicy } from "./path-policy-adapter.js";
 import { isFunction, isPlainObject } from "@noobot/shared/value";
@@ -49,12 +50,16 @@ export function createGlobalConfigBuilder({ source, migrations = [], validators 
   }
 
   async function build({
+    document,
     configParams = {},
     reloadRawConfig = true,
     env = process.env,
     requirePartitionStorage,
   } = {}) {
-    const rawConfig = await loadRawConfig({ reload: reloadRawConfig });
+    const rawConfig =
+      document === undefined
+        ? await loadRawConfig({ reload: reloadRawConfig })
+        : normalizeKnownConfigKeys(cloneConfig(document));
     const buildContext = { env, configParams };
     const migrationResult = await applyConfigMigrations({
       config: rawConfig,
@@ -62,18 +67,20 @@ export function createGlobalConfigBuilder({ source, migrations = [], validators 
       context: buildContext,
     });
     const persistedConfig = migrationResult.config || {};
+    const lookup = createConfigValueLookup(configParams, env);
+    const resolvedDocument = resolveConfigTemplates(persistedConfig, { lookup });
+    resolveConfiguredPathPolicy(resolvedDocument);
+    requireConfigDocumentValues(resolvedDocument, { requirePartitionStorage });
     const migratedRawConfig = normalizeConfiguredModelProviders(persistedConfig);
     const resolvedConfig = resolveConfigTemplates(migratedRawConfig, {
-      lookup: createConfigValueLookup(configParams, env),
+      lookup,
     });
-    resolveConfiguredPathPolicy(resolvedConfig);
-    const warnings = await validateEffectiveConfig({
+    const warnings = await validateConfigExtensions({
       rawConfig: migratedRawConfig,
       persistedConfig,
       resolvedConfig,
       validators: normalizedValidators,
       context: buildContext,
-      requirePartitionStorage,
     });
     return createConfigBuildResult({
       rawConfig: migratedRawConfig,

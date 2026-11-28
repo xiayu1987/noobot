@@ -6,6 +6,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { nextTick } from "vue";
+import { AnimationMixer } from "three";
 import ImportedCharacterViewer from "../../../../../plugin/noobot-plugin-character/frontend/components/ImportedCharacterViewer.vue";
 
 const state = vi.hoisted(() => ({ draw: vi.fn(), controls: null }));
@@ -24,7 +25,18 @@ vi.mock("three/addons/loaders/GLTFLoader.js", async () => {
   return {
     GLTFLoader: class {
       async loadAsync() {
-        return { scene: new THREE.Group(), animations: [new THREE.AnimationClip("Wave", 2, [])] };
+        const scene = new THREE.Group();
+        const arm = new THREE.Group();
+        arm.name = "Arm";
+        scene.add(arm);
+        return {
+          scene,
+          animations: [
+            new THREE.AnimationClip("Wave", 2, [
+              new THREE.VectorKeyframeTrack("Arm.position", [0, 2], [0, 0, 0, 1, 0, 0]),
+            ]),
+          ],
+        };
       }
     },
   };
@@ -71,6 +83,7 @@ afterEach(() => {
 });
 
 it("stops a finished viewer and wakes for controls, resize, replay and visibility without jumping time", async () => {
+  const clipAction = vi.spyOn(AnimationMixer.prototype, "clipAction");
   const pending = new Map();
   let serial = 0;
   let visibility;
@@ -134,6 +147,9 @@ it("stops a finished viewer and wakes for controls, resize, replay and visibilit
     step(1000);
     step(2000);
     const canvas = wrapper.find("canvas").element;
+    const mixer = clipAction.mock.contexts[0];
+    expect(mixer.stats.actions.total).toBe(1);
+    expect(mixer.stats.bindings.total).toBe(1);
     expect(canvas.dataset.playbackEnded).toBe("true");
     expect(Number(canvas.dataset.playbackTime)).toBe(2);
     expect(pending.size).toBe(0);
@@ -160,6 +176,9 @@ it("stops a finished viewer and wakes for controls, resize, replay and visibilit
     await nextTick();
     step(20500);
     expect(canvas.dataset.playbackEnded).toBe("false");
+    for (let replay = 0; replay < 50; replay += 1) wrapper.vm.restartPlayback();
+    expect(mixer.stats.actions.total).toBe(1);
+    expect(mixer.stats.bindings.total).toBe(1);
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     canvas.toBlob = vi.fn((callback) => callback(new Blob(["image"])));
     wrapper.vm.exportImage();
@@ -209,6 +228,8 @@ it("stops a finished viewer and wakes for controls, resize, replay and visibilit
       assets: [{ assetId: "preview", normalization: { scale: 1, floorOffset: 0 } }],
     });
     await flushPromises();
+    expect(mixer.stats.actions.total).toBe(0);
+    expect(mixer.stats.bindings.total).toBe(0);
     visibility([{ isIntersecting: true }]);
     step(25000);
     step(26000);

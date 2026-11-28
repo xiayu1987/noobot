@@ -12,6 +12,7 @@ import { PartitionTransactions } from "../../src/session/partition-storage/parti
 import { PartitionJournal } from "../../src/session/partition-storage/partition-journal.js";
 import { journalPartitionPath } from "../../src/session/partition-storage/journal-io.js";
 import { readEntityDirectoryNode } from "../../src/session/partition-storage/entity-directory-io.js";
+import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
 import {
   commitFixtureTransaction,
   createTransactionCase,
@@ -28,6 +29,53 @@ test("collection results enforce the exact UTF-8 JSON byte budget", () => {
     code: "SESSION_QUERY_BUDGET",
   });
   assert.throws(() => partitionCollectionResultBytes({ value: undefined }, bytes), TypeError);
+});
+
+test("cold collection pages share catalog handles and close them with the snapshot reader", async (t) => {
+  const { journal, root, sessionId } = await createTransactionCase(t);
+  const writer = new PartitionTransactions(journal);
+  const keys = Array.from({ length: 32 }, (_, index) => `m${index}`);
+  for (const [index, key] of keys.entries())
+    await commitFixtureTransaction(writer, input(journal, index + 1, [put(key, index)]));
+  const cold = await PartitionJournal.open({ root, sessionId });
+  t.after(() => cold.close());
+  const reader = new PartitionTransactions(cold);
+  const previous = getFsAdapter();
+  const opened = new Map();
+  let closes = 0;
+  setFsAdapter({
+    ...previous,
+    async open(file, ...args) {
+      const handle = await previous.open(file, ...args);
+      if (!String(file).endsWith(".pages")) return handle;
+      opened.set(file, (opened.get(file) ?? 0) + 1);
+      return new Proxy(handle, {
+        get(target, key) {
+          if (key === "close")
+            return async () => {
+              await target.close();
+              closes += 1;
+            };
+          const value = Reflect.get(target, key, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    },
+  });
+  try {
+    await cold.usingSnapshot((snapshot) =>
+      reader.withCollectionReader(snapshot, async (read) => {
+        for (const [index, key] of keys.entries())
+          assert.equal((await read({ collection: "messages", keys: [key] })).get(key).value, index);
+        assert.ok(opened.size > 0);
+        assert.equal(closes, 0, "catalog handles remain owned by the reader scope");
+      }),
+    );
+    assert.ok([...opened.values()].every((count) => count === 1));
+    assert.equal(closes, opened.size, "every opened catalog handle is closed");
+  } finally {
+    setFsAdapter(previous);
+  }
 });
 
 test("cold owner lookup skips update branches older than the entity", async (t) => {
@@ -265,9 +313,9 @@ test("one value page reads each referenced transaction only once", async (t) => 
     const keys = ["a", "b", "missing", "c"];
     const request = query(snapshot, 0, keys);
     await transactions.lookupMany(request);
-    for (const read of [
-      () => transactions.getMany(request),
-      () => transactions.getLatestMany({ snapshot, collection: "messages", keys }),
+    for (const [read, opens] of [
+      [() => transactions.getMany(request), 2],
+      [() => transactions.getLatestMany({ snapshot, collection: "messages", keys }), 0],
     ]) {
       const before = journal.work.partitionOpens;
       const result = await read();
@@ -280,7 +328,7 @@ test("one value page reads each referenced transaction only once", async (t) => 
           ["c", "C"],
         ],
       );
-      assert.equal(journal.work.partitionOpens - before, 2);
+      assert.equal(journal.work.partitionOpens - before, opens);
     }
   });
 });
@@ -351,7 +399,7 @@ test("sealed and cross-partition queries count index, directory and frame reads"
     const recordReads = [...latest.readBytesByPath].filter(([file]) =>
       file.endsWith("records.log"),
     );
-    assert.equal(recordReads.length, 2);
+    assert.equal(recordReads.length, 1);
     for (const [file, bytes] of recordReads) assert.ok(bytes > 0 && bytes < 512, file);
     const names = [...latest.readBytesByPath.keys()].map((file) => path.basename(file));
     for (const name of ["START", "offsets.idx", "records.log"])

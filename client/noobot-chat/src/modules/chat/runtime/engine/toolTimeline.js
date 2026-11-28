@@ -67,32 +67,19 @@ function projectToolTimelineLog({ entry = {}, facet = {}, kind = "", includeDeta
   };
 }
 
-function projectToolTimelineLogs(timeline = []) {
-  const logs = [];
+function projectToolTimelineLogs(timeline = [], { completedOnly = false, limit } = {}) {
+  const events = [];
   for (const entry of timeline) {
-    if (entry?.call) {
-      logs.push(
-        projectToolTimelineLog({ entry, facet: entry.call, kind: "call", includeDetail: false }),
-      );
+    if (!completedOnly && entry?.call) {
+      events.push({ entry, facet: entry.call, kind: "call" });
     }
     if (entry?.resultEvent) {
-      logs.push(
-        projectToolTimelineLog({
-          entry,
-          facet: entry.resultEvent,
-          kind: "result",
-          includeDetail: false,
-        }),
-      );
+      events.push({ entry, facet: entry.resultEvent, kind: "result" });
     }
   }
-  logs.sort(compareTimelineFacts);
-  return logs;
-}
-
-function selectProjectedToolLogs(message = {}, { completedOnly = false } = {}) {
-  const logs = projectToolTimelineLogs(selectMessageToolTimeline(message));
-  return completedOnly ? logs.filter((log) => log.event === "tool_result") : logs;
+  events.sort((left, right) => compareTimelineFacts(left.facet, right.facet));
+  const selected = limit === undefined ? events : events.slice(-limit);
+  return selected.map((event) => projectToolTimelineLog({ ...event, includeDetail: false }));
 }
 
 export function reduceToolTimeline(timeline, envelope) {
@@ -103,9 +90,14 @@ export function reduceToolTimeline(timeline, envelope) {
 
 export function selectToolTimelineLogs(
   message = {},
-  { completedOnly = false, includeDetail = true } = {},
+  { completedOnly = false, includeDetail = true, limit } = {},
 ) {
-  const logs = selectProjectedToolLogs(message, { completedOnly });
+  if (limit !== undefined && (!Number.isSafeInteger(limit) || limit <= 0))
+    throw new TypeError("tool timeline limit must be a positive safe integer");
+  const logs = projectToolTimelineLogs(selectMessageToolTimeline(message), {
+    completedOnly,
+    limit,
+  });
   if (!includeDetail) return logs;
   return logs.map((log) => ({
     ...log,
@@ -115,10 +107,6 @@ export function selectToolTimelineLogs(
 
 export function selectCompletedToolArtifacts(message = {}) {
   const completedEntries = selectMessageToolTimeline(message).filter((item) => item?.resultEvent);
-  const logs = completedEntries
-    .map((item) => projectToolTimelineLog({ entry: item, facet: item.resultEvent, kind: "result" }))
-    .filter(Boolean);
-
   const mutationMaps = {
     all: new Map(),
     write: new Map(),
@@ -134,7 +122,6 @@ export function selectCompletedToolArtifacts(message = {}) {
   });
   return {
     resultCount: completedEntries.length,
-    logs,
     mutations: [...mutationMaps.all.values()],
     writeMutations: [...mutationMaps.write.values()],
     patchMutations: [...mutationMaps.patch.values()],

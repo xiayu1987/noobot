@@ -7,6 +7,8 @@ import { isPlainObject } from "../utils.js";
 import { AgentConfigProtocolError, CONFIG_ERROR_CODE } from "./errors.js";
 import { createConfigIssue } from "./issues.js";
 
+export const GLOBAL_CONFIG_DOCUMENT_API = "/internal/admin/global-config";
+
 export function requireConfigDocument(document) {
   if (!isPlainObject(document)) {
     throw new AgentConfigProtocolError("config document root must be an object", {

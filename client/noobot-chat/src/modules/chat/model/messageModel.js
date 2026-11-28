@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { resolveAttachmentAccessMeta } from "../../../infrastructure/api/attachments/attachmentAccess.js";
-import { getMessageTransferEnvelopes } from "./transferEnvelopes.js";
+import { sealTransferEnvelopes } from "@noobot/semantic-transfer-protocol";
 import {
   assertUncommittedMessageDraft,
   requireCommittedMessageTimestamp,
@@ -70,7 +70,7 @@ function createMessageModel(canonicalMessage, sessionId) {
     ...buildMessageOriginFacet(canonicalMessage),
     messageEventState: createMessageEventState(),
     attachments: normalizeArray(getMessageAttachments(canonicalMessage)),
-    transferEnvelopes: getMessageTransferEnvelopes(canonicalMessage),
+    transferEnvelopes: sealTransferEnvelopes(canonicalMessage.transferEnvelopes),
     workflowMessage: isWorkflowMessageLike(canonicalMessage),
   };
 }

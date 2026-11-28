@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { createSessionCommand, SESSION_COMMAND } from "@noobot/session-protocol";
+import { GLOBAL_CONFIG_DOCUMENT_API } from "@noobot/agent-config-protocol";
 import {
   requireRetainedSessionDisplayPageRequest,
   requireSessionDetailStartRequest,
@@ -608,6 +609,18 @@ export async function getConfigParamsApi({ scope, fetcher }) {
 export async function getConfigParamCatalogApi({ scope, fetcher }) {
   const runFetch = requireFetcher(fetcher);
   return runFetch(`/api/internal/config-params/catalog?scope=${encodeURIComponent(scope)}`);
+}
+
+export async function getGlobalConfigDocumentApi({ fetcher }) {
+  return requireFetcher(fetcher)(`/api${GLOBAL_CONFIG_DOCUMENT_API}`);
+}
+
+export async function putGlobalConfigDocumentApi({ document, version }, { fetcher }) {
+  return requireFetcher(fetcher)(`/api${GLOBAL_CONFIG_DOCUMENT_API}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ document, version }),
+  });
 }
 
 export async function putConfigParamsApi(

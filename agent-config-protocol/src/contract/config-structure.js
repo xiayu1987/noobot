@@ -11,6 +11,8 @@ import {
 } from "@noobot/model-protocol";
 import { isPlainObject, isObjectLike } from "@noobot/shared/value";
 import { EXECUTION_ISOLATION_MODE } from "@noobot/execution-isolation-protocol/modes";
+import { PATH_POLICY_CONTRACT } from "@noobot/path-resolver/policy-defaults";
+import { PARTITION_JOURNAL_LIMIT_FIELDS } from "@noobot/session-protocol/partition-journal-budget";
 import {
   CONFIG_DOCUMENT_SCOPE,
   CONFIG_ITEM_TYPE,
@@ -65,6 +67,7 @@ const object = (fields, options = {}) =>
     itemType: EXPLICIT,
     access: USER,
     fields: Object.freeze(fields),
+    additionalProperties: false,
     ...options,
   });
 
@@ -111,13 +114,29 @@ function agentAccessForModelProviderField(spec) {
   throw new TypeError(`unsupported model provider config access: ${spec.configAccess}`);
 }
 
-function modelProviderConfigField(spec) {
-  const access = agentAccessForModelProviderField(spec);
+function modelProviderConfigField(spec, inheritedAccess) {
+  const access =
+    spec.configAccess === undefined && inheritedAccess !== undefined
+      ? inheritedAccess
+      : agentAccessForModelProviderField(spec);
   return Object.freeze({
     ...spec,
     itemType: EXPLICIT,
     access,
     ...(access === USER ? {} : { scopes: MODEL_PROVIDER_SYSTEM_SCOPES }),
+    ...(isPlainObject(spec.properties)
+      ? {
+          properties: Object.freeze(
+            Object.fromEntries(
+              Object.entries(spec.properties).map(([key, child]) => [
+                key,
+                modelProviderConfigField(child, access),
+              ]),
+            ),
+          ),
+        }
+      : {}),
+    ...(isPlainObject(spec.items) ? { items: modelProviderConfigField(spec.items, access) } : {}),
   });
 }
 
@@ -147,13 +166,46 @@ const SANDBOX_MOUNT_STRUCTURE = object({
   target: string({ nonEmpty: true }),
 });
 
+const CANONICAL_TO_PERSISTED_KEY_MAP = Object.fromEntries(
+  Object.entries(SNAKE_TO_CANONICAL_KEY_MAP).map(([persisted, canonical]) => [
+    canonical,
+    persisted,
+  ]),
+);
+
+function pathPolicyStructure(contract) {
+  if (contract.kind === CONFIG_STRUCTURE_KIND.OBJECT) {
+    return object(
+      Object.fromEntries(
+        Object.entries(contract.fields).map(([key, child]) => [
+          CANONICAL_TO_PERSISTED_KEY_MAP[key] || key,
+          pathPolicyStructure(child),
+        ]),
+      ),
+    );
+  }
+  if (contract.kind === CONFIG_STRUCTURE_KIND.ARRAY) {
+    return array({ item: pathPolicyStructure(contract.item) });
+  }
+  if (
+    contract.kind === CONFIG_STRUCTURE_KIND.BOOLEAN ||
+    contract.kind === CONFIG_STRUCTURE_KIND.STRING
+  ) {
+    return field(contract.kind, contract);
+  }
+  throw new TypeError("Unsupported path policy contract value");
+}
+
 const SECURITY_STRUCTURE = object(
   {
     trusted_directories: array({
       item: string({ nonEmpty: true }),
       policy: GLOBAL_ONLY,
     }),
-    path_policy: object({}, builtin({ open: true, scopes: GLOBAL_SCOPE_ONLY })),
+    path_policy: Object.freeze({
+      ...pathPolicyStructure(PATH_POLICY_CONTRACT),
+      ...builtin({ scopes: GLOBAL_SCOPE_ONLY }),
+    }),
     execution_isolation: object({
       mode: string({
         nonEmpty: true,
@@ -163,7 +215,7 @@ const SECURITY_STRUCTURE = object(
         provider: string(),
         scope: string(),
         container_name: string(),
-        image: string(),
+        image: string({ labelKey: "docker_image" }),
         lock_wait_timeout_ms: integer({ minimum: 1, policy: GLOBAL_ONLY }),
         mounts: array({ item: SANDBOX_MOUNT_STRUCTURE }),
       }),
@@ -209,31 +261,34 @@ const SCENARIO_ENTRY_STRUCTURE = object({
   model: string({ modelReference: "model" }),
 });
 
-const PLUGINS_STRUCTURE = object({
-  harness: object({
-    enabled: boolean(),
-    mode: pluginMode(),
-    stepModels: modelReferenceCollection(),
-  }),
-  workflow: object({
-    enabled: boolean(),
-    mode: pluginMode(),
-    semanticModel: string({ modelReference: "model" }),
-    parallelNodeExecution: boolean({ policy: GLOBAL_ONLY }),
-    timeoutMs: integer({ minimum: 1, policy: GLOBAL_ONLY }),
-    maxAutoTransitions: integer({ minimum: 1, policy: GLOBAL_ONLY }),
-    maxParallelNodeAgents: integer({ minimum: 1, policy: GLOBAL_ONLY }),
-    miniRunnerMaxTurns: integer({ minimum: 1, policy: GLOBAL_ONLY }),
-  }),
-  character: object({
-    enabled: boolean(),
-    mode: pluginMode(),
-    selectedCharacterAssetIds: array({
-      item: string({ nonEmpty: true }),
-      scopes: Object.freeze([CONFIG_DOCUMENT_SCOPE.USER]),
+const PLUGINS_STRUCTURE = object(
+  {
+    harness: object({
+      enabled: boolean(),
+      mode: pluginMode(),
+      stepModels: modelReferenceCollection(),
     }),
-  }),
-});
+    workflow: object({
+      enabled: boolean(),
+      mode: pluginMode(),
+      semanticModel: string({ modelReference: "model" }),
+      parallelNodeExecution: boolean({ policy: GLOBAL_ONLY }),
+      timeoutMs: integer({ minimum: 1, policy: GLOBAL_ONLY }),
+      maxAutoTransitions: integer({ minimum: 1, policy: GLOBAL_ONLY }),
+      maxParallelNodeAgents: integer({ minimum: 1, policy: GLOBAL_ONLY }),
+      miniRunnerMaxTurns: integer({ minimum: 1, policy: GLOBAL_ONLY }),
+    }),
+    character: object({
+      enabled: boolean(),
+      mode: pluginMode(),
+      selectedCharacterAssetIds: array({
+        item: string({ nonEmpty: true }),
+        scopes: Object.freeze([CONFIG_DOCUMENT_SCOPE.USER]),
+      }),
+    }),
+  },
+  { additionalProperties: true },
+);
 
 const SERVICE_ENTRY_STRUCTURE = object(
   {
@@ -259,73 +314,89 @@ const MCP_SERVER_ENTRY_STRUCTURE = object(
   { requiredFields: Object.freeze(["baseUrl", "type"]) },
 );
 
-export const CONFIG_STRUCTURE = object({
-  workspace_root: systemField(CONFIG_STRUCTURE_KIND.STRING, { policy: GLOBAL_ONLY }),
-  workspace_template_path: systemField(CONFIG_STRUCTURE_KIND.STRING, { policy: GLOBAL_ONLY }),
-  partitionSessionStorage: object({}, { access: SYSTEM, policy: GLOBAL_ONLY, autoRepair: false }),
-  super_admin: object(
-    { user_id: string(), connect_code: string() },
-    {
-      itemType: EXPLICIT,
-      access: SYSTEM,
-      policy: GLOBAL_ONLY,
-      invalidValueIssue: "INVALID_SECURITY_CONFIG",
-    },
-  ),
-  security: SECURITY_STRUCTURE,
+export const CONFIG_STRUCTURE = object(
+  {
+    workspace_root: systemField(CONFIG_STRUCTURE_KIND.STRING, { policy: GLOBAL_ONLY }),
+    workspace_template_path: systemField(CONFIG_STRUCTURE_KIND.STRING, { policy: GLOBAL_ONLY }),
+    partitionSessionStorage: object(
+      {
+        journalLimits: object(
+          Object.fromEntries(
+            PARTITION_JOURNAL_LIMIT_FIELDS.map((key) => [
+              key,
+              integer({ minimum: key === "batchWaitMs" ? 0 : 1, maximum: Number.MAX_SAFE_INTEGER }),
+            ]),
+          ),
+        ),
+        maxJournals: integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
+      },
+      { access: SYSTEM, policy: GLOBAL_ONLY, autoRepair: false },
+    ),
+    super_admin: object(
+      { user_id: string(), connect_code: string({ sensitive: true }) },
+      {
+        itemType: EXPLICIT,
+        access: SYSTEM,
+        policy: GLOBAL_ONLY,
+        invalidValueIssue: "INVALID_SECURITY_CONFIG",
+      },
+    ),
+    security: SECURITY_STRUCTURE,
 
-  attachments: object(
-    {
-      max_file_count: integer({ minimum: 1 }),
-      max_file_size_bytes: integer({ minimum: 1 }),
-      max_total_size_bytes: integer({ minimum: 1 }),
-      allowed_extensions: array({ item: string({ nonEmpty: true }) }),
-    },
-    builtin({ scopes: GLOBAL_SCOPE_ONLY }),
-  ),
-  desktop: object({ dependency_proxy_url: string() }, builtin({ scopes: GLOBAL_SCOPE_ONLY })),
-  memory: object(
-    { summarizeTimeoutMs: integer({ minimum: 1 }), postprocess_async: boolean() },
-    builtin({ scopes: GLOBAL_SCOPE_ONLY }),
-  ),
-  context: object({}, builtin({ open: true })),
-  default_provider: string({ nonEmpty: true, modelReference: "conversation" }),
-  model_library_version: systemField(CONFIG_STRUCTURE_KIND.INTEGER, {
-    minimum: 1,
-    policy: USER_OPTIONAL,
-  }),
-  providers: collection(MODEL_PROVIDER_STRUCTURE_REF),
-  multimodal: object({
-    parsing: object({
-      default_models: object({
-        audio: string({ modelReference: "parse:audio" }),
-        video: string({ modelReference: "parse:video" }),
-        image: string({ modelReference: "parse:image" }),
-        document: string({ modelReference: "parse:document" }),
+    attachments: object(
+      {
+        max_file_count: integer({ minimum: 1 }),
+        max_file_size_bytes: integer({ minimum: 1 }),
+        max_total_size_bytes: integer({ minimum: 1 }),
+        allowed_extensions: array({ item: string({ nonEmpty: true }) }),
+      },
+      builtin({ scopes: GLOBAL_SCOPE_ONLY }),
+    ),
+    desktop: object({ dependency_proxy_url: string() }, builtin({ scopes: GLOBAL_SCOPE_ONLY })),
+    memory: object(
+      { summarizeTimeoutMs: integer({ minimum: 1 }), postprocess_async: boolean() },
+      builtin({ scopes: GLOBAL_SCOPE_ONLY }),
+    ),
+    context: object({}, builtin({ open: true })),
+    default_provider: string({ nonEmpty: true, modelReference: "conversation" }),
+    model_library_version: systemField(CONFIG_STRUCTURE_KIND.INTEGER, {
+      minimum: 1,
+      policy: USER_OPTIONAL,
+    }),
+    providers: collection(MODEL_PROVIDER_STRUCTURE_REF),
+    multimodal: object({
+      parsing: object({
+        default_models: object({
+          audio: string({ modelReference: "parse:audio" }),
+          video: string({ modelReference: "parse:video" }),
+          image: string({ modelReference: "parse:image" }),
+          document: string({ modelReference: "parse:document" }),
+        }),
+      }),
+      generation: object({
+        default_models: object({
+          image: string({ modelReference: "generate:image" }),
+          video: string({ modelReference: "generate:video" }),
+        }),
       }),
     }),
-    generation: object({
-      default_models: object({
-        image: string({ modelReference: "generate:image" }),
-        video: string({ modelReference: "generate:video" }),
+    tools: TOOLS_STRUCTURE,
+    scenarios: object({
+      default: string({ nonEmpty: true, documentReference: "scenarios.definitions" }),
+      definitions: collection(SCENARIO_ENTRY_STRUCTURE),
+    }),
+    plugins: PLUGINS_STRUCTURE,
+    services: collection(SERVICE_ENTRY_STRUCTURE),
+    mcp_servers: collection(MCP_SERVER_ENTRY_STRUCTURE),
+    preferences: object({
+      language: builtinUser(CONFIG_STRUCTURE_KIND.STRING, {
+        nonEmpty: true,
+        values: Object.freeze(Object.values(PREFERENCE_LANGUAGE)),
       }),
     }),
-  }),
-  tools: TOOLS_STRUCTURE,
-  scenarios: object({
-    default: string({ nonEmpty: true, documentReference: "scenarios.definitions" }),
-    definitions: collection(SCENARIO_ENTRY_STRUCTURE),
-  }),
-  plugins: PLUGINS_STRUCTURE,
-  services: collection(SERVICE_ENTRY_STRUCTURE),
-  mcp_servers: collection(MCP_SERVER_ENTRY_STRUCTURE),
-  preferences: object({
-    language: builtinUser(CONFIG_STRUCTURE_KIND.STRING, {
-      nonEmpty: true,
-      values: Object.freeze(Object.values(PREFERENCE_LANGUAGE)),
-    }),
-  }),
-});
+  },
+  { additionalProperties: true },
+);
 
 const ALL_SCOPES = Object.freeze(Object.values(CONFIG_DOCUMENT_SCOPE));
 
@@ -353,12 +424,15 @@ export function resolveConfigNodeSemantics(node = {}, scope = CONFIG_DOCUMENT_SC
   });
 }
 
-function configNodeAllowsDocument(node = {}, scope = CONFIG_DOCUMENT_SCOPE.GLOBAL) {
-  return resolveConfigNodeSemantics(node, scope).allowedInScope;
-}
-
 export function isConfigNodeUserEditable(node = {}, scope = CONFIG_DOCUMENT_SCOPE.USER) {
   return resolveConfigNodeSemantics(node, scope).userEditable;
+}
+
+export function isConfigNodeEditable(node = {}, scope = CONFIG_DOCUMENT_SCOPE.USER) {
+  const semantics = resolveConfigNodeSemantics(node, scope);
+  return (
+    semantics.allowedInScope && (scope === CONFIG_DOCUMENT_SCOPE.GLOBAL || semantics.userEditable)
+  );
 }
 
 function configKeyForRepresentation(key, representation) {
@@ -367,11 +441,57 @@ function configKeyForRepresentation(key, representation) {
     : key;
 }
 
+function persistConfigFieldKey(entries, key) {
+  const runtimeKey = configKeyForRepresentation(key, CONFIG_PATH_REPRESENTATION.RUNTIME);
+  if (runtimeKey === key || !entries.has(runtimeKey)) return;
+  if (entries.has(key)) {
+    throw new TypeError(`Configuration defines both ${key} and ${runtimeKey}`);
+  }
+  entries.set(key, entries.get(runtimeKey));
+  entries.delete(runtimeKey);
+}
+
+function persistedNodeValue(node, value) {
+  if (node.kind === CONFIG_STRUCTURE_KIND.ARRAY && Array.isArray(value) && node.item) {
+    return value.map((item) => persistedNodeValue(node.item, item));
+  }
+  if (!isPlainObject(value) || node.open || node.delegatedContract) return value;
+  if (node.kind === CONFIG_STRUCTURE_KIND.COLLECTION) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, child]) => [key, persistedNodeValue(node.entry, child)]),
+    );
+  }
+  if (node.kind !== CONFIG_STRUCTURE_KIND.OBJECT) return value;
+  const entries = new Map(Object.entries(value));
+  for (const [key, child] of Object.entries(node.fields)) {
+    persistConfigFieldKey(entries, key);
+    if (entries.has(key)) entries.set(key, persistedNodeValue(child, entries.get(key)));
+  }
+  return Object.fromEntries(entries);
+}
+
+export function toPersistedConfigDocument(document) {
+  if (!isPlainObject(document)) throw new TypeError("config document root must be an object");
+  return persistedNodeValue(CONFIG_STRUCTURE, document);
+}
+
+function cloneConfigValue(value) {
+  switch (typeof value) {
+    case "object":
+    case "function":
+    case "symbol":
+      return structuredClone(value);
+    default:
+      return value;
+  }
+}
+
 function projectConfigNode(node, value, options) {
   const { scope, access, representation } = options;
-  if (value === undefined || !configNodeAllowsDocument(node, scope)) return undefined;
-  if (access && resolveConfigNodeSemantics(node, scope).access !== access) return undefined;
-  if (node.autoRepair === false) return structuredClone(value);
+  if (value === undefined) return undefined;
+  const semantics = resolveConfigNodeSemantics(node, scope);
+  if (!semantics.allowedInScope || (access && semantics.access !== access)) return undefined;
+  if (node.autoRepair === false) return cloneConfigValue(value);
   if (node.delegatedContract) {
     return projectDelegatedContract(node.delegatedContract, value, options);
   }
@@ -394,7 +514,7 @@ function projectConfigNode(node, value, options) {
         .filter(([, child]) => child !== undefined),
     );
   }
-  return structuredClone(value);
+  return cloneConfigValue(value);
 }
 
 function projectDelegatedContract(contract, value, options) {

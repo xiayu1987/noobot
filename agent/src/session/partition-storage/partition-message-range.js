@@ -25,6 +25,7 @@ import {
   materializeMessage,
   readPartitionSuffixAnchor,
   readSessionOrderRecord,
+  readSessionOrderRecords,
 } from "./partition-message-reader.js";
 
 export class PartitionMessageRange {
@@ -46,7 +47,7 @@ export class PartitionMessageRange {
     });
   }
 
-  #readGlobalPage(
+  async #readGlobalPage(
     snapshot,
     {
       cursor = null,
@@ -62,36 +63,47 @@ export class PartitionMessageRange {
       cursor,
     );
     const budget = requirePageBounds({ after: position.after, limit, maxBytes });
-    return this.#transactions.read(snapshot, async (read, scope) => {
-      const messageCount = await readPartitionSessionMessageCount(read);
-      const window = sessionMessagePageWindow({
-        after: position.after,
-        count: messageCount,
-        limit: Math.min(limit, snapshot.limits.pageRecords),
-        direction,
+    try {
+      return await this.#transactions.read(snapshot, async (read, scope) => {
+        const messageCount = await readPartitionSessionMessageCount(read);
+        const window = sessionMessagePageWindow({
+          after: position.after,
+          count: messageCount,
+          limit: Math.min(limit, snapshot.limits.pageRecords),
+          direction,
+        });
+        const records = await readWindow({
+          read,
+          scope,
+          snapshot,
+          position: { ...position, after: window.after },
+          limit: window.length,
+          count: messageCount,
+          budget,
+          selectContent,
+          direction,
+          batch: true,
+        });
+        return {
+          generation: snapshot.sequence,
+          messageCount,
+          records,
+          nextCursor: nextSessionMessagePageCursor(
+            position,
+            records.length,
+            position.after + records.length < messageCount,
+          ),
+        };
       });
-      const records = await readWindow({
-        read,
-        scope,
+    } catch (error) {
+      const length = Math.min(limit, snapshot.limits.pageRecords);
+      if (error.code !== "SESSION_QUERY_BUDGET" || length <= 1) throw error;
+      return this.#readGlobalPage(
         snapshot,
-        position: { ...position, after: window.after },
-        limit: window.length,
-        count: messageCount,
-        budget,
-        selectContent,
-        direction,
-      });
-      return {
-        generation: snapshot.sequence,
-        messageCount,
-        records,
-        nextCursor: nextSessionMessagePageCursor(
-          position,
-          records.length,
-          position.after + records.length < messageCount,
-        ),
-      };
-    });
+        { cursor, limit: Math.max(1, Math.floor(length / 2)), maxBytes, direction },
+        { purpose, selectContent },
+      );
+    }
   }
 
   readTailPage(
@@ -153,18 +165,36 @@ async function readWindow({
   firstOrdinal = 1,
   selectContent,
   direction = "forward",
+  batch = false,
 }) {
   const length = Math.min(
     snapshot.limits.pageRecords,
     sessionMessagePageLength(position.after, count, limit),
   );
+  const records = batch
+    ? await readSessionOrderRecords({
+        read,
+        scope,
+        snapshot,
+        page: position,
+        limit: length,
+        count,
+        firstOrdinal,
+      })
+    : null;
+  const ownership = records
+    ? await requirePartitionVisibleMessageTurnOwnership(read, records)
+    : null;
   const projected = await read.readWindow(length, async (index) => {
     const offset = direction === "backward" ? length - index - 1 : index;
-    const record = await readSessionOrderRecord(
-      { read, scope, snapshot },
-      firstOrdinal + position.after + offset,
-    );
-    const { lifecycle } = await requirePartitionVisibleMessageTurnOwnership(read, [record]);
+    const record = records
+      ? records[offset]
+      : await readSessionOrderRecord(
+          { read, scope, snapshot },
+          firstOrdinal + position.after + offset,
+        );
+    const { lifecycle } =
+      ownership ?? (await requirePartitionVisibleMessageTurnOwnership(read, [record]));
     const ordinal = record.sessionOrdinal;
     const { turnOrdinal } = record;
     budget.consume("bytes", Buffer.byteLength(JSON.stringify({ ordinal, turnOrdinal })));

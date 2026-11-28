@@ -16,6 +16,8 @@ export const partitionContextDialogKey = (ordinal) => JSON.stringify(["dialog", 
 export const partitionContextDialogPageKey = (prefix) => JSON.stringify(["page", prefix]);
 export const partitionContextCandidatePageKey = (dialogProcessId, prefix) =>
   JSON.stringify(["page", dialogProcessId, prefix]);
+export const partitionContextInjectionPageKey = (identity, prefix) =>
+  JSON.stringify(["injection", identity, prefix]);
 
 function corrupt(message) {
   throw partitionJournalError("SESSION_STORAGE_CORRUPT", message);

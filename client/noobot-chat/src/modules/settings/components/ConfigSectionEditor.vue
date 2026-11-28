@@ -18,7 +18,7 @@ import {
 import { resolveConfigFieldLabel } from "../state/configLabels.js";
 import ConfigFieldControl from "./ConfigFieldControl.vue";
 import ConfigToolBindingsEditor from "./ConfigToolBindingsEditor.vue";
-import { text } from "@noobot/shared/value";
+import { isPlainObject, text } from "@noobot/shared/value";
 
 const props = defineProps({
   node: { type: Object, required: true },
@@ -36,6 +36,16 @@ const newEntryKey = ref("");
 const isContainer = computed(() => isConfigContainerNode(props.node));
 const isLeaf = computed(() => !isConfigGroupNode(props.node));
 const leafFields = computed(() => configLeafFields(props.node));
+const unknownFields = computed(() => {
+  if (
+    props.node.kind !== KIND.OBJECT ||
+    props.node.additionalProperties !== false ||
+    !isPlainObject(props.container)
+  )
+    return [];
+  const declared = new Set(props.node.fieldKeys);
+  return Object.keys(props.container).filter((key) => !declared.has(key));
+});
 const entries = computed(() => configEntryNodes(props.node, props.container));
 const scalarEntries = computed(() => entries.value.filter((item) => !isConfigGroupNode(item.node)));
 const groupEntries = computed(() => entries.value.filter((item) => isConfigGroupNode(item.node)));
@@ -111,6 +121,20 @@ function entryLabel(key) {
         :document="document"
         :declaration-container="declaration"
       />
+    </div>
+
+    <div v-if="unknownFields.length" role="alert" class="entry-list">
+      <p>{{ translate("configDiagnostics.correctionHint") }}</p>
+      <div v-for="key in unknownFields" :key="key" class="scalar-entry">
+        <span class="entry-name">{{ key }}</span>
+        <el-button
+          size="small"
+          class="noobot-action-btn noobot-flat-soft-btn"
+          @click="removeEntry(key)"
+        >
+          {{ translate("settings.configRemoveEntry") }}
+        </el-button>
+      </div>
     </div>
 
     <div v-if="scalarEntries.length" class="field-list">

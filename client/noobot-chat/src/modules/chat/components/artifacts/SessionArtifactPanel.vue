@@ -360,6 +360,8 @@ onBeforeUnmount(() => {
 }
 
 .session-artifact-panel__content {
+  display: flex;
+  flex-direction: column;
   margin-top: var(--noobot-space-sm);
   min-height: 0;
   flex: 1 1 auto;

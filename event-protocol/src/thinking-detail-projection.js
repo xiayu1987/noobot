@@ -8,6 +8,7 @@ import { requireCanonicalTurnScopeId } from "@noobot/session-protocol/turn-scope
 import { createTurnArtifactRevision } from "@noobot/session-protocol/turn-lookup-key";
 import {
   collectCanonicalActivityVersions,
+  compareCanonicalActivityOrder,
   selectMessageActivityTimeline,
 } from "./activity-timeline.js";
 import {
@@ -49,7 +50,7 @@ export function projectThinkingEventTimeline(
 ) {
   const toolTimeline = mergeToolTimeline(roundMessages, selectToolTimeline);
   const activityTimeline = collectCanonicalActivityVersions(activityFacts(roundMessages)).sort(
-    (left, right) => left.sequence - right.sequence,
+    compareCanonicalActivityOrder,
   );
   return { toolTimeline, activityTimeline };
 }

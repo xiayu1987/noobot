@@ -21,7 +21,7 @@ export const DEFAULT_TURN_THRESHOLDS = deepFreeze({
     anthropicPauseTurnMaxContinuations: 3,
   },
   agent: {
-    maxToolLoopTurns: 5000,
+    maxToolLoopTurns: 10000,
 
     toolLoopLimitBufferTurns: 5,
 

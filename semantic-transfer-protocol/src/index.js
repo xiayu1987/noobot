@@ -13,6 +13,7 @@ import {
   formatAttachmentIdentityRef,
 } from "@noobot/attachment-protocol";
 import { isPlainObject } from "@noobot/shared/value";
+import { deepFreeze, isDeepFrozen } from "@noobot/shared/deep-freeze";
 import { assertSemanticTransferRegistration } from "./registry.js";
 import { assertTransferIntentVocabulary } from "./policies/transfer-intent.js";
 import { TransferEnvelopeInputError } from "./errors.js";
@@ -34,6 +35,7 @@ export * from "./policies/transfer-result.js";
 export * from "./migrations.js";
 
 const PRODUCER_KEYS = new Set(["type", "id"]);
+const validatedImmutableEnvelopes = new WeakSet();
 const INTENT_KEYS = new Set([
   "source",
   "reason",
@@ -284,6 +286,7 @@ const PAYLOAD_VALIDATORS = Object.freeze({
 });
 
 export function validateTransferEnvelope(value, { strict = false } = {}) {
+  if (validatedImmutableEnvelopes.has(value)) return { ok: true, errors: [] };
   try {
     if (!isPlainObject(value)) throw new TransferEnvelopeInputError("envelope_not_object");
     assertNoPaths(value);
@@ -347,6 +350,7 @@ export function validateTransferEnvelope(value, { strict = false } = {}) {
       });
     return { ok: false, errors: [error.message] };
   }
+  if (isDeepFrozen(value)) validatedImmutableEnvelopes.add(value);
   return { ok: true, errors: [] };
 }
 
@@ -421,6 +425,16 @@ export function mergeTransferEnvelopes(...values) {
 
 export function normalizeTransferEnvelopes(value = null) {
   return mergeTransferEnvelopes(value);
+}
+
+export function sealTransferEnvelopes(...values) {
+  return Object.freeze(
+    mergeTransferEnvelopes(...values).map((envelope) =>
+      validatedImmutableEnvelopes.has(envelope)
+        ? envelope
+        : assertTransferEnvelope(deepFreeze(structuredClone(envelope))),
+    ),
+  );
 }
 
 export function getTransferAttachmentReferences(value = null) {

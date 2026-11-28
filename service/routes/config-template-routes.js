@@ -7,12 +7,14 @@ import { registerFileCrudRoutes } from "./file-crud-routes.js";
 import { withJsonError } from "./route-wrapper.js";
 import { HTTP_STATUS } from "#agent/constants";
 import { isSuperAdminRole } from "#agent/utils";
+import { GLOBAL_CONFIG_DOCUMENT_API } from "@noobot/agent-config-protocol";
 
 export function registerConfigAndTemplateRoutes(
   app,
   {
     requireApiKey,
     requireSuperAdmin,
+    globalConfigDocumentService,
     resolveConfigParamScope,
     readScopedConfigParams,
     writeScopedConfigParams,
@@ -26,6 +28,23 @@ export function registerConfigAndTemplateRoutes(
     translateText,
   } = {},
 ) {
+  app.get(
+    GLOBAL_CONFIG_DOCUMENT_API,
+    requireApiKey,
+    requireSuperAdmin,
+    withJsonError(async (_req, res) => {
+      res.json({ ok: true, ...(await globalConfigDocumentService.read()) });
+    }),
+  );
+  app.put(
+    GLOBAL_CONFIG_DOCUMENT_API,
+    requireApiKey,
+    requireSuperAdmin,
+    withJsonError(async (req, res) => {
+      res.json({ ok: true, ...(await globalConfigDocumentService.save(req.body)) });
+    }),
+  );
+
   function authorizeConfigParamScope(req, res, scope) {
     if (scope !== "system" || isSuperAdminRole(req?.auth?.role)) return true;
     res.status(HTTP_STATUS.FORBIDDEN).json({

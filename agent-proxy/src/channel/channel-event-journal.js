@@ -13,8 +13,13 @@ export class ChannelEventJournal {
     this.events = [];
   }
 
-  append(event, data) {
-    const envelope = { sequence: ++this.sequence, event, data };
+  append(event, data, persistenceScope) {
+    const envelope = {
+      sequence: ++this.sequence,
+      event,
+      data,
+      ...(persistenceScope === undefined ? {} : { persistenceScope }),
+    };
     this.events.push(envelope);
     if (this.events.length > this.maxEvents) {
       this.events = this.events.slice(-this.maxEvents);

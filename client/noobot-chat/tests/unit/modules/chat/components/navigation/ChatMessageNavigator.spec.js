@@ -16,6 +16,13 @@ const navigatorSource = readFileSync(
   ),
   "utf8",
 );
+const itemSource = readFileSync(
+  path.resolve(
+    __dirname,
+    "../../../../../../src/modules/chat/components/navigation/ChatMessageNavigatorItem.vue",
+  ),
+  "utf8",
+);
 const sharedStyles = readFileSync(
   path.resolve(__dirname, "../../../../../../src/shared/styles/components/message.css"),
   "utf8",
@@ -23,18 +30,18 @@ const sharedStyles = readFileSync(
 
 describe("ChatMessageNavigator theme colors", () => {
   it("uses role colors without prefix badges, icons or asymmetric item insets", () => {
-    expect(navigatorSource).not.toContain("chat-message-navigator__role");
-    expect(navigatorSource).not.toContain("noobotIcon");
-    expect(navigatorSource).toContain(".chat-message-navigator__item.is-user");
-    expect(navigatorSource).toContain("color: var(--noobot-msg-user-text);");
-    expect(navigatorSource).toContain(".chat-message-navigator__item.is-assistant");
-    expect(navigatorSource).toContain("color: var(--noobot-accent);");
-    expect(navigatorSource).toContain(':aria-label="`${item.roleLabel || item.role}:');
+    expect(itemSource).not.toContain("chat-message-navigator__role");
+    expect(itemSource).not.toContain("noobotIcon");
+    expect(itemSource).toContain(".chat-message-navigator__item.is-user");
+    expect(itemSource).toContain("color: var(--noobot-msg-user-text);");
+    expect(itemSource).toContain(".chat-message-navigator__item.is-assistant");
+    expect(itemSource).toContain("color: var(--noobot-accent);");
+    expect(itemSource).toContain(':aria-label="`${roleLabel || role}:');
     expect(navigatorSource).toContain("padding: var(--noobot-space-xs) var(--noobot-space-lg);");
   });
 
   it("disables hover details on mobile", () => {
-    expect(navigatorSource).toContain(':disabled="isMobile"');
+    expect(itemSource).toContain(':disabled="isMobile"');
   });
 
   it("uses theme-aware item container colors for base, hover, and current states", () => {
@@ -60,10 +67,10 @@ describe("ChatMessageNavigator theme colors", () => {
   });
 
   it("shares the details popover surface and scrolling contract", () => {
-    expect(navigatorSource).toContain(
+    expect(itemSource).toContain(
       'popper-class="chat-message-navigator-popover noobot-navigation-popover"',
     );
-    expect(navigatorSource).toContain('class="chat-nav-popover noobot-navigation-popover__body"');
-    expect(navigatorSource).not.toContain(".chat-message-navigator-popover.el-popover.el-popper");
+    expect(itemSource).toContain('class="chat-nav-popover noobot-navigation-popover__body"');
+    expect(itemSource).not.toContain(".chat-message-navigator-popover.el-popover.el-popper");
   });
 });

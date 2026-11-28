@@ -15,7 +15,10 @@ import { legacyAttachmentScopeIndexPath } from "../src/artifacts/service/attachm
 import { toPersistedAttachmentRecord } from "../src/artifacts/service/persisted-record-adapter.js";
 import { getFsAdapter } from "../src/shared/storage/fs-adapter.js";
 import { upgradeAttachmentCatalogs } from "../src/workspace-lifecycle/attachment-catalog-upgrade.js";
-import { upgradeWorkspaceLayout } from "../src/workspace-lifecycle/sections.js";
+import {
+  resolveWorkspaceBackupBase,
+  upgradeWorkspaceLayout,
+} from "../src/workspace-lifecycle/sections.js";
 import { acquireWorkspaceStorageLock } from "../src/workspace-lifecycle/workspace-storage-lock.js";
 import { createTestPartitionStorageBudget } from "./helpers/partition-journal-cases.js";
 
@@ -23,7 +26,7 @@ test("v45 verifies the catalog on restart before retiring the source index", asy
   const root = await mkdtemp(join(tmpdir(), "attachment-catalog-upgrade-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const base = join(root, "u1");
-  const backupBase = join(root, "backup");
+  const backupBase = resolveWorkspaceBackupBase(base);
   const scope = { sessionId: "s1", attachmentSource: "user" };
   const legacy = legacyAttachmentScopeIndexPath(base, scope);
   const layout = join(base, WORKSPACE_LAYOUT.LAYOUT_STATE_FILE);

@@ -3,15 +3,21 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { defineComponent, reactive } from "vue";
+import { defineComponent, nextTick, reactive } from "vue";
 import { mount } from "@vue/test-utils";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import ConfigToolBindingsEditor from "../../../../src/modules/settings/components/ConfigToolBindingsEditor.vue";
 import { buildConfigDocumentForSave } from "../../../../src/modules/settings/state/configDocumentState.js";
+import { useLocale } from "../../../../src/shared/i18n/useLocale.js";
+import { BUILTIN_TOOL_IDS } from "noobot-agent/tools";
 
-vi.mock("../../../../src/shared/i18n/useLocale.js", () => ({
-  useLocale: () => ({ translate: (key) => key }),
-}));
+const { locale, setLocale, translate } = useLocale();
+let originalLocale;
+beforeEach(() => {
+  originalLocale = locale.value;
+  setLocale("zh-CN");
+});
+afterEach(() => setLocale(originalLocale));
 
 const settings = {
   toolIds: ["read_file", "search"],
@@ -29,9 +35,9 @@ const InputStub = defineComponent({
   emits: ["update:modelValue"],
   template: '<input :value="modelValue" />',
 });
-function editor(bindings) {
+function editor(bindings, toolSettings = settings) {
   return mount(ConfigToolBindingsEditor, {
-    props: { bindings, settings },
+    props: { bindings, settings: toolSettings },
     global: {
       renderStubDefaultSlot: true,
       stubs: { ElSelect: SelectStub, ElOption: true, ElInput: InputStub, ElButton: true },
@@ -40,6 +46,40 @@ function editor(bindings) {
 }
 
 describe("tool binding selection", () => {
+  it("localizes tool options and configured entries when the language changes", async () => {
+    const bindings = reactive({ read_file: { bindingName: "custom_read" } });
+    const toolIds = [...BUILTIN_TOOL_IDS];
+    const wrapper = editor(bindings, { ...settings, toolIds });
+    const cases = [
+      {
+        locale: "zh-CN",
+        configuredLabel: "读取文件 (read_file)",
+      },
+      {
+        locale: "en-US",
+        configuredLabel: "Read file (read_file)",
+      },
+    ];
+    for (const testCase of cases) {
+      setLocale(testCase.locale);
+      await nextTick();
+      const options = wrapper.findAll("el-option-stub");
+      const availableIds = toolIds.filter((id) => id !== "read_file");
+      const expectedLabels = availableIds.map((id) => {
+        const translated = translate(`toolNames.${id}`);
+        expect(translated).not.toBe(`toolNames.${id}`);
+        return `${translated} (${id})`;
+      });
+      expect(options.map((option) => option.attributes("label"))).toEqual(expectedLabels);
+      expect(options.map((option) => option.attributes("value"))).toEqual(availableIds);
+      expect(wrapper.get(".binding-label").text()).toBe(testCase.configuredLabel);
+      expect(wrapper.findComponent({ name: "ElInput" }).attributes("aria-label")).toBe(
+        testCase.configuredLabel,
+      );
+      expect(bindings.read_file.bindingName).toBe("custom_read");
+    }
+  });
+
   it("selects a tool, edits its inherited name, saves and restores inheritance", async () => {
     const bindings = reactive({});
     const wrapper = editor(bindings);
@@ -74,8 +114,11 @@ describe("tool binding selection", () => {
     const bindings = reactive({ extension_tool: { bindingName: "extension_call" } });
     const wrapper = editor(bindings);
     expect(wrapper.findComponent({ name: "ElInput" }).props("modelValue")).toBe("extension_call");
+    expect(wrapper.get(".binding-label").text()).toBe("extension_tool");
     await wrapper.setProps({ settings: null });
-    expect(wrapper.find('[role="alert"]').text()).toBe("settings.toolBindingsUnavailable");
+    expect(wrapper.find('[role="alert"]').text()).toBe(
+      translate("settings.toolBindingsUnavailable"),
+    );
     expect(bindings.extension_tool.bindingName).toBe("extension_call");
   });
 });

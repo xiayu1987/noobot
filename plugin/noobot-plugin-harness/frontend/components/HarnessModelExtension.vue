@@ -5,7 +5,7 @@
 -->
 <script setup>
 import { computed } from "vue";
-import { BaseModelPicker } from "noobot-chat/plugin-api/ui";
+import { BaseModelOptionsSection, BaseModelPicker } from "noobot-chat/plugin-api/ui";
 import { useHarnessLocale } from "../i18n/index.js";
 import { text } from "@noobot/shared/value";
 
@@ -144,11 +144,11 @@ function isHarnessStepModelDisabled(stepKey = "") {
 </script>
 
 <template>
-  <div class="plugin-model-card">
-    <div class="plugin-model-heading">
-      <div class="plugin-model-title">{{ translate("modelExtension.title") }}</div>
-      <p class="plugin-model-description">{{ translate("modelExtension.description") }}</p>
-    </div>
+  <BaseModelOptionsSection
+    :title="translate('modelExtension.title')"
+    :description="translate('modelExtension.description')"
+    :empty-text="hasModelOptions ? '' : translate('modelExtension.empty')"
+  >
     <div class="plugin-model-grid">
       <div v-for="stepItem in HARNESS_MODEL_STEPS" :key="stepItem.key" class="plugin-model-field">
         <span class="plugin-model-label">{{ stepItem.label }}</span>
@@ -203,58 +203,14 @@ function isHarnessStepModelDisabled(stepKey = "") {
         />
       </div>
     </div>
-    <span v-if="!hasModelOptions" class="plugin-empty-text">{{
-      translate("modelExtension.empty")
-    }}</span>
-  </div>
+  </BaseModelOptionsSection>
 </template>
 
 <style scoped>
-.plugin-model-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--noobot-space-md);
-  padding: var(--noobot-space-lg);
-  border: 1px solid var(--noobot-panel-border);
-  border-radius: var(--noobot-radius-lg);
-  background: var(--noobot-surface-sidebar);
-}
-
-.plugin-model-title {
-  font-size: var(--noobot-font-size-sm);
-  font-weight: var(--noobot-font-weight-bold);
-  color: var(--noobot-text-strong);
-}
-
-.plugin-model-description {
-  margin: var(--noobot-space-3xs) 0 0;
-  font-size: var(--noobot-font-size-xs);
-  line-height: var(--noobot-line-height-comfortable);
-  color: var(--noobot-text-secondary);
-}
-
 .plugin-model-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: var(--noobot-space-md);
-}
-
-.plugin-model-field {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--noobot-space-xs);
-  min-width: 0;
-  padding: var(--noobot-space-sm);
-  border: 1px solid var(--noobot-panel-border);
-  border-radius: var(--noobot-radius-md);
-  background: var(--noobot-control-bg);
-}
-
-.plugin-model-label {
-  font-size: var(--noobot-font-size-xs);
-  font-weight: var(--noobot-font-weight-semibold);
-  color: var(--noobot-text-main);
 }
 
 .plugin-capability-toggle {
@@ -352,19 +308,18 @@ function isHarnessStepModelDisabled(stepKey = "") {
   box-shadow: none;
 }
 
-.plugin-empty-text {
-  font-size: var(--noobot-font-size-xs);
-  line-height: var(--noobot-line-height-balanced);
-  color: var(--noobot-text-secondary);
-}
-
 @media (max-width: 768px) {
-  .plugin-model-card {
-    padding: var(--noobot-space-md);
-  }
-
   .plugin-model-grid {
     grid-template-columns: 1fr;
+  }
+  .plugin-guidance-analysis-control {
+    height: auto;
+    flex-wrap: wrap;
+    gap: var(--noobot-space-xs);
+  }
+  .plugin-guidance-analysis-title {
+    max-width: 100%;
+    white-space: normal;
   }
 }
 </style>

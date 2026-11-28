@@ -184,14 +184,16 @@ test("cold point reads skip unrelated values in the selected transaction", async
   await reopened.usingSnapshot(async (snapshot) => {
     const request = { snapshot, collection, keys: ["m"] };
     const file = path.relative(root, journalPartitionPath(root, 0));
-    for (const read of [
-      async () => (await reader.getLatestMany(request)).get("m"),
-      async () => (await reader.getMany({ ...request, partition: 0 })).get("m"),
-      () => reader.readEntity({ snapshot, ...updated.mutations[1] }),
+    for (const [read, cold] of [
+      [async () => (await reader.getLatestMany(request)).get("m"), true],
+      [async () => (await reader.getMany({ ...request, partition: 0 })).get("m"), false],
+      [() => reader.readEntity({ snapshot, ...updated.mutations[1] }), true],
     ]) {
       const { result, work } = await observeStorageIo(root, read);
       assert.equal(result.value, "\u5c0f\u503c");
-      assert.ok(work.readBytesByPath.get(file) > 0 && work.readBytesByPath.get(file) < 512);
+      if (cold)
+        assert.ok(work.readBytesByPath.get(file) > 0 && work.readBytesByPath.get(file) < 512);
+      else assert.equal(work.readBytesByPath.has(file), false);
       assert.ok(work.readBytes <= snapshot.limits.pageBytes);
     }
   });

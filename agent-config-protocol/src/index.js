@@ -13,6 +13,10 @@ export * from "./contract/run-config.js";
 export * from "./contract/repair.js";
 export * from "./contract/config-structure.js";
 export * from "./contract/config-values.js";
+export {
+  requireConfigStructureValues,
+  requireConfigEditDocument,
+} from "./contract/value-validation.js";
 export * from "./contract/model-reference.js";
 export * from "./contract/tool-binding-settings.js";
 export * from "./utils.js";

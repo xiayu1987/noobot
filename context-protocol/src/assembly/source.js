@@ -8,6 +8,8 @@ import { resolveModelHistoryMessages, isModelHistorySourceMessage } from "../pol
 import {
   projectTerminalHistoryMessages,
   isTerminalHistorySourceCandidate,
+  isTerminalHistoryNaturalUserMessage,
+  terminalHistoryInjectionKey,
 } from "../policy/terminal-history.js";
 import { excludeActiveContextScopeItems } from "./scope.js";
 import { projectTurnTerminalStatuses } from "@noobot/session-protocol";
@@ -20,6 +22,15 @@ import { readContextMessageField } from "../message/codec.js";
 export function isContextSourceMessageCandidate(record) {
   const message = projectSessionRecordSelectionMetadata(record);
   return isTerminalHistorySourceCandidate(message) || isModelHistorySourceMessage(message);
+}
+
+export function contextSourceMessageMembership(record) {
+  const message = projectSessionRecordSelectionMetadata(record);
+  return {
+    independent:
+      isModelHistorySourceMessage(message) || isTerminalHistoryNaturalUserMessage(message),
+    injectionKey: terminalHistoryInjectionKey(message),
+  };
 }
 
 function selectContextSourceMessageUids(options) {

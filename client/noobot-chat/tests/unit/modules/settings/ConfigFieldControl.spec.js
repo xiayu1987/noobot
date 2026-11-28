@@ -195,7 +195,7 @@ describe("ConfigFieldControl reasoning effort options", () => {
 });
 
 describe("ConfigFieldControl cache field options", () => {
-  it("removes selections that the current model series does not support", async () => {
+  it("preserves unsupported selections and reports them without mutating on model changes", async () => {
     const container = reactive({
       model: "gpt-5.6-sol",
       prompt_cache_fields: ["prompt_cache_key", "cache_control"],
@@ -214,7 +214,8 @@ describe("ConfigFieldControl cache field options", () => {
       },
     });
 
-    expect(container.prompt_cache_fields).toEqual(["prompt_cache_key"]);
+    expect(container.prompt_cache_fields).toEqual(["prompt_cache_key", "cache_control"]);
+    expect(wrapper.find('[role="alert"]').text()).toContain("settings.configInvalidSelection");
     expect(wrapper.findAll("option").map((option) => option.attributes("value"))).toEqual([
       "prompt_cache_key",
       "prompt_cache_options",
@@ -225,7 +226,7 @@ describe("ConfigFieldControl cache field options", () => {
 
     container.model = "claude-opus-5";
     await wrapper.vm.$nextTick();
-    expect(container.prompt_cache_fields).toBeUndefined();
+    expect(container.prompt_cache_fields).toEqual(["prompt_cache_key", "cache_control"]);
     expect(wrapper.findAll("option").map((option) => option.attributes("value"))).toEqual([
       "cache_control",
     ]);
@@ -239,7 +240,7 @@ describe("ConfigFieldControl cache lifetime options", () => {
     options: ["5m", "30m", "1h", "in_memory", "24h"],
   };
 
-  it("drops a lifetime that the current model and cache fields no longer offer", async () => {
+  it("preserves an unsupported lifetime until the user explicitly corrects or clears it", async () => {
     const container = reactive({
       model: "claude-opus-5",
       prompt_cache_fields: ["cache_control"],
@@ -254,11 +255,17 @@ describe("ConfigFieldControl cache lifetime options", () => {
 
     container.model = "qwen3.7-max";
     await wrapper.vm.$nextTick();
-    expect(container.prompt_cache_ttl).toBeUndefined();
+    expect(container.prompt_cache_ttl).toBe("1h");
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true);
     expect(wrapper.find(".select-stub").attributes("disabled")).toBeUndefined();
 
     container.prompt_cache_fields = ["prompt_cache_key"];
     await wrapper.vm.$nextTick();
+    expect(wrapper.find(".select-stub").attributes("disabled")).toBeUndefined();
+    wrapper.findComponent(ElSelectStub).vm.$emit("update:modelValue", "");
+    await wrapper.vm.$nextTick();
+    expect(container.prompt_cache_ttl).toBeUndefined();
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
     expect(wrapper.find(".select-stub").attributes("disabled")).toBeDefined();
   });
 
@@ -274,6 +281,16 @@ describe("ConfigFieldControl cache lifetime options", () => {
 
 describe("ConfigFieldControl sampling transmit toggle", () => {
   const numberNode = (key) => ({ key, kind: CONFIG_FORM_NODE_KIND.NUMBER });
+
+  it("preserves fractional precision instead of imposing an undeclared two-decimal constraint", () => {
+    const container = reactive({ temperature: 0.123456 });
+    const wrapper = mountControl({ container, node: numberNode("temperature") });
+    const control = wrapper.findComponent(EmptyControlStub);
+    expect(control.attributes("precision")).toBeUndefined();
+    control.vm.$emit("update:modelValue", 0.654321);
+    expect(container.temperature).toBe(0.654321);
+    wrapper.unmount();
+  });
 
   it("writes checked fields into sampling_fields in contract order", async () => {
     const container = reactive({ sampling_fields: ["presence_penalty"] });

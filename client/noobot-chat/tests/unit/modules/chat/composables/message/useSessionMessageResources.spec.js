@@ -3,7 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { computed, effectScope, reactive } from "vue";
 import { useSessionMessageResources } from "../../../../../../src/modules/chat/composables/message/useSessionMessageResources.js";
 import { buildAttachmentRefIndex } from "../../../../../../src/modules/chat/composables/message/attachmentInlineRefPlugin.js";
@@ -83,6 +83,62 @@ describe("shared session message resources", () => {
       "first",
       "second",
     ]);
+  });
+
+  it("materializes only requested prefixes without normalizing future attachments", () => {
+    let futureReads = 0;
+    const messages = reactive([
+      message("turn-0", "user"),
+      {
+        ...message("turn-1"),
+        attachments: [
+          {
+            attachmentId: "future",
+            sessionId: "session-1",
+            attachmentSource: "model",
+            get name() {
+              futureReads += 1;
+              return "future.txt";
+            },
+          },
+        ],
+      },
+      message("turn-2", "user"),
+    ]);
+    const resources = useSessionMessageResources(messages);
+    const earlier = resources.attachmentRefIndex(messages[0], [], "admin");
+    expect(earlier.size).toBe(0);
+    expect(futureReads).toBe(0);
+    expect(resources.attachmentRefIndex(messages[2], [], "admin").size).toBe(1);
+    expect(futureReads).toBeGreaterThan(0);
+    expect(earlier.size).toBe(0);
+  });
+
+  it("builds attachment indexes with linear insertions instead of retaining every prefix", () => {
+    const messages = reactive(
+      Array.from({ length: 40 }, (_, turn) => ({
+        ...message(`turn-${turn}`),
+        attachments: Array.from({ length: 10 }, (_, item) => ({
+          attachmentId: `attachment-${turn}-${item}`,
+          sessionId: "session-1",
+          attachmentSource: "model",
+          name: `${turn}-${item}.txt`,
+        })),
+      })),
+    );
+    let insertions = 0;
+    const set = Map.prototype.set;
+    const spy = vi.spyOn(Map.prototype, "set").mockImplementation(function (key, value) {
+      if (value?.attachmentId) insertions += 1;
+      return set.call(this, key, value);
+    });
+    try {
+      const resources = useSessionMessageResources(messages);
+      expect(resources.attachmentRefIndex(messages[39], [], "admin").size).toBe(390);
+      expect(insertions).toBeLessThanOrEqual(40 * 10 * 4);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("indexes sibling assistants once and follows membership changes without crossing sessions", () => {

@@ -14,6 +14,7 @@ import { STREAM_DELTA_DEBUG_TYPE } from "@noobot/shared/runtime-events-config";
 import { isSessionLogDebugTypeEnabled } from "@noobot/runtime-events/session-log-protocol";
 import {
   classifyAgentTransportNonEnvelopeEvent,
+  parseAgentUpstreamFrame,
   hasAgentTransportNonEnvelopePayloadContract,
   validateAgentTransportNonEnvelopePayload,
 } from "@noobot/agent-transport-protocol";
@@ -271,7 +272,15 @@ export function createOutboundEventSender({ webSocket, state, logConnection }) {
     try {
       return sendPacket(
         { webSocket, state, logConnection, deliveryTimingEnabled },
-        JSON.stringify({ event: eventName, data }),
+        JSON.stringify(
+          parseAgentUpstreamFrame({
+            event: eventName,
+            data,
+            ...(Object.hasOwn(transportContext, "persistenceScope")
+              ? { persistenceScope: transportContext.persistenceScope }
+              : {}),
+          }),
+        ),
         eventContext,
       );
     } catch (error) {

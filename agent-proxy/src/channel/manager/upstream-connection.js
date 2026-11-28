@@ -28,6 +28,7 @@ import {
   AGENT_TRANSPORT_ERROR_CODE,
   AGENT_TRANSPORT_EVENT,
   createAgentCommandRejection,
+  parseAgentUpstreamFrame,
   summarizeAgentTransportCommand,
 } from "@noobot/agent-transport-protocol";
 import { assertLocatableDataPlaneEvent } from "./data-plane-event-validator.js";
@@ -240,12 +241,12 @@ class UpstreamConnectionMethods {
   }
 
   parseUpstreamMessage(rawData) {
-    const parsed = JSON.parse(String(rawData || "{}"));
+    const parsed = parseAgentUpstreamFrame(JSON.parse(String(rawData || "{}")));
     const eventName = text(parsed?.event);
     if (!eventName) throw new TypeError("missing_upstream_event");
     const eventData = parsed?.data && typeof parsed.data === "object" ? parsed.data : {};
     if (eventName !== TURN_SNAPSHOT_WIRE_EVENT) assertLocatableDataPlaneEvent(eventName, eventData);
-    return { eventName, eventData };
+    return { eventName, eventData, persistenceScope: parsed.persistenceScope };
   }
 
   recordDroppableUpstreamFrame(channel, error) {
@@ -359,7 +360,7 @@ class UpstreamConnectionMethods {
   }
 
   handleUpstreamMessage(channel, rawData) {
-    const { eventName, eventData } = this.parseUpstreamMessage(rawData);
+    const { eventName, eventData, persistenceScope } = this.parseUpstreamMessage(rawData);
     this.logUpstreamActionAccepted(channel, eventName, eventData);
     if (eventName === TURN_SNAPSHOT_WIRE_EVENT) {
       this.logChannelEvent(channel, {
@@ -372,7 +373,7 @@ class UpstreamConnectionMethods {
     }
     if (this.routeExecutionQueryResponse(channel, eventName, eventData)) return;
     if (this.routeFailedQueryReceipt(channel, eventName, eventData)) return;
-    const eventEnvelope = this.pushChannelEvent(channel, eventName, eventData);
+    const eventEnvelope = this.pushChannelEvent(channel, eventName, eventData, persistenceScope);
     if (eventEnvelope === null) return;
     this.recordSuccessfulDataPlaneOperation("upstreamMessages");
     this.broadcastChannelEvent(channel, eventEnvelope);

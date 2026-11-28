@@ -26,10 +26,7 @@ import { countDisplayRowAttachments } from "../session-summary-builders/display-
 import { requireRetainedJournalSnapshotId } from "./journal-snapshots.js";
 import { PARTITION_MESSAGE_COLLECTIONS } from "@noobot/session-protocol/partition-session-messages";
 import { checkMessage } from "./partition-message-reader.js";
-import {
-  bindDisplayInterjections,
-  projectDisplayThinkingFacets,
-} from "./partition-display-thinking.js";
+import { bindDisplayThinking, projectDisplayThinkingFacets } from "./partition-display-thinking.js";
 
 const collection = "metadata";
 const statisticsKey = "display:statistics";
@@ -155,15 +152,15 @@ export function readPartitionDisplayPublicationPage(
   const get = async (key) => (await read({ collection, keys: [key] })).get(key)?.value ?? null;
   const identity = { snapshot, scope, generation: scope.generation };
   const readTurnState = bindDisplayTurnState(read, identity);
-  const readInterjection = bindDisplayInterjections(journal, scope, snapshot);
+  const readThinking = bindDisplayThinking(journal, scope, snapshot);
   const thinkingDetails = new Map();
   const readThinkingFacets = (turnScopeId) => {
     if (!thinkingDetails.has(turnScopeId)) {
       const timeline = sessionDisplayDependencyDirectory({ get }, turnScopeId, "timeline");
       thinkingDetails.set(
         turnScopeId,
-        Promise.all([timeline.first(), readInterjection(turnScopeId)]).then(
-          ([ordinal, interjection]) => projectDisplayThinkingFacets(ordinal !== null, interjection),
+        Promise.all([timeline.first(), readThinking(turnScopeId)]).then(([ordinal, thinking]) =>
+          projectDisplayThinkingFacets(ordinal !== null, thinking),
         ),
       );
     }

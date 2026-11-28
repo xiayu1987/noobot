@@ -32,14 +32,16 @@ import {
   scope,
 } from "./session/partition-session-messages.test-helpers.js";
 
-for (const [format, version] of [
-  [93, 46],
-  [95, 47],
-  [95, 48],
+for (const [format, version, upgradeId] of [
+  [93, 46, "session-partition-format-v47"],
+  [95, 47, "session-partition-metadata-v49"],
+  [95, 48, "session-partition-metadata-v49"],
+  [96, 49, "session-context-injection-index-v50"],
 ]) {
   for (const failure of [
     null,
     "publication",
+    "policy",
     "version",
     "revision",
     "settings",
@@ -168,12 +170,27 @@ for (const [format, version] of [
       const current = join(sessionDir, "CURRENT");
       await writeFile(current, legacy);
       await writeFile(state, JSON.stringify({ version }));
+      const treeFile = join(base, WORKSPACE_LAYOUT.SESSION_TREE_FILE);
+      await writeFile(
+        treeFile,
+        JSON.stringify({
+          nodes: {
+            [sessionId]: { sessionId, parentSessionId: "", caller: "user" },
+          },
+        }),
+      );
       const originalPartition = await readFile(journalPartitionPath(sessionDir, 0));
       const options = {
         base,
         backupBase: join(base, "backups"),
         scopedSessionRoots: [],
-        targetStorageBudget: { journalLimits: journal.head.limits, maxJournals: 1 },
+        targetStorageBudget: {
+          journalLimits: {
+            ...journal.head.limits,
+            ...(failure === "policy" ? { batchWaitMs: journal.head.limits.batchWaitMs + 1 } : {}),
+          },
+          maxJournals: 1,
+        },
       };
 
       const adapter = getFsAdapter();
@@ -191,8 +208,6 @@ for (const [format, version] of [
           results.some((result) => result.failed),
           false,
         );
-        const upgradeId =
-          version < 47 ? "session-partition-format-v47" : "session-partition-metadata-v49";
         const { result } = results.find((result) => result.id === upgradeId);
         assert.deepEqual(result.upgraded, failure ? [] : [sessionDir]);
         assert.equal(result.quarantined.length, failure ? 1 : 0);
@@ -201,12 +216,17 @@ for (const [format, version] of [
       }
       assert.equal(JSON.parse(await readFile(state, "utf8")).version, WORKSPACE_LAYOUT_VERSION);
       assert.deepEqual(await upgradeWorkspaceLayout(options), []);
+      assert.deepEqual(
+        Object.keys(JSON.parse(await readFile(treeFile, "utf8")).nodes),
+        failure ? [] : [sessionId],
+      );
       if (failure) {
         const [unit] = await listQuarantinedUnits({ base });
         assert.deepEqual(unit.sessionStorage, { format: "partition", status: "upgrade-failed" });
         assert.equal(
           unit.error.code,
-          failure === "publication" ? "EIO" : "SESSION_STORAGE_CORRUPT",
+          { publication: "EIO", policy: "SESSION_STORAGE_POLICY_MISMATCH" }[failure] ??
+            "SESSION_STORAGE_CORRUPT",
         );
         const preserved = join(base, unit.quarantinePath);
         assert.deepEqual(await readFile(join(preserved, "CURRENT")), legacy);
@@ -307,6 +327,7 @@ test("mixed unsupported, corrupt and conflicting sessions do not block a healthy
   await writeFile(state, JSON.stringify({ version: 46 }));
   const options = {
     base,
+    backupBase: join(base, "backups"),
     scopedSessionRoots: [],
     targetStorageBudget: { journalLimits: journal.head.limits, maxJournals: 1 },
   };
@@ -314,6 +335,7 @@ test("mixed unsupported, corrupt and conflicting sessions do not block a healthy
   assert.equal(
     results.some((result) => result.failed),
     false,
+    JSON.stringify(results),
   );
   assert.equal(JSON.parse(await readFile(state, "utf8")).version, WORKSPACE_LAYOUT_VERSION);
   const units = await listQuarantinedUnits({ base });

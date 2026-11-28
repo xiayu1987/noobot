@@ -23,6 +23,25 @@ export function executionProjectionOutputRecordBytes() {
 const SIZING_CHECKSUM = storageDigest("");
 const utf8 = new TextEncoder();
 
+function escapedProjectionPayloadBytes(value) {
+  let bytes = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code === 34 || code === 92) bytes += 4;
+    else if (code < 32) bytes += [8, 9, 10, 12, 13].includes(code) ? 3 : 7;
+    else if (code < 128) bytes += 1;
+    else if (code < 2048) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdfff) {
+      const next = value.charCodeAt(index + 1);
+      if (code <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        index += 1;
+      } else bytes += 7;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
 export function executionProjectionOutputEntryBytes(line, receipt) {
   const intent = requireExecutionProjectionIntent({
     version: EXECUTION_PROJECTION_OUTPUT_VERSION,
@@ -30,9 +49,9 @@ export function executionProjectionOutputEntryBytes(line, receipt) {
     payload: line,
     receipts: [receipt],
   });
-  const payload = JSON.stringify(intent);
+  const payload = JSON.stringify({ ...intent, payload: "" });
   const raw = `${JSON.stringify({ payload, checksum: SIZING_CHECKSUM })}\n`;
-  const bytes = utf8.encode(raw).byteLength;
+  const bytes = utf8.encode(raw).byteLength + escapedProjectionPayloadBytes(line);
   if (bytes > executionProjectionOutputRecordBytes())
     throw new RangeError("Projection output entry exceeds its byte budget");
   return bytes;

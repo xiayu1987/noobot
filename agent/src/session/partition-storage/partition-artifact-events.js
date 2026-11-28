@@ -4,7 +4,13 @@
  * SPDX-License-Identifier: MIT
  */
 import { validateProtocolEvent } from "@noobot/event-protocol";
-import { PARTITION_SESSION_ARTIFACT_EVENTS } from "@noobot/session-protocol/partition-collections";
+import {
+  PARTITION_SESSION_ARTIFACT_EVENTS,
+  partitionThinkingIndexKey,
+  advancePartitionThinkingReference,
+  requirePartitionThinkingReferences,
+} from "@noobot/session-protocol/partition-collections";
+import { displayThinkingEventKey } from "@noobot/event-protocol/activity-timeline";
 import {
   assertAuthorityEventSequenceAdvance,
   assertNewAuthorityEventScope,
@@ -168,6 +174,27 @@ export async function preparePartitionAuthorityEvents(staged, sources, scope) {
     staged.set(collection, headerKey, { ...header, outboxTail: ordinal }, previousHeader);
     staged.set("events", eventId, encodeStoredAuthorityOutboxEvent({ ...record, ordinal }), null);
     staged.set("eventOrder", authorityOutboxPositionKey(ordinal), eventId, null);
+    const thinkingKey = displayThinkingEventKey(envelope);
+    if (thinkingKey !== null || range === null) {
+      const indexKey = partitionThinkingIndexKey(turnScopeId);
+      const references =
+        range === null
+          ? []
+          : requirePartitionThinkingReferences(await staged.get("metadata", indexKey));
+      const previous = (await staged.entries("metadata", [indexKey])).get(indexKey);
+      staged.set(
+        "metadata",
+        indexKey,
+        thinkingKey === null
+          ? []
+          : advancePartitionThinkingReference(references, {
+              key: thinkingKey,
+              eventId,
+              ordinal,
+            }),
+        previous,
+      );
+    }
     staged.set(
       "eventSequences",
       key,

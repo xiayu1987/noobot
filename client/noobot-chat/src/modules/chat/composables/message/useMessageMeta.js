@@ -13,7 +13,6 @@ import {
   resolveTurnRuntimeByScope,
   turnRuntimeDisplayState,
 } from "../../runtime/run-state-machine/turnRuntimeRegistry.js";
-import { selectCompletedToolArtifacts } from "../../runtime/engine/toolTimeline.js";
 import {
   MESSAGE_TERMINAL_OUTCOME,
   normalizeTerminalOutcome,
@@ -41,12 +40,6 @@ export function useMessageMeta({ getMessageItem = () => ({}), getRuntimeView = n
     const modelName = text(messageItem?.modelName);
     if (modelAlias && modelName) return `${modelAlias} (${modelName})`;
     return modelAlias || modelName || "";
-  });
-
-  const showSubTaskActivity = computed(() => {
-    const messageItem = getMessageItem() || {};
-    const completedToolResultLogs = selectCompletedToolArtifacts(messageItem).logs;
-    return completedToolResultLogs.some((logItem) => Number(logItem?.depth || 0) > 1);
   });
 
   const subTaskStatusText = computed(() => {
@@ -105,7 +98,6 @@ export function useMessageMeta({ getMessageItem = () => ({}), getRuntimeView = n
 
   return {
     messageModelLabel,
-    showSubTaskActivity,
     subTaskStatusText,
     statusStepState,
   };

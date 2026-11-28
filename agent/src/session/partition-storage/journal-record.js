@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { JournalPartitionReaders } from "./journal-partition-readers.js";
 import { withStorageCleanup } from "../../shared/storage/durable-file.js";
 import {
   partitionJournalError,
@@ -32,25 +33,31 @@ function activeRecordReader(root, head) {
 
 export function withJournalRecordReader(root, head, operation) {
   if (activeRecordReader(root, head) !== null) return operation();
-  const reader = { root, head, partitions: new Map(), closed: false };
+  const reader = {
+    root,
+    head,
+    files: new JournalPartitionReaders(RETAINED_PARTITIONS),
+    closed: false,
+  };
   return withStorageCleanup(
     () => recordReaders.run(reader, operation),
     async () => {
       reader.closed = true;
-      const results = await Promise.allSettled(
-        [...reader.partitions.values()].flatMap(({ body, index }) => [
-          body?.close(),
-          index?.close(),
-        ]),
-      );
-      const failures = results
-        .filter(({ status }) => status === "rejected")
-        .map(({ reason }) => reason);
-      if (failures.length === 1) throw failures[0];
-      if (failures.length > 1)
-        throw new AggregateError(failures, "Journal record reader close failed");
+      await reader.files.close();
     },
   );
+}
+
+export function withJournalCatalogFile({ root, head, file }, operation) {
+  const reader = activeRecordReader(root, head);
+  if (reader === null)
+    return withJournalRecordReader(root, head, () =>
+      withJournalCatalogFile({ root, head, file }, operation),
+    );
+  return reader.files.read(file, (files) => {
+    files.body ??= reserveRecordFile(openCommittedJournalFile(file, "entity directory segment"));
+    return files.body.read(operation);
+  });
 }
 
 async function openRecordBody(file, work) {
@@ -59,29 +66,9 @@ async function openRecordBody(file, work) {
   return handle;
 }
 
-function scopedPartitionReader(root, head, partition) {
-  const reader = activeRecordReader(root, head);
-  if (reader === null) return null;
-  let files = reader.partitions.get(partition);
-  if (files !== undefined) return files;
-  if (reader.partitions.size === RETAINED_PARTITIONS) return null;
-  files = { body: null, index: null };
-  reader.partitions.set(partition, files);
-  return files;
-}
-
 function withRecordBody(file, reader, work, operation) {
-  if (!reader) return withUnsharedBody(file, work, operation);
   reader.body ??= reserveRecordFile(openRecordBody(file, work));
   return reader.body.read(operation);
-}
-
-async function withUnsharedBody(file, work, operation) {
-  const handle = await openRecordBody(file, work);
-  return withStorageCleanup(
-    () => operation(handle),
-    () => handle.close(),
-  );
 }
 
 function reserveRecordFile(opened) {
@@ -171,8 +158,21 @@ async function readRecordInPartition({
   slots,
   cached,
 }) {
+  const scoped = activeRecordReader(root, head);
+  if (scoped === null)
+    return withJournalRecordReader(root, head, () =>
+      readRecordInPartition({ root, head, entry, sequence, work, readBudget, slots, cached }),
+    );
+  return scoped.files.read(entry.partition, (reader) =>
+    readPartitionRecord({ root, head, entry, sequence, work, readBudget, slots, cached }, reader),
+  );
+}
+
+async function readPartitionRecord(
+  { root, head, entry, sequence, work, readBudget, slots, cached },
+  reader,
+) {
   const { partition } = entry;
-  const reader = scopedPartitionReader(root, head, partition);
   const offset =
     cached?.offset ??
     (await readJournalOffset({
@@ -181,12 +181,10 @@ async function readRecordInPartition({
       sequence,
       work,
       readBudget,
-      ...(reader && {
-        withOffsetFile: (journalRoot, partitionId, operation) => {
-          reader.index ??= reserveRecordFile(openJournalOffsetFile(journalRoot, partitionId));
-          return reader.index.read(operation);
-        },
-      }),
+      withOffsetFile: (journalRoot, partitionId, operation) => {
+        reader.index ??= reserveRecordFile(openJournalOffsetFile(journalRoot, partitionId));
+        return reader.index.read(operation);
+      },
     }));
   return withRecordBody(journalPartitionPath(root, partition), reader, work, async (handle) => {
     const end = entry.committedBytes;

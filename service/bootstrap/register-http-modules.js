@@ -24,6 +24,7 @@ export async function registerHttpModules(
     runBotOperation,
     openVSCodeService,
     globalConfigProvider,
+    globalConfigDocumentService,
     issueApiKey,
     issueResourceAccess,
     readWorkspaceUsers,
@@ -105,6 +106,7 @@ export async function registerHttpModules(
   registerRuntimeParamsRoutes(app, { requireApiKey, requireSuperAdmin, workspaceRootPath });
 
   registerConfigAndTemplateRoutes(app, {
+    globalConfigDocumentService,
     requireApiKey,
     requireSuperAdmin,
     resolveConfigParamScope,

@@ -20,6 +20,7 @@
     "@noobot/event-protocol": "file:../../event-protocol",
     "@noobot/hook-protocol": "file:../../hook-protocol",
     "@noobot/plugin-protocol": "file:../../plugin-protocol",
+    "@tanstack/vue-virtual": "^3.13.52",
     "three": "^0.187.0",
     "zod": "^4.6.7",
     "@noobot/workspace-protocol": "file:../../workspace-protocol",

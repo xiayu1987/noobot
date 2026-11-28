@@ -107,6 +107,14 @@ export function encodeStoredAuthorityOutboxEvent({ ordinal, ...event }) {
   return stored;
 }
 
+export function projectAuthorityOutboxEnvelope(envelope, ordinal) {
+  authorityOutboxPositionKey(ordinal);
+  return Object.freeze({
+    ...envelope,
+    ordering: Object.freeze({ ...envelope.ordering, authorityPosition: ordinal }),
+  });
+}
+
 export function assertAuthorityEventScope(event, { sessionId, parentSessionId }) {
   const { identity, payload } = event.envelope;
   if (

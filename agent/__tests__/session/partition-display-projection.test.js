@@ -683,7 +683,7 @@ test("partition display derives pending presentations and plugin artifacts from 
     }
     const consumerId = "runtime-events";
     const pending = await reader.readOutboxPage({ consumerId });
-    expectedEventIds = pending.events.map(({ eventId }) => eventId);
+    expectedEventIds = [envelope.identity.eventId];
     assert.deepEqual(pending.events.at(-1).eventId, envelope.identity.eventId);
     assert.equal(pending.hasMore, false);
     await messages.commit(

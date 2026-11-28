@@ -18,6 +18,7 @@ import { createAuthService, USER_SCOPE_POLICY } from "../services/auth-service.j
 import { createChatRunService } from "../services/chat-run-service.js";
 import { createConfigParamsService } from "../services/config-params-service.js";
 import { createConfigScopeService } from "../services/config-scope-service.js";
+import { createGlobalConfigDocumentService } from "../services/global-config-document-service.js";
 import { createRequestContextService } from "../services/request-context-service.js";
 import { createRuntimeConfigService } from "../services/runtime-config-service.js";
 import { createServiceBotAccess } from "../services/service-bot-access.js";
@@ -39,6 +40,7 @@ export function createConfiguredSessionRuntime(config, dependencies) {
 export async function createAppDependencies({
   serviceDir,
   startupContext,
+  globalConfigSource,
   globalConfigBuilder,
   buildWorkspaceTree,
   connectorAccessPort,
@@ -84,6 +86,12 @@ export async function createAppDependencies({
     collectUserConfigTemplateKeys,
     buildConfigParamCatalog,
   } = configParamsService;
+
+  const globalConfigDocumentService = createGlobalConfigDocumentService({
+    source: globalConfigSource,
+    builder: configBuilder,
+    readWorkspaceConfigParams,
+  });
 
   const workspaceUsersService = createWorkspaceUsersService({
     workspaceRootPath,
@@ -208,6 +216,7 @@ export async function createAppDependencies({
       runBotOperation: serviceBotAccess.runOperation,
       openVSCodeService,
       globalConfigProvider: () => globalConfig,
+      globalConfigDocumentService,
       issueApiKey,
       issueResourceAccess,
       readWorkspaceUsers,

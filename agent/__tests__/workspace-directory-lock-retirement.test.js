@@ -15,7 +15,10 @@ import {
   retireDirectoryLockIfPresent,
   retireWorkspaceDirectoryLocks,
 } from "../src/workspace-lifecycle/directory-lock-retirement.js";
-import { upgradeWorkspaceLayout } from "../src/workspace-lifecycle/sections.js";
+import {
+  resolveWorkspaceBackupBase,
+  upgradeWorkspaceLayout,
+} from "../src/workspace-lifecycle/sections.js";
 import { ensureUserWorkspace } from "../src/workspace-lifecycle/index.js";
 import { FileMutationCoordinator } from "../src/shared/storage/file-mutation-coordinator.js";
 import { withTemp } from "./helpers/temporary-directory.js";
@@ -77,6 +80,7 @@ test("v26 upgrades to v27 only after directory retirement succeeds", async () =>
     await oldLock(lockPath, ACTIVE_OWNER);
     const options = {
       base,
+      backupBase: resolveWorkspaceBackupBase(base),
       created: false,
       scopedSessionRoots,
       storageService,

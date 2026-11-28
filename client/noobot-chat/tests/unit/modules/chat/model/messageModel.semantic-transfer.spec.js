@@ -5,6 +5,7 @@
  */
 import { TRANSFER_VERSION } from "@noobot/semantic-transfer-protocol";
 import { describe, expect, it } from "vitest";
+import { isReactive, reactive } from "vue";
 import { buildViewMessage as buildMessage } from "../../../../../src/modules/chat/model/messageModel.js";
 
 const buildViewMessage = (message, options) =>
@@ -43,6 +44,28 @@ const envelope = {
 };
 
 describe("messageModel attachments and semantic transfer", () => {
+  it("owns immutable transfer snapshots that remain unproxied in reactive message state", () => {
+    const input = structuredClone(envelope);
+    const message = reactive(
+      buildViewMessage(
+        {
+          ts: "2026-01-01T00:00:00.000Z",
+          role: "assistant",
+          content: "done",
+          transferEnvelopes: [input],
+        },
+        { sessionId: "s1" },
+      ),
+    );
+    input.payload.attachments[0].name = "changed externally";
+    expect(message.transferEnvelopes[0].payload.attachments[0].name).toBe("report.md");
+    expect(isReactive(message.transferEnvelopes[0])).toBe(false);
+    expect(isReactive(message.transferEnvelopes[0].payload.attachments)).toBe(false);
+    expect(() => {
+      message.transferEnvelopes[0].meta.persisted = false;
+    }).toThrow(TypeError);
+  });
+
   it("preserves the attachment protocol identity independently from its owning message", () => {
     const message = buildViewMessage(
       {

@@ -5,32 +5,38 @@
  */
 import { buildSessionDisplayProjectionFromCounts } from "../session-summary-builders/session-display-summary.js";
 import { readPartitionSessionSource } from "./partition-session-source.js";
-import {
-  bindDisplayInterjections,
-  projectDisplayThinkingFacets,
-} from "./partition-display-thinking.js";
+import { readPartitionDisplaySources } from "./partition-display-sources.js";
+import { bindDisplayThinking, projectDisplayThinkingFacets } from "./partition-display-thinking.js";
 
 export async function readPartitionDisplayProjection(options) {
+  return options.journal.withRecordReader(options.snapshot, () => readDisplayProjection(options));
+}
+
+async function readDisplayProjection(options) {
   const ordinals = new Map();
+  const thinkingTurns = new Set();
   const source = await readPartitionSessionSource({
     ...options,
-    readMessagePage: async (page) => {
-      const result = await options.ranges.readDisplaySourcePage(options.snapshot, page);
-      for (const { message, ordinal } of result.records) ordinals.set(message.messageUid, ordinal);
-      return result;
+    readMessagePage: async () => {
+      const records = await readPartitionDisplaySources({ ...options, thinkingTurns });
+      for (const { message, ordinal } of records) ordinals.set(message.messageUid, ordinal);
+      return { records, nextCursor: null };
     },
   });
   const counts = await options.messages.readDisplaySourceCounts({ snapshot: options.snapshot });
   const projection = buildSessionDisplayProjectionFromCounts(source, counts, {
+    thinkingTurns,
     includeThinkingTimeline: options.includeThinkingTimeline,
     selectSourceOrdinal: (message) => ordinals.get(message.messageUid),
   });
   const { journal, scope, snapshot } = options;
-  const readInterjection = bindDisplayInterjections(journal, scope, snapshot);
+  const readThinking = bindDisplayThinking(journal, scope, snapshot);
   for (const message of projection.messages) {
     if (message.role !== "assistant") continue;
-    const interjection = await readInterjection(message.turnScopeId);
-    Object.assign(message, projectDisplayThinkingFacets(message.hasThinkingDetails, interjection));
+    const thinking = await readThinking(message.turnScopeId);
+    const facets = projectDisplayThinkingFacets(message.hasThinkingDetails, thinking);
+    if (options.includeThinkingTimeline) delete facets.activityTimeline;
+    Object.assign(message, facets);
   }
   return projection;
 }

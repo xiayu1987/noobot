@@ -5,7 +5,10 @@
 
 import { text } from "@noobot/shared/value";
 import { MESSAGE_EVENT_TYPE, isHostActivity } from "./message-event.js";
-import { collectCanonicalActivityVersions } from "./activity-timeline.js";
+import {
+  collectCanonicalActivityVersions,
+  compareCanonicalActivityOrder,
+} from "./activity-timeline.js";
 import { CONTEXT_INJECTED_MESSAGE_TYPE } from "@noobot/context-protocol/policy/injected-message";
 import {
   isInjectedSessionMessageRecord,
@@ -168,7 +171,7 @@ export function mergeThinkingDetailContentFragments(fragments) {
     for (const fact of fragment.activities) activities.push(fact);
   }
   const activityTimeline = collectCanonicalActivityVersions(activities).sort(
-    (left, right) => left.sequence - right.sequence,
+    compareCanonicalActivityOrder,
   );
   const activityContent = [];
   for (const activity of activityTimeline) {

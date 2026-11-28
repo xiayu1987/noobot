@@ -11,8 +11,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { MemoryManager } from "../../src/memory/index.js";
 
-for (const streaming of [false, true]) {
-  test(`memory summary sends turn streaming=${streaming} through the real model port`, async (t) => {
+for (const { streaming, retry } of [
+  { streaming: false, retry: false },
+  { streaming: true, retry: false },
+  { streaming: false, retry: true },
+  { streaming: true, retry: true },
+]) {
+  test(`memory summary sends streaming=${streaming}, retry=${retry} through the real model port`, async (t) => {
     const workspaceRoot = await mkdtemp(path.join(tmpdir(), "memory-wire-"));
     t.after(() => rm(workspaceRoot, { recursive: true, force: true }));
     const requests = [];
@@ -20,6 +25,11 @@ for (const streaming of [false, true]) {
       let body = "";
       for await (const chunk of req) body += chunk;
       requests.push(JSON.parse(body));
+      if (retry && requests.length === 1) {
+        res.writeHead(520, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "transient memory provider failure" } }));
+        return;
+      }
       if (streaming) {
         res.writeHead(200, { "content-type": "text/event-stream" });
         res.end(
@@ -76,6 +86,7 @@ for (const streaming of [false, true]) {
     service.experience.runMonthlySummaryIfNeeded = async () => {};
     service.experience.runYearlySummaryIfNeeded = async () => {};
     const errors = [];
+    const events = [];
     await service.maybeSummarize({
       userId: "wire-test",
       sessionId: "s",
@@ -83,12 +94,17 @@ for (const streaming of [false, true]) {
       userConfig: {},
       runConfig: { streaming },
       invocationIdentity: { dialogProcessId: "d", turnScopeId: "t", runId: "r" },
-      eventListener: { onEvent() {} },
+      eventListener: { onEvent: (event) => events.push(event) },
       abortSignal: new AbortController().signal,
       onStageError: (error) => errors.push(error),
     });
     assert.deepEqual(errors, []);
-    assert.equal(requests.length, 1);
-    assert.equal(requests[0].stream, streaming);
+    assert.equal(requests.length, retry ? 2 : 1);
+    assert.ok(requests.every((request) => request.stream === streaming));
+    assert.equal(
+      events.filter(({ event }) => event === "model.invocation.retry_scheduled").length,
+      retry ? 1 : 0,
+    );
+    assert.ok(events.every(({ event }) => event !== "authority_event_committed"));
   });
 }

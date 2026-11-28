@@ -63,6 +63,14 @@ function createCredentialPort() {
 }
 
 function createObservationPort({ modelState }) {
+  return Object.freeze({
+    emit(type, payload = {}) {
+      return emitEvent(modelState.runtime.eventListener, type, payload);
+    },
+  });
+}
+
+function createConversationObservationPort({ modelState }) {
   const emitRetry = async (type, payload) => {
     await emitEvent(modelState.runtime.eventListener, type, payload);
     if (!hasEventListener(modelState.runtime.eventListener)) return;
@@ -114,10 +122,10 @@ function buildRequestMetadata(modelState, invocation) {
   };
 }
 
-function createModelPort({ resolveTurnModelSpec, modelState }) {
+function createModelPort({ resolveTurnModelSpec, modelState, observationPort }) {
   const executor = createModelRequestExecutor({
     credentialPort: createCredentialPort(),
-    observationPort: createObservationPort({ modelState }),
+    observationPort,
     providerRuntime: { fetchImpl: modelState.runtime.sharedTools.fetch },
   });
   const port = {
@@ -207,6 +215,7 @@ function createModelPort({ resolveTurnModelSpec, modelState }) {
 function createAgentModelPort(modelState) {
   return createModelPort({
     modelState,
+    observationPort: createConversationObservationPort({ modelState }),
     resolveTurnModelSpec: () => modelState.activeModelSpec,
   });
 }
@@ -222,6 +231,7 @@ export function createAgentAuxiliaryModelPort({ modelSpec, modelState }) {
   };
   return createModelPort({
     modelState: auxiliaryModelState,
+    observationPort: createObservationPort({ modelState: auxiliaryModelState }),
     resolveTurnModelSpec: () => auxiliaryModelSpec,
   });
 }

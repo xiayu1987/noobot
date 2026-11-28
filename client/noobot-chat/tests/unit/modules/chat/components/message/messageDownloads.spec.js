@@ -123,6 +123,8 @@ async function mountMessage(
 
 describe("main message download clicks", () => {
   beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(320);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(500);
     vi.stubGlobal(
       "matchMedia",
       vi.fn(() => ({

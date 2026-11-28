@@ -7,6 +7,8 @@
 import { computed, watch } from "vue";
 import {
   CONFIG_PATH_REPRESENTATION,
+  CONFIG_DOCUMENT_SCOPE,
+  normalizeKnownConfigKeys,
   diagnoseConfigDocument,
   mergeConfig,
 } from "@noobot/agent-config-protocol";
@@ -17,34 +19,42 @@ import {
   ensureConfigNavContainer,
   findConfigNavTrail,
   firstConfigNavPath,
+  isConfigGroupNode,
   resolveConfigNavContainer,
 } from "../state/configNavigation.js";
 import { resolveConfigFieldLabel } from "../state/configLabels.js";
 import ConfigSectionEditor from "./ConfigSectionEditor.vue";
+import ConfigValueEditor from "./ConfigValueEditor.vue";
+import { CONFIG_FORM_NODE_KIND, isPlainObject } from "../state/configStructureContract.js";
 import SettingsActionGroup from "./SettingsActionGroup.vue";
 import SettingsTreeWorkspace from "./SettingsTreeWorkspace.vue";
 
 const props = defineProps({
   document: { type: Object, required: true },
+  scope: { type: String, default: CONFIG_DOCUMENT_SCOPE.USER },
+  disabled: { type: Boolean, default: false },
   declarations: { type: Object, default: null },
   activePath: { type: String, default: "" },
   loading: { type: Boolean, default: false },
   saving: { type: Boolean, default: false },
   filePath: { type: String, default: "" },
+  notice: { type: String, default: "" },
 });
 
 const emit = defineEmits(["select-path", "save"]);
 const { translate } = useLocale();
 
-const navTree = computed(() => buildConfigNavTree(props.document));
+const navTree = computed(() => buildConfigNavTree(props.document, props.scope));
 const referenceDocument = computed(() =>
-  mergeConfig(
-    {
-      ...props.declarations,
-      tools: { bindings: props.declarations?.toolBindings?.bindings },
-    },
-    props.document,
-  ),
+  props.scope === CONFIG_DOCUMENT_SCOPE.GLOBAL
+    ? normalizeKnownConfigKeys(props.document)
+    : mergeConfig(
+        {
+          ...props.declarations,
+          tools: { bindings: props.declarations?.toolBindings?.bindings },
+        },
+        props.document,
+      ),
 );
 const configIssues = computed(() =>
   diagnoseConfigDocument(referenceDocument.value, {
@@ -59,6 +69,21 @@ const activeContainer = computed(() =>
 const activeDeclaration = computed(() =>
   activeNav.value ? resolveConfigNavContainer(props.declarations || {}, trail.value) : undefined,
 );
+const blocked = computed(() => props.disabled || props.loading || props.saving);
+const invalidContainer = computed(() => {
+  if (!activeNav.value || !isConfigGroupNode(activeNav.value.node)) return false;
+  return activeNav.value.node.kind === CONFIG_FORM_NODE_KIND.ARRAY
+    ? !Array.isArray(activeContainer.value)
+    : !isPlainObject(activeContainer.value);
+});
+function replaceContainer(value) {
+  if (blocked.value) return;
+  const parent = resolveConfigNavContainer(props.document, trail.value.slice(0, -1));
+  if (isPlainObject(parent) || Array.isArray(parent)) {
+    if (value === undefined) delete parent[activeNav.value.key];
+    else parent[activeNav.value.key] = value;
+  }
+}
 const breadcrumb = computed(() =>
   trail.value.map((navNode) => resolveConfigFieldLabel(translate, navNode.key)),
 );
@@ -69,6 +94,7 @@ const editorActions = computed(() => [
     type: "primary",
     className: "primary-btn",
     loading: props.saving,
+    disabled: blocked.value,
   },
 ]);
 
@@ -77,15 +103,17 @@ function treeLabel(navNode) {
 }
 
 function handleNodeClick(navNode) {
+  if (blocked.value) return;
   emit("select-path", navNode.path);
 }
 
 function openEntry(entryKey) {
-  if (!activeNav.value) return;
+  if (blocked.value || !activeNav.value) return;
   emit("select-path", `${activeNav.value.path}${CONFIG_NAV_SEPARATOR}${entryKey}`);
 }
 
 function handleBreadcrumb(index) {
+  if (blocked.value) return;
   const navNode = trail.value[index];
   if (navNode) emit("select-path", navNode.path);
 }
@@ -130,8 +158,9 @@ watch(
       <SettingsActionGroup :actions="editorActions" @command="emit('save')" />
     </template>
     <el-scrollbar v-if="activeNav" class="section-scroll">
-      <div class="section-body">
+      <div class="section-body" :inert="blocked">
         <p v-if="filePath" class="section-file">{{ filePath }}</p>
+        <p v-if="notice" class="config-issues" role="status">{{ notice }}</p>
         <div v-if="configIssues.length" role="alert" class="config-issues">
           <p>{{ translate("configDiagnostics.correctionHint") }}</p>
           <p v-for="issue in configIssues" :key="`${issue.code}:${issue.path}`">
@@ -139,7 +168,17 @@ watch(
             {{ translate(`configDiagnostics.${issue.code}`, { requirement: issue.requirement }) }}
           </p>
         </div>
+        <template v-if="invalidContainer">
+          <p role="alert" class="config-issues">
+            {{ translate("settings.configInvalidContainer") }}
+          </p>
+          <ConfigValueEditor
+            :model-value="activeContainer"
+            @update:model-value="replaceContainer"
+          />
+        </template>
         <ConfigSectionEditor
+          v-else
           :node="activeNav.node"
           :container="activeContainer"
           :document="referenceDocument"

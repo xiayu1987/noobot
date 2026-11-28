@@ -3,7 +3,10 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { decodeStoredAuthorityOutboxEvent } from "@noobot/event-protocol/outbox";
+import {
+  decodeStoredAuthorityOutboxEvent,
+  projectAuthorityOutboxEnvelope,
+} from "@noobot/event-protocol/outbox";
 import { requiresThinkingDetailMessageContent } from "@noobot/event-protocol/thinking-detail-content";
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import {
@@ -82,7 +85,10 @@ async function readOwnedTurn(read, turnScopeId) {
 }
 
 function projectMessageResult(outcome, mutations) {
-  return projectPartitionMessageResult(outcome, mutations, decodeStoredAuthorityOutboxEvent);
+  return projectPartitionMessageResult(outcome, mutations, {
+    decodeEvent: decodeStoredAuthorityOutboxEvent,
+    projectEnvelope: projectAuthorityOutboxEnvelope,
+  });
 }
 
 export class PartitionSessionMessages {

@@ -85,7 +85,7 @@ test("aborted results write nothing and do not reserve a sequence or a receipt",
   assert.equal(preparations, 2);
 });
 
-test("collection readers reuse decoded slots within a snapshot operation without sharing values", async (t) => {
+test("collection readers reuse immutable slots across operations without sharing values", async (t) => {
   const { journal } = await createTransactionCase(t);
   const writer = new PartitionTransactions(journal);
   const collection = "messages";
@@ -112,13 +112,62 @@ test("collection readers reuse decoded slots within a snapshot operation without
       assert.deepEqual(third.owner, created.owner);
       assert.equal(slotReads, 1);
     });
+    const foreign = await createTransactionCase(t);
+    assert.notEqual(foreign.journal.head.epoch, journal.head.epoch);
+    await foreign.journal.usingSnapshot((foreignSnapshot) =>
+      assert.rejects(
+        writer.getLatestMany({
+          snapshot: foreignSnapshot,
+          collection,
+          keys: [key],
+        }),
+        { code: "SESSION_STORAGE_IDENTITY" },
+      ),
+    );
+    assert.equal(slotReads, 1);
     await writer.withCollectionReader(snapshot, (read) => read({ collection, keys: [key] }));
+    assert.equal(slotReads, 1);
+  });
+});
+
+test("concurrent collection readers retain disjoint slots from the same immutable record", async (t) => {
+  const { journal } = await createTransactionCase(t);
+  const writer = new PartitionTransactions(journal);
+  await commitFixtureTransaction(
+    writer,
+    request(journal, 1, [
+      { collection: "messages", key: "first", owner: null, value: "first" },
+      { collection: "messages", key: "second", owner: null, value: "second" },
+    ]),
+  );
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const readRecordSlots = journal.readRecordSlots.bind(journal);
+  let slotReads = 0;
+  journal.readRecordSlots = async (query) => {
+    slotReads += 1;
+    if (slotReads === 2) started.resolve();
+    await release.promise;
+    return readRecordSlots(query);
+  };
+  await journal.usingSnapshot(async (snapshot) => {
+    const read = async (key) => {
+      const result = await writer.getLatestMany({ snapshot, collection: "messages", keys: [key] });
+      assert.equal(result.get(key).value, key);
+    };
+    const pending = Promise.all([read("first"), read("second")]);
+    await started.promise;
+    release.resolve();
+    await pending;
+    assert.equal(slotReads, 2);
+    await read("first");
+    await read("second");
     assert.equal(slotReads, 2);
   });
 });
 
 test("concurrent slot reads preserve key order and share the operation byte budget", async (t) => {
-  const { journal, root } = await createTransactionCase(t);
+  const { journal, root, sessionId } = await createTransactionCase(t);
   const writer = new PartitionTransactions(journal);
   for (let sequence = 1; sequence <= 6; sequence += 1)
     await commitFixtureTransaction(writer, createAt(journal, sequence));
@@ -143,20 +192,53 @@ test("concurrent slot reads preserve key order and share the operation byte budg
       ],
     );
 
+    let warmBytes = 0;
+    await read((size) => (warmBytes += size));
+    assert.equal(warmBytes, 0);
+    const cold = await PartitionJournal.open({ root, sessionId });
+    t.after(() => cold.close());
+    const reader = new PartitionTransactions(cold);
     const limit = bytes - 1;
     const failure = new Error("Operation budget exhausted");
     let admitted = 0;
-    const { work } = await observeStorageIo(root, () =>
-      assert.rejects(
-        read((size) => {
-          if (admitted + size > limit) throw failure;
-          admitted += size;
-        }),
+    const rejectColdRead = (coldSnapshot) => {
+      const consumeReadBytes = (size) => {
+        if (admitted + size > limit) throw failure;
+        admitted += size;
+      };
+      const getValues = (get) => get(query);
+      return assert.rejects(
+        reader.withCollectionReader(coldSnapshot, getValues, { consumeReadBytes }),
         (error) => error === failure,
-      ),
+      );
+    };
+    const { work } = await cold.usingSnapshot((coldSnapshot) =>
+      observeStorageIo(root, () => rejectColdRead(coldSnapshot)),
     );
     assert.ok(admitted > 0 && admitted <= limit);
     assert.ok(work.readBytes > 0 && work.readBytes <= admitted);
+  });
+});
+
+test("immutable slot reuse preserves old and new snapshot versions across readers", async (t) => {
+  const { journal } = await createTransactionCase(t);
+  const writer = new PartitionTransactions(journal);
+  const other = new PartitionTransactions(journal);
+  const collection = "messages";
+  const key = "m";
+  const [created] = (await commitFixtureTransaction(writer, request(journal, 1))).mutations;
+  const get = (reader, snapshot) => reader.getLatestMany({ snapshot, collection, keys: [key] });
+  await journal.usingSnapshot(async (before) => {
+    assert.equal((await get(writer, before)).get(key).value, "x");
+    await commitFixtureTransaction(
+      writer,
+      request(journal, 2, [{ collection, key, owner: created.owner, value: "new" }]),
+    );
+    await journal.usingSnapshot(async (after) => {
+      assert.equal((await get(other, after)).get(key).value, "new");
+      assert.equal((await get(other, before)).get(key).value, "x");
+      assert.equal((await get(writer, after)).get(key).value, "new");
+    });
   });
 });
 
@@ -264,7 +346,7 @@ test("a scoped collection reader opens the journal body once for distinct slots 
     );
     assert.equal(journal.work.partitionOpens - before, 1);
     await writer.withCollectionReader(snapshot, (read) => read({ collection, keys: ["b"] }));
-    assert.equal(journal.work.partitionOpens - before, 2);
+    assert.equal(journal.work.partitionOpens - before, 1);
   });
 });
 
@@ -300,7 +382,7 @@ test("commit scope validation and preparation reuse the journal body descriptor"
   assert.equal((await abort("b")).status, "aborted");
   assert.equal(journal.work.partitionOpens - before, 1);
   assert.equal((await abort("b")).status, "aborted");
-  assert.equal(journal.work.partitionOpens - before, 2);
+  assert.equal(journal.work.partitionOpens - before, 1);
 });
 
 test("snapshot readers hide committed removals without forgetting creation ownership", async (t) => {

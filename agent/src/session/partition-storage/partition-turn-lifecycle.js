@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { randomUUID } from "node:crypto";
+import { partitionThinkingIndexKey } from "@noobot/session-protocol/partition-collections";
 import {
   createPartitionMutationReader,
   PARTITION_LIFECYCLE_HEADER,
@@ -163,6 +164,13 @@ export async function preparePartitionTurnTransition({
       owner: null,
     },
   ];
+  if (previousRange === null)
+    mutations.push({
+      collection: "metadata",
+      key: partitionThinkingIndexKey(turnScopeId),
+      value: [],
+      owner: null,
+    });
   for (const turn of result.changedTurns) {
     const stored = await lookup("lifecycle", turn.turnScopeId);
     mutations.push({

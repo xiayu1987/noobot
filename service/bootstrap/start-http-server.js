@@ -36,7 +36,7 @@ export async function startHttpServer({
     if (!completion)
       completion = (async () => {
         server.removeAllListeners("upgrade");
-        server.on("upgrade", (_request, socket) => socket.destroy());
+        server.on("upgrade", (request) => request.socket.destroy());
         const operations = [...webSockets].map(
           (wss) =>
             new Promise((resolve, reject) => {
@@ -90,7 +90,9 @@ export async function startHttpServer({
         translateText,
       }).webSocketServer,
     );
-    webSockets.add(registerLogWebSocketServer(server, { resolveAuthByApiKey }).webSocketServer);
+    webSockets.add(
+      registerLogWebSocketServer(server, { resolveAuthByApiKey, serviceBotAccess }).webSocketServer,
+    );
     await new Promise((resolve, reject) => {
       server.once("error", reject);
       server.listen(port, host, () => {

@@ -36,6 +36,7 @@ import { useChatStore } from "../../stores/useChatStore.js";
 import MonotonicMessageActions from "./actions/MonotonicMessageActions.vue";
 import AssistantCopyActions from "./AssistantCopyActions.vue";
 import MessageStatusRow from "./MessageStatusRow.vue";
+import MessageAttachmentList from "./MessageAttachmentList.vue";
 import { resolveMonotonicMessageActionProps } from "../../model/message-actions/monotonicMessageActionRules.js";
 import {
   BaseMarkdownContent,
@@ -271,11 +272,10 @@ watch(
   { immediate: true, deep: true },
 );
 
-const { messageModelLabel, showSubTaskActivity, subTaskStatusText, statusStepState } =
-  useMessageMeta({
-    getMessageItem: () => props.messageItem,
-    getRuntimeView: () => messageRuntime.value,
-  });
+const { messageModelLabel, subTaskStatusText, statusStepState } = useMessageMeta({
+  getMessageItem: () => props.messageItem,
+  getRuntimeView: () => messageRuntime.value,
+});
 
 const { translate } = useLocale();
 const chatStore = useChatStore();
@@ -403,7 +403,6 @@ function resolveRendererContext() {
     onCopyMessageRich: handleCopyAssistantMessageRich,
     onCopyMessageText: handleCopyMessageText,
     translate,
-    showSubTaskActivity: showSubTaskActivity.value,
     subTaskStatusText: subTaskStatusText.value,
     statusStepState: statusStepState.value,
     displayedAttachments: displayedAttachments.value,
@@ -604,23 +603,27 @@ function toggleAssistantContent() {
           :aria-labelledby="`${artifactTabsDomId}-tab-${activeArtifactTab}`"
         >
           <BaseFileCardList v-if="activeArtifactTab === 'attachments'" embedded>
-            <BaseAttachmentFileCard
-              v-for="attachmentItem in artifactAttachments"
-              :key="`attachment:${getAttachmentRenderKey(attachmentItem)}`"
-              :attachment-item="attachmentItem"
-              :thumbnail-url="attachmentItem.thumbnailUrl || attachmentItem.previewUrl || ''"
-              :is-image-mime="isImageMime"
-              :can-preview-attachment="canPreviewAttachment"
-              :can-preview-parsed-result="canPreviewParsedResult"
-              :format-file-size="formatFileSize"
-              :translate="translate"
-              :preview-icon="Paperclip"
-              show-parsed-result
-              @preview="openAttachmentPreview"
-              @download="onDownloadAttachment"
-              @preview-parsed-result="openParsedResultPreview"
-              @download-parsed-result="onDownloadParsedResult"
-            />
+            <MessageAttachmentList
+              :items="artifactAttachments"
+              :get-item-key="getAttachmentRenderKey"
+              v-slot="{ item: attachmentItem }"
+            >
+              <BaseAttachmentFileCard
+                :attachment-item="attachmentItem"
+                :thumbnail-url="attachmentItem.thumbnailUrl || attachmentItem.previewUrl || ''"
+                :is-image-mime="isImageMime"
+                :can-preview-attachment="canPreviewAttachment"
+                :can-preview-parsed-result="canPreviewParsedResult"
+                :format-file-size="formatFileSize"
+                :translate="translate"
+                :preview-icon="Paperclip"
+                show-parsed-result
+                @preview="openAttachmentPreview"
+                @download="onDownloadAttachment"
+                @preview-parsed-result="openParsedResultPreview"
+                @download-parsed-result="onDownloadParsedResult"
+              />
+            </MessageAttachmentList>
           </BaseFileCardList>
           <FileMutationPreview
             v-else-if="activeArtifactTab === 'write-files'"
@@ -729,7 +732,6 @@ function toggleAssistantContent() {
   margin-bottom: var(--noobot-space-md);
   padding-inline: var(--noobot-space-xs);
   overflow-x: auto;
-  scrollbar-width: none;
 }
 .message-artifact-tabs__tab {
   box-sizing: border-box;
