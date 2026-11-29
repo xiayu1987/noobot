@@ -83,10 +83,10 @@ function harness(initial = {}) {
       await initialized;
       return openPartitionReaderFixture({ sessionDir, sessionId: "s1", parentSessionId: "" });
     },
-    async withSessionOutboxMutation(_u, _s, plan) {
+    async withPlannedSessionMutation(_u, _s, plan) {
       await initialized;
-      return partitionReaderAccess.withOutboxMutation(scope, async (reader) => {
-        const complete = await plan(reader);
+      return partitionReaderAccess.withPlannedMutation(scope, async (reader) => {
+        const complete = await plan(reader, { resolvedParentSessionId: "", sessionDir });
         return (commit) =>
           complete((request) =>
             persist(request, commit, async () => {
@@ -184,6 +184,20 @@ function newSessionHarness() {
     async requireSessionReader() {
       if (!persisted) throw createSessionNotFoundError({ userId: "u1", sessionId: "s1" });
       return openPartitionReaderFixture({ sessionDir, sessionId: "s1", parentSessionId: "" });
+    },
+    async withPlannedSessionMutation(_u, sessionId, plan) {
+      if (!persisted) throw createSessionNotFoundError({ userId: "u1", sessionId });
+      const scope = { sessionDir, sessionId, parentSessionId: "" };
+      return partitionReaderAccess.withPlannedMutation(scope, async (reader) => {
+        const complete = await plan(reader, { resolvedParentSessionId: "", sessionDir });
+        return async (commit) =>
+          complete(async (request) => {
+            const result = await commit(request);
+            await using current = await openPartitionReaderFixture(scope);
+            persisted = await current.exportSession();
+            return result;
+          });
+      });
     },
     async withSessionReader(_u, _s, operation) {
       if (!persisted) throw createSessionNotFoundError({ userId: "u1", sessionId: "s1" });

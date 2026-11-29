@@ -4,15 +4,15 @@
  * SPDX-License-Identifier: MIT
  */
 import { countCanonicalThinkingDetailEvents } from "@noobot/event-protocol/tool-timeline";
+import { THINKING_DETAIL_CONTENT_KIND } from "@noobot/event-protocol/thinking-detail-content";
+import { CONTEXT_INJECTED_MESSAGE_TYPE } from "@noobot/context-protocol/policy/injected-message";
 import { SESSION_ERROR_CODE } from "@noobot/session-protocol";
 import { PARTITION_JOURNAL_HEAD_FILE } from "@noobot/session-protocol/partition-journal";
-import { PARTITION_MESSAGE_COLLECTIONS } from "@noobot/session-protocol/partition-session-messages";
 import { createTurnArtifactRevision } from "@noobot/session-protocol/turn-lookup-key";
 import test from "node:test";
 import assert from "node:assert/strict";
-import os from "node:os";
 import path from "node:path";
-import { mkdtemp, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { PartitionTransactions } from "../../src/session/partition-storage/partition-transactions.js";
 import { partitionReaderAccess } from "../helpers/partition-reader-fixture.js";
 import { createSessionRepositoryFixture } from "../helpers/session-repository-fixture.js";
@@ -28,31 +28,12 @@ import {
   fileToolResultText,
 } from "./session-repository-boundary.summaries.fixtures.js";
 
-function guardThinkingDetailReads(read) {
-  const { messages, content } = PARTITION_MESSAGE_COLLECTIONS;
-  return Object.assign((query) => {
-    if (query.collection === messages)
-      assert.ok(!query.keys.includes("sm-one"), "unselected message record must not be read");
-    if (query.collection === content)
-      assert.ok(
-        !query.keys.some((key) => JSON.parse(key)[0] === "sm-two"),
-        "ordinary body must not be read",
-      );
-    return read(query);
-  }, read);
-}
-
-function completedReadTool(toolCallId, { call, resultEvent }) {
-  return canonicalToolTimelineItem({
-    toolCallId,
-    tool: "read_file",
-    args: { filePath: `${toolCallId}.txt` },
-    call,
-    result: fileToolResultText(`${toolCallId}.txt`, { content: toolCallId }),
-    success: true,
-    resultEvent,
-  });
-}
+import {
+  guardThinkingDetailReads,
+  completedReadTool,
+  committedTurn,
+  withSessionDir,
+} from "./session-thinking-detail.test-helpers.js";
 import {
   applySessionMessageFacts,
   createTestSessionRequiredFields,
@@ -63,19 +44,6 @@ import { seedPartitionSession } from "../helpers/partition-session-seed.js";
 
 const TEST_TURN_ID = "turn-000001";
 const TEST_COMMITTED_BYTES = 128;
-
-function committedTurn({ sessionId, turnScopeId, dialogProcessId, messages }) {
-  return {
-    sessionId,
-    turnId: TEST_TURN_ID,
-    artifactOrdinal: 1,
-    committedBytes: TEST_COMMITTED_BYTES,
-    turnScopeId,
-    dialogProcessId,
-    messages: messages.map((message) => ({ sessionId, turnScopeId, dialogProcessId, ...message })),
-    summarySnapshots: [],
-  };
-}
 
 test("thinking detail message carries its Turn identity without duplicating scoped messages", () => {
   const payload = buildThinkingDetailPayload(
@@ -502,15 +470,6 @@ test("session summary does not copy large tool payloads retained by thinking det
   assert.equal(Object.hasOwn(detail, "allMessages"), false);
 });
 
-async function withSessionDir(fn) {
-  const sessionDir = await mkdtemp(path.join(os.tmpdir(), "noobot-thinking-turn-"));
-  try {
-    await fn(sessionDir);
-  } finally {
-    await rm(sessionDir, { recursive: true, force: true });
-  }
-}
-
 test("partition thinking detail reads only the selected turn and skips ordinary bodies", async (t) =>
   withSessionDir(async (sessionDir) => {
     await seedPartitionSession({
@@ -746,6 +705,87 @@ test("thinking detail preserves tool pairing, activity order and relay replaceme
     );
     assert.equal(counts.executionLogCount, 2);
     assert.equal(counts.thinkingContentCount, 3);
+  }));
+
+test("thinking detail returns a persisted user interjection only on its own snapshot page", async () =>
+  withSessionDir(async (sessionDir) => {
+    const sessionId = "interjection-page-session";
+    const lookupKey = {
+      turnScopeId: "interjection-page-turn",
+      dialogProcessId: "interjection-dialog",
+    };
+    const identity = { sessionId, ...lookupKey, attachments: [], type: "message" };
+    const earlierUserMessage = {
+      ...identity,
+      messageUid: "user-initial-request",
+      role: "user",
+      ts: "2026-09-18T09:00:00.000Z",
+      content: "initial request",
+    };
+    const earlierAssistantMessage = {
+      ...identity,
+      messageUid: "assistant-earlier-response",
+      modelMessageId: "assistant-earlier-response",
+      presentationMessageId: "interjection-page-presentation",
+      role: "assistant",
+      ts: "2026-09-18T09:30:00.000Z",
+      content: "earlier response",
+    };
+    const interjection = {
+      ...identity,
+      messageUid: "interjection-page-user",
+      role: "user",
+      ts: "2026-09-18T10:00:00.000Z",
+      content: "accepted constraint",
+      chatPresentation: false,
+      injectedMessage: true,
+      injectedMessageType: CONTEXT_INJECTED_MESSAGE_TYPE.USER_INTERJECTION,
+      noobotInternalMessageType: CONTEXT_INJECTED_MESSAGE_TYPE.USER_INTERJECTION,
+      interjectionSequence: 1,
+    };
+    await seedPartitionSession({
+      sessionDir,
+      sessionPayload: applySessionMessageFacts({
+        ...createTestSessionRequiredFields(),
+        sessionId,
+        aggregateVersion: 0,
+        messages: [earlierUserMessage, earlierAssistantMessage, interjection],
+      }),
+    });
+
+    await using snapshots = new SessionPageSnapshots();
+    const pageSnapshots = snapshots.withReadAuthority(async () => {});
+    const readDetail = async (cursor) => {
+      const selection = { sessionId, ...lookupKey, cursor, limit: 1 };
+      const page = await readSessionThinkingDetail({
+        ...selection,
+        pageSnapshots,
+        identity: [sessionDir],
+        open: () => partitionReaderAccess.openArtifact({ sessionDir }),
+        lookupKey,
+      });
+      return buildThinkingDetailPagePayload(page, selection);
+    };
+    const pageOne = await readDetail(null);
+    assert.notEqual(pageOne.page.nextCursor, null);
+    const pageTwo = await readDetail(pageOne.page.nextCursor);
+    assert.notEqual(pageTwo.page.nextCursor, null);
+    const pageThree = await readDetail(pageTwo.page.nextCursor);
+    const interjections = ({ messageItem }) =>
+      messageItem.thinkingContentTimeline.filter(
+        ({ contentKind }) => contentKind === THINKING_DETAIL_CONTENT_KIND.USER_INTERJECTION,
+      );
+    assert.deepEqual(interjections(pageOne), []);
+    assert.deepEqual(interjections(pageTwo), []);
+    assert.deepEqual(
+      interjections(pageThree).map(({ sourceMessageUid, timestamp, text }) => [
+        sourceMessageUid,
+        timestamp,
+        text,
+      ]),
+      [[interjection.messageUid, interjection.ts, interjection.content]],
+    );
+    assert.equal(pageThree.page.nextCursor, null);
   }));
 
 test("thinking detail lookup requires both Turn identities", async () => {

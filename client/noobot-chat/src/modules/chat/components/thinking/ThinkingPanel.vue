@@ -66,11 +66,10 @@ const {
   getThinkingModelLoopRound,
   getAnalysisActivityTimeline,
   getLatestModelAnalysisLog,
-  currentExecutionLogs,
+  thinkingToolEvents,
   latestTaskCheckReceipt,
   taskCheckReceipts,
   loadedThinkingDetail,
-  getExecutionLogCount,
   getThinkingDetailLabel,
   openThinkingDetailDrawer,
   isMessageRuntimeRunning,
@@ -97,13 +96,11 @@ defineExpose({
     :is-running="isThinkingRuntimeRunning(messageItem)"
     :activity-timeline="getAnalysisActivityTimeline(messageItem)"
     :latest-model-analysis-log="getLatestModelAnalysisLog(messageItem)"
-    :execution-logs="currentExecutionLogs"
-    :execution-log-count="getExecutionLogCount(messageItem)"
+    :tool-events="thinkingToolEvents"
     :task-check-receipt="latestTaskCheckReceipt"
     :user-interjection="latestUserInterjection"
     :thinking-detail-label="getThinkingDetailLabel(messageItem)"
     :open-names="thinkingOpenNames"
-    :get-detail-key="getThinkingDetailItemKey"
     :is-expanded="isThinkingDetailExpanded"
     :toggle-expanded="toggleThinkingDetailExpanded"
     @update:open-names="updateThinkingOpenNames"

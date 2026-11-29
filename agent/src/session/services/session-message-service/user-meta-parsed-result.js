@@ -12,12 +12,12 @@ export async function recordUserMetaParsedResult(payload = {}) {
   if (!userId || !sessionId || !sourceMessageUid) {
     throw new TypeError("user_meta parsed result requires userId, sessionId and source messageUid");
   }
-  return this.sessionRepo.withSessionReader(
+  return this.sessionRepo.withSessionCommit(
     userId,
     sessionId,
-    async ({ reader, commitChanges }) => {
+    async ({ prepareRequest, commitChanges }) => {
       const committed = await commitChanges(
-        await reader.prepareRequest({
+        await prepareRequest({
           operationId: randomUUID(),
           changes: {
             userMetaParsedResult: { messageUid: sourceMessageUid, result: payload.result },

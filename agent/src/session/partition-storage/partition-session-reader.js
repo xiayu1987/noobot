@@ -30,7 +30,7 @@ async function createPartitionSessionReader(
   const state = new PartitionSessionStateReader(journal, { sessionId, parentSessionId });
   const ranges = new PartitionMessageRange(journal, { sessionId, parentSessionId });
   const context = new PartitionContextReader(journal, { sessionId, parentSessionId });
-  await messages.readMetadata({ snapshot });
+  await messages.assertSnapshotScope({ snapshot });
   const readMessageDiagnosticPage = (options) => {
     requireMessageDiagnosticPageRequest(options);
     return messages.readMessageDiagnosticPage({
@@ -95,8 +95,8 @@ async function createPartitionSessionReader(
       readMessagePage: (options) => ranges.readPage(snapshot, options),
       readDisplaySourcePage: (options) => ranges.readDisplaySourcePage(snapshot, options),
       readMessageTailPage: (options) => ranges.readTailPage(snapshot, options),
-      readFirstTurnMessage: (turnScopeId, maxBytes) =>
-        messages.readFirstTurnMessage({ snapshot, turnScopeId, maxBytes }),
+      readTurnWithFirstMessage: (turnScopeId, maxBytes) =>
+        messages.readTurnWithFirstMessage({ snapshot, turnScopeId, maxBytes }),
       readSessionMessageOrderPage: (options) =>
         messages.readSessionMessageOrderPage({ ...options, snapshot }),
       readMessageSuffixPage: (options) => messages.readMessageSuffixPage({ ...options, snapshot }),

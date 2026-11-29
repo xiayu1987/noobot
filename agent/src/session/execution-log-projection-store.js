@@ -12,22 +12,17 @@ import {
   requireExecutionLogProjectionDelivery,
   executionLogProjectionFailure,
 } from "@noobot/session-protocol";
-import {
-  readExecutionTurnIndex,
-  resolveExecutionTurnDir,
-} from "./session-artifact-execution-logs.js";
 import { writeDurableReplacement, withStorageCleanup } from "./session-artifact-io.js";
 
 export async function projectTurnExecutionLogs({
   storageService,
-  sessionDir,
+  turnDir,
   dialogProcessId,
+  index,
   deliver,
   readProjectionBatches,
 }) {
   if (!isFunction(deliver)) throw new TypeError("Execution projection requires delivery port");
-  const turnDir = resolveExecutionTurnDir(sessionDir, dialogProcessId);
-  const index = await readExecutionTurnIndex({ storageService, turnDir });
   if (index === null || !index.segments.length) return { records: 0, pending: false };
   const cursorFile = path.join(turnDir, EXECUTION_LOG_PROJECTION_CURSOR_FILE);
   let cursor = await storageService.readOptionalJson(cursorFile);

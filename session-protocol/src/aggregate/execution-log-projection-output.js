@@ -59,10 +59,10 @@ export function executionProjectionOutputEntryBytes(line, receipt) {
 
 export function encodeExecutionProjectionOutputRecord(value) {
   const payload = JSON.stringify(value);
-  const raw = `${JSON.stringify({ payload, checksum: storageDigest(payload) })}\n`;
-  if (new TextEncoder().encode(raw).byteLength > executionProjectionOutputRecordBytes())
+  const bytes = utf8.encode(`${JSON.stringify({ payload, checksum: storageDigest(payload) })}\n`);
+  if (bytes.byteLength > executionProjectionOutputRecordBytes())
     throw new RangeError("Projection output record exceeds its byte budget");
-  return raw;
+  return bytes;
 }
 
 export function decodeExecutionProjectionOutputRecord(bytes) {

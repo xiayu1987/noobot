@@ -310,13 +310,14 @@ test("compact timeline preserves event identity without inventing one for messag
   assert.deepEqual(JSON.parse(JSON.stringify(derived)), derived);
 });
 
-test("selectTaskCheckReceipt reads the projected receipt from compacted summary entries", async () => {
-  const { selectTaskCheckReceipt } = await import("../src/tool-timeline.js");
-  const { result: _result, ...compacted } = taskCheckEntry();
-  assert.equal(selectTaskCheckReceipt(compacted), null);
-  assert.deepEqual(
-    selectTaskCheckReceipt({ ...compacted, taskCheckReceipt: taskCheckReceiptFixture }),
-    taskCheckReceiptFixture,
-  );
-  assert.deepEqual({ ...selectTaskCheckReceipt(taskCheckEntry()) }, { ...taskCheckReceiptFixture });
+test("task check history projects canonical results without embedding receipts in tool previews", async () => {
+  const { compactThinkingTimeline, projectTaskCheckHistoryEntry } =
+    await import("../src/tool-timeline.js");
+  const entry = taskCheckEntry();
+  const [preview] = compactThinkingTimeline([entry]);
+  assert.equal(Object.hasOwn(preview, "taskCheckReceipt"), false);
+  assert.equal(projectTaskCheckHistoryEntry(preview), null);
+  const { receipt, resultEvent } = projectTaskCheckHistoryEntry(entry);
+  assert.deepEqual({ ...receipt }, { ...taskCheckReceiptFixture });
+  assert.equal(resultEvent, entry.resultEvent);
 });

@@ -300,6 +300,16 @@ export const WORKSPACE_LAYOUT_UPGRADES = Object.freeze([
     owner: WORKSPACE_LAYOUT_UPGRADE_OWNER.SESSION_PARTITION_FORMAT,
     rebuildSessionTree: true,
   }),
+  Object.freeze({
+    id: "session-thinking-tool-index-v52",
+    toVersion: 52,
+    owner: WORKSPACE_LAYOUT_UPGRADE_OWNER.SESSION_PARTITION_FORMAT,
+  }),
+  Object.freeze({
+    id: "session-thinking-preview-index-v53",
+    toVersion: 53,
+    owner: WORKSPACE_LAYOUT_UPGRADE_OWNER.SESSION_PARTITION_FORMAT,
+  }),
 ]);
 
 function layoutStateError(message) {

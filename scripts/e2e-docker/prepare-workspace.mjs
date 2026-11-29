@@ -85,14 +85,11 @@ function requireUserId(value) {
   return userId;
 }
 
-async function readWorkspaceUserIds(sourceRoot, globalConfigPath) {
+async function readWorkspaceUserIds(sourceRoot, globalConfig) {
   const usersFile = path.join(sourceRoot, WORKSPACE_ROOT_LAYOUT.USERS_FILE);
   const document = JSON.parse(await readFile(usersFile, "utf8"));
   const users = Array.isArray(document?.users) ? document.users : [];
-  const globalConfig = normalizeKnownConfigKeys(
-    JSON.parse(await readFile(globalConfigPath, "utf8")),
-  );
-  const superUserId = resolveConfiguredSuperUserId(globalConfig);
+  const superUserId = resolveConfiguredSuperUserId(normalizeKnownConfigKeys(globalConfig));
   const userIds = users.map((user) => requireUserId(user?.userId));
   if (superUserId) userIds.push(requireUserId(superUserId));
   return [...new Set(userIds)];
@@ -113,16 +110,18 @@ async function prepareE2eWorkspace({ sourceRoot, targetRoot, globalConfigPath })
   const target = requireAbsoluteDir(targetRoot, "e2e workspace");
   const configPath = requireAbsoluteDir(globalConfigPath, "global config path");
   if (source === target) throw new Error("e2e workspace must differ from the source workspace");
-  const userIds = await readWorkspaceUserIds(source, configPath);
-  await mkdir(target, { recursive: true });
   const globalConfig = JSON.parse(await readFile(configPath, "utf8"));
+  const example = JSON.parse(
+    await readFile(
+      new URL("../../service/config/global.config.example.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const userIds = await readWorkspaceUserIds(source, globalConfig);
+  await mkdir(target, { recursive: true });
+  globalConfig.workspace_root = source;
+  globalConfig.workspace_template_path = example.workspace_template_path;
   if (process.env.NOOBOT_E2E_PERF === "1") {
-    const example = JSON.parse(
-      await readFile(
-        new URL("../../service/config/global.config.example.json", import.meta.url),
-        "utf8",
-      ),
-    );
     globalConfig.partitionSessionStorage = example.partitionSessionStorage;
   }
   globalConfig.mcp_servers = mcpTestServers();

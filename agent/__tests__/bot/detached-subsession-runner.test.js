@@ -7,6 +7,7 @@ import {
   openPartitionReaderFixture,
   withPartitionReaderFixture,
   createPartitionReaderFixture,
+  partitionReaderAccess,
 } from "../helpers/partition-reader-fixture.js";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -408,6 +409,17 @@ test("detached sub-session persists its complete authoritative lifecycle outbox"
       return persisted ? open() : null;
     },
     requireSessionReader: open,
+    async withPlannedSessionMutation(userId, sessionId, plan) {
+      const result = await this.withSessionMutation(userId, sessionId, (scope) =>
+        partitionReaderAccess.withPlannedMutation(
+          { sessionDir, sessionId, parentSessionId: scope.resolvedParentSessionId },
+          (reader) => plan(reader, scope),
+        ),
+      );
+      await using reader = await open();
+      persisted = await reader.exportSession();
+      return result;
+    },
     async withSessionReader(userId, sessionId, operation) {
       return this.withSessionMutation(userId, sessionId, (scope) =>
         withPartitionReaderFixture(

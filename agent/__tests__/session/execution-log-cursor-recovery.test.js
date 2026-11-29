@@ -18,14 +18,14 @@ function sourceFor(sessionDir) {
   return new FileSystemExecutionRepository({
     storageService: TEST_STORAGE_SERVICE,
     sessionRepository: {
-      async withSessionRead(_userId, _sessionId, run) {
+      async withSessionExecutionRead(_userId, _sessionId, run) {
         const empty = async () => ({ entries: [], sequence: 0, pending: false });
         return run({
           reader: { readTurnMessageDiagnosticPage: empty, readMessageDiagnosticPage: empty },
           scope: { sessionDir },
         });
       },
-      async withSessionMutation(_userId, _sessionId, write) {
+      async withSessionExecutionMutation(_userId, _sessionId, write) {
         return write({ sessionDir, resolvedParentSessionId: "" });
       },
       async requireSessionScope() {

@@ -20,7 +20,25 @@ export function captureJournalJson(value, { budget = Infinity, budgetError } = {
 }
 
 export function parseFrozenJournalJson(serialized) {
-  return JSON.parse(serialized, (_, value) => (isObjectLike(value) ? Object.freeze(value) : value));
+  const value = JSON.parse(serialized);
+  freezeParsedJson(value);
+  return value;
+}
+
+function freezeParsedJson(value) {
+  if (!isObjectLike(value)) return;
+  for (const child of Object.values(value)) freezeParsedJson(child);
+  Object.freeze(value);
+}
+
+export function copyJournalJson(value) {
+  if (!isObjectLike(value)) return value;
+  if (Array.isArray(value)) return value.map(copyJournalJson);
+  const copy = { ...value };
+  for (const key of Object.keys(copy)) {
+    if (isObjectLike(copy[key])) copy[key] = copyJournalJson(copy[key]);
+  }
+  return copy;
 }
 
 function writeJournalJson(value, options) {

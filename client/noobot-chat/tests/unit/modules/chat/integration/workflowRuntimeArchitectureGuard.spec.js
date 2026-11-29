@@ -76,7 +76,7 @@ describe("workflow runtime architecture guard", () => {
     );
     expect(thinkingDetailsRenderer).not.toMatch(/item\.detail\s*\|\||item\.data\?\.result/);
     expect(thinkingDetailsRenderer).not.toMatch(/item\.tool_call_id/);
-    expect(thinkingRealtimeRenderer).toMatch(/:detail-text="logItem\.detailText"/);
+    expect(thinkingRealtimeRenderer).toMatch(/:detail-value="item\.detailValue"/);
     expect(thinkingRealtimeRenderer).not.toMatch(
       /logItem\.(?:id|seq|tool_call_id|timestamp|ts)|logIndex}`/,
     );

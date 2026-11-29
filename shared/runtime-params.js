@@ -19,7 +19,7 @@ import {
   runtimeParamUnit,
 } from "./runtime-param-policy.js";
 
-export const RUNTIME_PARAMS_SCHEMA_VERSION = 1;
+export const RUNTIME_PARAMS_SCHEMA_VERSION = 2;
 export const RUNTIME_PARAMS_API = "/internal/admin/runtime-params";
 export const RUNTIME_PARAMS_SNAPSHOT_API = "/internal/runtime-params/snapshot";
 
@@ -56,6 +56,7 @@ const entries = [];
 for (const [category, group] of Object.entries(defaults)) collect(group, category, entries);
 export const RUNTIME_PARAM_CATALOG = deepFreeze(entries);
 const byKey = new Map(entries.map((entry) => [entry.key, entry]));
+const retiredRuntimeParamKeys = new Set(["quantity.client.executionLogDisplayLimit"]);
 
 export function runtimeParamsError(code, message, statusCode = 400) {
   const error = new Error(message);
@@ -107,9 +108,9 @@ export function validateRuntimeOverrides(overrides) {
 function validateAuditChanges(changes) {
   const changedKeys = new Set();
   for (const item of changes) {
-    const definition = isPlainObject(item) ? byKey.get(item.key) : null;
     if (
-      !definition?.editable ||
+      !isPlainObject(item) ||
+      !(byKey.get(item.key)?.editable || retiredRuntimeParamKeys.has(item.key)) ||
       Object.keys(item).some((key) => !["key", "before", "after"].includes(key)) ||
       changedKeys.has(item.key) ||
       !Number.isSafeInteger(item.before) ||
@@ -171,6 +172,22 @@ export function validateRuntimeParamsDocument(document) {
 
 export function createDefaultRuntimeParamsDocument() {
   return { schemaVersion: RUNTIME_PARAMS_SCHEMA_VERSION, revision: 0, overrides: {}, history: [] };
+}
+
+export function migrateRuntimeParamsDocument(document) {
+  requireObject(document, "runtime params document");
+  if (document.schemaVersion !== 1) return document;
+  requireObject(document.overrides, "overrides");
+  const overrides = { ...document.overrides };
+  for (const key of retiredRuntimeParamKeys) {
+    if (!Object.hasOwn(overrides, key)) continue;
+    const { minimum, maximum } = runtimeParamRange(key);
+    const value = overrides[key];
+    if (!Number.isSafeInteger(value) || value < minimum || value > maximum)
+      throw runtimeParamsError("INVALID_RUNTIME_PARAM_VALUE", `invalid value for ${key}`);
+    delete overrides[key];
+  }
+  return { ...document, schemaVersion: RUNTIME_PARAMS_SCHEMA_VERSION, overrides };
 }
 
 export function activateRuntimeParams(document) {

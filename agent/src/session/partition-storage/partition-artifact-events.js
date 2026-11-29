@@ -4,13 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 import { validateProtocolEvent } from "@noobot/event-protocol";
-import {
-  PARTITION_SESSION_ARTIFACT_EVENTS,
-  partitionThinkingIndexKey,
-  advancePartitionThinkingReference,
-  requirePartitionThinkingReferences,
-} from "@noobot/session-protocol/partition-collections";
-import { displayThinkingEventKey } from "@noobot/event-protocol/activity-timeline";
+import { PARTITION_SESSION_ARTIFACT_EVENTS } from "@noobot/session-protocol/partition-collections";
+import { indexPartitionThinkingEvent } from "./partition-thinking-index.js";
 import {
   assertAuthorityEventSequenceAdvance,
   assertNewAuthorityEventScope,
@@ -129,7 +124,7 @@ async function projectArtifact(staged, envelope, scope) {
   staged.set("pluginArtifacts", key, reduced.artifact, previous);
 }
 
-export async function preparePartitionAuthorityEvents(staged, sources, scope) {
+export async function preparePartitionAuthorityEvents(staged, sources, scope, thinkingIndex) {
   const eventIds = [];
   for (const source of sources) {
     const [record] = normalizeAuthorityEventOutbox([source]);
@@ -174,27 +169,12 @@ export async function preparePartitionAuthorityEvents(staged, sources, scope) {
     staged.set(collection, headerKey, { ...header, outboxTail: ordinal }, previousHeader);
     staged.set("events", eventId, encodeStoredAuthorityOutboxEvent({ ...record, ordinal }), null);
     staged.set("eventOrder", authorityOutboxPositionKey(ordinal), eventId, null);
-    const thinkingKey = displayThinkingEventKey(envelope);
-    if (thinkingKey !== null || range === null) {
-      const indexKey = partitionThinkingIndexKey(turnScopeId);
-      const references =
-        range === null
-          ? []
-          : requirePartitionThinkingReferences(await staged.get("metadata", indexKey));
-      const previous = (await staged.entries("metadata", [indexKey])).get(indexKey);
-      staged.set(
-        "metadata",
-        indexKey,
-        thinkingKey === null
-          ? []
-          : advancePartitionThinkingReference(references, {
-              key: thinkingKey,
-              eventId,
-              ordinal,
-            }),
-        previous,
-      );
-    }
+    await indexPartitionThinkingEvent(
+      thinkingIndex,
+      { envelope, eventId, ordinal },
+      range === null,
+      range?.removedThrough ?? 0,
+    );
     staged.set(
       "eventSequences",
       key,

@@ -70,35 +70,43 @@ function buildTurnLifecycleSnapshot({ session, sessionId, lifecycle }) {
 }
 
 export function buildSessionDisplayProjection(session, options) {
-  return buildSessionDisplayProjectionFromCounts(
+  return buildSessionDisplayProjectionFromEntries(
     session,
     countSessionDisplaySources(session.messages),
-    options,
+    buildSessionDisplayRows(session, options),
   );
 }
 
 function buildSessionDisplayRows(session, options) {
-  const entries = buildSessionDisplayEntries({
+  return buildSessionDisplayEntries({
     ...options,
     messages: session.messages,
     lifecycle: session.turnLifecycle,
   });
-  const displayMessages = entries.map(({ row }) => row);
-  const toolArtifactStats = attachSessionToolArtifacts(session, displayMessages, session.sessionId);
-  return { entries, toolArtifactStats };
 }
 
 export function buildSessionDisplayRowsAndStats(session, sourceCounts, options) {
-  const { entries, toolArtifactStats } = buildSessionDisplayRows(session, options);
-  const displayMessages = entries.map(({ row }) => row);
-  const stats = buildSessionDisplayStats({ sourceCounts, displayMessages, ...toolArtifactStats });
-  return { entries, stats };
+  const entries = buildSessionDisplayRows(session, options);
+  return {
+    entries,
+    stats: projectDisplayArtifacts(
+      session,
+      sourceCounts,
+      entries.map(({ row }) => row),
+    ),
+  };
 }
 
-export function buildSessionDisplayProjectionFromCounts(session, sourceCounts, options) {
+function projectDisplayArtifacts(session, sourceCounts, displayMessages) {
+  const toolArtifactStats = attachSessionToolArtifacts(session, displayMessages, session.sessionId);
+  return buildSessionDisplayStats({ sourceCounts, displayMessages, ...toolArtifactStats });
+}
+
+export function buildSessionDisplayProjectionFromEntries(session, sourceCounts, entries) {
   const context = createDisplaySummaryContext(session);
   const { turnTimings, sessionId } = context;
-  const { entries, stats } = buildSessionDisplayRowsAndStats(session, sourceCounts, options);
+  const messages = entries.map(({ row }) => row);
+  const stats = projectDisplayArtifacts(session, sourceCounts, messages);
   const summary = {
     sessionId,
     parentSessionId: session.parentSessionId,
@@ -110,7 +118,7 @@ export function buildSessionDisplayProjectionFromCounts(session, sourceCounts, o
     turnTimings,
     turnLifecycleSnapshot: buildTurnLifecycleSnapshot(context),
     sessionArtifactEvents: session.sessionArtifactEvents,
-    messages: entries.map(({ row }) => row),
+    messages,
     stats,
   };
   assertValidTransferEnvelopes(summary);

@@ -22,9 +22,13 @@ import {
   requirePartitionMessageTurnOwnership,
   requirePartitionVisibleMessageTurnOwnership,
 } from "@noobot/session-protocol/partition-session-messages";
-import { partitionJournalError } from "@noobot/session-protocol/partition-journal";
+import {
+  readPartitionLifecycleHeader,
+  readPartitionTurnMembershipAndStates,
+} from "@noobot/session-protocol/partition-session-state";
 import {
   createScopedTurnMessagePage,
+  messageReadJsonBytes,
   messageContentReadError,
   requireFirstTurnMessageRead,
   requireMessagePage,
@@ -44,7 +48,11 @@ import {
   readPartitionCheckpointPage,
 } from "./partition-checkpoint-reader.js";
 import { readPartitionTurnTiming } from "./partition-turn-timings.js";
-import { readPartitionOutboxPage, readPartitionOutboxEvent } from "./partition-outbox.js";
+import {
+  readPartitionOutboxPage,
+  readPartitionOutboxEvent,
+  readPartitionLatestThinking,
+} from "./partition-outbox.js";
 import { readPartitionPluginArtifact } from "./partition-artifact-events.js";
 import { readPartitionMessageDiagnosticPage } from "./partition-message-diagnostics.js";
 import {
@@ -54,7 +62,6 @@ import {
   readSessionOrderEntries,
   readVisibleMessagePosition,
   readPartitionSuffixAnchor,
-  readTurnPosition,
   readMaterializedTurnWindow,
   readTurnWindow,
 } from "./partition-message-reader.js";
@@ -72,10 +79,6 @@ import {
   prepareIndexedMessages,
   prepareLiveMessages,
 } from "./partition-message-transaction-plan.js";
-
-function corrupt(message) {
-  throw partitionJournalError("SESSION_STORAGE_CORRUPT", message);
-}
 
 async function readOwnedTurn(read, turnScopeId) {
   const { turns, lifecycle } = await requirePartitionMessageTurnOwnership(read, [{ turnScopeId }]);
@@ -141,6 +144,10 @@ export class PartitionSessionMessages {
     );
   }
 
+  assertSnapshotScope({ snapshot }) {
+    return this.#transactions.assertSnapshotScope(snapshot);
+  }
+
   readMetadata({ snapshot }) {
     return this.#transactions.readMetadata(snapshot);
   }
@@ -167,28 +174,22 @@ export class PartitionSessionMessages {
     );
   }
 
-  readFirstTurnMessage({ snapshot, turnScopeId, maxBytes }) {
+  readTurnWithFirstMessage({ snapshot, turnScopeId, maxBytes }) {
     const budget = requireFirstTurnMessageRead({ turnScopeId, maxBytes });
     return this.#transactions.read(snapshot, async (read, scope, { generation }) => {
-      const turn = await readOwnedTurn(read, turnScopeId);
-      if (turn === null) return null;
-      const { dialogProcessId, lifecycle } = turn;
-      const record = await readTurnPosition(
+      const { states, anchors } = await readPartitionTurnMembershipAndStates(
         read,
-        { snapshot, scope, generation, turnScopeId, dialogProcessId },
-        1,
+        [turnScopeId],
+        await readPartitionLifecycleHeader(read),
+        (record, messageUid) => checkMessage(record, { snapshot, scope, generation, messageUid }),
+        { requireVisibleAnchors: true },
       );
-      const count = await readSessionMessageCount(read);
-      const [visible] = await readMessagePositionVisibility(read, scope.sessionId, count, {
-        records: [record],
-      });
-      if (!visible) corrupt("Partition turn references a hidden first message");
-      return materializeMessage(read, {
-        snapshot,
-        record,
-        lifecycle,
-        budget,
-      });
+      const current = states.get(turnScopeId) ?? null;
+      const record = anchors.get(turnScopeId);
+      const firstMessage = record
+        ? await materializeMessage(read, { snapshot, record, lifecycle: current, budget })
+        : null;
+      return { current, firstMessage };
     });
   }
 
@@ -503,7 +504,18 @@ export class PartitionSessionMessages {
         budget,
         selectContent,
       });
-      return createScopedTurnMessagePage({ generation, messageCount, records, position });
+      const page = createScopedTurnMessagePage({ generation, messageCount, records, position });
+      if (requirePage === requireScopedThinkingDetailPage) {
+        const thinking = await readPartitionLatestThinking(
+          (operation) => this.#transactions.read(snapshot, operation),
+          scope,
+          snapshot,
+          { turnScopeId, includeToolDetails: true },
+        );
+        budget.consume("bytes", messageReadJsonBytes(thinking.toolEvents));
+        page.toolEvents = thinking.toolEvents;
+      }
+      return page;
     });
   }
 

@@ -627,7 +627,16 @@ test("processToolResults commits result policy from its authoritative batch call
           name: "task_check",
           contextPolicy: policy,
           async invoke() {
-            return { ok: true };
+            return {
+              ok: true,
+              protocolVersion: 1,
+              summary: {
+                state: "CONTINUE",
+                abstract: "Verify authoritative result policy",
+                nextAction: "Continue batch settlement",
+                contentHash: `sha256:${"a".repeat(64)}`,
+              },
+            };
           },
         },
       ],

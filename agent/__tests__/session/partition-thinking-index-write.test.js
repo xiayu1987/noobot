@@ -7,11 +7,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createEventEnvelope, EVENT_FAMILY, getEventFamily } from "@noobot/event-protocol";
 import { MESSAGE_EVENT_TYPE } from "@noobot/event-protocol/message-event";
-import { partitionThinkingIndexKey } from "@noobot/session-protocol/partition-collections";
+import { THINKING_TOOL_EVENT_LIMIT } from "@noobot/event-protocol/tool-timeline";
+import {
+  PARTITION_THINKING_TOOL_EVENT_KEY,
+  partitionThinkingIndexKey,
+} from "@noobot/session-protocol/partition-collections";
 import { PARTITION_LIFECYCLE_HEADER } from "@noobot/session-protocol/partition-transaction";
 import { preparePartitionAuthorityEvents } from "../../src/session/partition-storage/partition-artifact-events.js";
+import { indexPartitionThinkingEvent } from "../../src/session/partition-storage/partition-thinking-index.js";
 
-test("only thinking events access an existing thinking index; the first event initializes it", async () => {
+test("tool starts and results have separate references and unrelated events skip the thinking index", async () => {
   const scope = { sessionId: "session-1", parentSessionId: "" };
   const turnScopeId = "turn-1";
   const indexKey = partitionThinkingIndexKey(turnScopeId);
@@ -24,22 +29,32 @@ test("only thinking events access an existing thinking index; the first event in
   ]);
   let indexReads = 0;
   let indexWrites = 0;
+  const thinkingIndex = {
+    async get(key) {
+      if (key === indexKey) indexReads += 1;
+      return values.get(address("metadata", key)) ?? null;
+    },
+    set(key, value) {
+      if (key === indexKey) indexWrites += 1;
+      values.set(address("metadata", key), value);
+    },
+    remove(key) {
+      values.delete(address("metadata", key));
+    },
+  };
   const staged = {
     async get(collection, key) {
-      if (collection === "metadata" && key === indexKey) indexReads += 1;
       return values.get(address(collection, key)) ?? null;
     },
     async entries(collection, keys) {
       return new Map(
         keys.map((key) => {
-          if (collection === "metadata" && key === indexKey) indexReads += 1;
           const value = values.get(address(collection, key));
           return [key, value === undefined ? null : { mutation: { value }, owner: null }];
         }),
       );
     },
     set(collection, key, value) {
-      if (collection === "metadata" && key === indexKey) indexWrites += 1;
       values.set(address(collection, key), value);
     },
     async readVisibility(ids) {
@@ -62,34 +77,88 @@ test("only thinking events access an existing thinking index; the first event in
       staged,
       [{ eventId, envelope, committedAt: envelope.occurredAt, deliveries: {} }],
       scope,
+      thinkingIndex,
     );
   }
-  const tool = {
-    eventType: MESSAGE_EVENT_TYPE.TOOL_CALL_START,
-    toolCallId: "call-1",
-    tool: "read_file",
-    args: {},
-  };
-  await admit(1, tool);
-  assert.deepEqual(values.get(address("metadata", indexKey)), []);
-  assert.equal(indexWrites, 1);
+  const tool = { toolCallId: "call-1", tool: "read_file" };
+  await admit(1, { ...tool, eventType: MESSAGE_EVENT_TYPE.TOOL_CALL_START, args: {} });
+  assert.deepEqual(values.get(address("metadata", indexKey)), [
+    { key: PARTITION_THINKING_TOOL_EVENT_KEY, eventId: "event-1", ordinal: 1 },
+  ]);
+  await admit(2, {
+    ...tool,
+    eventType: MESSAGE_EVENT_TYPE.TOOL_CALL_END,
+    success: true,
+    durationMs: 1,
+    result: JSON.stringify({ ok: true }),
+  });
+  assert.deepEqual(values.get(address("metadata", indexKey)), [
+    { key: PARTITION_THINKING_TOOL_EVENT_KEY, eventId: "event-1", ordinal: 1 },
+    { key: PARTITION_THINKING_TOOL_EVENT_KEY, eventId: "event-2", ordinal: 2 },
+  ]);
+  assert.equal(indexWrites, 2);
   indexReads = 0;
   indexWrites = 0;
-  for (let sequence = 2; sequence <= 61; sequence += 1) await admit(sequence, tool);
-  assert.equal(indexReads, 0, "tool history must not load or validate the thinking index");
+  for (let sequence = 3; sequence <= 62; sequence += 1)
+    await admit(sequence, {
+      eventType: MESSAGE_EVENT_TYPE.AUTHORITATIVE_FINAL_CONTENT,
+      text: "message",
+    });
+  assert.equal(indexReads, 0);
   assert.equal(indexWrites, 0);
-  await admit(62, {
-    eventType: MESSAGE_EVENT_TYPE.MODEL_ANALYSIS,
-    activityId: "analysis-1",
-    activityKind: "main_model_analysis",
-    text: "latest analysis",
-  });
-  assert.equal(indexWrites, 1);
-  assert.deepEqual(values.get(address("metadata", indexKey)), [
-    {
-      key: JSON.stringify([MESSAGE_EVENT_TYPE.MODEL_ANALYSIS, "main_model_analysis"]),
-      eventId: "event-62",
-      ordinal: 62,
-    },
-  ]);
+});
+
+test("late messages enter the event window without resurrecting an evicted counterpart", async () => {
+  const turnScopeId = "turn-1";
+  const key = partitionThinkingIndexKey(turnScopeId);
+  const entries = new Map();
+  const index = {
+    get: (key) => entries.get(key) ?? null,
+    set: (key, value) => entries.set(key, value),
+    remove: (key) => entries.delete(key),
+  };
+  function add(ordinal, eventType, toolCallId, removedThrough = 0) {
+    return indexPartitionThinkingEvent(
+      index,
+      {
+        eventId: `event-${ordinal}`,
+        ordinal,
+        envelope: {
+          identity: { turnScopeId },
+          protocol: { family: EVENT_FAMILY.MESSAGE_TIMELINE },
+          payload: { eventType, toolCallId, tool: "read_file" },
+        },
+      },
+      ordinal === 1,
+      removedThrough,
+    );
+  }
+  const { TOOL_CALL_START, TOOL_CALL_END } = MESSAGE_EVENT_TYPE;
+  await add(1, TOOL_CALL_END, "late");
+  for (let ordinal = 2; ordinal <= THINKING_TOOL_EVENT_LIMIT + 1; ordinal += 1)
+    await add(ordinal, TOOL_CALL_START, `other-${ordinal}`);
+  assert.equal(entries.size, 1);
+  assert.equal(entries.get(key).length, THINKING_TOOL_EVENT_LIMIT);
+  assert.equal(
+    entries.get(key).some(({ eventId }) => eventId === "event-1"),
+    false,
+  );
+  const nextOrdinal = THINKING_TOOL_EVENT_LIMIT + 2;
+  await add(nextOrdinal, TOOL_CALL_START, "late");
+  const start = {
+    key: PARTITION_THINKING_TOOL_EVENT_KEY,
+    eventId: `event-${nextOrdinal}`,
+    ordinal: nextOrdinal,
+  };
+  assert.deepEqual(entries.get(key).at(-1), start);
+  assert.equal(entries.get(key).length, THINKING_TOOL_EVENT_LIMIT);
+  const retained = structuredClone(entries.get(key));
+  await add(nextOrdinal - 1, TOOL_CALL_END, "late", nextOrdinal - 1);
+  assert.deepEqual(entries.get(key), retained);
+
+  entries.clear();
+  entries.set(key, []);
+  await add(nextOrdinal, TOOL_CALL_START, "late", nextOrdinal - 1);
+  assert.deepEqual(entries.get(key), [start]);
+  assert.equal(entries.size, 1);
 });

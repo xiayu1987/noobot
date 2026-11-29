@@ -90,6 +90,10 @@ export default {
     },
   },
   eventProtocol: {
+    thinkingToolEventLimit: {
+      name: "思考工具事件窗口上限",
+      description: "思考窗口保留工具事件引用数量的协议上限。",
+    },
     authorityOutboxPageSize: {
       name: "权威事件发件箱分页上限",
       description: "单次发件箱分页读取或确认事件数量的协议上限。",
@@ -277,10 +281,6 @@ export default {
     consumedEventIdsLimit: {
       name: "客户端已消费事件标识上限",
       description: "客户端已消费事件标识上限使用的数量阈值。",
-    },
-    executionLogDisplayLimit: {
-      name: "客户端执行日志展示上限",
-      description: "客户端执行日志展示上限使用的数量阈值。",
     },
     messageAnchorScrollOffsetPx: {
       name: "客户端消息锚点滚动偏移",

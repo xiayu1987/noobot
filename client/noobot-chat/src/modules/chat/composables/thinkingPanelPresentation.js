@@ -16,7 +16,6 @@ export function createThinkingPanelPresentation({
   props,
   emit,
   translate,
-  getThinkingDetailForMessage,
   getCanonicalExecutionLogs,
   getThinkingDetailCount,
 }) {
@@ -33,9 +32,8 @@ export function createThinkingPanelPresentation({
   }
 
   function openThinkingDetailDrawer() {
-    const detail = getThinkingDetailForMessage(props.messageItem) || {};
     emit("open-thinking-details", {
-      messageItem: detail.messageItem || props.messageItem,
+      messageItem: props.messageItem,
     });
   }
 

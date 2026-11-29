@@ -6,6 +6,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import {
+  PARTITION_MESSAGE_COLLECTIONS,
+  partitionMessageEntryKey,
+} from "@noobot/session-protocol/partition-session-messages";
 import { PartitionJournal } from "../../src/session/partition-storage/partition-journal.js";
 import { PartitionTransactions } from "../../src/session/partition-storage/partition-transactions.js";
 import { commitFixtureTransaction } from "../helpers/partition-journal-cases.js";
@@ -16,6 +20,7 @@ import {
   prepare,
   openTestMessages,
   createMessageCase,
+  publishInvalidMessageHeader,
 } from "./partition-session-messages.test-helpers.js";
 
 const timing = { ...scope, modelLoopRound: 1 };
@@ -66,6 +71,55 @@ async function truncate(journal, removeMembership = false) {
     });
   });
 }
+
+test("the combined turn reader rejects a missing first-message position after cold reopen", async (t) => {
+  const { journal, root, sessionId } = await createMessageCase(t);
+  const repository = openTestMessages(journal, sessionId);
+  const committed = await repository.commit(
+    await prepare(journal, repository, "seed-anchor", { messages: [message(sessionId, "first")] }),
+  );
+  const transactions = new PartitionTransactions(journal);
+  const collection = PARTITION_MESSAGE_COLLECTIONS.order;
+  const key = partitionMessageEntryKey(collection, scope.turnScopeId, 1);
+  const owner = await journal.usingSnapshot(async (snapshot) => {
+    const entries = await transactions.lookupLatestMany({ snapshot, collection, keys: [key] });
+    return entries.get(key).owner;
+  });
+  await commitFixtureTransaction(transactions, {
+    epoch: committed.reference.epoch,
+    expectedGeneration: committed.generation,
+    sequence: committed.generation + 1,
+    operationId: "remove-anchor-position",
+    input: {},
+    result: null,
+    mutations: [{ collection, key, owner, remove: true }],
+  });
+  await journal.close();
+  const cold = await PartitionJournal.open({ root, sessionId });
+  t.after(() => cold.close());
+  await cold.usingSnapshot(async (snapshot) => {
+    await assert.rejects(
+      openTestMessages(cold, sessionId).readTurnWithFirstMessage({ snapshot, ...scope }),
+      {
+        code: "SESSION_STORAGE_CORRUPT",
+        message: "Missing partition turn anchor",
+      },
+    );
+  });
+});
+
+test("the combined turn reader rejects a first message owned by another turn", async (t) => {
+  const { journal, repository } = await publishInvalidMessageHeader(t, {
+    turnScopeId: "other-turn",
+  });
+  t.after(() => journal.close());
+  await journal.usingSnapshot(async (snapshot) => {
+    await assert.rejects(repository.readTurnWithFirstMessage({ snapshot, ...scope }), {
+      code: "SESSION_STORAGE_CORRUPT",
+      message: "Partition turn anchor ownership disagrees",
+    });
+  });
+});
 
 test("outbox validates a message created in the delivery transaction at its pending generation", async (t) => {
   const { journal, sessionId } = await createMessageCase(t, { transactionBytes: 16 * 1024 });
@@ -281,6 +335,10 @@ for (const reuse of [false, true]) {
       );
       assert.deepEqual(await readFile(`${root}/CURRENT`), before);
       await cold.usingSnapshot(async (snapshot) => {
+        await assert.rejects(reader.readTurnWithFirstMessage({ snapshot, ...scope }), {
+          code: "SESSION_STORAGE_CORRUPT",
+          message: "Partition turn references a hidden first message",
+        });
         assert.deepEqual(
           (await reader.readSessionMessageOrderPage({ snapshot, cursor: null, limit: 8 })).entries,
           reuse ? ["history", "new"] : ["history"],

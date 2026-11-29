@@ -22,7 +22,7 @@ function repositoryAt(sessionDir) {
   const repository = new FileSystemExecutionRepository({
     storageService: TEST_STORAGE_SERVICE,
     sessionRepository: {
-      async withSessionRead(_userId, _sessionId, run) {
+      async withSessionExecutionRead(_userId, _sessionId, run) {
         const empty = async () => ({ entries: [], sequence: 0, pending: false });
         return run({
           reader: { readTurnMessageDiagnosticPage: empty, readMessageDiagnosticPage: empty },
@@ -32,7 +32,7 @@ function repositoryAt(sessionDir) {
       async requireSessionScope() {
         return { sessionDir };
       },
-      async withSessionMutation(_userId, _sessionId, write) {
+      async withSessionExecutionMutation(_userId, _sessionId, write) {
         assert.equal(state.locked, false);
         state.locked = true;
         state.entries += 1;
@@ -61,7 +61,7 @@ async function seed(repository, count) {
   }
 }
 
-test("append and first projection share one lifecycle lock and only backlog reacquires it", async () => {
+test("append and first projection share one execution lock and only backlog reacquires it", async () => {
   await withTemp(async (sessionDir) => {
     const { repository, state } = repositoryAt(sessionDir);
     const first = [{ dialogProcessId: "d1", event: "first", data: { number: 0 } }];
@@ -132,7 +132,7 @@ test("failed first projection preserves accepted source and recovers without a s
 });
 
 for (const entryPoint of ["recovery", "append"]) {
-  test(`${entryPoint} projection releases the lifecycle lock between bounded batches and reads each source byte once`, async (t) => {
+  test(`${entryPoint} projection releases the execution lock between bounded batches and reads each source byte once`, async (t) => {
     await withTemp(async (sessionDir) => {
       const { repository, state } = repositoryAt(sessionDir);
       const count = EXECUTION_LOG_BATCH_MAX_RECORDS * 3 + 5;

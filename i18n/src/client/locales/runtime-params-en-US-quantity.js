@@ -98,6 +98,10 @@ export default {
     },
   },
   eventProtocol: {
+    thinkingToolEventLimit: {
+      name: "Thinking tool event window limit",
+      description: "Protocol limit on tool event references retained in the thinking window.",
+    },
     authorityOutboxPageSize: {
       name: "Authority outbox page limit",
       description: "Protocol limit on events read or acknowledged in one outbox page.",
@@ -290,10 +294,6 @@ export default {
     consumedEventIdsLimit: {
       name: "Client consumed event ids limit",
       description: "Count threshold used by client consumed event ids limit.",
-    },
-    executionLogDisplayLimit: {
-      name: "Client execution log display limit",
-      description: "Count threshold used by client execution log display limit.",
     },
     messageAnchorScrollOffsetPx: {
       name: "Client message anchor scroll offset",

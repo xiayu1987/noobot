@@ -11,13 +11,14 @@ const contextHeading = "Character animation assets:";
 const content = (message = {}) => String(message?.content ?? message?.lc_kwargs?.content ?? "");
 
 export async function injectAnimationContext(context = {}, config = {}) {
-  const assets = await readSelectedCharacterAssets(config);
   const modelContext = context?.modelContext;
-  if (!assets.length || !modelContext?.messageBlocks?.system) return false;
+  if (!modelContext?.messageBlocks?.system) return false;
   if (
     modelContext.messageBlocks.system.some((message) => content(message).startsWith(contextHeading))
   )
     return false;
+  const assets = await readSelectedCharacterAssets(config);
+  if (!assets.length) return false;
   const modelAssets = assets.map((asset) => ({
     assetId: asset.assetId,
     clips: asset.animations.map((item) => item.name),

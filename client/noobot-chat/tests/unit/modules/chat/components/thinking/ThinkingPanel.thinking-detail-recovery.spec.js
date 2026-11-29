@@ -11,10 +11,14 @@ import { normalizeThinkingToolLogs } from "../../../../../../src/modules/chat/mo
 import ThinkingPanelRealtime from "../../../../../../src/modules/chat/components/thinking/ThinkingPanelRealtime.vue";
 import { setTurnThinkingOpenNames } from "../../../../../../src/modules/chat/runtime/engine/turnUiStore.js";
 import { API_REQUEST_ERROR_CODE, ApiRequestError } from "@noobot/shared/request-error";
-import { compactThinkingTimeline } from "@noobot/event-protocol/tool-timeline";
+import {
+  compactThinkingTimeline,
+  compactThinkingToolEvent,
+} from "@noobot/event-protocol/tool-timeline";
 import {
   completedToolTimelineItem,
   toolResultText,
+  thinkingToolEvents,
 } from "../../../../helpers/toolTimelineFixture.js";
 
 const detailServiceMock = vi.hoisted(() => ({ getDetail: null }));
@@ -88,7 +92,7 @@ describe("ThinkingPanel thinking-detail recovery", () => {
     vi.restoreAllMocks();
   });
 
-  it("keeps the restored event count and window when a detail page has only some calls", async () => {
+  it("hydrates matching events without adding calls from the history page to the preview", async () => {
     const toolTimeline = Array.from({ length: 6 }, (_, index) => {
       const [item] = persistedToolTimeline(`file-${index}`, `call-${index}`);
       const sequence = index * 2 + 1;
@@ -105,22 +109,31 @@ describe("ThinkingPanel thinking-detail recovery", () => {
       dialogProcessId: "dp-restored-window",
       hasThinkingDetails: true,
       toolTimeline: compactThinkingTimeline(toolTimeline),
+      toolEvents: thinkingToolEvents(toolTimeline).map(compactThinkingToolEvent),
     };
     detailServiceMock.getDetail = async () =>
-      thinkingDetailPayload({ ...messageItem, toolTimeline: toolTimeline.slice(0, 2) });
+      thinkingDetailPayload({
+        ...messageItem,
+        toolEvents: thinkingToolEvents(toolTimeline),
+        toolTimeline: [
+          ...toolTimeline.slice(0, 2),
+          ...persistedToolTimeline("history-only", "history-only"),
+        ],
+      });
     const wrapper = mountThinkingPanel(messageItem, { userId: "user-1" });
     const realtime = wrapper.getComponent(ThinkingPanelRealtime);
-    expect(realtime.props("executionLogCount")).toBe(12);
-    expect(realtime.props("executionLogs")).toHaveLength(10);
+    expect(realtime.props("toolEvents")).toHaveLength(10);
     expect(realtime.props("thinkingDetailLabel")).toMatch(/\(12\)/);
 
     setTurnThinkingOpenNames(messageItem, ["thinking-panel"]);
     await flushAsync();
-    expect(realtime.props("executionLogCount")).toBe(12);
-    expect(realtime.props("executionLogs")).toHaveLength(10);
-    expect(realtime.props("executionLogs")[0].detailText).toContain("docs/file-1.md");
-    expect(realtime.props("executionLogs").at(-1).eventId).toBe("result:call-5");
-    expect(realtime.props("thinkingDetailLabel")).toMatch(/\(12\)/);
+    const events = realtime.props("toolEvents");
+    expect(events).toHaveLength(10);
+    expect(events[0].detailValue).toEqual({ filePath: "docs/file-1.md" });
+    expect(events[1].detailValue).toContain("docs/file-1.md");
+    expect(events.some(({ toolCallId }) => toolCallId === "history-only")).toBe(false);
+    expect(events.at(-1).eventId).toBe("result:call-5");
+    expect(realtime.props("thinkingDetailLabel")).toMatch(/\(13\)/);
   });
 
   it("retains only the mounted panel page across same-turn message replacement", async () => {
@@ -490,7 +503,7 @@ describe("ThinkingPanel thinking-detail recovery", () => {
     expect(wrapper.findComponent(ThinkingPanelRealtime).exists()).toBe(true);
   });
 
-  it("rotates an unsequenced tool error out of the latest ten execution logs", async () => {
+  it("rotates an older tool error out of the latest ten messages", async () => {
     const toolTimeline = [
       completedToolTimelineItem({
         toolCallId: "failed",
@@ -498,7 +511,7 @@ describe("ThinkingPanel thinking-detail recovery", () => {
         args: { filePath: readFilePath("missing") },
         result: toolResultText({ ok: false, error: "missing file", code: "FILE_NOT_FOUND" }),
         success: false,
-        resultEvent: { sequence: 2 },
+        resultEvent: { eventId: "failed-result", authorityPosition: 2 },
       }),
       ...Array.from({ length: 10 }, (_, index) =>
         completedToolTimelineItem({
@@ -507,7 +520,7 @@ describe("ThinkingPanel thinking-detail recovery", () => {
           args: { filePath: readFilePath(`success-${index + 1}`) },
           result: readFileResult(`success-${index + 1}`),
           success: true,
-          resultEvent: { sequence: index + 3 },
+          resultEvent: { eventId: `success-result-${index + 1}`, authorityPosition: index + 3 },
         }),
       ),
     ];
@@ -517,6 +530,7 @@ describe("ThinkingPanel thinking-detail recovery", () => {
         sessionId: "session-window",
         turnScopeId: "client-turn:window",
         toolTimeline,
+        toolEvents: thinkingToolEvents(toolTimeline),
       },
       {
         runtime: {
@@ -530,17 +544,18 @@ describe("ThinkingPanel thinking-detail recovery", () => {
 
     await nextTick();
 
-    expect(wrapper.vm.currentExecutionLogs).toHaveLength(10);
     expect(
-      wrapper.vm.currentExecutionLogs.map((item) => [item.toolCallId, item.statusKey]),
+      wrapper
+        .findAll("[data-tool-log-key]")
+        .map((row) => [
+          row.attributes("data-tool-log-key"),
+          row.get(".execution-log-line").attributes("data-status-key"),
+        ]),
     ).toEqual(
       Array.from({ length: 10 }, (_, index) => [
-        `success-${index + 1}`,
+        `success-result-${index + 1}`,
         "message.executionStatusCompleted",
       ]),
-    );
-    expect(wrapper.vm.currentExecutionLogs.some((item) => item.toolCallId === "failed")).toBe(
-      false,
     );
   });
 });

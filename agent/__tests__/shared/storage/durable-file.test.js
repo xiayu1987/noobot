@@ -74,3 +74,62 @@ for (const failClose of [false, true]) {
     });
   }
 }
+
+test("publication waits for preparation before replacing the committed file", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "durable-file-prepare-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = path.join(root, "CURRENT");
+  await writeFile(target, "committed");
+  const publisher = createDurableFilePublisher((file, id) => `${file}.${id}.tmp`);
+  const prepared = Promise.withResolvers();
+  const synced = Promise.withResolvers();
+  const publication = publisher.publishSyncedFile(target, (handle) => handle.writeFile("next"), {
+    onFileSync: synced.resolve,
+    prepare: () => prepared.promise,
+  });
+  try {
+    await synced.promise;
+    assert.equal(await readFile(target, "utf8"), "committed");
+  } finally {
+    prepared.resolve();
+    await publication;
+  }
+  assert.equal(await readFile(target, "utf8"), "next");
+  assert.deepEqual(await readdir(root), ["CURRENT"]);
+});
+
+test("failed preparation joins staging and preserves both failures without publishing", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "durable-file-prepare-fault-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = path.join(root, "CURRENT");
+  await writeFile(target, "committed");
+  const publisher = createDurableFilePublisher((file, id) => `${file}.${id}.tmp`);
+  const staging = Promise.withResolvers();
+  const preparing = Promise.withResolvers();
+  const writeError = new Error("staging failed");
+  const prepareError = new Error("preparation failed");
+  const publication = publisher.publishSyncedFile(
+    target,
+    async (handle) => {
+      await staging.promise;
+      await handle.writeFile("uncommitted");
+      throw writeError;
+    },
+    {
+      prepare: () => {
+        preparing.resolve();
+        throw prepareError;
+      },
+    },
+  );
+  const rejection = assert.rejects(publication, (error) => {
+    assert.ok(error instanceof AggregateError);
+    assert.deepEqual(error.errors, [writeError, prepareError]);
+    return true;
+  });
+  await preparing.promise;
+  staging.resolve();
+  await rejection;
+  assert.equal(await readFile(target, "utf8"), "committed");
+  assert.deepEqual(await readdir(root), ["CURRENT"]);
+});

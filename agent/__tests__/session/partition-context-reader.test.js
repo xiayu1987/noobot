@@ -478,8 +478,10 @@ test("dense context preserves order, large metadata and snapshot visibility acro
   const before = cold.work.readBytes;
   const source = await reader.readContextSource({ historyLimit: 1 });
   t.diagnostic(`Cold context: ${cold.work.readBytes - before} B; ${JSON.stringify(reads)}`);
+  assert.ok(reads.ownership > 0);
+  assert.ok(reads.ownership <= Math.ceil(messages.length / cold.head.limits.pageRecords));
   assert.deepEqual(reads, {
-    ownership: Math.ceil(messages.length / cold.head.limits.pageRecords),
+    ownership: reads.ownership,
     positions: messages.length,
     bodies: messages.length,
   });

@@ -21,7 +21,6 @@ export function useThinkingPanel(props, emit, { shouldLoadThinkingDetail = () =>
     props,
     emit,
     translate,
-    getThinkingDetailForMessage: timeline.getThinkingDetailForMessage,
     getCanonicalExecutionLogs: timeline.getCanonicalExecutionLogs,
     getThinkingDetailCount: timeline.getThinkingDetailCount,
   });
@@ -29,6 +28,7 @@ export function useThinkingPanel(props, emit, { shouldLoadThinkingDetail = () =>
   return {
     detailPagination: timeline.detailPagination,
     thinkingContentItems: timeline.thinkingContentItems,
+    thinkingToolEvents: timeline.thinkingToolEvents,
     hasThinking: timeline.hasThinking,
     translate,
     getThinkingDurationLabel: runtime.getThinkingDurationLabel,
@@ -42,7 +42,6 @@ export function useThinkingPanel(props, emit, { shouldLoadThinkingDetail = () =>
     latestTaskCheckReceipt: timeline.latestTaskCheckReceipt,
     taskCheckReceipts: timeline.taskCheckReceipts,
     loadedThinkingDetail: timeline.loadedThinkingDetail,
-    getExecutionLogCount: timeline.getExecutionLogCount,
     getThinkingDetailLabel: presentation.getThinkingDetailLabel,
     openThinkingDetailDrawer: presentation.openThinkingDetailDrawer,
     collapseThinkingPanel: presentation.collapseThinkingPanel,

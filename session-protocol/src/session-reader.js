@@ -265,8 +265,8 @@ export function resolveSessionStorageAuthority({ partition, immutable, document,
 export function inspectSessionStorageAuthority(facts) {
   try {
     const authority = resolveSessionStorageAuthority(facts);
-    const format =
-      authority === "immutable" ? (facts.immutable ? "immutable" : "document") : authority;
+    let format = authority;
+    if (authority === "immutable" && !facts.immutable) format = "document";
     return { authority, format, error: null };
   } catch (error) {
     if (error.code !== "SESSION_STORAGE_CORRUPT") throw error;
@@ -285,15 +285,11 @@ export function requirePartitionSessionAuthority(facts) {
   return authority === "partition";
 }
 
-export async function planSessionOutboxMutation({ generation, methods }, plan) {
-  await using reader = createSessionReaderLifecycle({
-    generation,
-    methods,
-    release: async () => {},
-  });
-  const complete = await plan(reader);
-  if (!isFunction(complete)) throw new TypeError("Outbox plan requires a completion operation");
-  return complete;
+export async function runPlannedSessionMutation(withRead, plan, commit) {
+  const complete = await withRead(plan);
+  if (!isFunction(complete))
+    throw new TypeError("Session mutation plan requires a completion operation");
+  return await complete(commit);
 }
 
 export function createSessionReaderAccess({
@@ -302,7 +298,7 @@ export function createSessionReaderAccess({
   openArtifact,
   withRead,
   withCommit,
-  withOutboxMutation,
+  withPlannedMutation,
   withMutation,
   withRemoval,
   readPlacement,
@@ -314,14 +310,14 @@ export function createSessionReaderAccess({
     !isFunction(openArtifact) ||
     !isFunction(withRead) ||
     !isFunction(withCommit) ||
-    !isFunction(withOutboxMutation) ||
+    !isFunction(withPlannedMutation) ||
     !isFunction(withMutation) ||
     !isFunction(withRemoval) ||
     !isFunction(readPlacement) ||
     !isFunction(recover)
   )
     throw new TypeError(
-      "Session reader access requires create, open, openArtifact, withRead, withCommit, withOutboxMutation, withMutation, withRemoval, readPlacement and recover operations",
+      "Session reader access requires create, open, openArtifact, withRead, withCommit, withPlannedMutation, withMutation, withRemoval, readPlacement and recover operations",
     );
   return Object.freeze({
     async create(scope, initialization) {
@@ -336,7 +332,7 @@ export function createSessionReaderAccess({
     openArtifact,
     withRead,
     withCommit,
-    withOutboxMutation,
+    withPlannedMutation,
     withMutation,
     withRemoval,
     recover,

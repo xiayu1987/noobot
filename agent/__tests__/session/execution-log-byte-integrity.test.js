@@ -14,6 +14,7 @@ import {
   appendRollingJsonlArtifactLogs,
   readExecutionLogs,
   readExecutionSegmentSummary,
+  readExecutionTurnIndex,
   resolveExecutionTurnDir,
 } from "../../src/session/session-artifact-execution-logs.js";
 import { recoverExecutionLogIndexes } from "../../src/session/execution-log-recovery.js";
@@ -78,8 +79,9 @@ for (const mode of ["invalid UTF-8", "foreign turn"]) {
       await assert.rejects(
         projectTurnExecutionLogs({
           storageService,
-          sessionDir,
+          turnDir,
           dialogProcessId,
+          index: await readExecutionTurnIndex({ storageService, turnDir }),
           readProjectionBatches: createExecutionProjectionReader(),
           deliver: async () => {
             delivered += 1;

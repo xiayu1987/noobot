@@ -31,6 +31,8 @@ import { isPlainObject, text } from "@noobot/shared/value";
 const PRESENTATION_RUNTIME_FIELDS = Object.freeze([
   "messageEventState",
   "toolTimeline",
+  "toolEvents",
+  "latestTaskCheck",
   "activityTimeline",
   "state",
   "status",

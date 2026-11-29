@@ -5,13 +5,12 @@
  */
 import {
   PARTITION_CONTENT_CHUNK_BYTES,
-  encodePartitionContentChunk,
   encodePartitionContentRange,
   partitionContentAppendBoundary,
   partitionContentAppendNeedsBoundary,
+  planPartitionContentRanges,
   requirePartitionContentBoundaries,
   requirePartitionContentRange,
-  splitPartitionContent,
 } from "@noobot/session-protocol/partition-message-content";
 import {
   PARTITION_MESSAGE_COLLECTIONS,
@@ -30,14 +29,14 @@ function contentKey(messageUid, ordinal) {
   return partitionMessageEntryKey(contentCollection, messageUid, ordinal);
 }
 
-export function partitionContentMutations(messageUid, ordinal, content, byteOffset) {
-  return splitPartitionContent(content).map((chunk, index) => {
-    const key = contentKey(messageUid, ordinal + index);
+export function planPartitionContentMutations(messageUid, ordinal, content, byteOffset) {
+  const { ranges, contentBytes } = planPartitionContentRanges(content, byteOffset);
+  const mutations = ranges.map((value, index) => {
     if (!Number.isSafeInteger(ordinal + index)) corrupt("Invalid content chunk ordinal");
-    const value = encodePartitionContentRange(byteOffset, chunk);
-    byteOffset += encodePartitionContentChunk(chunk).byteLength;
+    const key = contentKey(messageUid, ordinal + index);
     return { collection: contentCollection, key, value, owner: null };
   });
+  return { mutations, contentBytes };
 }
 
 async function prepareAppendBoundary(view, record, content) {
@@ -55,15 +54,15 @@ async function prepareAppendBoundary(view, record, content) {
     corrupt("Message content tail disagrees with its range");
   const boundary = partitionContentAppendBoundary(descriptor.content, content);
   if (boundary.previous !== descriptor.content) {
-    const rewritten = partitionContentMutations(
+    const rewritten = planPartitionContentMutations(
       messageUid,
       record.lastChunk,
       boundary.previous,
       descriptor.byteOffset,
     );
-    rewritten[0].owner = range.owner;
-    mutations.push(...rewritten);
-    byteOffset = descriptor.byteOffset + encodePartitionContentChunk(boundary.previous).byteLength;
+    rewritten.mutations[0].owner = range.owner;
+    mutations.push(...rewritten.mutations);
+    byteOffset = rewritten.contentBytes - 1;
     content = boundary.appended;
     if (firstByteChunk === record.lastChunk && !boundary.previous.length) firstByteChunk = null;
   }
@@ -80,10 +79,13 @@ export async function preparePartitionContentWrite(view, record, content, replac
     : await prepareAppendBoundary(view, record, content);
   const { mutations, byteOffset, firstByteChunk } = prepared;
   content = prepared.content;
-  const added = partitionContentMutations(messageUid, ordinal, content, byteOffset);
+  const { mutations: added, contentBytes } = planPartitionContentMutations(
+    messageUid,
+    ordinal,
+    content,
+    byteOffset,
+  );
   mutations.push(...added);
-  const contentBytes = byteOffset + encodePartitionContentChunk(content).byteLength + 1;
-  if (!Number.isSafeInteger(contentBytes)) corrupt("Invalid message content length");
   return {
     fields: {
       firstChunk: replacement ? ordinal : record.firstChunk,
@@ -160,7 +162,7 @@ async function copyContentRanges(read, record, { bytes, byteOffset, position, bo
   while (position < bodyEnd) {
     if (range.byteOffset > position || range.byteOffset + range.byteLength < position)
       corrupt("Discontinuous message content range");
-    const { encoded } = range;
+    const encoded = encodePartitionContentRange(range);
     const stop = Math.min(bodyEnd, range.byteOffset + range.byteLength);
     bytes.set(
       encoded.subarray(position - range.byteOffset, stop - range.byteOffset),

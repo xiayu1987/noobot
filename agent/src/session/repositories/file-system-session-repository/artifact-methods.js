@@ -43,13 +43,12 @@ class SessionArtifactMethods {
       userId,
       sessionId,
       async ({ reader, scope }) => {
-        const metadata = await reader.readMetadata();
-        const turn = await reader.readTurnState(lookupKey.turnScopeId);
+        const [metadata, turn] = await Promise.all([
+          reader.readMetadata(),
+          reader.readTurnState(lookupKey.turnScopeId),
+        ]);
         return {
-          turnLifecycle: {
-            ...(await reader.readLifecycleHead()),
-            turns: turn ? { [lookupKey.turnScopeId]: turn } : {},
-          },
+          turnLifecycle: { turns: turn ? { [lookupKey.turnScopeId]: turn } : {} },
           modelAlias: metadata.modelAlias,
           parentSessionId: metadata.parentSessionId,
           sessionDir: scope.sessionDir,
@@ -59,15 +58,21 @@ class SessionArtifactMethods {
     );
   }
 
-  async findTurnTerminalSource(userId, sessionId, { persistenceContext, turnScopeId }) {
-    await using reader = await this.findSessionReader(userId, sessionId, {
-      persistenceContext,
-    });
-    if (reader === null) return null;
-    const { aggregateVersion } = await reader.readMetadata();
-    const turn = await reader.readTurnState(turnScopeId);
-    const timing = await reader.readTurnTiming(turnScopeId);
-    return { turn, turnTimings: timing === null ? [] : [timing], aggregateVersion };
+  findTurnTerminalSource(userId, sessionId, { persistenceContext, turnScopeId }) {
+    return this._withSessionReaderScope(
+      userId,
+      sessionId,
+      { persistenceContext, required: false },
+      (scope) =>
+        this.sessionReaderAccess.withRead(scope, async (reader) => {
+          const [{ aggregateVersion }, turn, timing] = await Promise.all([
+            reader.readMetadata(),
+            reader.readTurnState(turnScopeId),
+            reader.readTurnTiming(turnScopeId),
+          ]);
+          return { turn, turnTimings: timing === null ? [] : [timing], aggregateVersion };
+        }),
+    );
   }
 
   async findTurnLifecycleSource(userId, sessionId, { persistenceContext, terminalLimit }) {

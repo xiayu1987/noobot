@@ -12,18 +12,30 @@ export function bindDisplayThinking(journal, scope, snapshot) {
   const readPage = (operation) => transactions.withCollectionReader(snapshot, operation);
   return (turnScopeId) => {
     if (!turns.has(turnScopeId)) {
-      turns.set(turnScopeId, readPartitionLatestThinking(readPage, scope, snapshot, turnScopeId));
+      turns.set(
+        turnScopeId,
+        readPartitionLatestThinking(readPage, scope, snapshot, { turnScopeId }),
+      );
     }
     return turns.get(turnScopeId);
   };
 }
 
-export function projectDisplayThinkingFacets(hasTimeline, { activityTimeline, interjection }) {
+export function projectDisplayThinkingFacets(
+  hasTimeline,
+  { activityTimeline, interjection, toolEvents, latestTaskCheck },
+) {
   return {
-    ...(hasTimeline || activityTimeline.length > 0 || interjection !== null
+    ...(hasTimeline ||
+    activityTimeline.length > 0 ||
+    interjection !== null ||
+    toolEvents.length > 0 ||
+    latestTaskCheck !== undefined
       ? { hasThinkingDetails: true }
       : {}),
     ...(activityTimeline.length > 0 ? { activityTimeline } : {}),
+    ...(toolEvents.length > 0 ? { toolEvents } : {}),
+    ...(latestTaskCheck === undefined ? {} : { latestTaskCheck }),
     ...(interjection === null ? {} : { thinkingContentTimeline: [interjection] }),
   };
 }

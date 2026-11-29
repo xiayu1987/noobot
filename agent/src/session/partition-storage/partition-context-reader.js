@@ -133,9 +133,11 @@ async function readCandidateBodyBatch(read, snapshot, records, messages) {
   }
 }
 
-async function materializeSelectedCandidates(read, { source, selected, snapshot }) {
+async function materializeSelectedCandidates(read, snapshot, dialogs) {
   const messages = [];
-  const records = source.records.filter(({ record }) => selected.has(record.message.messageUid));
+  const records = dialogs.flatMap(({ source, selected }) =>
+    source.records.filter(({ record }) => selected.has(record.message.messageUid)),
+  );
   const concurrency = QUANTITY_THRESHOLDS.partitionStorage.recordReadConcurrency;
   for (let start = 0; start < records.length; start += concurrency)
     await readCandidateBodyBatch(
@@ -198,10 +200,10 @@ export class PartitionContextReader {
             return {
               messages: source.records.map(({ record }) => record.message),
               turnLifecycle: { turns: source.turns },
-              materialize: (selected) =>
-                materializeSelectedCandidates(read, { source, selected, snapshot }),
+              records: source.records,
             };
           },
+          materialize: (dialogs) => materializeSelectedCandidates(read, snapshot, dialogs),
         });
       },
       { consumeReadBytes: (bytes) => budget.consume("bytes", bytes) },

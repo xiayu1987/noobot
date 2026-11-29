@@ -11,11 +11,16 @@ import {
   EXECUTION_LOG_BATCH_MAX_RECORDS,
 } from "@noobot/session-protocol";
 import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
-import { appendRollingJsonlArtifactLogs } from "../session-artifact-execution-logs.js";
+import {
+  appendRollingJsonlArtifactLogs,
+  readExecutionTurnIndex,
+  resolveExecutionTurnDir,
+} from "../session-artifact-execution-logs.js";
 import { recoverExecutionLogIndexes } from "../execution-log-recovery.js";
 import { projectTurnExecutionLogs } from "../execution-log-projection-store.js";
 import { createExecutionProjectionReader } from "../execution-log-projection-reader.js";
 import { projectMessageDiagnostics } from "../message-diagnostic-projection-store.js";
+import { withSessionArtifactLock } from "../session-artifact-files.js";
 import {
   readExecutionReportArtifact,
   readTurnExecutionLogs,
@@ -38,10 +43,10 @@ export class FileSystemExecutionRepository {
   }
 
   async _mutateSessionDir(userId, sessionId, persistenceContext, write) {
-    return this.sessionRepository.withSessionMutation(
+    return this.sessionRepository.withSessionExecutionMutation(
       userId,
       sessionId,
-      (scope) => write(scope.sessionDir, scope),
+      (scope) => withSessionArtifactLock(scope.sessionDir, () => write(scope.sessionDir, scope)),
       { persistenceContext },
     );
   }
@@ -76,7 +81,7 @@ export class FileSystemExecutionRepository {
     let records = 0;
     let pending;
     do {
-      const result = await this.sessionRepository.withSessionRead(
+      const result = await this.sessionRepository.withSessionExecutionRead(
         userId,
         sessionId,
         ({ reader, scope }) =>
@@ -107,14 +112,21 @@ export class FileSystemExecutionRepository {
         userId,
         sessionId,
         persistenceContext,
-        (sessionDir) =>
-          projectTurnExecutionLogs({
+        async (sessionDir) => {
+          const turnDir = resolveExecutionTurnDir(sessionDir, dialogProcessId);
+          const index = await readExecutionTurnIndex({
             storageService: this.storageService,
-            sessionDir,
+            turnDir,
+          });
+          return projectTurnExecutionLogs({
+            storageService: this.storageService,
+            turnDir,
             dialogProcessId,
+            index,
             deliver,
             readProjectionBatches,
-          }),
+          });
+        },
       );
       records += result.records;
       pending = result.pending;
@@ -124,15 +136,17 @@ export class FileSystemExecutionRepository {
 
   async getTurnLogs(userId, sessionId, dialogProcessId, { persistenceContext } = {}) {
     requireDialogProcessKey(dialogProcessId);
-    return this.sessionRepository.withSessionRead(
+    return this.sessionRepository.withSessionExecutionRead(
       userId,
       sessionId,
       async ({ reader, scope }) => {
-        const records = await readTurnExecutionLogs({
-          storageService: this.storageService,
-          sessionDir: scope.sessionDir,
-          dialogProcessId,
-        });
+        const records = await withSessionArtifactLock(scope.sessionDir, () =>
+          readTurnExecutionLogs({
+            storageService: this.storageService,
+            sessionDir: scope.sessionDir,
+            dialogProcessId,
+          }),
+        );
         let after = 0;
         let page;
         do {
@@ -182,9 +196,8 @@ export class FileSystemExecutionRepository {
     if (deliver !== undefined && !isFunction(deliver))
       throw new TypeError("Execution projection requires delivery port");
     let persistedLogs;
-    let sourceAccepted = false;
-    const turns = [...new Set(executionLogs.map((record) => record.dialogProcessId))];
-    const firstTurn = turns[0];
+    let indexes;
+    let firstTurn;
     let pending;
     const readProjectionBatches = createExecutionProjectionReader();
     try {
@@ -199,20 +212,19 @@ export class FileSystemExecutionRepository {
             sessionId,
             parentSessionId: scope.resolvedParentSessionId,
           }));
-          await appendRollingJsonlArtifactLogs({
+          indexes = await appendRollingJsonlArtifactLogs({
             storageService: this.storageService,
             sessionDir,
             logs: persistedLogs,
             maxSegmentBytes: LENGTH_THRESHOLDS.artifact.executionEventSegmentBytes,
-            alreadyLocked: true,
           });
-          sourceAccepted = true;
-
           if (deliver) {
+            firstTurn = indexes.keys().next().value;
             const result = await projectTurnExecutionLogs({
               storageService: this.storageService,
-              sessionDir,
+              turnDir: resolveExecutionTurnDir(sessionDir, firstTurn),
               dialogProcessId: firstTurn,
+              index: indexes.get(firstTurn),
               deliver,
               readProjectionBatches,
             });
@@ -226,15 +238,15 @@ export class FileSystemExecutionRepository {
           deliver,
           readProjectionBatches,
         });
-      if (deliver && turns.length > 1)
+      if (deliver && indexes.size > 1)
         await this.projectPendingLogs(userId, sessionId, {
           persistenceContext,
-          dialogProcessIds: turns.slice(1),
+          dialogProcessIds: [...indexes.keys()].slice(1),
           deliver,
         });
       return persistedLogs;
     } catch (cause) {
-      if (!sourceAccepted) throw cause;
+      if (indexes === undefined) throw cause;
       throw executionLogProjectionFailure(
         cause,
         persistedLogs,

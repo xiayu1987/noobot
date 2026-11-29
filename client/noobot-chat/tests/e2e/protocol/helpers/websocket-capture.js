@@ -105,9 +105,9 @@ export function createCapturedFrameLog() {
       records.push(frame);
       for (const listener of listeners) listener(frame);
     },
-    async waitForMatch(select, timeoutMs) {
-      for (const frame of records) {
-        const match = select(frame);
+    async waitForMatch(select, timeoutMs, offset = 0) {
+      for (let index = offset; index < records.length; index += 1) {
+        const match = select(records[index]);
         if (match) return match;
       }
       return new Promise((resolve, reject) => {

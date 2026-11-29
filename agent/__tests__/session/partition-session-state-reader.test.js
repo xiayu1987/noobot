@@ -178,6 +178,14 @@ for (const [label, collection, key, change, method, argument] of [
     scope.turnScopeId,
   ],
   [
+    "state beyond lifecycle sequence while reading the turn with its first message",
+    "metadata",
+    "lifecycle",
+    (value) => ({ value: { ...value, sequence: 0 } }),
+    "readTurnWithFirstMessage",
+    scope.turnScopeId,
+  ],
+  [
     "command receipt identity mismatch",
     "commands",
     "accept-command",

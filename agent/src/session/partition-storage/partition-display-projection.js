@@ -3,7 +3,8 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { buildSessionDisplayProjectionFromCounts } from "../session-summary-builders/session-display-summary.js";
+import { buildSessionDisplayProjectionFromEntries } from "../session-summary-builders/session-display-summary.js";
+import { buildSessionDisplayEntries } from "../session-summary-builders/display-message-list.js";
 import { readPartitionSessionSource } from "./partition-session-source.js";
 import { readPartitionDisplaySources } from "./partition-display-sources.js";
 import { bindDisplayThinking, projectDisplayThinkingFacets } from "./partition-display-thinking.js";
@@ -24,19 +25,21 @@ async function readDisplayProjection(options) {
     },
   });
   const counts = await options.messages.readDisplaySourceCounts({ snapshot: options.snapshot });
-  const projection = buildSessionDisplayProjectionFromCounts(source, counts, {
+  const entries = buildSessionDisplayEntries({
+    messages: source.messages,
+    lifecycle: source.turnLifecycle,
     thinkingTurns,
     includeThinkingTimeline: options.includeThinkingTimeline,
     selectSourceOrdinal: (message) => ordinals.get(message.messageUid),
   });
   const { journal, scope, snapshot } = options;
   const readThinking = bindDisplayThinking(journal, scope, snapshot);
-  for (const message of projection.messages) {
+  for (const { row: message } of entries) {
     if (message.role !== "assistant") continue;
     const thinking = await readThinking(message.turnScopeId);
     const facets = projectDisplayThinkingFacets(message.hasThinkingDetails, thinking);
-    if (options.includeThinkingTimeline) delete facets.activityTimeline;
+    if (message.activityTimeline !== undefined) delete facets.activityTimeline;
     Object.assign(message, facets);
   }
-  return projection;
+  return buildSessionDisplayProjectionFromEntries(source, counts, entries);
 }

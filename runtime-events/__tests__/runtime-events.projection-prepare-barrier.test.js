@@ -53,13 +53,13 @@ for (const failed of [false, true]) {
       if (target === receipt) published = true;
       return rename(source, target);
     });
+    const line = '{"n":1}\n';
     const entry = {
-      line: '{"n":1}\n',
       options: {
         projection: { file: receipt, sourceId: executionLogProjectionIdentity("d1", 1, 0) },
       },
     };
-    const write = publishProjectionOutput(file, [entry], 0).then(
+    const write = publishProjectionOutput(file, [entry], line, 0).then(
       () => ({ ok: true }),
       (error) => ({ error }),
     );
@@ -77,7 +77,7 @@ for (const failed of [false, true]) {
       await assert.rejects(fs.stat(receipt), { code: "ENOENT" });
       await recoverProjectionOutput(file);
     } else assert.equal(result.ok, true);
-    assert.equal(await fs.readFile(file, "utf8"), entry.line);
+    assert.equal(await fs.readFile(file, "utf8"), line);
     await assert.rejects(fs.stat(`${file}${EXECUTION_PROJECTION_PENDING_SUFFIX}`), {
       code: "ENOENT",
     });
@@ -114,7 +114,6 @@ test("data preparation failure waits for the receipt preparation before releasin
     file,
     [
       {
-        line: '{"n":1}\n',
         options: {
           projection: {
             file: receipt,
@@ -123,6 +122,7 @@ test("data preparation failure waits for the receipt preparation before releasin
         },
       },
     ],
+    '{"n":1}\n',
     0,
   ).catch((error) => {
     completed = true;

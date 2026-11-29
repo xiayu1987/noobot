@@ -21,12 +21,23 @@ import {
   appendConsumedMessageEvent,
   hasConsumedMessageEvent,
 } from "../../model/messageEventState.js";
-import { reduceToolTimeline, selectToolTimelineLogs } from "./toolTimeline.js";
+import {
+  preferProjectedTaskCheck,
+  reduceToolTimeline,
+  selectToolTimelineLogs,
+} from "./toolTimeline.js";
 import {
   reduceCanonicalActivityTimeline,
   selectMessageActivityTimeline,
 } from "@noobot/event-protocol/activity-timeline";
-import { selectMessageToolTimeline } from "@noobot/event-protocol/tool-timeline";
+import {
+  isCanonicalToolMessageEvent,
+  mergeThinkingToolEventWindows,
+  projectLatestTaskCheck,
+  projectThinkingToolEvent,
+  selectMessageToolEvents,
+  selectMessageToolTimeline,
+} from "@noobot/event-protocol/tool-timeline";
 import {
   logToolLogWindowDebug,
   summarizeToolLogWindow,
@@ -73,6 +84,19 @@ function applyFinalMessage(targetMessage, payload) {
   targetMessage.attachments = getMessageAttachments(targetMessage);
 }
 
+function applyToolEvent(targetMessage, event) {
+  targetMessage.toolTimeline = reduceToolTimeline(selectMessageToolTimeline(targetMessage), event);
+  targetMessage.toolEvents = mergeThinkingToolEventWindows(selectMessageToolEvents(targetMessage), [
+    projectThinkingToolEvent(event),
+  ]);
+  const taskCheck = projectLatestTaskCheck(event);
+  if (taskCheck !== undefined)
+    targetMessage.latestTaskCheck = preferProjectedTaskCheck(
+      targetMessage.latestTaskCheck,
+      taskCheck,
+    );
+}
+
 export function reduceMessageEvent({ targetMessage, state, event }) {
   if (conflicts(targetMessage, event))
     return { result: MESSAGE_EVENT_REDUCE_RESULT.MESSAGE_IDENTITY_CONFLICT };
@@ -117,11 +141,8 @@ export function reduceMessageEvent({ targetMessage, state, event }) {
       targetMessage.content = contentProjection.content;
     }
   } else {
-    if (
-      [MESSAGE_EVENT_TYPE.TOOL_CALL_START, MESSAGE_EVENT_TYPE.TOOL_CALL_END].includes(
-        event.payload.eventType,
-      )
-    ) {
+    const toolEvent = isCanonicalToolMessageEvent(event);
+    if (toolEvent) {
       logToolLogWindowDebug("frontend.toolLogWindow.messageEventClassified", () => ({
         sessionId: event.identity.sessionId,
         dialogProcessId: event.payload.dialogProcessId,
@@ -129,11 +150,8 @@ export function reduceMessageEvent({ targetMessage, state, event }) {
         envelope: summarizeToolLogWindowItem(event),
         previousLastSequence: lastSequence,
       }));
+      applyToolEvent(targetMessage, event);
     }
-    targetMessage.toolTimeline = reduceToolTimeline(
-      selectMessageToolTimeline(targetMessage),
-      event,
-    );
     if (
       event.payload.eventType === MESSAGE_EVENT_TYPE.TOOL_CALL_END &&
       Array.isArray(event.payload.transferEnvelopes) &&
@@ -150,11 +168,7 @@ export function reduceMessageEvent({ targetMessage, state, event }) {
       selectMessageActivityTimeline(targetMessage),
       event,
     );
-    if (
-      [MESSAGE_EVENT_TYPE.TOOL_CALL_START, MESSAGE_EVENT_TYPE.TOOL_CALL_END].includes(
-        event.payload.eventType,
-      )
-    ) {
+    if (toolEvent) {
       logToolLogWindowDebug("frontend.toolLogWindow.messageEventTimelineReduced", () => ({
         sessionId: event.identity.sessionId,
         dialogProcessId: event.payload.dialogProcessId,

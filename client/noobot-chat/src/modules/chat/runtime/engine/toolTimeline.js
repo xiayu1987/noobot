@@ -6,17 +6,19 @@
 import { MESSAGE_EVENT_TYPE } from "@noobot/event-protocol/message-event";
 import {
   applyCanonicalToolTimelineEvent,
+  isToolResultMessage,
+  projectTaskCheckHistoryEntry,
   requireCanonicalToolTimelineIdentity,
   resolveCanonicalToolTimelineStatus,
+  selectMessageToolEvents,
   selectMessageToolTimeline,
-  selectTaskCheckReceipt,
 } from "@noobot/event-protocol/tool-timeline";
 import { compareTimelineFacts, preferTimelineFact } from "./timelineFact.js";
 import { projectToolOperationSummary } from "@noobot/event-protocol/tool-presentation";
 import { normalizeSecurityRiskLevel } from "@noobot/security-assessment-protocol";
 import { createWeakArrayIndex } from "@noobot/timeline-runtime";
 import { LINK_SNAPSHOT_KIND } from "@noobot/path-resolver/resource-link";
-import { text, isObjectLike } from "@noobot/shared/value";
+import { text } from "@noobot/shared/value";
 
 const toolTimelineIndex = createWeakArrayIndex({
   keyOf: (entry) => requireCanonicalToolTimelineIdentity(entry).key,
@@ -28,58 +30,58 @@ function stringifyToolDetail(value) {
   return JSON.stringify(value, null, 2);
 }
 
-function projectToolTimelineLog({ entry = {}, facet = {}, kind = "", includeDetail = true } = {}) {
-  if (!isObjectLike(facet)) return null;
-  const isCall = kind === "call";
-  const detailField = isCall ? "args" : "result";
-  const canonicalDetail = entry?.[detailField];
-  const summary = Object.hasOwn(entry, detailField)
-    ? projectToolOperationSummary(entry.tool, canonicalDetail, { result: !isCall })
-    : text(facet.summary);
-  const failed = !isCall && resolveCanonicalToolTimelineStatus(entry) === "failed";
+function projectToolLog(fact, source, isResult, detailValue) {
+  const event = isResult ? "tool_result" : "tool_call";
+  const failed = isResult && source.success === false;
+  const summary =
+    detailValue === undefined
+      ? (fact.summary ?? "")
+      : projectToolOperationSummary(source.tool, detailValue, { result: isResult });
   return {
-    eventId: text(facet.eventId),
-    event: isCall ? "tool_call" : "tool_result",
-    type: isCall ? "tool_call" : "tool_result",
-    eventType: isCall ? MESSAGE_EVENT_TYPE.TOOL_CALL_START : MESSAGE_EVENT_TYPE.TOOL_CALL_END,
+    eventId: text(fact.eventId),
+    event,
+    type: event,
+    eventType: isResult ? MESSAGE_EVENT_TYPE.TOOL_CALL_END : MESSAGE_EVENT_TYPE.TOOL_CALL_START,
     category: "tool",
-    toolCallId: text(entry.toolCallId),
-    tool: text(entry.tool),
-    riskLevel: normalizeSecurityRiskLevel(entry.riskLevel),
+    toolCallId: text(source.toolCallId),
+    tool: text(source.tool),
+    riskLevel: normalizeSecurityRiskLevel(source.riskLevel),
     text: summary,
-    ...(isCall ? { args: canonicalDetail } : { result: canonicalDetail }),
-    ...(isCall
-      ? {}
-      : {
-          success: !failed,
+    ...(isResult
+      ? {
+          result: detailValue,
+          success: source.success,
           status: failed ? "failed" : "completed",
-        }),
+        }
+      : { args: detailValue }),
     presentation: {
-      tone: isCall ? "primary" : failed ? "error" : "success",
+      tone: isResult ? (failed ? "error" : "success") : "primary",
     },
-    detailValue: canonicalDetail,
-    ...(includeDetail ? { detailText: stringifyToolDetail(canonicalDetail) } : {}),
-    sequence: Number(facet.sequence || 0),
-    sequenceScopeId: text(facet.sequenceScopeId),
-    authority: text(facet.authority),
-    sequenceDomain: text(facet.sequenceDomain),
-    timestamp: text(facet.timestamp),
+    detailValue,
+    sequence: Number(fact.sequence || 0),
+    sequenceScopeId: text(fact.sequenceScopeId),
+    authority: text(fact.authority),
+    sequenceDomain: text(fact.sequenceDomain),
+    timestamp: text(fact.timestamp),
+    authorityPosition: fact.authorityPosition,
   };
 }
 
-function projectToolTimelineLogs(timeline = [], { completedOnly = false, limit } = {}) {
+function projectToolTimelineLogs(timeline) {
   const events = [];
   for (const entry of timeline) {
-    if (!completedOnly && entry?.call) {
-      events.push({ entry, facet: entry.call, kind: "call" });
+    if (entry?.call) {
+      events.push({ entry, facet: entry.call, isResult: false, detail: entry.args });
     }
     if (entry?.resultEvent) {
-      events.push({ entry, facet: entry.resultEvent, kind: "result" });
+      resolveCanonicalToolTimelineStatus(entry);
+      events.push({ entry, facet: entry.resultEvent, isResult: true, detail: entry.result });
     }
   }
   events.sort((left, right) => compareTimelineFacts(left.facet, right.facet));
-  const selected = limit === undefined ? events : events.slice(-limit);
-  return selected.map((event) => projectToolTimelineLog({ ...event, includeDetail: false }));
+  return events.map(({ entry, facet, isResult, detail }) =>
+    projectToolLog(facet, entry, isResult, detail),
+  );
 }
 
 export function reduceToolTimeline(timeline, envelope) {
@@ -88,21 +90,42 @@ export function reduceToolTimeline(timeline, envelope) {
   });
 }
 
-export function selectToolTimelineLogs(
-  message = {},
-  { completedOnly = false, includeDetail = true, limit } = {},
-) {
-  if (limit !== undefined && (!Number.isSafeInteger(limit) || limit <= 0))
-    throw new TypeError("tool timeline limit must be a positive safe integer");
-  const logs = projectToolTimelineLogs(selectMessageToolTimeline(message), {
-    completedOnly,
-    limit,
+export function selectToolTimelineLogs(message = {}, { includeDetail = true } = {}) {
+  const logs = projectToolTimelineLogs(selectMessageToolTimeline(message));
+  return includeDetail ? logs.map(withToolDetailText) : logs;
+}
+
+function withToolDetailText(log) {
+  return { ...log, detailText: stringifyToolDetail(log.detailValue) };
+}
+
+function indexToolDetails(detailMessage, events) {
+  const missing = new Set();
+  for (const event of events) {
+    if (Object.hasOwn(event, "summary")) missing.add(event.eventId);
+  }
+  const details = new Map();
+  if (missing.size === 0) return details;
+  for (const event of selectMessageToolEvents(detailMessage)) {
+    if (missing.delete(event.eventId))
+      details.set(event.eventId, isToolResultMessage(event) ? event.result : event.args);
+    if (missing.size === 0) break;
+  }
+  return details;
+}
+
+export function selectThinkingToolEvents(message, detailMessage) {
+  const events = selectMessageToolEvents(message);
+  const details = detailMessage === undefined ? undefined : indexToolDetails(detailMessage, events);
+  return events.map((event) => {
+    const isResult = isToolResultMessage(event);
+    const detail = Object.hasOwn(event, "summary")
+      ? details?.get(event.eventId)
+      : isResult
+        ? event.result
+        : event.args;
+    return projectToolLog(event, event, isResult, detail);
   });
-  if (!includeDetail) return logs;
-  return logs.map((log) => ({
-    ...log,
-    detailText: stringifyToolDetail(log.detailValue),
-  }));
 }
 
 export function selectCompletedToolArtifacts(message = {}) {
@@ -149,42 +172,60 @@ export function selectToolLinkSnapshots(message, messageIndex) {
   });
 }
 
-export function selectLatestTaskCheckReceipt(message = {}) {
-  return selectTaskCheckReceipts(message).at(-1) || null;
+export function selectLatestTaskCheckReceipt({ latestTaskCheck } = {}) {
+  if (latestTaskCheck === undefined) return null;
+  return { ...latestTaskCheck.receipt, timestamp: latestTaskCheck.resultEvent.timestamp };
+}
+
+export function preferProjectedTaskCheck(previous, candidate) {
+  if (!previous || !candidate) return previous ?? candidate;
+  return compareTimelineFacts(previous.resultEvent, candidate.resultEvent) > 0
+    ? previous
+    : candidate;
 }
 
 export function selectTaskCheckReceipts(message = {}) {
-  const receipts = [];
+  const checks = [];
   for (const entry of selectMessageToolTimeline(message)) {
-    const receipt = selectTaskCheckReceipt(entry);
-    if (receipt === null) continue;
-    receipts.push({ ...receipt, timestamp: text(entry.resultEvent.timestamp) });
+    const check = projectTaskCheckHistoryEntry(entry);
+    if (check !== null) checks.push(check);
   }
-  return receipts;
+  return checks
+    .sort((left, right) => compareTimelineFacts(left.resultEvent, right.resultEvent))
+    .map(({ receipt, resultEvent }) => ({ ...receipt, timestamp: resultEvent.timestamp }));
+}
+
+function mergeToolFacet(target, previous, candidate, { facet, fields }) {
+  const fact = preferTimelineFact(previous[facet], candidate[facet]);
+  if (!fact) return;
+  const source = fact === candidate[facet] ? candidate : previous;
+  const other = source === candidate ? previous : candidate;
+  const sameEvent = fact.eventId && fact.eventId === other[facet]?.eventId;
+  target[facet] = fact;
+  for (const field of fields) {
+    if (Object.hasOwn(source, field)) target[field] = source[field];
+    else if (sameEvent && Object.hasOwn(other, field)) target[field] = other[field];
+    else delete target[field];
+  }
 }
 
 export function mergeToolTimelines(...timelines) {
   const merged = new Map();
   for (const candidate of timelines.flat()) {
     const { key } = requireCanonicalToolTimelineIdentity(candidate);
-    const previous = merged.get(key) || {};
-    const mergedEntry = {
-      ...previous,
-      ...candidate,
-      key,
-      call:
-        previous.call && candidate?.call
-          ? preferTimelineFact(previous.call, candidate.call)
-          : candidate?.call || previous.call,
-      resultEvent:
-        previous.resultEvent && candidate?.resultEvent
-          ? preferTimelineFact(previous.resultEvent, candidate.resultEvent)
-          : candidate?.resultEvent || previous.resultEvent,
-    };
-    merged.set(key, {
-      ...mergedEntry,
-      status: resolveCanonicalToolTimelineStatus(mergedEntry),
+    const previous = merged.get(key);
+    if (!previous) {
+      merged.set(key, candidate);
+      continue;
+    }
+    const entry = { ...previous, ...candidate };
+    mergeToolFacet(entry, previous, candidate, { facet: "call", fields: ["args"] });
+    mergeToolFacet(entry, previous, candidate, {
+      facet: "resultEvent",
+      fields: ["result", "success"],
     });
+    entry.status = resolveCanonicalToolTimelineStatus(entry);
+    merged.set(key, entry);
   }
   return [...merged.values()].sort((left, right) =>
     compareTimelineFacts(left.call || left.resultEvent, right.call || right.resultEvent),

@@ -33,6 +33,7 @@ export const DEFAULT_QUANTITY_THRESHOLDS = deepFreeze({
     postgresPoolMax: 5,
   },
   eventProtocol: {
+    thinkingToolEventLimit: QUANTITY_TIERS.smallDisplay,
     authorityOutboxPageSize: 256,
     authorityOutboxPendingBatchSize: 100,
     authorityOutboxProjectionCacheSessions: 64,
@@ -127,8 +128,6 @@ export const DEFAULT_QUANTITY_THRESHOLDS = deepFreeze({
     resendDebugLimit: 12,
     toolLogDebugLimit: 20,
     consumedEventIdsLimit: 1000,
-
-    executionLogDisplayLimit: QUANTITY_TIERS.smallDisplay,
 
     messageAnchorScrollOffsetPx: 16,
 

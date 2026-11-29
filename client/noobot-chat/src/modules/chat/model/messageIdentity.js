@@ -62,6 +62,8 @@ export function clearTurnScopedAssets(messageItem = {}) {
   if (!isObjectLike(messageItem)) return messageItem;
   messageItem.attachments = [];
   messageItem.toolTimeline = [];
+  delete messageItem.toolEvents;
+  delete messageItem.latestTaskCheck;
   messageItem.activityTimeline = [];
   return messageItem;
 }

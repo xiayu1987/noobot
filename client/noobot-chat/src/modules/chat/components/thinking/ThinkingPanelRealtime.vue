@@ -24,7 +24,7 @@ import {
   logStateMachineDebug,
 } from "../../../debug/loggers/stateMachineLogger.js";
 import { isThinkingReplayDebugEnabled } from "../../../debug/loggers/thinkingReplayDebugLogger.js";
-import { toolLogDetailKey } from "../../model/toolLogIdentity.js";
+import { projectExecutionLogDisplay } from "../../runtime/engine/utils.js";
 import { useThinkingContentItemRenderers } from "../../composables/thinkingContentItemRenderers.js";
 import ExecutionReportDrawer from "./ExecutionReportDrawer.vue";
 import { text } from "@noobot/shared/value";
@@ -38,13 +38,11 @@ const props = defineProps({
   isRunning: Boolean,
   activityTimeline: { type: Array, default: () => [] },
   latestModelAnalysisLog: { type: Object, default: null },
-  executionLogs: { type: Array, default: () => [] },
-  executionLogCount: { type: Number, default: 0 },
+  toolEvents: { type: Array, required: true },
   taskCheckReceipt: { type: Object, default: null },
   userInterjection: { type: Object, default: null },
   thinkingDetailLabel: { type: String, default: "" },
   openNames: { type: Array, default: () => [] },
-  getDetailKey: { type: Function, required: true },
   isExpanded: { type: Function, required: true },
   toggleExpanded: { type: Function, required: true },
 });
@@ -79,73 +77,32 @@ const executionLogSignature = computed(() => {
     !isThinkingReplayDebugEnabled()
   )
     return "disabled";
-  const logs = Array.isArray(props.executionLogs) ? props.executionLogs : [];
-  const last = logs.at(-1) || {};
-  return [
-    logs.length,
-    last.eventId || "",
-    last.sequence ?? "",
-    last.toolCallId || "",
-    String(last.text || "").length,
-    String(last.detailText || "").length,
-  ].join("|");
+  const last = props.toolEvents.at(-1);
+  return [props.toolEvents.length, last?.eventId, last?.detailValue !== undefined].join("|");
 });
-function executionLogKey(logItem = {}) {
-  const toolKey = toolLogDetailKey(logItem);
-  if (toolKey) return toolKey;
-  const eventId = text(logItem.eventId);
-  return eventId ? `event:${eventId}` : "";
-}
-function isToolLog(logItem = {}) {
-  return ["tool_call", "tool_result"].includes(text(logItem.event));
-}
-function detailKey(logItem = {}) {
-  return isToolLog(logItem) ? props.getDetailKey(logItem) : "";
-}
-function isExpandable(logItem = {}) {
-  return Boolean(
-    detailKey(logItem) && (String(logItem.detailText || "") || logItem.detailValue !== undefined),
-  );
-}
 watch(
   executionLogSignature,
   () => {
-    logToolLogWindowDebug("frontend.toolLogWindow.rendererReceived", () => {
-      const executionLogs = props.executionLogs;
-      return {
-        sessionId: String(props.messageItem?.sessionId || ""),
-        dialogProcessId: String(props.messageItem?.dialogProcessId || ""),
-        turnScopeId: String(props.messageItem?.turnScopeId || ""),
-        running: props.isRunning,
-        declaredExecutionLogCount: props.executionLogCount,
-        receivedCount: Array.isArray(executionLogs) ? executionLogs.length : 0,
-        received: summarizeToolLogWindow(executionLogs),
-      };
-    });
+    logToolLogWindowDebug("frontend.toolLogWindow.rendererReceived", () => ({
+      sessionId: String(props.messageItem?.sessionId || ""),
+      dialogProcessId: String(props.messageItem?.dialogProcessId || ""),
+      turnScopeId: String(props.messageItem?.turnScopeId || ""),
+      running: props.isRunning,
+      receivedCount: props.toolEvents.length,
+      received: summarizeToolLogWindow(props.toolEvents),
+    }));
     logStateMachineDebug("frontend.thinkingReplay.realtimeRendererProjected", () => ({
       sessionId: String(props.messageItem?.sessionId || ""),
       presentationMessageId: String(props.messageItem?.presentationMessageId || ""),
       dialogProcessId: String(props.messageItem?.dialogProcessId || ""),
       turnScopeId: String(props.messageItem?.turnScopeId || ""),
       running: props.isRunning,
-      declaredExecutionLogCount: props.executionLogCount,
-      receivedCount: Array.isArray(props.executionLogs) ? props.executionLogs.length : 0,
-      received: summarizeToolLogWindow(props.executionLogs),
-      items: (Array.isArray(props.executionLogs) ? props.executionLogs : [])
-        .slice(-32)
-        .map((item = {}) => {
-          const key = detailKey(item);
-          const expandable = isExpandable(item);
-          return {
-            eventId: String(item.eventId || ""),
-            toolCallId: String(item.toolCallId || ""),
-            event: String(item.event || ""),
-            detailKey: key,
-            detailLength: String(item.detailText || "").length,
-            expandable,
-            expanded: expandable && props.isExpanded(props.messageItem, key),
-          };
-        }),
+      receivedCount: props.toolEvents.length,
+      items: props.toolEvents.map(({ eventId, toolCallId, detailValue }) => ({
+        eventId,
+        toolCallId,
+        expanded: detailValue !== undefined && props.isExpanded(props.messageItem, eventId),
+      })),
     }));
   },
   { immediate: true, flush: "post" },
@@ -210,31 +167,26 @@ watch(
         /><BaseNoteBlock :content="userInterjection.content" />
       </div>
       <div class="thinking-realtime-log-stream">
-        <div
-          v-for="logItem in executionLogs"
-          :key="executionLogKey(logItem)"
-          :data-tool-log-key="isToolLog(logItem) ? executionLogKey(logItem) : undefined"
-        >
+        <div v-for="item in toolEvents" :key="item.eventId" :data-tool-log-key="item.eventId">
           <BaseThinkingLogLine
-            :event-text="logItem.event"
-            :content-text="logItem.text"
-            :detail-text="logItem.detailText"
-            :detail-value="logItem.detailValue"
-            :tool="isToolLog(logItem)"
-            :tone="logItem.presentation?.tone"
-            :tool-name="logItem.tool"
-            :risk-level="logItem.riskLevel"
-            :status-key="logItem.statusKey"
-            :expandable="isExpandable(logItem)"
-            :expanded="isExpanded(messageItem, detailKey(logItem))"
-            @toggle="toggleExpanded(messageItem, detailKey(logItem))"
+            :event-text="item.event"
+            :content-text="item.text || item.tool"
+            :detail-value="item.detailValue"
+            :tool="true"
+            :tone="item.presentation.tone"
+            :tool-name="item.tool"
+            :risk-level="item.riskLevel"
+            :status-key="projectExecutionLogDisplay(item).statusKey"
+            :expandable="item.detailValue !== undefined"
+            :expanded="isExpanded(messageItem, item.eventId)"
+            @toggle="toggleExpanded(messageItem, item.eventId)"
           />
         </div>
         <BaseEmptyHint
-          v-if="!executionLogCount && isRunning"
+          v-if="!toolEvents.length && isRunning"
           :text="translate(runningEmptyHintKey)"
         /><BaseEmptyHint
-          v-if="!executionLogCount && !isRunning"
+          v-if="!toolEvents.length && !isRunning"
           :text="translate('message.noExecutionLogs')"
         />
       </div>

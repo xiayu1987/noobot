@@ -22,8 +22,7 @@ import {
   requireFreshPartitionMessageIdentities,
 } from "@noobot/session-protocol/partition-session-dialogs";
 import { createPartitionMutationReader } from "@noobot/session-protocol/partition-transaction";
-import { encodePartitionContentChunk } from "@noobot/session-protocol/partition-message-content";
-import { partitionContentMutations } from "./partition-message-content.js";
+import { planPartitionContentMutations } from "./partition-message-content.js";
 import { readTurnPosition } from "./partition-message-reader.js";
 import { observePartitionCommitPhase } from "./partition-commit-observation.js";
 
@@ -60,7 +59,12 @@ function addMessage({
     );
   const turnOrdinal = nextOrdinal(turn.messageCount);
   turns.set(turnScopeId, { ...turn, messageCount: turnOrdinal });
-  const contentMutations = partitionContentMutations(messageUid, 1, content, 1);
+  const { mutations: contentMutations, contentBytes } = planPartitionContentMutations(
+    messageUid,
+    1,
+    content,
+    1,
+  );
   const record = {
     message: { messageUid, dialogProcessId, turnScopeId, ...metadata },
     sessionOrdinal,
@@ -69,7 +73,7 @@ function addMessage({
     firstChunk: 1,
     firstByteChunk: content.length ? 1 : null,
     lastChunk: contentMutations.length,
-    contentBytes: encodePartitionContentChunk(content).byteLength + 2,
+    contentBytes,
     contentVersion,
   };
   const turnPosition = set(

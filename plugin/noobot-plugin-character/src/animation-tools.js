@@ -52,11 +52,6 @@ function validateAssetReferences(asset, character) {
 }
 
 function validateProtocolAssets(protocol, selectedAssets) {
-  if (!hasSpatiallyReachableEvents(protocol)) {
-    return { code: "ANIMATION_EVENT_UNREACHABLE" };
-  }
-  const collisionError = validateSolidCollisions(protocol);
-  if (collisionError) return collisionError;
   const characters = new Map(
     protocol.characters.map((character) => [character.characterId, character]),
   );
@@ -80,14 +75,13 @@ function validateProtocolAssets(protocol, selectedAssets) {
   return null;
 }
 
-function validateSolidCollisions(protocol, spatialOptions = {}) {
-  const spatial = analyzeAnimationSpatial(protocol, spatialOptions);
+function validateSolidCollisions(protocol, diagnostics) {
   const solidColliders = new Set(
     protocol.scene.collisionSpace.colliders
       .filter((collider) => collider.role === "solid")
       .map((collider) => collider.colliderId),
   );
-  const penetration = spatial.penetrationIntervals.find(
+  const penetration = diagnostics.penetrationIntervals.find(
     (interval) =>
       solidColliders.has(interval.sourceColliderId) &&
       solidColliders.has(interval.targetColliderId),
@@ -99,14 +93,6 @@ function assetsFor(protocol, selectedAssets) {
   return protocol.characters.map((character) =>
     selectedAssets.find((asset) => asset.assetId === character.assetId),
   );
-}
-
-function validateArtifact(protocol, selectedAssets) {
-  const assets = assetsFor(protocol, selectedAssets);
-  if (!validateAnimationArtifactData({ protocol, assets })) {
-    return { code: "ANIMATION_ARTIFACT_INVALID" };
-  }
-  return null;
 }
 
 const AnimationScriptToolInputSchema = z
@@ -126,7 +112,7 @@ const AnimationScriptToolInputSchema = z
     }
   });
 
-function resultFor(receipt, protocol) {
+function resultFor(receipt, protocol, diagnostics) {
   if (receipt?.committed === false) return JSON.stringify({ ok: false, ...receipt });
   return JSON.stringify({
     ok: true,
@@ -134,7 +120,7 @@ function resultFor(receipt, protocol) {
     animationId: protocol.animationId,
     revision: receipt?.revision,
     characterAssetIds: protocol.characters.map((item) => item.assetId),
-    diagnostics: analyzeAnimationSpatial(protocol),
+    diagnostics,
   });
 }
 
@@ -188,7 +174,7 @@ function createCameraTools({ getArtifact, commitArtifact }) {
         baseRevision,
         data: { protocol, assets },
       });
-      return resultFor(receipt, protocol);
+      return resultFor(receipt, protocol, analyzeAnimationSpatial(protocol));
     },
     {
       name: CHARACTER_ANIMATION_CAMERA_APPLY_TOOL_ID,
@@ -208,25 +194,27 @@ export function createAnimationTools({ commitArtifact, getArtifact, resolveSelec
   if (!isFunction(resolveSelectedAssets)) {
     throw new TypeError("character animation tools require an asset catalog resolver");
   }
-  const commit = async (protocol, selectedAssets) => {
+  const publish = async (protocol, selectedAssets, baseRevision) => {
+    if (!hasSpatiallyReachableEvents(protocol)) {
+      return JSON.stringify({ ok: false, code: "ANIMATION_EVENT_UNREACHABLE" });
+    }
+    const diagnostics = analyzeAnimationSpatial(protocol);
+    const error =
+      validateSolidCollisions(protocol, diagnostics) ??
+      validateProtocolAssets(protocol, selectedAssets);
+    if (error) return JSON.stringify({ ok: false, ...error });
     const assets = assetsFor(protocol, selectedAssets);
-    return commitArtifact({
+    if (!validateAnimationArtifactData({ protocol, assets })) {
+      return JSON.stringify({ ok: false, code: "ANIMATION_ARTIFACT_INVALID" });
+    }
+    const receipt = await commitArtifact({
       artifactType: CHARACTER_ANIMATION_ARTIFACT_TYPE,
       artifactId: protocol.animationId,
-      operation: "created",
-      baseRevision: null,
-      data: { protocol, assets },
-    });
-  };
-  const update = async (protocol, baseRevision, selectedAssets) => {
-    const assets = assetsFor(protocol, selectedAssets);
-    return commitArtifact({
-      artifactType: CHARACTER_ANIMATION_ARTIFACT_TYPE,
-      artifactId: protocol.animationId,
-      operation: "replaced",
+      operation: baseRevision === null ? "created" : "replaced",
       baseRevision,
       data: { protocol, assets },
     });
+    return resultFor(receipt, protocol, diagnostics);
   };
   const createTool = structuredTool(
     async ({ protocol: input }) => {
@@ -238,11 +226,7 @@ export function createAnimationTools({ commitArtifact, getArtifact, resolveSelec
         },
         { assets: selectedAssets },
       );
-      const error = validateProtocolAssets(protocol, selectedAssets);
-      if (error) return JSON.stringify({ ok: false, ...error });
-      const artifactError = validateArtifact(protocol, selectedAssets);
-      if (artifactError) return JSON.stringify({ ok: false, ...artifactError });
-      return resultFor(await commit(protocol, selectedAssets), protocol);
+      return publish(protocol, selectedAssets, null);
     },
     {
       name: CHARACTER_ANIMATION_TOOL_ID,
@@ -275,12 +259,7 @@ export function createAnimationTools({ commitArtifact, getArtifact, resolveSelec
     async ({ animationId, baseRevision, protocol: input }) => {
       const selectedAssets = await resolveSelectedAssets();
       const protocol = AnimationProtocolSchema.parse({ ...input, animationId });
-      const error = validateProtocolAssets(protocol, selectedAssets);
-      if (error) return JSON.stringify({ ok: false, ...error });
-      const artifactError = validateArtifact(protocol, selectedAssets);
-      if (artifactError) return JSON.stringify({ ok: false, ...artifactError });
-      const committed = await update(protocol, baseRevision, selectedAssets);
-      return resultFor(committed, protocol);
+      return publish(protocol, selectedAssets, baseRevision);
     },
     {
       name: CHARACTER_ANIMATION_UPDATE_TOOL_ID,
@@ -328,14 +307,7 @@ export function createAnimationTools({ commitArtifact, getArtifact, resolveSelec
           message: error instanceof Error ? error.message : String(error),
         });
       }
-      const error = validateProtocolAssets(protocol, selectedAssets);
-      if (error) return JSON.stringify({ ok: false, ...error });
-      const artifactError = validateArtifact(protocol, selectedAssets);
-      if (artifactError) return JSON.stringify({ ok: false, ...artifactError });
-      const receipt = animationId
-        ? await update(protocol, baseRevision, selectedAssets)
-        : await commit(protocol, selectedAssets);
-      return resultFor(receipt, protocol);
+      return publish(protocol, selectedAssets, animationId ? baseRevision : null);
     },
     {
       name: CHARACTER_ANIMATION_SCRIPT_TOOL_ID,

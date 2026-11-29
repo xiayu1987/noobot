@@ -18,6 +18,7 @@ import {
 } from "@noobot/session-protocol/partition-transaction";
 import {
   PartitionAdmissionRejection,
+  copyJournalJson,
   partitionJournalError,
 } from "@noobot/session-protocol/partition-journal";
 import {
@@ -66,7 +67,13 @@ function mergeRecordSlots(slots, previous) {
 
 function retainRecordSlots(cache, identity, slots, limits) {
   const previous = cache.records.get(identity);
+  if (previous?.slots === slots) {
+    cache.records.delete(identity);
+    cache.records.set(identity, previous);
+    return;
+  }
   if (previous) {
+    slots = new Map(slots);
     mergeRecordSlots(slots, previous.slots);
     cache.records.delete(identity);
     cache.bytes -= previous.bytes;
@@ -126,10 +133,10 @@ function requireQueryOwner(query, owner) {
     rejectOwner();
 }
 
-function requireResolvedOwners(owners, staged, entries) {
+function requireResolvedOwners(owners, staged, entries, cached) {
   if (!owners) return;
   for (const [key, owner] of owners) {
-    const actual = (staged.get(key) ?? entries.get(key))?.owner;
+    const actual = (staged.get(key) ?? entries.get(key) ?? cached.get(key))?.owner;
     if (!actual || !samePartitionEntityOwner(actual, owner)) rejectOwner();
   }
 }
@@ -368,7 +375,7 @@ export class PartitionTransactions {
       : new Map();
     if (started !== undefined)
       finishPartitionCommitPhase(`resolveEntityDirectory:${query.collection}`, started);
-    requireResolvedOwners(query.owners, staged, new Map([...entries, ...cached]));
+    requireResolvedOwners(query.owners, staged, entries, cached);
     for (const [key, entry] of entries)
       cacheCollectionRead(references, selectors.get(key), entry, query.snapshot.limits.pageRecords);
     for (const [key, entry] of cached) entries.set(key, entry);
@@ -387,7 +394,7 @@ export class PartitionTransactions {
       const owners = new Map();
       for (const key of query.keys) {
         const entry = staged.get(key) ?? entries.get(key);
-        const owner = entry === null ? null : structuredClone(entry.owner);
+        const owner = entry === null ? null : copyJournalJson(entry.owner);
         remainingBytes -= partitionCollectionResultBytes([key, owner], remainingBytes);
         owners.set(key, owner);
       }
@@ -414,15 +421,16 @@ export class PartitionTransactions {
     });
   }
 
-  async #loadRecordSlots({ snapshot, record, entries, readBudget }, records) {
+  async #loadRecordSlots({ snapshot, record, entries, readBudget }, cached) {
     const slots = [...new Set(entries.map(([, slot]) => slot))].filter(
-      (slot) => !records.has(slot),
+      (slot) => !cached?.has(slot),
     );
-    if (!slots.length) return;
-    const loaded = await observePartitionCommitPhase("readEntityRecordSlots", () =>
+    if (!slots.length) return cached;
+    const records = await observePartitionCommitPhase("readEntityRecordSlots", () =>
       this.journal.readRecordSlots({ snapshot, reference: record, slots, readBudget }),
     );
-    for (const entry of loaded) records.set(...entry);
+    if (cached) mergeRecordSlots(records, cached);
+    return records;
   }
 
   async #readReferences({ query, directoryEntries, readBudget, staged, includeOwner }) {
@@ -433,8 +441,8 @@ export class PartitionTransactions {
     const consumeSlotBytes = createPartitionCollectionSlotBudget(snapshot);
     const select = (key, { mutation, encodedBytes }, owner) => {
       consumeSlotBytes(encodedBytes);
-      const value = structuredClone(mutation);
-      values.set(key, includeOwner ? { owner: structuredClone(owner), mutation: value } : value);
+      const value = copyJournalJson(mutation);
+      values.set(key, includeOwner ? { owner: copyJournalJson(owner), mutation: value } : value);
     };
     for (const [key, entry] of staged ?? []) select(key, entry, entry.owner);
     for (const [key, entry] of directoryEntries) {
@@ -454,8 +462,10 @@ export class PartitionTransactions {
     for (let start = 0; start < groups.length; start += concurrency) {
       const batch = await Promise.allSettled(
         groups.slice(start, start + concurrency).map(async ([identity, group]) => {
-          const slots = new Map(cache.records.get(identity)?.slots);
-          await this.#loadRecordSlots({ snapshot, ...group, readBudget }, slots);
+          const slots = await this.#loadRecordSlots(
+            { snapshot, ...group, readBudget },
+            cache.records.get(identity)?.slots,
+          );
           return { identity, ...group, slots };
         }),
       );

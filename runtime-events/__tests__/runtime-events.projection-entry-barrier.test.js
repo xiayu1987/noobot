@@ -57,7 +57,6 @@ for (const failEntryBarrier of [false, true]) {
     const line = '{"n":1}\n';
     const entries = [
       {
-        line,
         options: {
           projection: { file: receipt, sourceId: executionLogProjectionIdentity("d1", 1, 0) },
         },
@@ -91,11 +90,14 @@ for (const failEntryBarrier of [false, true]) {
       return handle;
     });
     if (failEntryBarrier) {
-      await assert.rejects(publishProjectionOutput(file, entries, 0), (error) => error === failure);
+      await assert.rejects(
+        publishProjectionOutput(file, entries, line, 0),
+        (error) => error === failure,
+      );
       assert.equal(outputSynced, false);
       await assert.rejects(fs.stat(receipt), { code: "ENOENT" });
     } else {
-      await publishProjectionOutput(file, entries, 0);
+      await publishProjectionOutput(file, entries, line, 0);
       assert.equal(barriers, 2, "entry and durable receipt barriers complete publication");
     }
     t.mock.restoreAll();
@@ -124,12 +126,12 @@ test("output open failure publishes neither intent nor receipt", async (t) => {
       file,
       [
         {
-          line: "{}\n",
           options: {
             projection: { file: receipt, sourceId: executionLogProjectionIdentity("d1", 1, 0) },
           },
         },
       ],
+      "{}\n",
       0,
     ),
     (error) => error === failure,

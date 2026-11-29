@@ -67,19 +67,14 @@ export async function readPartitionReplacement(
 }
 
 export async function readPartitionLifecycleTurn(read, turnScopeId, checkMessage) {
-  const stored = (
-    await read({
-      collection: "lifecycle",
-      keys: [turnScopeId],
-      includeOwner: true,
-    })
-  ).get(turnScopeId);
-  if (stored?.mutation.remove)
+  const { turns, lifecycle, retiredLifecycle } = await requirePartitionMessageTurnOwnership(read, [
+    { turnScopeId },
+  ]);
+  if (retiredLifecycle.has(turnScopeId))
     throw new PartitionAdmissionRejection(
       SESSION_ERROR_CODE.TURN_IDENTITY_CONFLICT,
       "Lifecycle references a retired turn",
     );
-  const { turns, lifecycle } = await requirePartitionMessageTurnOwnership(read, [{ turnScopeId }]);
   const visibility = await readPartitionTurnMembershipVisibility(read, turns, checkMessage);
   if (!visibility.get(turnScopeId))
     throw new PartitionAdmissionRejection(
@@ -125,7 +120,12 @@ export async function readPartitionTurnMembershipAnchors(read, turns, checkMessa
       throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Missing partition turn anchor");
     return uid;
   });
-  const stored = await read({ collection: messages, keys: [...new Set(uids)] });
+  const [anchorResult, countResult] = await Promise.allSettled([
+    read({ collection: messages, keys: [...new Set(uids)] }),
+    readPartitionSessionMessageCount(read),
+  ]);
+  if (anchorResult.status === "rejected") throw anchorResult.reason;
+  const stored = anchorResult.value;
   const anchors = members.map(([turnScopeId, membership], index) => {
     const anchor = checkMessage(stored.get(uids[index])?.value, uids[index]);
     if (
@@ -139,11 +139,11 @@ export async function readPartitionTurnMembershipAnchors(read, turns, checkMessa
       );
     return anchor;
   });
-  const count = await readPartitionSessionMessageCount(read);
+  if (countResult.status === "rejected") throw countResult.reason;
   const visible = await readPartitionMessagePositionVisibility(
     read,
     anchors[0].message.sessionId,
-    count,
+    countResult.value,
     { records: anchors },
   );
   for (const [index, [turnScopeId]] of members.entries()) {

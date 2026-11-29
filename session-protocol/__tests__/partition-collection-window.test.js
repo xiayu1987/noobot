@@ -26,8 +26,12 @@ test("a record that cannot fit the first window fails before reading its body", 
   assert.deepEqual(io, [2]);
 });
 
-test("only the read boundary ends a window; corruption and other failures propagate", async () => {
+test("only the read boundary ends a window; other rejections propagate", async () => {
   const budget = createPartitionCollectionReadBudget(snapshot);
+  await assert.rejects(
+    budget.readWindow(1, () => Promise.reject()),
+    (reason) => reason === undefined,
+  );
   assert.deepEqual(
     await budget.readWindow(3, (index) => {
       budget.consume(2);

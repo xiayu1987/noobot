@@ -488,6 +488,36 @@ test("message payload validates tool facts", () => {
   }
 });
 
+test("a successful task check event requires a valid receipt", () => {
+  const summary = {
+    state: "CONTINUE",
+    abstract: "checked",
+    nextAction: "verify",
+    contentHash: `sha256:${"a".repeat(64)}`,
+  };
+  const successful = { ok: true, protocolVersion: 1, summary };
+  const failed = { ok: false, code: "TASK_CHECK_FAILED", error: "check failed" };
+  const validate = (result, success = true) =>
+    validateMessageEventPayload(
+      payload({
+        eventType: MESSAGE_EVENT_TYPE.TOOL_CALL_END,
+        tool: "task_check",
+        result: JSON.stringify(result),
+        success,
+        durationMs: 5,
+      }),
+    );
+  assert.equal(validate(successful).valid, true);
+  assert.equal(validate(failed, false).valid, true);
+  for (const invalid of [
+    failed,
+    { ...successful, protocolVersion: 2 },
+    { ...successful, summary: {} },
+  ]) {
+    assert.deepEqual(validate(invalid).errors, ["invalid_task_check_receipt"]);
+  }
+});
+
 test("tool_call_end requires a finite non-negative durationMs", () => {
   const ended = (fields) =>
     payload({

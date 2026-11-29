@@ -37,6 +37,8 @@ function buildMessageModelRunFacet(canonicalMessage = {}) {
 function buildMessageTimelineFacet(canonicalMessage = {}) {
   return pickOwnFields(canonicalMessage, [
     "toolTimeline",
+    "toolEvents",
+    "latestTaskCheck",
     "activityTimeline",
     "thinkingContentTimeline",
     "thinkingDetailRef",

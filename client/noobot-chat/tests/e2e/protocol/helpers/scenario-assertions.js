@@ -55,7 +55,7 @@ export async function waitForTurnTerminal(
   capture,
   sessionId,
   turnScopeId = "",
-  { timeoutMs = PROTOCOL_TIMEOUTS.model } = {},
+  { timeoutMs = PROTOCOL_TIMEOUTS.model, frameOffset = 0 } = {},
 ) {
   return capture.waitForReceivedFrame(
     (frame) =>
@@ -66,6 +66,7 @@ export async function waitForTurnTerminal(
           (!turnScopeId || event.turnScopeId === turnScopeId),
       ),
     timeoutMs,
+    frameOffset,
   );
 }
 

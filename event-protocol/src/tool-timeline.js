@@ -5,21 +5,50 @@
  */
 
 import { text } from "@noobot/shared/value";
+import { DEFAULT_QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { MESSAGE_EVENT_TYPE } from "./message-event.js";
-import { selectCanonicalActivityTimeline } from "./activity-timeline.js";
+import {
+  compareCanonicalActivityOrder,
+  selectCanonicalActivityTimeline,
+} from "./activity-timeline.js";
 import { normalizeSecurityRiskLevel } from "@noobot/security-assessment-protocol";
 import {
-  TASK_CHECK_PROTOCOL_VERSION,
   TASK_CHECK_TOOL_NAME,
-  parseTaskCheckReceipt,
+  parseSuccessfulTaskCheckResult,
 } from "@noobot/context-protocol/task/check-receipt";
 import { decodeToolResultText } from "./tool-result.js";
 import { projectToolOperationSummary } from "./tool-presentation.js";
 
+export const THINKING_TOOL_EVENT_LIMIT =
+  DEFAULT_QUANTITY_THRESHOLDS.eventProtocol.thinkingToolEventLimit;
+export const TOOL_TIMELINE_FACET = Object.freeze({ CALL: "call", RESULT: "resultEvent" });
+export const TOOL_CALL_KEY_PREFIX = "call:";
+
+export function selectThinkingToolEventWindow(events, compare) {
+  const selected = [];
+  for (const event of events) {
+    let index = selected.length;
+    while (index > 0 && compare(selected[index - 1], event) > 0) index -= 1;
+    if (index === 0 && selected.length === THINKING_TOOL_EVENT_LIMIT) continue;
+    selected.splice(index, 0, event);
+    if (selected.length > THINKING_TOOL_EVENT_LIMIT) selected.shift();
+  }
+  return selected;
+}
+
+export function toolTimelineCallKey(toolCallId) {
+  return `${TOOL_CALL_KEY_PREFIX}${toolCallId}`;
+}
+
+export function isCommittedToolTimelineFact(fact) {
+  return Boolean(text(fact?.eventId));
+}
+
 export function compactThinkingTimeline(items) {
   const compactFact = (fact, summary) => ({
-    ...(text(fact.eventId) ? { eventId: text(fact.eventId) } : {}),
+    ...(isCommittedToolTimelineFact(fact) ? { eventId: text(fact.eventId) } : {}),
     ...(fact.sequence === undefined ? {} : { sequence: fact.sequence }),
+    ...(fact.authorityPosition === undefined ? {} : { authorityPosition: fact.authorityPosition }),
     ...(text(fact.timestamp) ? { timestamp: String(fact.timestamp).trim() } : {}),
     ...(text(fact.sequenceScopeId) ? { sequenceScopeId: String(fact.sequenceScopeId).trim() } : {}),
     ...(text(fact.authority) ? { authority: String(fact.authority).trim() } : {}),
@@ -35,57 +64,73 @@ export function compactThinkingTimeline(items) {
       : {}),
     summary,
   });
-  return items.map((item) => {
-    const taskCheckReceipt = projectTaskCheckReceipt(item);
-    return {
-      ...requireCanonicalToolTimelineIdentity(item),
-      tool: item.tool,
-      status: item.status,
-      ...(item.resultEvent ? { success: item.success } : {}),
-      ...(text(item.riskLevel) ? { riskLevel: String(item.riskLevel).trim() } : {}),
-      ...(item.call
-        ? {
-            call: compactFact(
-              item.call,
-              projectToolOperationSummary(item.tool, item.args, { result: false }),
-            ),
-          }
-        : {}),
-      ...(item.resultEvent
-        ? {
-            resultEvent: compactFact(
-              item.resultEvent,
-              projectToolOperationSummary(item.tool, item.result, { result: true }),
-            ),
-          }
-        : {}),
-      ...(taskCheckReceipt ? { taskCheckReceipt } : {}),
-    };
-  });
+  return items.map((item) => ({
+    ...requireCanonicalToolTimelineIdentity(item),
+    tool: item.tool,
+    status: item.status,
+    ...(item.resultEvent ? { success: item.success } : {}),
+    ...(text(item.riskLevel) ? { riskLevel: String(item.riskLevel).trim() } : {}),
+    ...(item.call
+      ? {
+          call: compactFact(
+            item.call,
+            projectToolOperationSummary(item.tool, item.args, { result: false }),
+          ),
+        }
+      : {}),
+    ...(item.resultEvent
+      ? {
+          resultEvent: compactFact(
+            item.resultEvent,
+            projectToolOperationSummary(item.tool, item.result, { result: true }),
+          ),
+        }
+      : {}),
+  }));
 }
-
-const TOOL_EVENT_TYPES = Object.freeze(
-  new Set([MESSAGE_EVENT_TYPE.TOOL_CALL_START, MESSAGE_EVENT_TYPE.TOOL_CALL_END]),
-);
 
 export function selectMessageToolTimeline(message) {
   return message.toolTimeline ?? [];
 }
 
-export function projectTaskCheckReceipt(entry) {
-  if (entry.tool !== TASK_CHECK_TOOL_NAME || !entry.resultEvent || entry.success !== true) {
-    return null;
-  }
-  const payload = decodeToolResultText(entry.result);
-  if (payload.protocolVersion !== TASK_CHECK_PROTOCOL_VERSION) {
-    throw new TypeError(`task_check result protocolVersion must be ${TASK_CHECK_PROTOCOL_VERSION}`);
-  }
-  return parseTaskCheckReceipt(payload.summary);
+export function selectMessageToolEvents(message) {
+  return message.toolEvents ?? [];
 }
 
-export function selectTaskCheckReceipt(entry) {
-  if (Object.hasOwn(entry, "result")) return projectTaskCheckReceipt(entry);
-  return entry.taskCheckReceipt ?? null;
+export function isToolResultMessage(event) {
+  return event.eventType === MESSAGE_EVENT_TYPE.TOOL_CALL_END;
+}
+
+export function mergeThinkingToolEventWindows(...windows) {
+  if (windows.length === 1) return windows[0];
+  const byId = new Map();
+  for (const window of windows) {
+    for (const event of window) {
+      const previous = byId.get(event.eventId);
+      if (previous === undefined || !Object.hasOwn(event, "summary"))
+        byId.set(event.eventId, event);
+    }
+  }
+  return selectThinkingToolEventWindow(byId.values(), compareCanonicalActivityOrder);
+}
+
+function isSuccessfulTaskCheckEntry(entry) {
+  return (
+    entry.tool === TASK_CHECK_TOOL_NAME && Boolean(entry.resultEvent) && entry.success === true
+  );
+}
+
+export function projectTaskCheckReceipt(entry) {
+  if (!isSuccessfulTaskCheckEntry(entry)) {
+    return null;
+  }
+  return parseSuccessfulTaskCheckResult(decodeToolResultText(entry.result));
+}
+
+export function projectTaskCheckHistoryEntry(entry) {
+  if (!Object.hasOwn(entry, "result")) return null;
+  const receipt = projectTaskCheckReceipt(entry);
+  return receipt === null ? null : { receipt, resultEvent: entry.resultEvent };
 }
 
 export function countCanonicalToolTimelineEvents(timeline) {
@@ -102,8 +147,24 @@ export function countCanonicalThinkingDetailEvents(message) {
   );
 }
 
+export function toolTimelineEventFacet(envelope) {
+  const { eventType } = envelope.payload;
+  if (eventType === MESSAGE_EVENT_TYPE.TOOL_CALL_START) return TOOL_TIMELINE_FACET.CALL;
+  if (eventType === MESSAGE_EVENT_TYPE.TOOL_CALL_END) return TOOL_TIMELINE_FACET.RESULT;
+  return undefined;
+}
+
 export function isCanonicalToolMessageEvent(envelope) {
-  return TOOL_EVENT_TYPES.has(envelope.payload.eventType);
+  return toolTimelineEventFacet(envelope) !== undefined;
+}
+
+export function isSuccessfulTaskCheckEvent(envelope) {
+  const { eventType, tool, success } = envelope.payload;
+  return (
+    eventType === MESSAGE_EVENT_TYPE.TOOL_CALL_END &&
+    tool === TASK_CHECK_TOOL_NAME &&
+    success === true
+  );
 }
 
 export function resolveCanonicalToolTimelineStatus(entry) {
@@ -116,7 +177,7 @@ export function resolveCanonicalToolTimelineStatus(entry) {
 
 export function requireCanonicalToolTimelineIdentity(item) {
   const { key, toolCallId } = item;
-  if (typeof toolCallId !== "string" || !toolCallId || key !== `call:${toolCallId}`) {
+  if (typeof toolCallId !== "string" || !toolCallId || key !== toolTimelineCallKey(toolCallId)) {
     throw new TypeError("tool timeline item requires key call:<toolCallId>");
   }
   return { key, toolCallId };
@@ -135,6 +196,9 @@ function createToolEventFact(envelope) {
   return {
     eventId: text(identity.eventId),
     sequence: ordering.sequence,
+    ...(ordering.authorityPosition === undefined
+      ? {}
+      : { authorityPosition: ordering.authorityPosition }),
     sequenceScopeId: text(ordering.scopeId),
     sequenceDomain: text(ordering.domain),
     authority: "authoritative",
@@ -147,11 +211,42 @@ function createToolEventFact(envelope) {
   };
 }
 
+export function projectThinkingToolEvent(envelope) {
+  const { payload } = envelope;
+  const result = isToolResultMessage(payload);
+  return {
+    ...createToolEventFact(envelope),
+    eventType: payload.eventType,
+    toolCallId: payload.toolCallId,
+    tool: payload.tool,
+    riskLevel: normalizeSecurityRiskLevel(payload.securityAssessment?.effectiveRiskLevel),
+    ...(result ? { result: payload.result, success: payload.success } : { args: payload.args }),
+  };
+}
+
+export function compactThinkingToolEvent({ args, result, ...event }) {
+  const isResult = isToolResultMessage(event);
+  return {
+    ...event,
+    summary: projectToolOperationSummary(event.tool, isResult ? result : args, {
+      result: isResult,
+    }),
+  };
+}
+
+export function projectLatestTaskCheck(envelope) {
+  if (!isSuccessfulTaskCheckEvent(envelope)) return undefined;
+  const { result, success, tool } = envelope.payload;
+  const resultEvent = createToolEventFact(envelope);
+  return { resultEvent, receipt: projectTaskCheckReceipt({ result, success, tool, resultEvent }) };
+}
+
 export function applyCanonicalToolTimelineEvent(timeline, envelope, { indexByKey }) {
-  if (!isCanonicalToolMessageEvent(envelope)) return timeline;
+  const facet = toolTimelineEventFacet(envelope);
+  if (facet === undefined) return timeline;
   const payload = envelope.payload;
   const toolCallId = payload.toolCallId;
-  const key = `call:${toolCallId}`;
+  const key = toolTimelineCallKey(toolCallId);
   const indexedPosition = indexByKey.get(key);
   const index =
     Number.isInteger(indexedPosition) && timeline[indexedPosition]?.key === key
@@ -163,7 +258,7 @@ export function applyCanonicalToolTimelineEvent(timeline, envelope, { indexByKey
   const riskLevel = normalizeSecurityRiskLevel(payload.securityAssessment?.effectiveRiskLevel);
 
   const updated =
-    payload.eventType === MESSAGE_EVENT_TYPE.TOOL_CALL_START
+    facet === TOOL_TIMELINE_FACET.CALL
       ? {
           ...current,
           tool: payload.tool,

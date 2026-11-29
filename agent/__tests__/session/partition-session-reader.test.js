@@ -80,20 +80,17 @@ test("read-only scope drains unawaited reads before releasing publication", asyn
   const resume = Promise.withResolvers();
   const prototype = Object.getPrototypeOf(openTestMessages(journal, sessionId));
   const original = prototype.readMetadata;
-  let calls = 0;
-  t.mock.method(prototype, "readMetadata", async function (...args) {
-    if (++calls === 2) {
-      started.resolve();
-      await resume.promise;
-    }
-    return original.apply(this, args);
-  });
   let pending;
   let escaped;
   let finished = false;
   const reading = withPartitionSessionRead(
     { journal, sessionId, parentSessionId: "" },
     (reader) => {
+      t.mock.method(prototype, "readMetadata", async function (...args) {
+        started.resolve();
+        await resume.promise;
+        return original.apply(this, args);
+      });
       escaped = reader;
       pending = reader.readMetadata();
     },
@@ -175,18 +172,26 @@ test("first turn message reads only committed content from the retained snapshot
     messages: [first, message(sessionId, "m2")],
   });
   await withPartitionSessionReader(options, async (empty) => {
-    assert.equal(await empty.readFirstTurnMessage(turnScopeId), null);
+    assert.deepEqual(await empty.readTurnWithFirstMessage(turnScopeId), {
+      current: null,
+      firstMessage: null,
+    });
     const committed = await messages.commit(request);
-    assert.equal(await empty.readFirstTurnMessage(turnScopeId), null);
+    assert.deepEqual(await empty.readTurnWithFirstMessage(turnScopeId), {
+      current: null,
+      firstMessage: null,
+    });
     assert.deepEqual(await messages.commit(request), { ...committed, replayed: true });
     const [{ owner, contentReference }] = committed.result.messageReceipts;
     await withPartitionSessionReader(options, async (reader) => {
-      const original = await reader.readFirstTurnMessage(turnScopeId);
+      const turn = await reader.readTurnWithFirstMessage(turnScopeId);
+      const { firstMessage: original } = turn;
+      assert.equal(turn.current, null);
       assert.equal(original.messageUid, first.messageUid);
       assert.equal(original.content, first.content);
       assert.deepEqual(original.attachments, first.attachments);
       const partitionOpens = journal.work.partitionOpens;
-      assert.deepEqual(await reader.readFirstTurnMessage(turnScopeId), original);
+      assert.deepEqual(await reader.readTurnWithFirstMessage(turnScopeId), turn);
       assert.equal(journal.work.partitionOpens, partitionOpens);
       await messages.commit(
         await prepare(journal, messages, "append-first", {
@@ -201,16 +206,17 @@ test("first turn message reads only committed content from the retained snapshot
           ],
         }),
       );
-      assert.deepEqual(await reader.readFirstTurnMessage(turnScopeId), original);
+      assert.deepEqual(await reader.readTurnWithFirstMessage(turnScopeId), turn);
       await withPartitionSessionReader(options, async (current) => {
         const headerBytes =
           Buffer.byteLength(JSON.stringify(original)) -
           Buffer.byteLength(JSON.stringify(original.content)) -
           Buffer.byteLength(',"content":');
-        await assert.rejects(current.readFirstTurnMessage(turnScopeId, headerBytes + 2), {
+        await assert.rejects(current.readTurnWithFirstMessage(turnScopeId, headerBytes + 2), {
           code: "SESSION_MESSAGE_READ_BUDGET_EXCEEDED",
         });
-        assert.equal((await current.readFirstTurnMessage(turnScopeId)).content, "m1 tail");
+        const latest = await current.readTurnWithFirstMessage(turnScopeId);
+        assert.equal(latest.firstMessage.content, "m1 tail");
       });
     });
   });

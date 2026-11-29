@@ -41,6 +41,10 @@ export function resolveSessionArtifactMutationLock(sessionDir = "") {
   return `${path.resolve(normalized)}.mutation-lock`;
 }
 
+export function withSessionArtifactLock(sessionDir, operation) {
+  return sessionMutationCoordinator.run(resolveSessionArtifactMutationLock(sessionDir), operation);
+}
+
 export async function withSessionArtifactReadFence(sessionDirs, operation) {
   if (!Array.isArray(sessionDirs) || !isFunction(operation))
     throw new TypeError("session artifact read fence requires directories and an operation");

@@ -16,7 +16,6 @@ import {
   sealUserInterjectionQueueIfEmpty,
 } from "./run-registry.js";
 import { recordServiceWebSocketLifecycle } from "./runtime-events.js";
-import { selectAuthoritativeActiveTurn } from "@noobot/authoritative-state/application";
 import { recoverPersistedTurn } from "./turn-recovery.js";
 import { readServiceClockMs } from "./service-clock.js";
 import {
@@ -33,9 +32,8 @@ import { text } from "@noobot/shared/value";
 function createConflictTurnRecovery(context) {
   return async ({ accepted, userId, sessionId }) => {
     if (accepted.reason !== "session_action_conflict") return false;
-    const turn = selectAuthoritativeActiveTurn(accepted.lifecycle);
     const result = await recoverPersistedTurn({
-      turn,
+      turn: accepted.conflictingTurn,
       userId,
       sessionId,
       inspectExecution: createExecutionLivenessInspector({

@@ -36,14 +36,16 @@ export class SessionExecutionInitializer {
     if (!resolvedDialogProcessId) {
       throw new TypeError("accepted Turn dialogProcessId is required before Session run");
     }
-    const runContext = await this.session.getSessionRunContext({
-      userId,
-      sessionId: usedSessionId,
-      persistenceScope,
-      turnScopeId,
-      dialogProcessId: resolvedDialogProcessId,
-    });
-    const userConfig = await this.configService.loadUserConfig(basePath);
+    const [runContext, userConfig] = await Promise.all([
+      this.session.getSessionRunContext({
+        userId,
+        sessionId: usedSessionId,
+        persistenceScope,
+        turnScopeId,
+        dialogProcessId: resolvedDialogProcessId,
+      }),
+      this.configService.loadUserConfig(basePath),
+    ]);
 
     assertSessionScopeIdentity({
       session: { sessionId: usedSessionId, parentSessionId },

@@ -330,7 +330,7 @@ describe("mergeCanonicalSessionDetail", () => {
     expect(() => mergeCanonicalSessionDetail({}, incoming)).toThrow(error);
   });
 
-  it("merges tool call and result facets by the canonical call identity", () => {
+  it.each([false, true])("merges tool results across stale snapshots (replace=%s)", (replace) => {
     const call = {
       key: "call:call-1",
       toolCallId: "call-1",
@@ -342,12 +342,23 @@ describe("mergeCanonicalSessionDetail", () => {
       success: true,
       resultEvent: { eventId: "end", sequence: 2 },
     };
-    const detail = (entry) => ({
+    const detail = (entry, turnScopeId = "turn-1") => ({
       sessionId: "session-1",
-      messages: [{ presentationMessageId: "p1", role: "assistant", toolTimeline: [entry] }],
+      messages: [
+        {
+          presentationMessageId: "p1",
+          role: "assistant",
+          turnScopeId,
+          dialogProcessId: "dialog-1",
+          toolTimeline: [entry],
+        },
+      ],
     });
-    const merged = mergeCanonicalSessionDetail(detail(call), detail(result));
+    const options = { replaceFields: replace ? ["messages"] : [] };
+    const merged = mergeCanonicalSessionDetail(detail(result), detail(call), options);
     expect(merged.messages[0].toolTimeline).toEqual([{ ...call, ...result, status: "completed" }]);
+    const replacement = mergeCanonicalSessionDetail(merged, detail(call, "turn-2"), options);
+    expect(replacement.messages[0].toolTimeline).toEqual([call]);
   });
 
   it("does not treat the removed messageRole alias as assistant role for presentation merge", () => {

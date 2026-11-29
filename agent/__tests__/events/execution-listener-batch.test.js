@@ -46,8 +46,9 @@ function executionRepositoryFor(sessionDir) {
     storageService: TEST_STORAGE_SERVICE,
     sessionRepository: {
       sessionReaderAccess: partitionReaderAccess,
-      withSessionRead: sessionReaderMethods.withSessionRead,
-      async withSessionMutation(_userId, _sessionId, write) {
+      withSessionExecutionRead: sessionReaderMethods.withSessionExecutionRead,
+      _readSessionScope: sessionReaderMethods._readSessionScope,
+      async withSessionExecutionMutation(_userId, _sessionId, write) {
         return write({ sessionDir, resolvedParentSessionId: "parent" });
       },
       async requireSessionScope() {

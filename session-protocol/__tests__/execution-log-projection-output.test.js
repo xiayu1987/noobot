@@ -28,7 +28,7 @@ test("entry reservations bound the complete envelope including escaping and all 
     0,
   );
   const record = { version: 1, offset: Number.MAX_SAFE_INTEGER, payload: lines.join(""), receipts };
-  assert.ok(Buffer.byteLength(encodeExecutionProjectionOutputRecord(record)) <= reserved);
+  assert.ok(encodeExecutionProjectionOutputRecord(record).byteLength <= reserved);
   assert.throws(
     () => executionProjectionOutputEntryBytes(lines[0], { ...receipts[0], extra: true }),
     TypeError,
@@ -51,7 +51,7 @@ test("entry reservations exactly measure both escaping layers for every UTF-16 c
     };
     assert.equal(
       executionProjectionOutputEntryBytes(line, receipt),
-      Buffer.byteLength(encodeExecutionProjectionOutputRecord(record)),
+      encodeExecutionProjectionOutputRecord(record).byteLength,
     );
   }
 });
@@ -66,8 +66,8 @@ const intent = () => ({
 test("output records preserve strict UTF-8, verify their checksum and reject null envelopes", () => {
   const record = intent();
   const encoded = encodeExecutionProjectionOutputRecord(record);
-  assert.deepEqual(decodeExecutionProjectionOutputRecord(Buffer.from(encoded)), record);
-  const envelope = JSON.parse(encoded);
+  assert.deepEqual(decodeExecutionProjectionOutputRecord(encoded), record);
+  const envelope = JSON.parse(new TextDecoder().decode(encoded));
   envelope.payload = envelope.payload.replace('"offset":10', '"offset":11');
   assert.throws(
     () => decodeExecutionProjectionOutputRecord(Buffer.from(JSON.stringify(envelope))),
@@ -75,10 +75,7 @@ test("output records preserve strict UTF-8, verify their checksum and reject nul
   );
   assert.throws(() => decodeExecutionProjectionOutputRecord(Buffer.from([255])), TypeError);
   assert.throws(
-    () =>
-      decodeExecutionProjectionOutputRecord(
-        Buffer.from(encodeExecutionProjectionOutputRecord(null)),
-      ),
+    () => decodeExecutionProjectionOutputRecord(encodeExecutionProjectionOutputRecord(null)),
     /object/,
   );
 });

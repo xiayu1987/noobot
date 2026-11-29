@@ -8,6 +8,10 @@ import {
   validateSecurityAssessment,
 } from "@noobot/security-assessment-protocol";
 import { isMutationRef } from "@noobot/file-mutation-protocol";
+import {
+  TASK_CHECK_TOOL_NAME,
+  parseSuccessfulTaskCheckResult,
+} from "@noobot/context-protocol/task/check-receipt";
 import { validateUserInterjectionFact } from "./thinking-detail-content-fact.js";
 import { decodeToolResultText, isToolResultError } from "./tool-result.js";
 import { MESSAGE_REMOVED_FIELD_NAME } from "@noobot/session-protocol/message-identity-schema";
@@ -262,12 +266,14 @@ function validateToolCallEndLists(value) {
   }).map(({ code }) => code);
 }
 
-function isDecodableToolResult(value) {
+function validateToolCallResult({ tool, success, result }) {
   try {
-    decodeToolResultText(value);
-    return true;
+    const decoded = decodeToolResultText(result);
+    if (tool === TASK_CHECK_TOOL_NAME && success === true) parseSuccessfulTaskCheckResult(decoded);
+    return [];
   } catch (error) {
-    if (isToolResultError(error)) return false;
+    if (isToolResultError(error)) return ["invalid_tool_result"];
+    if (error?.code === "INVALID_TASK_CHECK_PROTOCOL") return ["invalid_task_check_receipt"];
     throw error;
   }
 }
@@ -276,7 +282,7 @@ function validateToolCallEnd(value) {
   const errors = [];
   if (!isCanonicalText(value.tool)) errors.push("missing_tool");
   if (!isCanonicalText(value.toolCallId)) errors.push("missing_tool_call_id");
-  if (!isDecodableToolResult(value.result)) errors.push("invalid_tool_result");
+  errors.push(...validateToolCallResult(value));
   if (typeof value.success !== "boolean") errors.push("missing_tool_success");
   if (!Number.isFinite(value.durationMs) || value.durationMs < 0) {
     errors.push("invalid_tool_duration");

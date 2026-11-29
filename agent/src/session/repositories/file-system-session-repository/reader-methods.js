@@ -14,7 +14,7 @@ function readerScope(sessionId, scope) {
 }
 
 class SessionReaderMethods {
-  _openSessionReader(userId, sessionId, { locateScope, required }) {
+  _withLocatedSessionScope(userId, sessionId, { locateScope, required }, run) {
     return this._withSessionLifecycleLock(userId, sessionId, async () => {
       if (await this.isSessionDeleted(userId, sessionId)) {
         if (required) throw createSessionDeletedError({ userId, sessionId });
@@ -25,30 +25,45 @@ class SessionReaderMethods {
         if (required) throw createSessionNotFoundError({ userId, sessionId });
         return null;
       }
-      return this.sessionReaderAccess.open(readerScope(sessionId, scope));
+      return run(readerScope(sessionId, scope));
     });
   }
 
-  async _openReaderWithPersistenceContext(userId, sessionId, { persistenceContext, required }) {
+  _openSessionReader(userId, sessionId, options) {
+    return this._withLocatedSessionScope(userId, sessionId, options, (scope) =>
+      this.sessionReaderAccess.open(scope),
+    );
+  }
+
+  async _withSessionReaderScope(userId, sessionId, { persistenceContext, required }, run) {
     await this.sessionTreeRepository.assertWorkspaceInitialized(userId);
-    return this._openSessionReader(userId, sessionId, {
-      locateScope: () => this.locateSessionScope(userId, sessionId, persistenceContext),
-      required,
-    });
+    return this._withLocatedSessionScope(
+      userId,
+      sessionId,
+      {
+        locateScope: () => this.locateSessionScope(userId, sessionId, persistenceContext),
+        required,
+      },
+      run,
+    );
   }
 
   findSessionReader(userId, sessionId, { persistenceContext } = {}) {
-    return this._openReaderWithPersistenceContext(userId, sessionId, {
-      persistenceContext,
-      required: false,
-    });
+    return this._withSessionReaderScope(
+      userId,
+      sessionId,
+      { persistenceContext, required: false },
+      (scope) => this.sessionReaderAccess.open(scope),
+    );
   }
 
   requireSessionReader(userId, sessionId, { persistenceContext } = {}) {
-    return this._openReaderWithPersistenceContext(userId, sessionId, {
-      persistenceContext,
-      required: true,
-    });
+    return this._withSessionReaderScope(
+      userId,
+      sessionId,
+      { persistenceContext, required: true },
+      (scope) => this.sessionReaderAccess.open(scope),
+    );
   }
 
   withSessionCommit(userId, sessionId, run, { persistenceContext } = {}) {
@@ -63,11 +78,14 @@ class SessionReaderMethods {
     );
   }
 
-  withSessionOutboxMutation(userId, sessionId, plan, { persistenceContext } = {}) {
+  withPlannedSessionMutation(userId, sessionId, plan, { persistenceContext } = {}) {
     return this.withSessionMutation(
       userId,
       sessionId,
-      (scope) => this.sessionReaderAccess.withOutboxMutation(readerScope(sessionId, scope), plan),
+      (scope) =>
+        this.sessionReaderAccess.withPlannedMutation(readerScope(sessionId, scope), (reader) =>
+          plan(reader, scope),
+        ),
       { persistenceContext },
     );
   }
@@ -76,11 +94,23 @@ class SessionReaderMethods {
     return this.withSessionMutation(
       userId,
       sessionId,
-      (scope) =>
-        this.sessionReaderAccess.withRead(readerScope(sessionId, scope), (reader) =>
-          run({ reader, scope }),
-        ),
+      (scope) => this._readSessionScope(sessionId, scope, run),
       { persistenceContext },
+    );
+  }
+
+  withSessionExecutionRead(userId, sessionId, run, { persistenceContext } = {}) {
+    return this.withSessionExecutionMutation(
+      userId,
+      sessionId,
+      (scope) => this._readSessionScope(sessionId, scope, run),
+      { persistenceContext },
+    );
+  }
+
+  _readSessionScope(sessionId, scope, run) {
+    return this.sessionReaderAccess.withRead(readerScope(sessionId, scope), (reader) =>
+      run({ reader, scope }),
     );
   }
 

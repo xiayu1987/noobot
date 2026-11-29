@@ -58,7 +58,13 @@ test("thinking page rejects invalid requests before acquiring a storage snapshot
 });
 
 test("thinking page applies the same response contract to storage results and releases the reader", async () => {
-  const page = { generation: 1, messageCount: 1, records: [{ message }], nextCursor: null };
+  const page = {
+    generation: 1,
+    messageCount: 1,
+    records: [{ message }],
+    toolEvents: [],
+    nextCursor: null,
+  };
   const { work, read } = fixture(page);
   assert.deepEqual(await read(), {
     exists: true,
@@ -67,6 +73,7 @@ test("thinking page applies the same response contract to storage results and re
     generation: 1,
     messageCount: 1,
     messages: [message],
+    toolEvents: [],
     nextCursor: null,
   });
   assert.equal(work.acquisitions, 1);

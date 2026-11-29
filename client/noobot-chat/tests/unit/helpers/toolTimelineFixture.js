@@ -3,7 +3,40 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { resolveCanonicalToolTimelineStatus } from "@noobot/event-protocol/tool-timeline";
+import {
+  resolveCanonicalToolTimelineStatus,
+  selectThinkingToolEventWindow,
+} from "@noobot/event-protocol/tool-timeline";
+import { compareCanonicalActivityOrder } from "@noobot/event-protocol/activity-timeline";
+
+export function thinkingToolEvents(timeline) {
+  return selectThinkingToolEventWindow(
+    timeline.flatMap((entry) => {
+      const identity = {
+        tool: entry.tool,
+        toolCallId: entry.toolCallId,
+        riskLevel: entry.riskLevel,
+      };
+      return [
+        ...(entry.call
+          ? [{ ...identity, ...entry.call, eventType: "tool_call_start", args: entry.args }]
+          : []),
+        ...(entry.resultEvent
+          ? [
+              {
+                ...identity,
+                ...entry.resultEvent,
+                eventType: "tool_call_end",
+                result: entry.result,
+                success: entry.success,
+              },
+            ]
+          : []),
+      ];
+    }),
+    compareCanonicalActivityOrder,
+  );
+}
 
 export function completedToolTimelineItem({
   toolCallId,

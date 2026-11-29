@@ -129,6 +129,12 @@ export class PartitionSessionTransactions {
     });
   }
 
+  async assertSnapshotScope(snapshot) {
+    await this.#transactions.withCollectionReader(snapshot, (read) =>
+      this.#readSnapshotMetadata(snapshot, read),
+    );
+  }
+
   readMetadata(snapshot) {
     return this.#transactions.withCollectionReader(snapshot, async (read) =>
       structuredClone(await this.#readSnapshotMetadata(snapshot, read)),

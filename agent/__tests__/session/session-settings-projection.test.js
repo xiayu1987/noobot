@@ -10,6 +10,7 @@ import path from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
 import {
   createTestSessionServices,
+  persistSessionDeletionMarkers,
   provisionTestSession,
   withTreeContext,
   submitTestSessionRequest,
@@ -17,6 +18,7 @@ import {
 import { initializeUserWorkspace } from "../helpers/user-workspace.js";
 import { SESSION_CALLER } from "@noobot/shared/session-caller";
 import { normalizeMessageEntity } from "../../src/session/entities/message-entity.js";
+import { PartitionJournal } from "../../src/session/partition-storage/partition-journal.js";
 import { PartitionTransactions } from "../../src/session/partition-storage/partition-transactions.js";
 import {
   PARTITION_MESSAGE_COLLECTIONS,
@@ -148,6 +150,7 @@ test("session metadata and current turn identity never materialize historical me
     });
     assert.equal(terminal.reason, "turn_not_found");
     assert.equal(terminal.aggregateVersion, before.aggregateVersion);
+    const retainedSnapshot = t.mock.method(PartitionJournal.prototype, "snapshot");
     const identity = await runtime.sessionMessageService.assertReusedUserTurnIdentity({
       ...context,
       turnScopeId: "turn-last",
@@ -164,6 +167,8 @@ test("session metadata and current turn identity never materialize historical me
       }),
       /dialogProcessId does not match Session authority/,
     );
+    assert.equal(retainedSnapshot.mock.callCount(), 0);
+    retainedSnapshot.mock.restore();
     await runtime.sessionCrudService.setSessionModelAlias({ ...context, modelAlias: "test-model" });
     await runtime.sessionCrudService.renameSession({ ...context, title: "新名称" });
     await runtime.sessionCrudService.setRootSessionSelectedConnectorIds({
@@ -192,6 +197,15 @@ test("session metadata and current turn identity never materialize historical me
     assert.equal(entry.title, "新名称");
     assert.equal(entry.messageCount, 3);
     assert.equal(entry.lastMessage.messageUid, "message-last");
+    await persistSessionDeletionMarkers(repo, "u1", ["A"]);
+    await assert.rejects(
+      runtime.sessionMessageService.assertReusedUserTurnIdentity({
+        ...context,
+        turnScopeId: "turn-last",
+        dialogProcessId: "dialog-last",
+      }),
+      { code: "SESSION_DELETED" },
+    );
   } finally {
     t.mock.restoreAll();
     await runtime.close();

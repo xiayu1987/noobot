@@ -100,6 +100,7 @@ export function buildThinkingDetailPayload(turn, { after = 0 } = {}) {
       dialogProcessId: turn.dialogProcessId,
       presentationMessageId,
       toolTimeline,
+      toolEvents: turn.toolEvents,
       activityTimeline,
       thinkingContentTimeline,
       hasThinkingDetails: thinkingDetailCount > 0 || thinkingContentTimeline.length > 0,

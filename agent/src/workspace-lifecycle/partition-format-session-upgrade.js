@@ -187,7 +187,7 @@ async function verifyTitleCandidates(context, signal) {
 export async function upgradePartitionFormatSession(
   journal,
   signal,
-  { rebuildTitles, migrateMetadata, rebuildContext },
+  { rebuildTitles, migrateMetadata, rebuildContext, rebuildActivityOrder },
 ) {
   if (journal.head.sequence === 0) return;
   const transactions = new PartitionTransactions(journal);
@@ -198,7 +198,7 @@ export async function upgradePartitionFormatSession(
   else if (migrateMetadata) await appendSessionChanges(context, [], true);
   if (rebuildContext) await rebuildPartitionContextCandidates(context, signal);
   await rebuildPartitionThinkingReferences(context, signal);
-  await rebuildPartitionActivityOrder(context, signal);
+  if (rebuildActivityOrder) await rebuildPartitionActivityOrder(context, signal);
   await verifyUpgradedPartitionSession(journal, signal);
 }
 

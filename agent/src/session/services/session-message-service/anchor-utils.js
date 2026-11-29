@@ -6,18 +6,10 @@
 
 import { text } from "@noobot/shared/value";
 
-export function normalizeAnchorValue(value = "") {
-  return text(value);
-}
-
-function resolveTurnScopeId(message = {}) {
-  return normalizeAnchorValue(message?.turnScopeId || "");
-}
-
 export function createMessageAnchorMatcher(anchor = {}) {
-  const turnScopeId = normalizeAnchorValue(anchor?.turnScopeId);
+  const turnScopeId = text(anchor?.turnScopeId);
   if (turnScopeId) {
-    return (messageItem) => resolveTurnScopeId(messageItem) === turnScopeId;
+    return (messageItem) => text(messageItem?.turnScopeId) === turnScopeId;
   }
   return null;
 }

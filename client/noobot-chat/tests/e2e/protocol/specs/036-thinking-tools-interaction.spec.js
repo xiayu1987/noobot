@@ -5,6 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { createNamespacedToolId } from "@noobot/model-protocol/tool-identity-node";
+import { THINKING_TOOL_EVENT_LIMIT } from "@noobot/event-protocol/tool-timeline";
 import { test, expect } from "../fixtures/noobot.fixture.js";
 import { connectThroughUi, readE2eCredentials } from "../fixtures/auth.fixture.js";
 import {
@@ -33,6 +34,7 @@ import {
 import {
   assertCanonicalToolPairs,
   assertRealtimeToolDetails,
+  expectedRealtimeToolRows,
   assertThinkingDetailsDrawer,
   installRunningThinkingElapsedCapture,
   observeRealtimeThinkingChanges,
@@ -40,12 +42,15 @@ import {
   readRealtimeToolProjection,
   toolEventsForTurn,
   waitForThinkingElapsedSeconds,
-  waitForToolSet,
 } from "../helpers/thinking-tool-assertions.js";
 import { PROTOCOL_TIMEOUTS } from "../helpers/protocol-timeouts.js";
 import { runOpsWorkdir, runOpsWorkdirPath } from "../helpers/run-ops-workdir.js";
 import { MCP_TEST_SERVICE } from "../../../../../../scripts/mcp-test-service/config.mjs";
 
+const EXTRA_SCRIPT_COMMANDS = Array.from(
+  { length: 5 },
+  (_, index) => `printf CASE036-EXTRA-${index + 1}`,
+);
 const EXPECTED_TOOLS = Object.freeze([
   "write_file",
   "read_file",
@@ -53,9 +58,9 @@ const EXPECTED_TOOLS = Object.freeze([
   "patch_file",
   "execute_script",
   "list_skills",
+  ...EXTRA_SCRIPT_COMMANDS.map(() => "execute_script"),
   "user_interaction",
 ]);
-const REALTIME_EXECUTION_WINDOW_SIZE = 10;
 const EXTERNAL_AND_NATIVE_TOOLS = Object.freeze([
   "execute_native_script",
   "multimodal_parse",
@@ -65,6 +70,10 @@ const EXTERNAL_AND_NATIVE_TOOLS = Object.freeze([
   "help",
   "call_mcp_task",
 ]);
+
+function recentToolEvents(events) {
+  return events.slice(-THINKING_TOOL_EVENT_LIMIT);
+}
 
 async function assertGeneratedFilesConverged({ page, userId, sessionId, turnScopeId, filePath }) {
   let executionResults = [];
@@ -194,14 +203,18 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
     uniquePrompt(
       testInfo,
       [
-        "按顺序各调用一次且只调用以下七个规范工具：",
+        `严格按顺序完成以下 ${EXPECTED_TOOLS.length} 次工具调用，每次等待结果后再继续：`,
         `1) write_file 写 ${generatedFilePath}，content=${JSON.stringify("CASE036-TOOL-CONTENT\n")}（末尾保留换行），overwrite=true，riskLevel=low；`,
         `2) read_file 读取 ${generatedFilePath}，riskLevel=low；`,
         `3) search 在 ${generatedFilePath} 中查 CASE036-TOOL-CONTENT，riskLevel=low；`,
         `4) patch_file 使用 read_file 返回的 baseSha256，对 ${generatedFileName} 应用这个精确 unified diff，dryRun=false、root=${runOpsWorkdir()}、strip=1、riskLevel=low：\n--- a/${generatedFileName}\n+++ b/${generatedFileName}\n@@ -1 +1 @@\n-CASE036-TOOL-CONTENT\n+CASE036-PATCH-CONTENT\n`,
         "5) execute_script 执行 printf CASE036-SCRIPT，foreground、riskLevel=low；",
         "6) list_skills 使用空参数；",
-        "7) user_interaction 显示 CASE036-INTERACTION，要求必填 verificationCode，显示名 Verification Code。",
+        ...EXTRA_SCRIPT_COMMANDS.map(
+          (command, index) =>
+            `${index + 7}) execute_script 执行 ${command}，foreground、riskLevel=low；`,
+        ),
+        `${EXPECTED_TOOLS.length}) user_interaction 显示 CASE036-INTERACTION，要求必填 verificationCode，显示名 Verification Code。`,
         "交互返回后回复 CASE036-UI-VALUE 和 read/search/script 的实际结果。",
       ].join(" "),
     ),
@@ -243,9 +256,17 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
     filePath: generatedFilePath,
   });
   const shell = await realtimeObservation;
-  await assertRealtimeToolDetails(shell, REALTIME_EXECUTION_WINDOW_SIZE);
+  const pendingEvents = toolEventsForTurn(
+    await readSessionExecutionEvents(noobot.userId, noobot.sessionId),
+    command.identity.turnScopeId,
+  );
+  const pendingCalls = pendingEvents.filter(({ event }) => event === "tool_call_start");
+  expect(pendingEvents.length).toBeGreaterThan(THINKING_TOOL_EVENT_LIMIT);
+  expect(pendingEvents.filter(({ event }) => event === "tool_call_end")).toHaveLength(
+    pendingCalls.length - 1,
+  );
+  await assertRealtimeToolDetails(shell, recentToolEvents(pendingEvents));
   const pendingProjectionBeforeRefresh = await readRealtimeToolProjection(noobot.page);
-  expect(pendingProjectionBeforeRefresh).toHaveLength(REALTIME_EXECUTION_WINDOW_SIZE);
   const elapsedBeforeRefresh = await waitForThinkingElapsedSeconds(noobot.page);
 
   await reloadAndWaitForReconnect(noobot.page, protocolCapture);
@@ -261,8 +282,8 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
   });
   const pendingProjectionAfterRefresh = await readRealtimeToolProjection(noobot.page);
   await waitForThinkingElapsedSeconds(noobot.page, elapsedBeforeRefresh);
-  expect(pendingProjectionAfterRefresh.map(({ event }) => event)).toEqual(
-    pendingProjectionBeforeRefresh.map(({ event }) => event),
+  expect(pendingProjectionAfterRefresh.map(({ key, event }) => ({ key, event }))).toEqual(
+    pendingProjectionBeforeRefresh.map(({ key, event }) => ({ key, event })),
   );
 
   await interaction.locator(".el-input input").fill("CASE036-UI-VALUE");
@@ -278,14 +299,27 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
     turnScopeId: command.identity.turnScopeId,
     timeoutMs: 240000,
   });
-  const records = await waitForToolSet(
-    noobot.userId,
-    noobot.sessionId,
-    command.identity.turnScopeId,
+  const records = await readSessionExecutionEventTree(noobot.userId, noobot.sessionId);
+  const events = toolEventsForTurn(records, command.identity.turnScopeId);
+  expect(events).toHaveLength(events.filter(({ event }) => event === "tool_call_start").length * 2);
+  const requestedTools = new Set(EXPECTED_TOOLS);
+  const successfulRequestedCalls = new Set(
+    events
+      .filter(
+        ({ event, data }) =>
+          event === "tool_call_end" && data.success && requestedTools.has(data.tool),
+      )
+      .map(({ data }) => data.toolCallId),
+  );
+  const { calls, results } = assertCanonicalToolPairs(
+    events.filter(({ data }) => successfulRequestedCalls.has(data.toolCallId)),
     EXPECTED_TOOLS,
   );
-  const events = toolEventsForTurn(records, command.identity.turnScopeId);
-  const { calls, results } = assertCanonicalToolPairs(events, EXPECTED_TOOLS);
+  const recentEvents = recentToolEvents(events);
+  const expectedRows = expectedRealtimeToolRows(recentEvents);
+  expect(expectedRows.size).toBe(THINKING_TOOL_EVENT_LIMIT);
+  const completedProjectionBeforeRefresh = await readRealtimeToolProjection(noobot.page);
+  expect(completedProjectionBeforeRefresh.map(({ key }) => key)).toEqual([...expectedRows.keys()]);
   await assertFileMutationArtifacts(
     noobot.page,
     records,
@@ -332,7 +366,6 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
     "Harness guidance output must be relayed into a later provider model request",
   ).toBe(true);
 
-  const completedProjectionBeforeRefresh = await readRealtimeToolProjection(noobot.page);
   await assertGeneratedFilesConverged({
     page: noobot.page,
     userId: noobot.userId,
@@ -350,11 +383,11 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
     turnScopeId: command.identity.turnScopeId,
     filePath: generatedFilePath,
   });
-  expect(completedProjectionAfterRefresh.map(({ event }) => event)).toEqual(
-    completedProjectionBeforeRefresh.map(({ event }) => event),
+  expect(completedProjectionAfterRefresh.map(({ key, event }) => ({ key, event }))).toEqual(
+    completedProjectionBeforeRefresh.map(({ key, event }) => ({ key, event })),
   );
-  const detailProjection = await assertThinkingDetailsDrawer(noobot.page, EXPECTED_TOOLS.length);
-  expect(detailProjection.slice(-REALTIME_EXECUTION_WINDOW_SIZE).map(({ event }) => event)).toEqual(
+  const detailProjection = await assertThinkingDetailsDrawer(noobot.page, events.length / 2);
+  expect(detailProjection.slice(-recentEvents.length).map(({ event }) => event)).toEqual(
     completedProjectionAfterRefresh.map(({ event }) => event),
   );
 });

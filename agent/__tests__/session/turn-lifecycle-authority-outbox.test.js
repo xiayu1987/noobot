@@ -30,11 +30,11 @@ test("delivery preparation returns persisted attempts and excludes acknowledged 
     consumerId: receipt.consumerId,
   };
   const repo = h.service.sessionRepo;
-  const withOutboxMutation = repo.withSessionOutboxMutation.bind(repo);
+  const withPlannedMutation = repo.withPlannedSessionMutation.bind(repo);
   let reads = 0;
-  repo.withSessionOutboxMutation = (...args) => {
+  repo.withPlannedSessionMutation = (...args) => {
     reads += 1;
-    return withOutboxMutation(...args);
+    return withPlannedMutation(...args);
   };
   for (let attempts = 1; attempts <= 2; attempts += 1) {
     reads = 0;

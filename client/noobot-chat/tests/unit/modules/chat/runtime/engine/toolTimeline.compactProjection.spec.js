@@ -3,9 +3,10 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   selectCompletedToolArtifacts,
+  selectThinkingToolEvents,
   selectToolTimelineLogs,
 } from "../../../../../../src/modules/chat/runtime/engine/toolTimeline.js";
 
@@ -20,6 +21,62 @@ const compactServerTimelineEntry = {
 };
 
 describe("toolTimeline compact projection", () => {
+  it("hydrates each return by event identity when a call has multiple returns", () => {
+    const toolEvents = ["first", "second"].map((name, index) => ({
+      eventId: `result-${name}`,
+      eventType: "tool_call_end",
+      toolCallId: "same-call",
+      tool: "execute_script",
+      success: true,
+      sequence: index + 1,
+      result: { ok: true, stdout: name },
+    }));
+    const message = {
+      toolEvents: toolEvents.map(({ result: _result, ...event }) => ({
+        ...event,
+        summary: "execute_script",
+      })),
+    };
+    const detail = {
+      toolEvents,
+      get toolTimeline() {
+        throw new Error("event detail must not use call aggregation");
+      },
+    };
+    expect(selectThinkingToolEvents(message, detail).map((event) => event.detailValue)).toEqual([
+      { ok: true, stdout: "first" },
+      { ok: true, stdout: "second" },
+    ]);
+  });
+
+  it("shows committed tool events while retaining file references from artifact projections", () => {
+    const mutationRefs = [{ mutationId: "mutation-1" }];
+    const artifactResult = { timestamp: "2026-11-30T00:00:00.000Z", mutationRefs };
+    const message = {
+      toolEvents: [
+        {
+          ...compactServerTimelineEntry.call,
+          toolCallId: "tc-1",
+          tool: "write_file",
+          eventType: "tool_call_start",
+        },
+      ],
+      toolTimeline: [
+        { ...compactServerTimelineEntry, tool: "write_file", resultEvent: artifactResult },
+        {
+          ...compactServerTimelineEntry,
+          key: "call:artifact-only",
+          toolCallId: "artifact-only",
+          tool: "write_file",
+          call: undefined,
+          resultEvent: artifactResult,
+        },
+      ],
+    };
+    expect(selectThinkingToolEvents(message).map(({ eventId }) => eventId)).toEqual(["e-1"]);
+    expect(selectCompletedToolArtifacts(message).writeMutations).toEqual(mutationRefs);
+  });
+
   it("selects artifact references without accessing tool result bodies", () => {
     const entry = {
       ...compactServerTimelineEntry,
@@ -35,43 +92,17 @@ describe("toolTimeline compact projection", () => {
     });
   });
 
-  it("selects the event window before projecting summaries or serializing detail", () => {
-    const serialize = vi.fn(() => ({ ok: true }));
-    const hidden = {
+  it("projects tool detail text only for consumers that request it", () => {
+    const entry = {
       ...compactServerTimelineEntry,
-      args: { filePath: "old.txt", toJSON: serialize },
-      result: { ok: true, path: { view: "workspace", path: "old.txt" }, toJSON: serialize },
-    };
-    const latest = {
-      ...compactServerTimelineEntry,
-      key: "call:tc-2",
-      toolCallId: "tc-2",
       args: { filePath: "latest.txt" },
       result: { ok: true, path: { view: "workspace", path: "latest.txt" } },
-      call: { eventId: "e-3", sequence: 3 },
-      resultEvent: { eventId: "e-4", sequence: 4 },
     };
-    const message = { toolTimeline: [latest, hidden] };
-    for (const entry of message.toolTimeline) {
-      for (const facet of [entry.call, entry.resultEvent]) {
-        facet.sequenceDomain = "session";
-        facet.sequenceScopeId = "session-a";
-      }
-    }
-    const selected = selectToolTimelineLogs(message, { limit: 2 });
-    expect(selected.map((log) => log.eventId)).toEqual(["e-3", "e-4"]);
-    expect(selected[1].detailText).toContain("latest.txt");
-    expect(serialize).not.toHaveBeenCalled();
-    expect(selectToolTimelineLogs(message, { completedOnly: true, limit: 1 })).toEqual([
-      selected[1],
-    ]);
-    expect(
-      selectToolTimelineLogs(message, { limit: 2, includeDetail: false })[0],
-    ).not.toHaveProperty("detailText");
-  });
-
-  it.each([0, -1, 1.5, NaN, Infinity])("rejects invalid event limit %s", (limit) => {
-    expect(() => selectToolTimelineLogs({}, { limit })).toThrow("positive safe integer");
+    const message = { toolTimeline: [entry] };
+    expect(selectToolTimelineLogs(message)[1].detailText).toContain("latest.txt");
+    expect(selectToolTimelineLogs(message, { includeDetail: false })[0]).not.toHaveProperty(
+      "detailText",
+    );
   });
 
   it("uses server summaries for compact entries without args/result", () => {

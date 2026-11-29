@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 import fs from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
 import { clientFilePath as path } from "@noobot/client-shared/path-resolver";
 import { captureTest } from "./protocol-capture.fixture.js";
 import {
@@ -12,13 +14,8 @@ import {
   findLifecycleReceipts,
 } from "../helpers/websocket-capture.js";
 
-async function writeJsonLines(filePath, records) {
-  const file = await fs.open(filePath, "a");
-  try {
-    for (const record of records) await file.write(`${JSON.stringify(record)}\n`);
-  } finally {
-    await file.close();
-  }
+function* jsonLines(records) {
+  for (const record of records) yield `${JSON.stringify(record)}\n`;
 }
 
 export const artifactTest = captureTest.extend({
@@ -42,7 +39,10 @@ export const artifactTest = captureTest.extend({
           ["turn-lifecycle-receipts.jsonl", findLifecycleReceipts(snapshot.websocketSent)],
         ];
         for (const [name, records] of files) {
-          await writeJsonLines(path.join(outputDir, name), records);
+          await pipeline(
+            jsonLines(records),
+            createWriteStream(path.join(outputDir, name), { flags: "a" }),
+          );
           names.add(name);
         }
         for (const [key, records] of Object.entries(snapshot))

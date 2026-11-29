@@ -9,11 +9,10 @@ import { isCanonicalText, isObjectLike } from "@noobot/shared/value";
 import { resolveDeletedSessionAs } from "./session-deleted-result.js";
 import { planAuthorityEventCommit } from "./authority-event-plan.js";
 import {
-  withOutboxReader,
   planPendingOutbox,
   planOutboxDelivery,
   planOutboxAcknowledgement,
-  commitOutboxChanges,
+  planOutboxCompaction,
 } from "./authority-outbox.js";
 
 export async function commitAuthorityEvent({
@@ -39,7 +38,7 @@ export async function commitAuthorityEvent({
   ) {
     throw new TypeError("authority event commit requires canonical ordering domain and scope");
   }
-  return this.sessionRepo.withSessionOutboxMutation(
+  return this.sessionRepo.withPlannedSessionMutation(
     userId,
     sessionId,
     (reader) =>
@@ -65,7 +64,7 @@ export async function commitAuthorityEvent({
 function planDelivery(service, request, operation, plan) {
   const input = assertAuthorityOutboxRequest(request, operation);
   const { userId, sessionId, persistenceContext } = input;
-  return service.sessionRepo.withSessionOutboxMutation(
+  return service.sessionRepo.withPlannedSessionMutation(
     userId,
     sessionId,
     (reader) => plan(service, input, reader),
@@ -96,20 +95,8 @@ export async function acknowledgeAuthorityEvents(request) {
 }
 
 export async function compactAuthorityEvents(request) {
-  const { userId, sessionId, persistenceContext, retainDeliveredAfter } =
-    assertAuthorityOutboxRequest(request, "compact");
-  return resolveDeletedSessionAs(
-    withOutboxReader(this, { userId, sessionId, persistenceContext }, async (reader, commit) => {
-      const committed = await commitOutboxChanges(
-        this,
-        reader,
-        {
-          outboxMaintenance: { retainDeliveredAfter },
-        },
-        commit,
-      );
-      return committed.result.outboxMaintenance;
-    }),
-    { compacted: false, nextRetainedDeliveryAt: null },
-  );
+  return resolveDeletedSessionAs(planDelivery(this, request, "compact", planOutboxCompaction), {
+    compacted: false,
+    nextRetainedDeliveryAt: null,
+  });
 }

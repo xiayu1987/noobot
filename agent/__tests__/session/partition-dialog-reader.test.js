@@ -62,8 +62,8 @@ test("dialog facts preserve first occurrence and anchor across snapshot, append,
     assert.deepEqual(await repository.commit(request), { ...committed, replayed: true });
     await using after = await open(journal, sessionId);
     assert.deepEqual(await after.readDialog(scope.dialogProcessId), expected);
-    const source = await readTurnMutationSource(after, { turnScopeId: "continued-turn" });
-    assert.equal(source.messages[0].messageUid, "later-user");
+    const source = await readTurnMutationSource(after, "continued-turn", true);
+    assert.equal(source.userMessage.messageUid, "later-user");
     assert.deepEqual(await before.readDialog(scope.dialogProcessId), expected);
   }
   await journal.close();

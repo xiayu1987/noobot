@@ -21,7 +21,7 @@ export async function closeComposerOptions(page) {
   await expect(drawer).toBeHidden();
 }
 
-async function withComposerOptionsPanel(page, callback) {
+export async function withComposerOptionsPanel(page, callback) {
   const panel = await openComposerOptions(page);
   try {
     return await callback(panel);
@@ -136,8 +136,7 @@ export async function addAttachment(page, file) {
   await expect(menu).toBeHidden();
 }
 
-export async function selectPlugins(page, pluginKeys = []) {
-  const panel = await openComposerOptions(page);
+export async function selectPluginsInPanel(panel, pluginKeys) {
   const buttons = panel.locator(".plugin-option-button");
   await expect(buttons.first()).toBeVisible();
   for (let index = 0; index < (await buttons.count()); index += 1) {
@@ -151,7 +150,10 @@ export async function selectPlugins(page, pluginKeys = []) {
       (await button.evaluate((node) => node.classList.contains("el-button--primary")));
     if (selected !== shouldSelect) await button.click();
   }
-  await closeComposerOptions(page);
+}
+
+export function selectPlugins(page, pluginKeys = []) {
+  return withComposerOptionsPanel(page, (panel) => selectPluginsInPanel(panel, pluginKeys));
 }
 
 export async function selectScenario(page, scenarioKey) {
@@ -169,15 +171,19 @@ export async function selectScenario(page, scenarioKey) {
   await closeComposerOptions(page);
 }
 
-export async function setHarnessCapability(page, label, enabled) {
-  const panel = await openComposerOptions(page);
+export async function setHarnessCapabilityInPanel(panel, label, enabled) {
   const field = panel.locator(".plugin-model-field").filter({
-    has: page.locator(".plugin-model-label").getByText(label, { exact: true }),
+    has: panel.page().locator(".plugin-model-label").getByText(label, { exact: true }),
   });
   const target = field.locator(".plugin-capability-toggle .el-radio-button").nth(enabled ? 0 : 1);
   await target.click();
   await expect(target).toHaveClass(/is-active/);
-  await closeComposerOptions(page);
+}
+
+export function setHarnessCapability(page, label, enabled) {
+  return withComposerOptionsPanel(page, (panel) =>
+    setHarnessCapabilityInPanel(panel, label, enabled),
+  );
 }
 
 export async function setHarnessGuidanceAnalysisIntensity(page, value) {

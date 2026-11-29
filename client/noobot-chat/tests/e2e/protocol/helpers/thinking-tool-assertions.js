@@ -164,29 +164,30 @@ export async function observeRealtimeThinkingChanges(page) {
   return shell;
 }
 
-export async function assertRealtimeToolDetails(shell, expectedLineCount) {
+export function expectedRealtimeToolRows(events) {
+  const rows = new Map();
+  for (const { event, data } of events) {
+    const key = text(data.eventId);
+    assert.ok(key, "committed tool log requires data.eventId");
+    rows.delete(key);
+    rows.set(key, event === "tool_call_end" ? "is-tool-result" : "is-tool-call");
+  }
+  return rows;
+}
+
+export async function assertRealtimeToolDetails(shell, expectedEvents) {
   await expect(shell.locator(".thinking-analysis-block").first()).not.toBeEmpty();
   const logStream = shell.locator(".thinking-realtime-log-stream");
   const toolLines = logStream.locator("[data-tool-log-key] .base-thinking-log-line.is-tool");
-  await expect(toolLines).toHaveCount(expectedLineCount);
-  await expect(toolLines.locator(".base-thinking-log-line__event.is-tool-call")).toHaveCount(
-    expectedLineCount / 2,
-  );
-  await expect(toolLines.locator(".base-thinking-log-line__event.is-tool-result")).toHaveCount(
-    expectedLineCount / 2,
-  );
-  const toolLogKeys = await logStream
-    .locator("[data-tool-log-key]")
-    .evaluateAll((nodes) => nodes.map((node) => String(node.dataset.toolLogKey || "")));
-  expect(toolLogKeys).toHaveLength(expectedLineCount);
-  expect(new Set(toolLogKeys).size).toBe(expectedLineCount);
-  for (const toolLogKey of toolLogKeys) {
+  const expectedRows = expectedRealtimeToolRows(expectedEvents);
+  await expect(toolLines).toHaveCount(expectedRows.size);
+  for (const [toolLogKey, eventClass] of expectedRows) {
     const line = logStream
       .locator(`[data-tool-log-key=${JSON.stringify(toolLogKey)}]`)
       .locator(".base-thinking-log-line.is-tool");
     await expect(line, `tool log left realtime window: ${toolLogKey}`).toHaveCount(1);
     await expect(line.locator(".base-thinking-log-line__event")).toHaveClass(
-      /\bis-tool-(?:call|result)\b/,
+      new RegExp(`\\b${eventClass}\\b`),
     );
     await readExpandedToolLine(line);
   }
@@ -197,11 +198,12 @@ export async function readRealtimeToolProjection(page) {
   await expect(shell).toBeVisible({ timeout: 60000 });
   const header = shell.locator(".el-collapse-item__header");
   if ((await header.getAttribute("aria-expanded")) !== "true") await header.click();
-  const toolLines = shell.locator(".base-thinking-log-line.is-tool");
-  await expect(toolLines.first()).toBeVisible();
+  const toolRows = shell.locator("[data-tool-log-key]");
+  await expect(toolRows.first()).toBeVisible();
   const projection = [];
-  for (let index = 0; index < (await toolLines.count()); index += 1) {
-    const line = toolLines.nth(index);
+  for (const row of await toolRows.all()) {
+    const key = await row.getAttribute("data-tool-log-key");
+    const line = row.locator(".base-thinking-log-line.is-tool");
     const trigger = line.locator(".base-thinking-log-line__text");
     const event = text(await line.locator(".base-thinking-log-line__event").textContent());
     const summary = text(await trigger.textContent());
@@ -218,7 +220,7 @@ export async function readRealtimeToolProjection(page) {
       await trigger.click();
       await expect(detailNode).toBeHidden();
     }
-    projection.push({ event, summary, expandable, detail });
+    projection.push({ key, event, summary, expandable, detail });
   }
   return projection;
 }

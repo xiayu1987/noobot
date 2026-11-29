@@ -55,6 +55,54 @@ function patchResult(path) {
 const READ_RESULT = fileResult("docs/readme.md");
 
 describe("reduceMessageEvent", () => {
+  it("preserves the last successful task check when its tool result is superseded", () => {
+    const payload = {
+      eventType: "tool_call_end",
+      toolCallId: "task-check",
+      tool: "task_check",
+      durationMs: 1,
+    };
+    const target = message();
+    reduce(
+      target,
+      event({
+        ...payload,
+        success: true,
+        result: JSON.stringify({
+          ok: true,
+          protocolVersion: 1,
+          summary: {
+            state: "CONTINUE",
+            abstract: "successful check",
+            nextAction: "verify",
+            contentHash: `sha256:${"a".repeat(64)}`,
+          },
+        }),
+      }),
+    );
+    const restored = message({ latestTaskCheck: target.latestTaskCheck });
+    for (const item of [target, restored]) {
+      expect(
+        reduce(
+          item,
+          event({
+            ...payload,
+            sequence: item === target ? 2 : 1,
+            eventId: "failed-result",
+            success: false,
+            result: JSON.stringify({
+              ok: false,
+              error: "failed",
+              code: "TASK_CHECK_FAILED",
+            }),
+          }),
+        ),
+      ).toMatchObject({ applied: true });
+      expect(item.toolTimeline[0].status).toBe("failed");
+      expect(item.latestTaskCheck.receipt.abstract).toBe("successful check");
+    }
+  });
+
   it("reduces an authoritative user interjection event into the thinking timeline", () => {
     const target = message({
       sessionId: "session-1",

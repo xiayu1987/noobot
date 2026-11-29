@@ -5,15 +5,19 @@
  */
 import { getEventFamily } from "@noobot/event-protocol";
 import { MESSAGE_EVENT_TYPE } from "@noobot/event-protocol/message-event";
+import { projectCanonicalActivityTimelineEvent } from "@noobot/event-protocol/activity-timeline";
 import {
-  displayThinkingEventKey,
-  projectCanonicalActivityTimelineEvent,
-  compareCanonicalActivityOrder,
-} from "@noobot/event-protocol/activity-timeline";
+  compactThinkingToolEvent,
+  projectLatestTaskCheck,
+  projectThinkingToolEvent,
+} from "@noobot/event-protocol/tool-timeline";
 import {
   PARTITION_OUTBOX_DELIVERY_COMPACTIONS,
   PARTITION_SESSION_ARTIFACT_EVENTS,
+  PARTITION_THINKING_TASK_CHECK_KEY,
+  PARTITION_THINKING_TOOL_EVENT_KEY,
   partitionThinkingIndexKey,
+  partitionThinkingEventSelectors,
   requirePartitionThinkingReferences,
 } from "@noobot/session-protocol/partition-collections";
 import {
@@ -30,6 +34,7 @@ import {
   compactAuthorityEventOutbox,
   decodeStoredAuthorityOutboxCursor,
   encodeStoredAuthorityOutboxEvent,
+  projectAuthorityOutboxEnvelope,
   recordAuthorityEventDeliveryAttempt,
   requireAuthorityOutboxConsumer,
   requireAuthorityOutboxCursorAdvances,
@@ -46,12 +51,15 @@ import {
 } from "@noobot/session-protocol/partition-collection-query";
 import { isPlainObject } from "@noobot/shared/value";
 import {
+  assertCommittedEventPosition,
   partitionAuthorityEventRecord as eventRecord,
   partitionAuthorityEventVisible as visible,
   partitionEventTurnVisibility as outboxTurnVisibility,
   requireCommittedEventPosition,
 } from "./partition-event-visibility.js";
 import { checkPartitionMessageStorage } from "./partition-message-record.js";
+import { createPartitionIndexMutations } from "./partition-index-mutations.js";
+import { bindPartitionThinkingIndex } from "./partition-thinking-index.js";
 import {
   isPartitionArtifactRetired,
   preparePartitionAuthorityEvents,
@@ -203,14 +211,15 @@ async function readDeliveryTargets(view, deliveries, scope, sequence) {
         "Authority event is missing",
       );
     const record = eventRecord(entry.mutation.value, id, scope);
-    await requireCommittedEventPosition(view.get, record);
     records.set(id, { entry, record });
   }
-  const visible = await filterDeliverableEvents(
-    view,
-    [...records.values()].map(({ record }) => record),
-    sequence,
+  const events = [...records.values()].map(({ record }) => record);
+  const positions = events.map(({ ordinal }) => authorityOutboxPositionKey(ordinal));
+  const order = await view.getMany("eventOrder", positions);
+  events.forEach((event, index) =>
+    assertCommittedEventPosition(event, sequence, order.get(positions[index])),
   );
+  const visible = await filterDeliverableEvents(view, events, sequence);
   if (visible.length !== records.size)
     throw new PartitionAdmissionRejection(
       "SESSION_OUTBOX_EVENT_MISSING",
@@ -250,7 +259,6 @@ function applyDeliveryUpdate({ set }, target, update) {
 }
 
 async function prepareTurnRemovalPage({ entries, get, set }, turnScopeIds, sequence) {
-  let removed = 0;
   const ranges = await entries("turnOutbox", turnScopeIds);
   for (const turnScopeId of turnScopeIds) {
     const previous = ranges.get(turnScopeId);
@@ -258,28 +266,18 @@ async function prepareTurnRemovalPage({ entries, get, set }, turnScopeIds, seque
       corrupt("Missing partition outbox turn range");
     if (!previous) continue;
     const range = turnRange(previous.mutation.value, turnScopeId, sequence);
-    removed += range.eventCount;
-    if (range.eventCount)
-      set(
-        "turnOutbox",
-        turnScopeId,
-        removeAuthorityOutboxTurnRange(range, turnScopeId, sequence),
-        previous,
-      );
-  }
-  return removed;
-}
-
-async function prepareTurnRemoval(staged, { turnScopeIds }, sequence, { pageRecords }) {
-  let removed = 0;
-  for (let start = 0; start < turnScopeIds.length; start += pageRecords) {
-    removed += await prepareTurnRemovalPage(
-      staged,
-      turnScopeIds.slice(start, start + pageRecords),
-      sequence,
+    if (!range.eventCount) continue;
+    const key = partitionThinkingIndexKey(turnScopeId);
+    const index = (await entries("metadata", [key])).get(key);
+    requirePartitionThinkingReferences(index?.mutation.value);
+    set("metadata", key, [], index);
+    set(
+      "turnOutbox",
+      turnScopeId,
+      removeAuthorityOutboxTurnRange(range, turnScopeId, sequence),
+      previous,
     );
   }
-  return { removed };
 }
 
 function requireDeliveredEvents(events, consumerId) {
@@ -325,9 +323,9 @@ async function prepareCursors(view, outboxCursors, { scope, sequence }) {
   return results;
 }
 
-async function admitAuthorityEvents(staged, authorityEvents, scope) {
+async function admitAuthorityEvents(staged, authorityEvents, scope, thinkingIndex) {
   try {
-    return await preparePartitionAuthorityEvents(staged, authorityEvents, scope);
+    return await preparePartitionAuthorityEvents(staged, authorityEvents, scope, thinkingIndex);
   } catch (cause) {
     if (
       !(cause instanceof TypeError) &&
@@ -341,14 +339,22 @@ async function admitAuthorityEvents(staged, authorityEvents, scope) {
   }
 }
 
-async function prepareMaintenance(view, options, { scope, sequence, limit }) {
-  const key = "outboxMaintenance";
-  const previous = (await view.entries("metadata", [key])).get(key);
+const OUTBOX_MAINTENANCE_KEY = "outboxMaintenance";
+
+function readMaintenanceCursor(previous, sequence) {
   const after = previous === null ? 0 : previous.mutation.value?.cursor;
   if (!Number.isSafeInteger(after) || after < 0 || after > sequence)
     corrupt("Invalid partition outbox maintenance cursor");
+  return after;
+}
+
+async function prepareMaintenance(view, options, { scope, sequence, limit }) {
+  const key = OUTBOX_MAINTENANCE_KEY;
+  const previous = (await view.entries("metadata", [key])).get(key);
+  const after = readMaintenanceCursor(previous, sequence);
   const end = after + Math.min(limit, sequence - after);
-  const events = await readRange(view, { after, end, scope, sequence });
+  const committed = await readCommittedRange(view.getMany, { after, end, scope });
+  const events = await filterDeliverableEvents(view, committed, sequence);
   const { outbox, compacted, removed, nextRetainedDeliveryAt } = admit(() =>
     compactAuthorityEventOutbox(events, options),
   );
@@ -386,7 +392,14 @@ export async function preparePartitionOutbox({ view, mutations, changes, scope, 
   );
   const result = {};
   if (authorityEvents.length) {
-    result.eventIds = await admitAuthorityEvents(staged, authorityEvents, scope);
+    const plan = createPartitionIndexMutations(view, mutations);
+    result.eventIds = await admitAuthorityEvents(
+      staged,
+      authorityEvents,
+      scope,
+      bindPartitionThinkingIndex(plan),
+    );
+    await plan.apply();
   }
   const sequence = await readOutboxTail(staged.get);
   if (deliveries.length)
@@ -410,7 +423,10 @@ export async function preparePartitionOutboxRetirement({
 }) {
   const staged = outboxMutationView(view, mutations);
   const sequence = await readOutboxTail(staged.get);
-  return prepareTurnRemoval(staged, { turnScopeIds }, sequence, snapshot.limits);
+  const { pageRecords } = snapshot.limits;
+  for (let start = 0; start < turnScopeIds.length; start += pageRecords) {
+    await prepareTurnRemovalPage(staged, turnScopeIds.slice(start, start + pageRecords), sequence);
+  }
 }
 
 function outboxReadView(read, scope, snapshot) {
@@ -447,48 +463,73 @@ export async function readPartitionOutboxEvent(read, scope, snapshot, eventId) {
   return readVisibleOutboxEvent(view, snapshot, eventRecord(stored, eventId, scope));
 }
 
-export async function readPartitionLatestThinking(readPage, scope, snapshot, turnScopeId) {
-  const thinking = { activityTimeline: [], interjection: null };
-  const { range, references } = await readPage(async (read) => {
+function projectIndexedThinkingEvent(thinking, envelope, { ordinal, refs, includeToolDetails }) {
+  if (envelope.payload.eventType === MESSAGE_EVENT_TYPE.USER_INTERJECTION) {
+    thinking.interjection = envelope.payload.contentFact;
+    return;
+  }
+  const hasToolEvent = refs.some(({ key }) => key === PARTITION_THINKING_TOOL_EVENT_KEY);
+  const hasTaskCheck = refs.some(({ key }) => key === PARTITION_THINKING_TASK_CHECK_KEY);
+  if (!hasToolEvent && !hasTaskCheck) {
+    thinking.activityTimeline.push(
+      projectCanonicalActivityTimelineEvent(envelope, { authorityPosition: ordinal }),
+    );
+    return;
+  }
+  const projected = projectAuthorityOutboxEnvelope(envelope, ordinal);
+  if (hasToolEvent) {
+    const event = projectThinkingToolEvent(projected);
+    thinking.toolEvents.push(includeToolDetails ? event : compactThinkingToolEvent(event));
+  }
+  if (hasTaskCheck) thinking.latestTaskCheck = projectLatestTaskCheck(projected);
+}
+
+export async function readPartitionLatestThinking(
+  readPage,
+  scope,
+  snapshot,
+  { turnScopeId, includeToolDetails = false },
+) {
+  const thinking = { activityTimeline: [], interjection: null, toolEvents: [] };
+  const { range, references, tail } = await readPage(async (read) => {
     const view = outboxReadView(read, scope, snapshot);
     const stored = await view.get("turnOutbox", turnScopeId);
     const index = await view.get("metadata", partitionThinkingIndexKey(turnScopeId));
-    if (stored !== null && index === null) corrupt("Missing thinking event reference index");
+    if ((stored === null) !== (index === null))
+      corrupt("Thinking event reference index disagrees with turn range");
+    const tail = stored === null ? null : await readOutboxTail(view.get);
     return {
-      range:
-        stored === null ? null : turnRange(stored, turnScopeId, await readOutboxTail(view.get)),
-      references:
-        stored === null && index === null ? [] : requirePartitionThinkingReferences(index),
+      tail,
+      range: stored === null ? null : turnRange(stored, turnScopeId, tail),
+      references: index === null ? [] : requirePartitionThinkingReferences(index),
     };
   });
-  if (range === null && references.length) corrupt("Thinking references have no turn range");
-  for (const reference of references) {
-    if (reference.ordinal <= range.removedThrough) continue;
+  if (
+    references.some(({ ordinal }) => ordinal <= range.removedThrough || ordinal > range.lastOrdinal)
+  )
+    corrupt("Thinking reference is outside the visible turn range");
+  const byOrdinal = Map.groupBy(references, (reference) => reference.ordinal);
+  for (const ordinal of [...byOrdinal.keys()].sort((left, right) => left - right)) {
+    const refs = byOrdinal.get(ordinal);
+    const { eventId } = refs[0];
     const envelope = await readPage(async (read) => {
       const view = outboxReadView(read, scope, snapshot);
-      const event = committedEvent(
-        await view.get("events", reference.eventId),
-        reference.eventId,
-        scope,
-        reference.ordinal,
+      const event = committedEvent(await view.get("events", eventId), eventId, scope, ordinal);
+      assertCommittedEventPosition(
+        event,
+        tail,
+        await view.get("eventOrder", authorityOutboxPositionKey(ordinal)),
       );
-      await requireCommittedEventPosition(view.get, event);
+      const selectors = partitionThinkingEventSelectors(event.envelope);
       if (
-        reference.ordinal > range.lastOrdinal ||
         event.envelope.identity.turnScopeId !== turnScopeId ||
-        displayThinkingEventKey(event.envelope) !== reference.key
+        refs.some((ref) => ref.eventId !== eventId || !selectors.includes(ref.key))
       )
         corrupt("Thinking reference disagrees with authority event");
       return event.envelope;
     });
-    if (envelope.payload.eventType === MESSAGE_EVENT_TYPE.USER_INTERJECTION)
-      thinking.interjection = envelope.payload.contentFact;
-    else
-      thinking.activityTimeline.push(
-        projectCanonicalActivityTimelineEvent(envelope, { authorityPosition: reference.ordinal }),
-      );
+    projectIndexedThinkingEvent(thinking, envelope, { ordinal, refs, includeToolDetails });
   }
-  thinking.activityTimeline.sort(compareCanonicalActivityOrder);
   return thinking;
 }
 

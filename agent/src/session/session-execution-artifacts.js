@@ -51,7 +51,6 @@ export async function appendExecutionLogArtifact({
   sessionDir,
   executionLog,
   maxSegmentBytes,
-  alreadyLocked,
 }) {
   await mkdir(sessionDir, { recursive: true });
   await appendRollingJsonlArtifactLog({
@@ -59,7 +58,6 @@ export async function appendExecutionLogArtifact({
     sessionDir,
     log: executionLog,
     maxSegmentBytes,
-    alreadyLocked,
   });
   return { executionLog };
 }

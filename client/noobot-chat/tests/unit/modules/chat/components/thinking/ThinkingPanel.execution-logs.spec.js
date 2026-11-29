@@ -5,8 +5,17 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountThinkingPanel } from "./ThinkingPanel.test-helpers.js";
-import { selectTaskCheckReceipts } from "../../../../../../src/modules/chat/runtime/engine/toolTimeline.js";
+import {
+  compactThinkingToolEvent,
+  projectTaskCheckReceipt,
+} from "@noobot/event-protocol/tool-timeline";
+import {
+  preferProjectedTaskCheck,
+  selectLatestTaskCheckReceipt,
+  selectTaskCheckReceipts,
+} from "../../../../../../src/modules/chat/runtime/engine/toolTimeline.js";
 import { clearTurnUiState } from "../../../../../../src/modules/chat/runtime/engine/turnUiStore.js";
+import { thinkingToolEvents } from "../../../../helpers/toolTimelineFixture.js";
 
 function toolTimeline(count = 1, prefix = "cmd") {
   return Array.from({ length: count }, (_, index) => {
@@ -19,7 +28,7 @@ function toolTimeline(count = 1, prefix = "cmd") {
       tool: "execute",
       status: "completed",
       args: { command: `${prefix}-${index + 1}` },
-      result: { ok: true, command: `${prefix}-${index + 1}` },
+      result: { ok: true, output: `output-${index + 1}` },
       call: {
         eventId: `call-event-${index + 1}`,
         sequence,
@@ -90,6 +99,7 @@ describe("ThinkingPanel canonical execution timeline", () => {
       role: "assistant",
       pending: false,
       toolTimeline: toolTimeline(1),
+      toolEvents: thinkingToolEvents(toolTimeline(1)),
     });
     const rows = wrapper.findAll(".execution-log-line");
     expect(
@@ -105,7 +115,7 @@ describe("ThinkingPanel canonical execution timeline", () => {
     const wrapper = mountThinkingPanel(
       {
         role: "assistant",
-        pending: false,
+        pending: true,
         toolTimeline: taskCheckTimeline("当前目标清晰且没有偏移"),
       },
       { variant: "details" },
@@ -129,16 +139,28 @@ describe("ThinkingPanel canonical execution timeline", () => {
   });
 
   it("reacts to canonical timeline increments after refresh", async () => {
-    const messageItem = { role: "assistant", pending: true, toolTimeline: toolTimeline(1) };
+    const messageItem = {
+      role: "assistant",
+      pending: true,
+      toolTimeline: toolTimeline(1),
+      toolEvents: thinkingToolEvents(toolTimeline(1)),
+    };
     const wrapper = mountThinkingPanel(messageItem, {
       runtime: { running: true, terminal: false },
     });
-    await wrapper.setProps({ messageItem: { ...messageItem, toolTimeline: toolTimeline(2) } });
+    await wrapper.setProps({
+      messageItem: {
+        ...messageItem,
+        toolTimeline: toolTimeline(2),
+        toolEvents: thinkingToolEvents(toolTimeline(2)),
+      },
+    });
     const statusKeys = wrapper
       .findAll(".execution-log-line")
       .map((line) => line.attributes("data-status-key"));
-    expect(statusKeys.filter((key) => !key)).toHaveLength(2);
-    expect(statusKeys.filter((key) => key === "message.executionStatusCompleted")).toHaveLength(2);
+    expect(statusKeys).toEqual(
+      Array(2).fill([undefined, "message.executionStatusCompleted"]).flat(),
+    );
   });
 
   it("keeps canonical tool detail expandable after a refreshed projection replaces the message", async () => {
@@ -148,6 +170,7 @@ describe("ThinkingPanel canonical execution timeline", () => {
       turnScopeId: "turn-detail-refresh",
       presentationMessageId: "presentation-detail-refresh",
       toolTimeline: toolTimeline(1, "canonical-detail"),
+      toolEvents: thinkingToolEvents(toolTimeline(1, "canonical-detail")),
     };
     const wrapper = mountThinkingPanel(initialMessage);
     const firstToolRow = wrapper.findAll(".execution-log-line")[0];
@@ -189,6 +212,7 @@ describe("ThinkingPanel canonical execution timeline", () => {
       turnScopeId: "canonical-turn",
       presentationMessageId: "canonical-presentation",
       toolTimeline: toolTimeline(1, "canonical"),
+      toolEvents: thinkingToolEvents(toolTimeline(1, "canonical")),
       realtimeLogs: [{ event: "tool_call", text: "legacy-live" }],
       completedToolLogs: [{ event: "tool_result", text: "legacy-completed" }],
     });
@@ -198,21 +222,93 @@ describe("ThinkingPanel canonical execution timeline", () => {
     expect(wrapper.text()).not.toContain("legacy-completed");
   });
 
-  it("renders only the latest ten canonical timeline rows", async () => {
+  it("selects the latest successful receipt by committed completion across scopes and snapshots", () => {
+    const [earlier] = taskCheckTimeline("earlier completion");
+    earlier.resultEvent = { ...earlier.resultEvent, authorityPosition: 20, sequence: 90 };
+    const [latest] = taskCheckTimeline("latest completion");
+    latest.call = { ...latest.call, authorityPosition: 10 };
+    latest.resultEvent = {
+      ...latest.resultEvent,
+      authorityPosition: 21,
+      eventId: "latest-result",
+      sequenceScopeId: "next-message",
+      sequence: 1,
+    };
+    const fact = (entry) => ({
+      resultEvent: entry.resultEvent,
+      receipt: projectTaskCheckReceipt(entry),
+    });
+    const latestTaskCheck = preferProjectedTaskCheck(fact(latest), fact(earlier));
+    expect(selectLatestTaskCheckReceipt({ latestTaskCheck }).abstract).toBe("latest completion");
+  });
+
+  it("renders the latest ten tool events in message order, counting calls and results separately", async () => {
     const wrapper = mountThinkingPanel({
       role: "assistant",
       pending: false,
       sessionId: "window-session",
       turnScopeId: "window-turn",
       presentationMessageId: "window-presentation",
-      toolTimeline: toolTimeline(6),
+      toolTimeline: toolTimeline(12),
+      toolEvents: thinkingToolEvents(toolTimeline(12)),
     });
     const rows = wrapper.findAll(".execution-log-line");
     expect(rows).toHaveLength(10);
+    expect(
+      wrapper.findAll("[data-tool-log-key]").map((row) => row.attributes("data-tool-log-key")),
+    ).toEqual([
+      "call-event-8",
+      "result-event-8",
+      "call-event-9",
+      "result-event-9",
+      "call-event-10",
+      "result-event-10",
+      "call-event-11",
+      "result-event-11",
+      "call-event-12",
+      "result-event-12",
+    ]);
     await rows[0].trigger("click");
-    expect(wrapper.find(".execution-log-detail").text()).toContain('"command": "cmd-2"');
-    await rows[0].trigger("click");
-    await rows[9].trigger("click");
-    expect(wrapper.find(".execution-log-detail").text()).toContain('"command": "cmd-6"');
+    expect(wrapper.find(".execution-log-detail").text()).toContain('"command": "cmd-8"');
+    await rows[1].trigger("click");
+    expect(
+      wrapper
+        .findAll(".execution-log-detail")
+        .map((detail) => detail.text())
+        .join(" "),
+    ).toContain('"output": "output-8"');
+  });
+
+  it("restores the same ten messages and a task check outside their window", () => {
+    const [check] = taskCheckTimeline("最新检查摘要");
+    check.call.authorityPosition = 1;
+    check.resultEvent.authorityPosition = 2;
+    const calls = toolTimeline(12);
+    for (const [index, item] of calls.entries()) {
+      item.call.authorityPosition = 2 * index + 3;
+      item.resultEvent.authorityPosition = 2 * index + 4;
+    }
+    const message = {
+      role: "assistant",
+      latestTaskCheck: { resultEvent: check.resultEvent, receipt: projectTaskCheckReceipt(check) },
+      toolTimeline: [check, ...calls],
+      toolEvents: thinkingToolEvents([check, ...calls]),
+    };
+    const restored = {
+      ...message,
+      toolTimeline: [],
+      toolEvents: message.toolEvents.map(compactThinkingToolEvent),
+    };
+    const expectedKeys = calls
+      .slice(-5)
+      .flatMap((item) => [item.call.eventId, item.resultEvent.eventId]);
+    for (const item of [message, restored]) {
+      const panel = mountThinkingPanel(item);
+      expect(
+        panel.findAll("[data-tool-log-key]").map((row) => row.attributes("data-tool-log-key")),
+      ).toEqual(expectedKeys);
+      expect(panel.get('[data-thinking-block="task-check"]').text()).toContain("最新检查摘要");
+      panel.unmount();
+    }
   });
 });

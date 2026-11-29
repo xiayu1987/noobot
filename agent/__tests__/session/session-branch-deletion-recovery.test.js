@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import { access, mkdtemp, rm } from "node:fs/promises";
 
 import {
+  commitTestSessionChanges,
   executeEmptySessionCleanup,
   createTestPartitionSessionServices as createTestSessionServices,
   provisionTestSession,
@@ -18,6 +19,7 @@ import {
 import { initializeUserWorkspace } from "../helpers/user-workspace.js";
 import { SESSION_CALLER } from "@noobot/shared/session-caller";
 import { withRuntimeEventsEnv } from "@noobot/runtime-events/testing";
+import { FileSystemExecutionRepository } from "../../src/session/repositories/file-system-execution-repository.js";
 import { SessionMutationCoordinator } from "../../src/session/session-mutation-coordinator.js";
 import { resolveSessionArtifactMutationLock } from "../../src/session/session-artifact-files.js";
 import {
@@ -37,6 +39,82 @@ async function withTempWorkspace(fn) {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
 }
+
+test("execution projection fences log reads and deletion while ordinary commits continue", async (t) => {
+  await withTempWorkspace(async (workspaceRoot) => {
+    const userId = "u1";
+    const sessionId = "execution-fence";
+    await initializeUserWorkspace(workspaceRoot, userId);
+    const runtime = createTestSessionServices({ workspaceRoot });
+    try {
+      await provisionTestSession(runtime, { userId, sessionId, caller: SESSION_CALLER.USER });
+      const repo = runtime.repositories.sessionRepository;
+      const persistenceContext = repo.treePersistenceContext(userId, sessionId);
+      const { sessionDir } = await repo.requireSessionScope(userId, sessionId, persistenceContext);
+      const execution = new FileSystemExecutionRepository({
+        sessionRepository: repo,
+        storageService: repo.storageService,
+      });
+      const record = { dialogProcessId: "turn-1", event: "start" };
+      const projecting = Promise.withResolvers();
+      const releaseProjection = Promise.withResolvers();
+      const append = execution.appendLogs(userId, sessionId, [record], {
+        persistenceContext,
+        async deliver(entries) {
+          projecting.resolve();
+          await releaseProjection.promise;
+          return entries.map(() => "written");
+        },
+      });
+      let readLogs;
+      let deleteBranch;
+      let readCompleted = false;
+      try {
+        await Promise.race([projecting.promise, append]);
+        const reading = Promise.withResolvers();
+        const deleting = Promise.withResolvers();
+        const attempts = [reading, deleting].values();
+        const withExecutionLock = repo._withSessionExecutionLock.bind(repo);
+        t.mock.method(repo, "_withSessionExecutionLock", (user, id, operation) => {
+          attempts.next().value?.resolve();
+          return withExecutionLock(user, id, operation);
+        });
+        readLogs = execution
+          .getTurnLogs(userId, sessionId, record.dialogProcessId, { persistenceContext })
+          .then((records) => {
+            readCompleted = true;
+            return records;
+          });
+        await Promise.race([reading.promise, readLogs]);
+        await commitTestSessionChanges(runtime, {
+          userId,
+          sessionId,
+          changes: { scopedMetadata: { completedDuringProjection: true } },
+        });
+        assert.equal(readCompleted, false);
+        deleteBranch = runtime.sessionTreeService.deleteSessionBranch(
+          { userId, sessionIds: [sessionId] },
+          executeEmptySessionCleanup,
+        );
+        await Promise.race([deleting.promise, deleteBranch]);
+        assert.equal(await repo.isSessionDeleted(userId, sessionId), false);
+      } finally {
+        releaseProjection.resolve();
+        await Promise.allSettled([append, readLogs, deleteBranch]);
+      }
+
+      assert.deepEqual(await readLogs, await append);
+      assert.deepEqual((await deleteBranch).deletedSessionIds, [sessionId]);
+      await assert.rejects(
+        execution.appendLogs(userId, sessionId, [record], { persistenceContext }),
+        { code: "SESSION_DELETED" },
+      );
+      await assert.rejects(access(sessionDir), { code: "ENOENT" });
+    } finally {
+      await runtime.close();
+    }
+  });
+});
 
 test("branch deletion confirmations use locked persisted targets and reject stale or absent operations", async () => {
   await withTempWorkspace(async (workspaceRoot) => {

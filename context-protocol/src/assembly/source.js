@@ -59,33 +59,39 @@ export function projectContextSource(options) {
   });
 }
 
+async function selectIndexedContextDialogs({ scope, historyLimit, readDialogs, readDialog }) {
+  const retained = [];
+  if (historyLimit === 0) return retained;
+  for await (const { dialogProcessId, descriptor } of readDialogs()) {
+    if (dialogProcessId === scope?.dialogProcessId) continue;
+    const source = await readDialog(descriptor);
+    const selected = selectContextSourceMessageUids({ source, scope, historyLimit });
+    if (!selected.size) continue;
+    retained.push({ source, selected });
+    if (retained.length === historyLimit) break;
+  }
+  return retained.reverse();
+}
+
 export async function readIndexedContextWindow({
   scope,
   historyLimit,
   readLifecycle,
   readDialogs,
   readDialog,
+  materialize,
 }) {
   if (!Number.isSafeInteger(historyLimit) || historyLimit < 0)
     throw new TypeError("Context history window requires a nonnegative safe integer limit");
   const lifecycle = await readLifecycle();
-  const retained = [];
-  if (historyLimit > 0) {
-    for await (const { dialogProcessId, descriptor } of readDialogs()) {
-      if (dialogProcessId === scope?.dialogProcessId) continue;
-      const source = await readDialog(descriptor);
-      const selected = selectContextSourceMessageUids({ source, scope, historyLimit });
-      if (!selected.size) continue;
-      retained.push({ source, selected });
-      if (retained.length === historyLimit) break;
-    }
-  }
-  retained.reverse();
-  const messages = [];
-  for (const { source, selected } of retained)
-    messages.push(...(await source.materialize(selected)));
+  const retained = await selectIndexedContextDialogs({
+    scope,
+    historyLimit,
+    readDialogs,
+    readDialog,
+  });
   return {
-    messages,
+    messages: await materialize(retained),
     turnLifecycle: {
       ...lifecycle,
       turns: Object.fromEntries(

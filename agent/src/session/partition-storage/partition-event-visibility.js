@@ -33,16 +33,20 @@ export function partitionAuthorityEventRecord(value, eventId, scope) {
   return record;
 }
 
-export async function requireCommittedEventPosition(get, event) {
-  const { collection, key } = PARTITION_LIFECYCLE_HEADER;
-  const tail = requirePartitionOutboxTail(await get(collection, key));
-  const indexedEventId = await get("eventOrder", authorityOutboxPositionKey(event.ordinal));
+export function assertCommittedEventPosition(event, tail, indexedEventId) {
   try {
     return requireAuthorityOutboxEventPosition({ ...event, tail, indexedEventId });
   } catch (cause) {
     if (!(cause instanceof TypeError)) throw cause;
     corrupt("Invalid partition committed event position", cause);
   }
+}
+
+export async function requireCommittedEventPosition(get, event) {
+  const { collection, key } = PARTITION_LIFECYCLE_HEADER;
+  const tail = requirePartitionOutboxTail(await get(collection, key));
+  const indexedEventId = await get("eventOrder", authorityOutboxPositionKey(event.ordinal));
+  return assertCommittedEventPosition(event, tail, indexedEventId);
 }
 
 export function partitionAuthorityEventVisible(event, range, tail, compaction) {

@@ -43,6 +43,18 @@ describe("protocol websocket capture", () => {
     expect(findAgentCommands([debugFrame, commandFrame])).toEqual([command]);
   });
 
+  it("replays only frames recorded after the caller's capture offset", async () => {
+    const log = createCapturedFrameLog();
+    const previous = { payload: "previous" };
+    const current = { payload: "current" };
+    log.append(previous);
+    const offset = log.records.length;
+    log.append(current);
+    const select = vi.fn((frame) => frame);
+    await expect(log.waitForMatch(select, 30, offset)).resolves.toBe(current);
+    expect(select).toHaveBeenCalledExactlyOnceWith(current);
+  });
+
   it("times out once and detaches the selector", async () => {
     vi.useFakeTimers();
     try {

@@ -304,6 +304,13 @@ async function publishPlan(owner, previous, plan) {
     })),
   };
 
+  await publishJournalHead(owner, plan.head, () =>
+    persistPublicationExtents(owner, { previous, plan, groups, publication }),
+  );
+  owner.cachePublication(publication);
+}
+
+async function persistPublicationExtents(owner, { previous, plan, groups, publication }) {
   const [frames, offsets, collections] = await Promise.allSettled([
     (async () => {
       for (const [partition, writes] of groups)
@@ -347,8 +354,6 @@ async function publishPlan(owner, previous, plan) {
 
   if (partition !== previous.tail.partition || previous.sequence === 0)
     await publish(null, null, null);
-  await publishJournalHead(owner, plan.head);
-  owner.cachePublication(publication);
 }
 
 function withCurrentJournalReceipts(owner, operation) {

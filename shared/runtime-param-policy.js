@@ -28,6 +28,7 @@ const RUNTIME_PARAM_FIXED_KEYS = Object.freeze({
   "time.service.startupUnresponsiveTimeoutMs": "crossProcess",
   "quantity.eventProtocol.authorityOutboxPendingBatchSize": "crossProcess",
   "quantity.eventProtocol.authorityOutboxPageSize": "protocol",
+  "quantity.eventProtocol.thinkingToolEventLimit": "protocol",
   "quantity.partitionStorage.entityDirectoryMaxEntries": "protocol",
   "quantity.partitionStorage.journalJsonMaxDepth": "protocol",
   "length.sessionStorage.executionProjectionOutputRecordBytes": "protocol",

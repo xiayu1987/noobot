@@ -9,6 +9,7 @@ import {
   validateTurnLifecycleRequest,
   collectTurnReplacementTombstoneErrors,
   collectTurnContinuationRelationErrors,
+  TURN_EVENT,
 } from "@noobot/session-protocol";
 import { requireTurnLifecycleHeader } from "@noobot/session-protocol/turn-lifecycle";
 import { isCanonicalText, isFunction } from "@noobot/shared/value";
@@ -47,21 +48,23 @@ export async function readIndexedTurnLifecycle({
   const reason = validateTurnLifecycleRequest(input);
   if (reason) return { reason };
   const turns = Object.create(null);
-  await readSelectedTurn(turns, readTurn, input.turnScopeId, header.sequence);
+  const [replacement, receipt] = await Promise.all([
+    readReplacement(input.turnScopeId),
+    readCommand(input.commandId),
+    readSelectedTurn(turns, readTurn, input.turnScopeId, header.sequence),
+  ]);
   const current = turns[input.turnScopeId];
   const sourceId = current
     ? current.continuationSource?.turnScopeId
     : input.continuationSource?.turnScopeId;
   if (sourceId && isCanonicalText(sourceId))
     await readSelectedTurn(turns, readTurn, sourceId, header.sequence);
-  const replacement = await readReplacement(input.turnScopeId);
   if (
     replacement !== null &&
     (replacement.turnScopeId !== input.turnScopeId ||
       collectTurnReplacementTombstoneErrors(replacement, header.sequence).length)
   )
     throw invalidRecord("Invalid indexed lifecycle replacement");
-  const receipt = await readCommand(input.commandId);
   if (
     receipt !== null &&
     (!isCanonicalCommandReceipt(receipt) || receipt.commandId !== input.commandId)
@@ -69,6 +72,8 @@ export async function readIndexedTurnLifecycle({
     throw invalidRecord("Invalid indexed lifecycle command receipt");
   if (receipt?.turnScopeId)
     await readSelectedTurn(turns, readTurn, receipt.turnScopeId, header.sequence);
+  if (input.eventType === TURN_EVENT.ACTION_ACCEPTED && header.activeTurnScopeId)
+    await readSelectedTurn(turns, readTurn, header.activeTurnScopeId, header.sequence);
   return {
     lifecycle: {
       sequence: header.sequence,
@@ -86,11 +91,11 @@ export async function readIndexedTurnLifecycle({
 }
 
 export function projectIndexedLifecycleResult(lifecycle, transition) {
+  const { lifecycle: selected, ...result } = transition;
+  if (!result.applied) return { ...result, changedTurns: [] };
   const before = new Map(
     Object.entries(lifecycle.turns).map(([key, turn]) => [key, JSON.stringify(turn)]),
   );
-  const { lifecycle: selected, ...result } = transition;
-  if (!result.applied) return { ...result, changedTurns: [] };
   if (!Number.isSafeInteger(selected.sequence)) throw invalidRecord("Lifecycle sequence overflow");
   return {
     ...result,

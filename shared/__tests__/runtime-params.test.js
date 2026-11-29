@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import {
   createDefaultRuntimeParamsDocument,
   RUNTIME_PARAM_CATALOG,
+  RUNTIME_PARAMS_SCHEMA_VERSION,
   validateRuntimeOverrides,
   validateRuntimeParamsDocument,
 } from "../runtime-params.js";
@@ -68,6 +69,7 @@ test("invalid values, unknown keys, fixed constraints and inconsistent bounds ar
     { [key]: null },
     { missing: 4 },
     { "length.connectorSecrets.keyBytes": 64 },
+    { "quantity.eventProtocol.thinkingToolEventLimit": 20 },
     { "time.agent.minRunTimeoutMs": 2000, "time.agent.runTimeoutMs": 1000 },
   ])
     assert.throws(() => validateRuntimeOverrides(overrides));
@@ -179,7 +181,7 @@ test("malformed audit changes are rejected instead of accepted as authoritative 
     assert.throws(
       () =>
         validateRuntimeParamsDocument({
-          schemaVersion: 1,
+          schemaVersion: RUNTIME_PARAMS_SCHEMA_VERSION,
           revision: 1,
           overrides: { [key]: 2 },
           history: [{ revision: 1, actor: "admin", at: new Date().toISOString(), changes }],
@@ -194,12 +196,12 @@ test("fixed thresholds read before initialization; editable thresholds require t
     import {QUANTITY_THRESHOLDS} from ${JSON.stringify(new URL("../quantity-thresholds.js", import.meta.url).href)};
     import {TIME_THRESHOLDS} from ${JSON.stringify(new URL("../time-thresholds.js", import.meta.url).href)};
     import {LENGTH_THRESHOLDS} from ${JSON.stringify(new URL("../length-thresholds.js", import.meta.url).href)};
-    import {activateRuntimeParams} from ${JSON.stringify(new URL("../runtime-params.js", import.meta.url).href)};
+    import {activateRuntimeParams, RUNTIME_PARAMS_SCHEMA_VERSION} from ${JSON.stringify(new URL("../runtime-params.js", import.meta.url).href)};
     const fixed = [QUANTITY_THRESHOLDS.attachments.maxFileCount, TIME_THRESHOLDS.service.startupStallTimeoutMs, LENGTH_THRESHOLDS.desktopLogging.maxFileBytes];
     let rejected = false;
     try { void LENGTH_THRESHOLDS.modelProxy.logFileBytes; } catch { rejected = true; }
     if (!rejected) throw new Error('uninitialized editable read was accepted');
-    activateRuntimeParams({schemaVersion: 1, revision: 7, overrides: {'quantity.memory.maxItems': 17, 'length.modelProxy.logFileBytes': 4096}});
+    activateRuntimeParams({schemaVersion: RUNTIME_PARAMS_SCHEMA_VERSION, revision: 7, overrides: {'quantity.memory.maxItems': 17, 'length.modelProxy.logFileBytes': 4096}});
     console.log(JSON.stringify({fixed: fixed.every(Number.isSafeInteger), value: QUANTITY_THRESHOLDS.memory.maxItems, proxy: LENGTH_THRESHOLDS.modelProxy.logFileBytes}));
   `;
   const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
@@ -242,19 +244,45 @@ test("generic writes reject protected file, temporary siblings and symlink alias
   );
 });
 
-test("independent restarted processes activate the same persisted revision and thresholds", (t) => {
+test("startup removes retired overrides once and preserves audit history across restarts", (t) => {
   const { file, store } = fixture(t);
   store.save({ revision: 0, overrides: { [key]: 42 } }, "admin");
+  const retiredKey = "quantity.client.executionLogDisplayLimit";
+  const stored = JSON.parse(fs.readFileSync(file, "utf8"));
+  stored.schemaVersion = 1;
+  stored.overrides[retiredKey] = 25;
+  stored.history[0].changes.push({ key: retiredKey, before: 10, after: 25 });
+  fs.writeFileSync(file, JSON.stringify(stored));
+  assert.throws(() => readRuntimeParamsDocument(file), { code: "INVALID_RUNTIME_PARAMS_DOCUMENT" });
   const script = `import {initializeRuntimeParams} from ${JSON.stringify(new URL("../runtime-params-node.js", import.meta.url).href)};
     initializeRuntimeParams(${JSON.stringify(file)});
     const {activeRuntimeParams} = await import(${JSON.stringify(new URL("../runtime-params.js", import.meta.url).href)});
     const {QUANTITY_THRESHOLDS} = await import(${JSON.stringify(new URL("../quantity-thresholds.js", import.meta.url).href)});
     console.log(JSON.stringify({revision: activeRuntimeParams().revision, value: QUANTITY_THRESHOLDS.memory.maxItems}));`;
-  for (let index = 0; index < 3; index += 1) {
+  for (let index = 0; index < 2; index += 1) {
     const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
       encoding: "utf8",
     });
     assert.equal(child.status, 0, child.stderr);
     assert.deepEqual(JSON.parse(child.stdout), { revision: 1, value: 42 });
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), {
+      ...stored,
+      schemaVersion: RUNTIME_PARAMS_SCHEMA_VERSION,
+      overrides: { [key]: 42 },
+    });
   }
+  assert.throws(() => store.save({ revision: 1, overrides: { [retiredKey]: 25 } }, "admin"), {
+    code: "UNKNOWN_RUNTIME_PARAM",
+  });
+  store.save({ revision: 1, overrides: { [key]: 43 } }, "admin");
+  assert.deepEqual(readRuntimeParamsDocument(file).history[0], stored.history[0]);
+  const current = JSON.parse(fs.readFileSync(file, "utf8"));
+  current.overrides[retiredKey] = 25;
+  fs.writeFileSync(file, JSON.stringify(current));
+  const rejected = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    encoding: "utf8",
+  });
+  assert.equal(rejected.status, 1);
+  assert.match(rejected.stderr, /parameter is not editable/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), current);
 });

@@ -56,8 +56,20 @@ export async function ensureDurableStorageDirectory(directory) {
   }
 }
 
+async function prepareFilePublication(syncStage, prepare) {
+  if (prepare === undefined) return syncStage();
+  const results = await Promise.allSettled([syncStage(), Promise.resolve().then(prepare)]);
+  const failures = results.filter(({ status }) => status === "rejected");
+  if (failures.length === 1) throw failures[0].reason;
+  if (failures.length > 1)
+    throw new AggregateError(
+      failures.map(({ reason }) => reason),
+      "File staging and publication preparation failed",
+    );
+}
+
 export function createDurableFilePublisher(temporaryFile, { exclusiveStage = false, mode } = {}) {
-  async function installSyncedFile(file, write, install, onFileSync) {
+  async function installSyncedFile(file, write, install, { onFileSync, prepare } = {}) {
     const temporary = exclusiveStage ? temporaryFile(file) : temporaryFile(file, randomUUID());
     let handle;
     try {
@@ -68,8 +80,8 @@ export function createDurableFilePublisher(temporaryFile, { exclusiveStage = fal
       await fsRm(temporary);
       handle = await fsOpen(temporary, "wx", mode);
     }
-    try {
-      await withStorageCleanup(
+    const syncStage = () =>
+      withStorageCleanup(
         async () => {
           await write(handle);
           await handle.sync();
@@ -77,6 +89,8 @@ export function createDurableFilePublisher(temporaryFile, { exclusiveStage = fal
         },
         () => handle.close(),
       );
+    try {
+      await prepareFilePublication(syncStage, prepare);
       await install(temporary, file);
     } catch (error) {
       await withStorageCleanup(
@@ -88,7 +102,7 @@ export function createDurableFilePublisher(temporaryFile, { exclusiveStage = fal
     }
   }
 
-  function publishSyncedFile(file, write, onFileSync, beforeRename) {
+  function publishSyncedFile(file, write, { onFileSync, beforeRename, prepare } = {}) {
     return installSyncedFile(
       file,
       write,
@@ -101,12 +115,12 @@ export function createDurableFilePublisher(temporaryFile, { exclusiveStage = fal
             return fsRename(from, to);
           },
         }),
-      onFileSync,
+      { onFileSync, prepare },
     );
   }
 
-  function replaceSyncedFile(file, bytes, beforeRename) {
-    return publishSyncedFile(file, (handle) => handle.writeFile(bytes), undefined, beforeRename);
+  function replaceSyncedFile(file, bytes, beforeRename, prepare) {
+    return publishSyncedFile(file, (handle) => handle.writeFile(bytes), { beforeRename, prepare });
   }
 
   async function writeDurableNewFile(file, bytes) {

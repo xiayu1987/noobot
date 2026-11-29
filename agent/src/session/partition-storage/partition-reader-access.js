@@ -6,8 +6,8 @@
 import {
   createSessionReaderAccess,
   createSessionReaderLifecycle,
-  planSessionOutboxMutation,
   requirePartitionSessionAuthority,
+  runPlannedSessionMutation,
 } from "@noobot/session-protocol/session-reader";
 import { withStorageCleanup } from "../../shared/storage/durable-file.js";
 import { isFunction } from "@noobot/shared/value";
@@ -23,7 +23,6 @@ import { isUnpublishedPartitionSession } from "@noobot/session-protocol/partitio
 import { partitionJournalError } from "@noobot/session-protocol/partition-journal";
 import { PartitionTransactions } from "./partition-transactions.js";
 import { PartitionSessionMessages } from "./partition-session-messages.js";
-import { PartitionSessionStateReader } from "./partition-session-state-reader.js";
 import {
   partitionMigrationRoot,
   readPartitionStorageRoot,
@@ -147,33 +146,14 @@ export function createPartitionSessionReaderAccess({ acquireJournal, withJournal
         commitChanges: transaction.commitChanges,
       });
     },
-    async withOutboxMutation(scope, plan) {
+    async withPlannedMutation(scope, plan) {
       await using lease = await acquireJournal(scope);
       const { journal } = lease;
       const messages = new PartitionSessionMessages(journal, scope);
-      const state = new PartitionSessionStateReader(journal, scope);
-      const complete = await journal.withPublicationSnapshot((snapshot) =>
-        journal.withRecordReader(snapshot, () =>
-          planSessionOutboxMutation(
-            {
-              generation: snapshot.sequence,
-              methods: {
-                readMetadata: () => messages.readMetadata({ snapshot }),
-                readEventSequence: (domain, scopeId) =>
-                  state.readEventSequence(snapshot, domain, scopeId),
-                readPluginArtifact: (identity) =>
-                  messages.readPluginArtifact({ ...identity, snapshot }),
-                readOutboxPage: (query) => messages.readOutboxPage({ ...query, snapshot }),
-                readOutboxEvent: (eventId) => messages.readOutboxEvent({ snapshot, eventId }),
-                prepareRequest: (command) => messages.prepareRequest(snapshot, command),
-              },
-            },
-            plan,
-          ),
-        ),
-      );
-      return await complete((request) =>
-        messages.commit(requirePreparedSessionCommitRequest(request)),
+      return await runPlannedSessionMutation(
+        (read) => withPartitionSessionRead({ ...scope, journal }, read),
+        plan,
+        (request) => messages.commit(requirePreparedSessionCommitRequest(request)),
       );
     },
     async withMutation(scope, run) {

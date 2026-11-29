@@ -163,7 +163,7 @@ function shouldTouchSession({
   messages,
   entities,
   turnTransition,
-  timings,
+  timingChanged,
   artifactEvents,
   checkpoints,
 }) {
@@ -171,7 +171,7 @@ function shouldTouchSession({
     messages.length > 0 ||
     entities.length > 0 ||
     Boolean(turnTransition) ||
-    timings.length > 0 ||
+    timingChanged ||
     artifactEvents.length > 0 ||
     checkpoints.some(({ duplicate }) => !duplicate)
   );
@@ -254,7 +254,9 @@ async function prepareMessageBatch({ snapshot, view, read, scope, request, sourc
     result = { terminalMaterialized: lifecycle.result.terminalMaterialization !== null };
     mutations.push(...lifecycle.mutations);
   }
+  const beforeTimings = mutations.length;
   await preparePartitionTimings({ view, mutations, timings, snapshot, scope });
+  const timingChanged = mutations.length > beforeTimings;
   const advanceVersion =
     turnTransition && decideTurnAcceptanceVersionAdvance(turnTransition, messages);
   const checkpoints = await preparePartitionSummaryCheckpoints({
@@ -284,7 +286,7 @@ async function prepareMessageBatch({ snapshot, view, read, scope, request, sourc
       messages,
       entities,
       turnTransition,
-      timings,
+      timingChanged,
       artifactEvents,
       checkpoints,
     }),
@@ -298,6 +300,8 @@ async function prepareMessageBatch({ snapshot, view, read, scope, request, sourc
     snapshot,
   });
   if (outbox) result = { ...result, ...outbox };
+  if (timings.length && !mutations.length && result === null)
+    return { action: "abort", result: { messageReceipts: [] } };
   return { action: "commit", mutations, result };
 }
 

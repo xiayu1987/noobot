@@ -19,3 +19,10 @@ function receiptError(message) {
 export function parseTaskCheckReceipt(value) {
   return parseTaskProtocolReceipt(value, { protocolError: receiptError, subject: "receipt" });
 }
+
+export function parseSuccessfulTaskCheckResult(result) {
+  if (result.ok !== true) throw receiptError("successful result requires ok=true");
+  if (result.protocolVersion !== TASK_CHECK_PROTOCOL_VERSION)
+    throw receiptError(`result protocolVersion must be ${TASK_CHECK_PROTOCOL_VERSION}`);
+  return parseTaskCheckReceipt(result.summary);
+}

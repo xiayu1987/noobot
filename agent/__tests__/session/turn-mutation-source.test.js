@@ -10,51 +10,35 @@ import { readTurnMutationSource } from "../../src/session/services/session-messa
 function fixture(overrides = {}) {
   return {
     readMetadata: async () => ({ aggregateVersion: 7 }),
-    readLifecycleHead: async () => ({ activeTurnScopeId: "active", sequence: 9 }),
-    readTurnState: async (scope) => (scope === "current" ? null : { turnScopeId: scope }),
-    readCommand: async () => ({ turnScopeId: "active", commandId: "command" }),
-    readFirstTurnMessage: async () => ({ role: "user", content: "input" }),
-    readTurnTiming: async () => ({ turnScopeId: "current", startedAt: 123 }),
+    readTurnWithFirstMessage: async (scope) => ({
+      current: { turnScopeId: scope },
+      firstMessage: { role: "user", turnScopeId: scope, content: "input" },
+    }),
     ...overrides,
   };
 }
 
-test("turn mutation reads independent snapshot facts concurrently and deduplicates dependent turns", async () => {
+test("materializing acceptance reads metadata, current turn and first message concurrently", async () => {
   const base = fixture();
   const pending = [];
-  const scopes = [];
   const reader = Object.fromEntries(
     Object.entries(base).map(([name, read]) => [
       name,
-      (...args) => {
-        if (name === "readTurnState" && args[0] !== "current") {
-          scopes.push(args[0]);
-          return read(...args);
-        }
-        return new Promise((resolve) => pending.push(() => resolve(read(...args))));
-      },
+      (...args) => new Promise((resolve) => pending.push(() => resolve(read(...args)))),
     ]),
   );
-  const result = readTurnMutationSource(reader, {
-    turnScopeId: "current",
-    commandId: "command",
-    continuationSource: { turnScopeId: "continued" },
-  });
+  const result = readTurnMutationSource(reader, "current", true);
   await Promise.resolve();
-  assert.equal(pending.length, 6);
+  assert.equal(pending.length, 2);
   for (const release of pending.reverse()) release();
   const source = await result;
-  assert.deepEqual(scopes, ["active", "continued"]);
   assert.equal(source.aggregateVersion, 7);
-  assert.deepEqual(source.messages, [{ role: "user", content: "input" }]);
-  assert.deepEqual(source.turnTimings, [{ turnScopeId: "current", startedAt: 123 }]);
-  assert.deepEqual(source.turnLifecycle.turns, {
-    active: { turnScopeId: "active" },
-    continued: { turnScopeId: "continued" },
+  assert.deepEqual(source.current, { turnScopeId: "current" });
+  assert.deepEqual(source.userMessage, {
+    role: "user",
+    turnScopeId: "current",
+    content: "input",
   });
-  assert.deepEqual(source.turnLifecycle.commandReceipts, [
-    { turnScopeId: "active", commandId: "command" },
-  ]);
 });
 
 for (const synchronous of [false, true]) {
@@ -65,24 +49,19 @@ for (const synchronous of [false, true]) {
     const blocked = new Promise((resolve) => {
       release = resolve;
     });
-    const dependent = [];
     const reader = fixture({
       readMetadata: () => {
         if (synchronous) throw failure;
         return Promise.reject(failure);
       },
-      readTurnTiming: async () => {
+      readTurnWithFirstMessage: async () => {
         await blocked;
         drained = true;
         return null;
       },
-      readTurnState: async (scope) => {
-        dependent.push(scope);
-        return null;
-      },
     });
     let settled = false;
-    const result = readTurnMutationSource(reader, { turnScopeId: "current" });
+    const result = readTurnMutationSource(reader, "current", true);
     const checked = assert.rejects(result, (error) => {
       settled = true;
       assert.equal(drained, true);
@@ -92,29 +71,11 @@ for (const synchronous of [false, true]) {
     assert.equal(settled, false);
     release();
     await checked;
-    assert.deepEqual(dependent, ["current"]);
   });
 }
 
-test("turn mutation uses the stored continuation and skips absent command lookups", async () => {
-  const scopes = [];
-  const source = await readTurnMutationSource(
-    fixture({
-      readLifecycleHead: async () => ({ activeTurnScopeId: "current" }),
-      readTurnState: async (scope) => {
-        scopes.push(scope);
-        return { turnScopeId: scope, continuationSource: { turnScopeId: "stored" } };
-      },
-      readCommand: () => {
-        assert.fail("no command identity supplied");
-      },
-      readFirstTurnMessage: async () => ({ role: "assistant" }),
-      readTurnTiming: async () => null,
-    }),
-    { turnScopeId: "current", continuationSource: { turnScopeId: "ignored" } },
-  );
-  assert.deepEqual(scopes, ["current", "stored"]);
-  assert.deepEqual(source.messages, []);
-  assert.deepEqual(source.turnTimings, []);
-  assert.deepEqual(source.turnLifecycle.commandReceipts, []);
+test("a transition without user message materialization reads metadata only", async () => {
+  const { readMetadata } = fixture();
+  const source = await readTurnMutationSource({ readMetadata }, "current", false);
+  assert.deepEqual(source, { aggregateVersion: 7, current: null, userMessage: null });
 });

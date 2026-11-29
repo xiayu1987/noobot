@@ -5,6 +5,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { nextTick } from "vue";
+import { flushPromises } from "@vue/test-utils";
+import { projectThinkingTimeline } from "@noobot/event-protocol/thinking-detail-projection";
 import { EXTENSION_POINTS } from "@noobot/plugin-protocol/frontend";
 import { ACTIVITY_KIND } from "@noobot/event-protocol/message-event";
 import {
@@ -32,6 +34,30 @@ async function registerGuidanceRenderer() {
     contributeExtension: (point, contribution) =>
       contributeExtension(point, { ...contribution, pluginId: "harness" }),
   });
+}
+
+async function mountGuidanceDetails(messages) {
+  const messageItem = { ...messages[0], dialogProcessId: "dialog-g" };
+  const wrapper = mountThinkingPanel(messageItem, {
+    variant: "details",
+    allMessages: messages,
+    fetchThinkingDetail: async () => ({
+      messageItem: {
+        ...messageItem,
+        ...projectThinkingTimeline(messages, { turnScopeId: messageItem.turnScopeId }),
+      },
+      page: {
+        generation: 1,
+        messageCount: messages.length,
+        after: 0,
+        count: messages.length,
+        nextCursor: null,
+      },
+    }),
+    releaseThinkingDetail: async () => {},
+  });
+  await flushPromises();
+  return wrapper;
 }
 
 describe("ThinkingPanel canonical analysis timeline", () => {
@@ -196,14 +222,14 @@ describe("ThinkingPanel canonical analysis timeline", () => {
       .map((node) => node.attributes("data-thinking-content-kind"));
   }
 
-  it("interleaves guidance analyses with host content in the details timeline", () => {
+  it("interleaves guidance analyses with host content in the details timeline", async () => {
     const messages = roundMessages([
       activity("host-1", 1, ACTIVITY_KIND.MODEL_ANALYSIS, "host thinking text"),
       activity("guidance-1", 2, "guidance_analysis", "first guidance"),
       activity("host-2", 3, ACTIVITY_KIND.MODEL_ANALYSIS, "later host thinking"),
       activity("guidance-2", 4, "guidance_analysis", "second guidance"),
     ]);
-    const wrapper = mountThinkingPanel(messages[0], { variant: "details", allMessages: messages });
+    const wrapper = await mountGuidanceDetails(messages);
     expect(contentKinds(wrapper)).toEqual([
       "thinking",
       "guidance_analysis",
@@ -218,7 +244,7 @@ describe("ThinkingPanel canonical analysis timeline", () => {
     expect(hostItems[0].text()).not.toContain("Guidance Analysis");
   });
 
-  it("shows only the injected message when guidance was relayed with the same correlation", () => {
+  it("shows only the injected message when guidance was relayed with the same correlation", async () => {
     const base = { sessionId: "session-g", turnScopeId: "turn-g" };
     const messages = [
       {
@@ -246,7 +272,7 @@ describe("ThinkingPanel canonical analysis timeline", () => {
       },
       { ...base, role: "assistant", messageUid: "assistant-g-2", activityTimeline: [] },
     ];
-    const wrapper = mountThinkingPanel(messages[0], { variant: "details", allMessages: messages });
+    const wrapper = await mountGuidanceDetails(messages);
     expect(contentKinds(wrapper).sort()).toEqual(["guidance_analysis", "injected_message"]);
     const guidance = wrapper.findAll('[data-thinking-content-kind="guidance_analysis"]');
     expect(guidance).toHaveLength(1);
@@ -256,13 +282,13 @@ describe("ThinkingPanel canonical analysis timeline", () => {
     );
   });
 
-  it("hides plugin items and their count when no renderer is registered", () => {
+  it("hides plugin items and their count when no renderer is registered", async () => {
     clearExtensionRegistry();
     const messages = roundMessages([
       activity("host-1", 1, ACTIVITY_KIND.MODEL_ANALYSIS, "host thinking text"),
       activity("guidance-1", 2, "guidance_analysis", "hidden guidance"),
     ]);
-    const wrapper = mountThinkingPanel(messages[0], { variant: "details", allMessages: messages });
+    const wrapper = await mountGuidanceDetails(messages);
     expect(contentKinds(wrapper)).toEqual(["thinking"]);
     expect(wrapper.text()).toContain("host thinking text");
     expect(wrapper.text()).not.toContain("hidden guidance");
@@ -276,7 +302,7 @@ describe("ThinkingPanel canonical analysis timeline", () => {
       activity("host-1", 1, ACTIVITY_KIND.MODEL_ANALYSIS, "host thinking text"),
       activity("guidance-1", 2, "guidance_analysis", "late guidance"),
     ]);
-    const wrapper = mountThinkingPanel(messages[0], { variant: "details", allMessages: messages });
+    const wrapper = await mountGuidanceDetails(messages);
     expect(wrapper.text()).not.toContain("late guidance");
     await registerGuidanceRenderer();
     await nextTick();

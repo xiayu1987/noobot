@@ -25,14 +25,17 @@ export function requirePartitionCollectionPageLimit(snapshot, limit) {
 
 export function createPartitionCollectionReadBudget(snapshot, consumeOperationBytes) {
   let remaining = snapshot.limits.pageBytes;
-  const boundary = new Error("Partition collection window boundary");
+  let boundary;
   let window = null;
   return Object.freeze({
     consume(bytes) {
       if (!Number.isSafeInteger(bytes) || bytes < 0)
         throw new TypeError("Invalid partition collection read size");
       if (bytes > remaining) {
-        if (window?.length > 0) throw boundary;
+        if (window?.length > 0) {
+          boundary ??= new Error("Partition collection window boundary");
+          throw boundary;
+        }
         throw queryBudgetExceeded(
           `Collection query exceeds read byte budget: ${bytes} requested, ${remaining} remaining`,
         );
@@ -49,7 +52,7 @@ export function createPartitionCollectionReadBudget(snapshot, consumeOperationBy
       try {
         while (records.length < length) records.push(await readRecord(records.length));
       } catch (error) {
-        if (error !== boundary) throw error;
+        if (boundary === undefined || error !== boundary) throw error;
       } finally {
         window = null;
       }

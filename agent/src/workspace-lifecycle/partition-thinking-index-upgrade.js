@@ -3,12 +3,14 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { displayThinkingEventKey } from "@noobot/event-protocol/activity-timeline";
-import { authorityOutboxPositionKey } from "@noobot/event-protocol/outbox";
 import {
-  advancePartitionThinkingReference,
-  partitionThinkingIndexKey,
-} from "@noobot/session-protocol/partition-collections";
+  authorityOutboxPositionKey,
+  requireAuthorityOutboxTurnRange,
+} from "@noobot/event-protocol/outbox";
+import {
+  bindPartitionThinkingIndex,
+  indexPartitionThinkingEvent,
+} from "../session/partition-storage/partition-thinking-index.js";
 import {
   PARTITION_LIFECYCLE_HEADER,
   requirePartitionOutboxTail,
@@ -48,22 +50,14 @@ async function rebuildWindow(context, after, length) {
     async (...[, view]) => {
       const mutations = [];
       const plan = createPartitionIndexMutations(view, mutations);
-      for (const { envelope, eventId, ordinal } of events) {
-        const key = partitionThinkingIndexKey(envelope.identity.turnScopeId);
-        const current = await plan.get("metadata", key);
-        const thinkingKey = displayThinkingEventKey(envelope);
-        if (thinkingKey === null && current !== null) continue;
-        plan.set(
-          "metadata",
-          key,
-          thinkingKey === null
-            ? []
-            : advancePartitionThinkingReference(current === null ? [] : current, {
-                key: thinkingKey,
-                eventId,
-                ordinal,
-              }),
-        );
+      const index = bindPartitionThinkingIndex(plan);
+      const turnIds = [...new Set(events.map(({ envelope }) => envelope.identity.turnScopeId))];
+      const ranges = await plan.getMany("turnOutbox", turnIds);
+      for (const turnScopeId of turnIds)
+        requireAuthorityOutboxTurnRange(ranges.get(turnScopeId), turnScopeId, context.tail);
+      for (const event of events) {
+        const { removedThrough } = ranges.get(event.envelope.identity.turnScopeId);
+        await indexPartitionThinkingEvent(index, event, true, removedThrough);
       }
       await plan.apply();
       return { action: "commit", mutations, result: {} };
@@ -80,9 +74,12 @@ export async function rebuildPartitionThinkingReferences(context, signal) {
       return requirePartitionOutboxTail((await read({ collection, keys: [key] })).get(key)?.value);
     }),
   );
-  await rebuildPartitionUpgradeWindows(context, {
-    count: tail,
-    signal,
-    rebuild: rebuildWindow,
-  });
+  await rebuildPartitionUpgradeWindows(
+    { ...context, tail },
+    {
+      count: tail,
+      signal,
+      rebuild: rebuildWindow,
+    },
+  );
 }

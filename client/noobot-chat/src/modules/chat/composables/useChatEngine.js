@@ -27,6 +27,7 @@ import { SESSION_RUN_EVENT } from "../runtime/run-state-machine/constants.js";
 import { createTerminalResolutionCoordinator } from "../runtime/terminalResolutionCoordinator.js";
 import { logTerminalResolutionDebug } from "../../debug/loggers/terminalResolutionDebugLogger.js";
 import { applyLatestSessionAggregateVersion } from "../runtime/engine/sessionAggregateVersionManager.js";
+import { confirmSessionIdentity } from "../model/sessionIdentity.js";
 import { text, requireFunctionDependencies } from "@noobot/shared/value";
 
 export function useChatEngine({
@@ -170,6 +171,10 @@ export function useChatEngine({
   });
   const applyAuthoritativeTurnLifecycle = async (envelope) => {
     const lifecycleResult = commitTurnLifecycleEnvelope(envelope);
+    if (lifecycleResult.applied === true) {
+      const sessionItem = findSession(envelope.sessionId);
+      if (sessionItem) confirmSessionIdentity({ sessionItem, sessionId: envelope.sessionId });
+    }
     navigateOnTurnTerminalCommit(lifecycleResult);
     await terminalResolutionCoordinator.observe({
       ...envelope,

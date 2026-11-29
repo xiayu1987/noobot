@@ -14,10 +14,6 @@ export function prepareOutboxChanges(service, reader, changes) {
   return reader.prepareRequest({ operationId: randomUUID(), changes, committedAt: service.now() });
 }
 
-export async function commitOutboxChanges(service, reader, changes, commit) {
-  return commit(await prepareOutboxChanges(service, reader, changes));
-}
-
 function cursorChange(page, consumerId, firstPending) {
   const cursor = firstPending ? firstPending.ordinal - 1 : page.cursor;
   return cursor > page.after ? [{ consumerId, expectedCursor: page.after, cursor }] : [];
@@ -92,13 +88,12 @@ export async function planOutboxAcknowledgement(service, request, reader) {
   };
 }
 
-export async function withOutboxReader(service, request, action) {
-  return service.sessionRepo.withSessionReader(
-    request.userId,
-    request.sessionId,
-    ({ reader, commitChanges }) => action(reader, commitChanges),
-    {
-      persistenceContext: request.persistenceContext,
-    },
-  );
+export async function planOutboxCompaction(service, { retainDeliveredAfter }, reader) {
+  const prepared = await prepareOutboxChanges(service, reader, {
+    outboxMaintenance: { retainDeliveredAfter },
+  });
+  return async (commit) => {
+    const committed = await commit(prepared);
+    return committed.result.outboxMaintenance;
+  };
 }

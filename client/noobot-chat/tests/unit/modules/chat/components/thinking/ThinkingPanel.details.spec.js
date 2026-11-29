@@ -3,9 +3,44 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { flushPromises } from "@vue/test-utils";
+import {
+  compactThinkingTimeline,
+  projectTaskCheckReceipt,
+} from "@noobot/event-protocol/tool-timeline";
 import { clearExtensionRegistry } from "../../../../../../src/extensions/extension-registry.js";
 import { canonicalActivityFact, mountThinkingPanel } from "./ThinkingPanel.test-helpers.js";
+import { projectThinkingTimeline } from "@noobot/event-protocol/thinking-detail-projection";
+
+async function mountSnapshotPanel(messageItem, props = {}) {
+  const identity = {
+    sessionId: "session-details",
+    dialogProcessId: "dialog-details",
+    turnScopeId: "client-turn:details",
+    ...messageItem,
+  };
+  const wrapper = mountThinkingPanel(identity, {
+    variant: "details",
+    userId: "user-1",
+    fetchThinkingDetail: vi.fn(async (target) => ({
+      messageItem: {
+        ...identity,
+        ...(props.allMessages === undefined
+          ? {}
+          : projectThinkingTimeline(props.allMessages, { turnScopeId: identity.turnScopeId })),
+        sessionId: target.sessionId,
+        dialogProcessId: target.dialogProcessId,
+        turnScopeId: target.turnScopeId,
+      },
+      page: { generation: 1, messageCount: 1, after: 0, count: 1, nextCursor: null },
+    })),
+    releaseThinkingDetail: vi.fn(),
+    ...props,
+  });
+  await flushPromises();
+  return wrapper;
+}
 
 function toolTimeline() {
   return [
@@ -92,12 +127,49 @@ describe("ThinkingPanel canonical details", () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => clearExtensionRegistry());
 
+  it("opens restored details from a compact tool preview and renders history once the page arrives", async () => {
+    const [check] = taskCheckTimeline();
+    const identity = {
+      role: "assistant",
+      sessionId: "session-restored-check",
+      dialogProcessId: "dialog-restored-check",
+      turnScopeId: "client-turn:restored-check",
+    };
+    const { promise, resolve } = Promise.withResolvers();
+    const fetchThinkingDetail = vi.fn(() => promise);
+    const wrapper = mountThinkingPanel(
+      {
+        ...identity,
+        hasThinkingDetails: true,
+        latestTaskCheck: {
+          resultEvent: check.resultEvent,
+          receipt: projectTaskCheckReceipt(check),
+        },
+        toolTimeline: compactThinkingTimeline([check]),
+      },
+      { variant: "details", userId: "user-1", fetchThinkingDetail, releaseThinkingDetail: vi.fn() },
+    );
+    const block = '[data-thinking-block="task-check"]';
+    expect(wrapper.find(block).exists()).toBe(false);
+    await flushPromises();
+    expect(fetchThinkingDetail).toHaveBeenCalledTimes(1);
+    resolve({
+      messageItem: { ...identity, toolTimeline: [check] },
+      page: { generation: 1, messageCount: 1, after: 0, count: 1, nextCursor: null },
+    });
+    await flushPromises();
+    expect(wrapper.get(block).text()).toContain("verified current step");
+  });
+
   it("emits details from a canonical tool timeline", async () => {
     const wrapper = mountThinkingPanel({ role: "assistant", toolTimeline: toolTimeline() });
     const button = wrapper.find("button");
     expect(button.exists()).toBe(true);
     await button.trigger("click");
     expect(wrapper.emitted("open-thinking-details")).toHaveLength(1);
+    expect(wrapper.emitted("open-thinking-details")[0][0].messageItem).toBe(
+      wrapper.props("messageItem"),
+    );
   });
 
   it("counts the canonical timeline and ignores a stale count field", () => {
@@ -112,20 +184,20 @@ describe("ThinkingPanel canonical details", () => {
     expect(wrapper.vm.getThinkingDetailCount(messageItem)).toBe(2);
   });
 
-  it("uses the same rendered event cardinality for the detail button and drawer", () => {
+  it("uses the same rendered event cardinality for the detail button and drawer", async () => {
     const messageItem = {
       role: "assistant",
       turnScopeId: "turn-execution-count",
       toolTimeline: toolTimeline(),
     };
-    const wrapper = mountThinkingPanel(messageItem, { variant: "details" });
+    const wrapper = await mountSnapshotPanel(messageItem);
 
     expect(wrapper.vm.getThinkingDetailCount(messageItem)).toBe(2);
     expect(wrapper.find(".tab-pane").attributes("data-label")).toContain("2");
   });
 
-  it("renders canonical call and result in details mode", () => {
-    const wrapper = mountThinkingPanel(
+  it("renders canonical call and result in details mode", async () => {
+    const wrapper = await mountSnapshotPanel(
       { role: "assistant", toolTimeline: toolTimeline() },
       { variant: "details" },
     );
@@ -139,7 +211,7 @@ describe("ThinkingPanel canonical details", () => {
     expect(wrapper.find(".thinking-detail-drawer").exists()).toBe(false);
   });
 
-  it("uses the error presentation for failed tool results in details mode", () => {
+  it("uses the error presentation for failed tool results in details mode", async () => {
     const failedTimeline = toolTimeline();
     failedTimeline[0] = {
       ...failedTimeline[0],
@@ -151,7 +223,7 @@ describe("ThinkingPanel canonical details", () => {
         code: "RECOVERABLE_ACCESS_DENIED",
       }),
     };
-    const wrapper = mountThinkingPanel(
+    const wrapper = await mountSnapshotPanel(
       {
         role: "assistant",
         toolTimeline: failedTimeline,
@@ -168,6 +240,7 @@ describe("ThinkingPanel canonical details", () => {
         role: "assistant",
         sessionId: "session-running-details",
         turnScopeId: "turn-running-details",
+        pending: true,
         toolTimeline: toolTimeline(),
       },
       {
@@ -178,7 +251,7 @@ describe("ThinkingPanel canonical details", () => {
     expect(wrapper.findAll(".execution-log-line")).toHaveLength(2);
   });
 
-  it("keeps the mounted detail rows bounded for a long tool timeline", () => {
+  it("keeps the mounted detail rows bounded for a long tool timeline", async () => {
     const entries = Array.from({ length: 1000 }, (_, index) => {
       const sequence = index * 2 + 1;
       const toolCallId = `long-call-${index}`;
@@ -216,7 +289,7 @@ describe("ThinkingPanel canonical details", () => {
       toolTimeline: entries,
     };
 
-    const wrapper = mountThinkingPanel(messageItem, { variant: "details" });
+    const wrapper = await mountSnapshotPanel(messageItem);
     const projectedCount = wrapper.vm.groupExecutionLogs(messageItem)[0].items.length;
     const mountedCount = wrapper.findAll(".execution-log-line").length;
 
@@ -232,17 +305,18 @@ describe("ThinkingPanel canonical details", () => {
       turnScopeId: "turn-scroll-first",
       toolTimeline: toolTimeline(),
     };
-    const wrapper = mountThinkingPanel(firstMessage, { variant: "details" });
+    const wrapper = await mountSnapshotPanel(firstMessage);
     const scrollBody = wrapper.find(".thinking-details-log-body").element;
     scrollBody.scrollTop = 320;
 
     await wrapper.setProps({
       messageItem: {
-        ...firstMessage,
+        ...wrapper.props("messageItem"),
         turnScopeId: "turn-scroll-second",
       },
     });
     await wrapper.vm.$nextTick();
+    await flushPromises();
 
     expect(scrollBody.scrollTop).toBe(0);
     expect(wrapper.findAll(".execution-log-line")).toHaveLength(2);
@@ -271,7 +345,7 @@ describe("ThinkingPanel canonical details", () => {
         },
       };
     });
-    const wrapper = mountThinkingPanel(
+    const wrapper = await mountSnapshotPanel(
       {
         role: "assistant",
         sessionId: "session-tab-viewport",
@@ -381,7 +455,7 @@ describe("ThinkingPanel canonical details", () => {
     ).toBe("tool:call-without-event:call");
   });
 
-  it("renders canonical thinking detail content alongside canonical tool details", () => {
+  it("renders canonical thinking detail content alongside canonical tool details", async () => {
     const messageItem = {
       role: "assistant",
       sessionId: "session-activity",
@@ -397,7 +471,7 @@ describe("ThinkingPanel canonical details", () => {
         },
       ],
     };
-    const wrapper = mountThinkingPanel(messageItem, {
+    const wrapper = await mountSnapshotPanel(messageItem, {
       variant: "details",
     });
 
@@ -405,11 +479,13 @@ describe("ThinkingPanel canonical details", () => {
   });
 
   it("shows only the latest user interjection after the task check block", () => {
+    const [check] = taskCheckTimeline();
     const wrapper = mountThinkingPanel({
       role: "assistant",
       sessionId: "session-interjection-panel",
       turnScopeId: "turn-interjection-panel",
-      toolTimeline: taskCheckTimeline(),
+      latestTaskCheck: { resultEvent: check.resultEvent, receipt: projectTaskCheckReceipt(check) },
+      toolTimeline: [check],
       thinkingContentTimeline: [
         {
           contentId: "message:interjection-1",
@@ -481,7 +557,7 @@ describe("ThinkingPanel canonical details", () => {
   });
 
   it("renders every user interjection in canonical timeline order in thinking details", async () => {
-    const wrapper = mountThinkingPanel(
+    const wrapper = await mountSnapshotPanel(
       {
         role: "assistant",
         sessionId: "session-interjection-details",
@@ -542,7 +618,7 @@ describe("ThinkingPanel canonical details", () => {
     expect(detailText.match(/User Interjection/g)).toHaveLength(2);
   });
 
-  it("renders persisted assistant content once without deriving detail content from activities", () => {
+  it("renders persisted assistant content once without deriving detail content from activities", async () => {
     const content = "先确认当前真实状态。";
     const rootMessage = {
       messageUid: "final-source",
@@ -552,7 +628,7 @@ describe("ThinkingPanel canonical details", () => {
       sessionId: "session-authoritative-activity",
       turnScopeId: "turn-authoritative-activity",
     };
-    const wrapper = mountThinkingPanel(rootMessage, {
+    const wrapper = await mountSnapshotPanel(rootMessage, {
       variant: "details",
       allMessages: [
         {

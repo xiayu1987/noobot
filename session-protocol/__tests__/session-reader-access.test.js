@@ -12,13 +12,14 @@ import {
   PARTITION_MIGRATION_BUSINESS_CHECKPOINT,
   assertPartitionMigrationBusinessCheckpointTarget,
   createSessionReaderAccess,
+  createSessionReaderLifecycle,
   decodePartitionMigrationAuthority,
   decodePartitionMigrationBusinessCheckpoint,
   encodePartitionMigrationAuthority,
   encodePartitionMigrationBusinessCheckpoint,
-  planSessionOutboxMutation,
   readPartitionAuthorityPublication,
   requirePartitionSessionAuthority,
+  runPlannedSessionMutation,
 } from "../src/session-reader.js";
 
 const source = {
@@ -145,7 +146,7 @@ test("reader access projects authoritative placement without exposing other meta
     openArtifact() {},
     withRead() {},
     withCommit() {},
-    withOutboxMutation() {},
+    withPlannedMutation() {},
     withMutation() {},
     withRemoval() {},
     recover() {},
@@ -215,7 +216,7 @@ test("reader access requires recovery and preserves its reader ownership and err
     openArtifact() {},
     withRead() {},
     withCommit() {},
-    withOutboxMutation() {},
+    withPlannedMutation() {},
     withMutation() {},
     withRemoval() {},
     readPlacement() {},
@@ -265,7 +266,7 @@ test("creation preserves its atomic input and outcome without opening a reader",
     withCommit() {
       assert.fail("creation must not publish a second transaction");
     },
-    withOutboxMutation() {
+    withPlannedMutation() {
       assert.fail("creation must not mutate the outbox separately");
     },
     withMutation() {
@@ -308,7 +309,7 @@ test("creation propagates uncertain durability without retrying or recovering", 
     openArtifact() {},
     withRead() {},
     withCommit() {},
-    withOutboxMutation() {},
+    withPlannedMutation() {},
     withMutation() {},
     withRemoval() {},
     readPlacement() {},
@@ -321,24 +322,28 @@ test("creation propagates uncertain durability without retrying or recovering", 
   assert.equal(calls, 1);
 });
 
-test("outbox completion is handed off only after the planning reader closes", async () => {
+test("a planned mutation commits after the planning reader closes", async () => {
   let reads = 0;
-  const publication = {
-    generation: 4,
-    methods: { readOutboxPage: () => ++reads },
+  const withRead = async (read) => {
+    await using reader = createSessionReaderLifecycle({
+      generation: 4,
+      methods: { readOutboxPage: () => ++reads },
+      release: async () => {},
+    });
+    return await read(reader);
   };
-  const complete = await planSessionOutboxMutation(publication, async (reader) => {
+  const plan = async (reader) => {
     assert.equal(reader.generation, 4);
     assert.equal(await reader.readOutboxPage(), 1);
     return async (commit) => {
       await assert.rejects(async () => reader.readOutboxPage(), { code: "SESSION_READER_CLOSED" });
       return commit(reader.generation);
     };
-  });
-  assert.equal(await complete((generation) => generation), 4);
+  };
+  assert.equal(await runPlannedSessionMutation(withRead, plan, (generation) => generation), 4);
   assert.equal(reads, 1);
   await assert.rejects(
-    planSessionOutboxMutation(publication, () => null),
+    runPlannedSessionMutation(withRead, () => null, assert.fail),
     TypeError,
   );
 });

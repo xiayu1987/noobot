@@ -5,12 +5,17 @@
  */
 import { computed } from "vue";
 import { getMessageSessionId, getMessageTurnScopeId } from "../model/messageIdentity.js";
-import { mergeToolTimelines } from "../runtime/engine/toolTimeline.js";
+import { mergeToolTimelines, preferProjectedTaskCheck } from "../runtime/engine/toolTimeline.js";
 import {
   mergeCanonicalActivityTimelines,
   selectMessageActivityTimeline,
 } from "@noobot/event-protocol/activity-timeline";
 import { projectThinkingDetailContentTimeline } from "@noobot/event-protocol/thinking-detail-content";
+import {
+  mergeThinkingToolEventWindows,
+  selectMessageToolEvents,
+  selectMessageToolTimeline,
+} from "@noobot/event-protocol/tool-timeline";
 
 const sessionTimelines = new WeakMap();
 const roundProjections = new WeakMap();
@@ -41,14 +46,19 @@ function createSessionTimelines(messages) {
     ) {
       const members = computed(() => current);
       const tools = computed(() =>
-        mergeToolTimelines(
-          ...members.value.map((member) =>
-            Array.isArray(member.toolTimeline) ? member.toolTimeline : [],
-          ),
-        ),
+        mergeToolTimelines(...members.value.map(selectMessageToolTimeline)),
+      );
+      const toolEvents = computed(() =>
+        mergeThinkingToolEventWindows(...members.value.map(selectMessageToolEvents)),
       );
       const activities = computed(() =>
         mergeCanonicalActivityTimelines(...members.value.map(selectMessageActivityTimeline)),
+      );
+      const latestTaskCheck = computed(() =>
+        members.value.reduce(
+          (latest, member) => preferProjectedTaskCheck(latest, member.latestTaskCheck),
+          undefined,
+        ),
       );
       const content = computed(() =>
         projectThinkingDetailContentTimeline(members.value, activities.value),
@@ -58,6 +68,12 @@ function createSessionTimelines(messages) {
         facets: Object.freeze({
           get toolTimeline() {
             return tools.value;
+          },
+          get toolEvents() {
+            return toolEvents.value;
+          },
+          get latestTaskCheck() {
+            return latestTaskCheck.value;
           },
           get activityTimeline() {
             return activities.value;

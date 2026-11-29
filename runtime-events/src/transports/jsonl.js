@@ -209,7 +209,7 @@ async function appendLockedLineBatch(file, entries) {
   const state = await readActiveFileState(file);
   rotatedFile = await rotateIfNeeded(file, payload, state, options);
   if (entries.some((entry) => entry.options.projection)) {
-    await publishProjectionOutput(file, entries, state.bytes);
+    await publishProjectionOutput(file, entries, payload, state.bytes);
   } else {
     await appendOrdinaryOutput(file, payload, state, rotatedFile);
   }

@@ -73,7 +73,6 @@ async function readOptional(file) {
 async function prepareRecord(file, value) {
   const temporary = `${file}.tmp`;
   await nativeFs.writeFile(temporary, encodeExecutionProjectionOutputRecord(value), {
-    encoding: "utf8",
     flush: true,
   });
 }
@@ -182,7 +181,7 @@ export async function selectProjectionEntries(entries) {
   return selected;
 }
 
-export async function publishProjectionOutput(file, entries, offset) {
+export async function publishProjectionOutput(file, entries, payload, offset) {
   const receipts = new Map();
   for (const { options } of entries) {
     if (options.projection) receipts.set(options.projection.file, options.projection);
@@ -190,7 +189,7 @@ export async function publishProjectionOutput(file, entries, offset) {
   const intent = requireExecutionProjectionIntent({
     version: 1,
     offset,
-    payload: entries.map(({ line }) => line).join(""),
+    payload,
     receipts: [...receipts.values()],
   });
   await withOutputHandle(await fs.open(file, "a+"), async (handle) => {

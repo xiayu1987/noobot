@@ -12,6 +12,7 @@ import {
   activateRuntimeParams,
   activeRuntimeParams,
   createDefaultRuntimeParamsDocument,
+  migrateRuntimeParamsDocument,
   validateRuntimeParamsDocument,
   validateRuntimeOverrides,
   runtimeParamsError,
@@ -19,7 +20,7 @@ import {
   runtimeParamValue,
 } from "./runtime-params.js";
 
-export function readRuntimeParamsDocument(filePath) {
+function parseRuntimeParamsDocument(filePath) {
   let text;
   try {
     text = fs.readFileSync(filePath, "utf8");
@@ -27,21 +28,33 @@ export function readRuntimeParamsDocument(filePath) {
     if (error.code === "ENOENT") return createDefaultRuntimeParamsDocument();
     throw error;
   }
-  let document;
   try {
-    document = JSON.parse(text);
+    return JSON.parse(text);
   } catch (cause) {
     throw Object.assign(
       runtimeParamsError("INVALID_RUNTIME_PARAMS_DOCUMENT", `invalid JSON in ${filePath}`),
       { cause },
     );
   }
-  return validateRuntimeParamsDocument(document);
+}
+
+export function readRuntimeParamsDocument(filePath) {
+  return validateRuntimeParamsDocument(parseRuntimeParamsDocument(filePath));
 }
 
 export function initializeRuntimeParams(filePath) {
   if (!path.isAbsolute(filePath)) throw new TypeError("runtime params path must be absolute");
-  const document = readRuntimeParamsDocument(filePath);
+  const stored = parseRuntimeParamsDocument(filePath);
+  const document =
+    migrateRuntimeParamsDocument(stored) === stored
+      ? validateRuntimeParamsDocument(stored)
+      : withStoreLock(`${filePath}.lock`, () => {
+          const current = parseRuntimeParamsDocument(filePath);
+          const migrated = migrateRuntimeParamsDocument(current);
+          const validated = validateRuntimeParamsDocument(migrated);
+          if (migrated !== current) publishRuntimeParamsDocument(filePath, validated);
+          return validated;
+        });
   activateRuntimeParams(document);
   return document;
 }
@@ -150,6 +163,20 @@ function withStoreLock(lockPath, work) {
   return result;
 }
 
+function publishRuntimeParamsDocument(filePath, document) {
+  const temporary = `${filePath}.${randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(temporary, `${JSON.stringify(document, null, 2)}\n`, {
+      mode: 0o600,
+      flag: "wx",
+      flush: true,
+    });
+    fs.renameSync(temporary, filePath);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
+}
+
 export function createRuntimeParamsStore(filePath, { active = activeRuntimeParams } = {}) {
   function read() {
     const saved = readRuntimeParamsDocument(filePath);
@@ -183,41 +210,31 @@ export function createRuntimeParamsStore(filePath, { active = activeRuntimeParam
       throw runtimeParamsError("INVALID_RUNTIME_PARAMS_REVISION", "revision is required");
     const validated = validateRuntimeOverrides(overrides);
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    const temporary = `${filePath}.${randomUUID()}.tmp`;
     return withStoreLock(`${filePath}.lock`, () => {
-      try {
-        const previous = readRuntimeParamsDocument(filePath);
-        if (previous.revision !== revision)
-          throw runtimeParamsError(
-            "RUNTIME_PARAMS_CONFLICT",
-            "runtime parameters changed; reload before saving",
-            409,
-          );
-        const changes = RUNTIME_PARAM_CATALOG.flatMap((definition) => {
-          const before = runtimeParamValue(previous, definition);
-          const after = runtimeParamValue({ overrides: validated }, definition);
-          return before === after ? [] : [{ key: definition.key, before, after }];
-        });
-        if (!changes.length) return read();
-        const next = validateRuntimeParamsDocument({
-          schemaVersion: previous.schemaVersion,
-          revision: revision + 1,
-          overrides: validated,
-          history: [
-            ...previous.history,
-            { revision: revision + 1, actor, at: new Date().toISOString(), changes },
-          ],
-        });
-        fs.writeFileSync(temporary, `${JSON.stringify(next, null, 2)}\n`, {
-          mode: 0o600,
-          flag: "wx",
-          flush: true,
-        });
-        fs.renameSync(temporary, filePath);
-        return read();
-      } finally {
-        fs.rmSync(temporary, { force: true });
-      }
+      const previous = readRuntimeParamsDocument(filePath);
+      if (previous.revision !== revision)
+        throw runtimeParamsError(
+          "RUNTIME_PARAMS_CONFLICT",
+          "runtime parameters changed; reload before saving",
+          409,
+        );
+      const changes = RUNTIME_PARAM_CATALOG.flatMap((definition) => {
+        const before = runtimeParamValue(previous, definition);
+        const after = runtimeParamValue({ overrides: validated }, definition);
+        return before === after ? [] : [{ key: definition.key, before, after }];
+      });
+      if (!changes.length) return read();
+      const next = validateRuntimeParamsDocument({
+        schemaVersion: previous.schemaVersion,
+        revision: revision + 1,
+        overrides: validated,
+        history: [
+          ...previous.history,
+          { revision: revision + 1, actor, at: new Date().toISOString(), changes },
+        ],
+      });
+      publishRuntimeParamsDocument(filePath, next);
+      return read();
     });
   }
   return { read, save };

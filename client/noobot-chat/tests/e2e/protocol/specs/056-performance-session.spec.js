@@ -16,11 +16,10 @@ import { test as baseTest, expect } from "../fixtures/noobot.fixture.js";
 import {
   sendMessage,
   waitForNaturalCompletion,
-  setHarnessCapability,
-  selectPlugins,
+  setHarnessCapabilityInPanel,
+  selectPluginsInPanel,
   stopActiveTurn,
-  openComposerOptions,
-  closeComposerOptions,
+  withComposerOptionsPanel,
 } from "../helpers/browser-actions.js";
 import {
   assertContinuation,
@@ -119,6 +118,15 @@ function lifecycleTime(capture, turnScopeId, eventType) {
   return frame.atMs;
 }
 
+function browserClickToLifecycle(timing, eventType) {
+  const receivedAtMs = timing.lifecycleReceivedAtMs[eventType];
+  expect(
+    receivedAtMs,
+    `browser must receive ${eventType} after sending the command`,
+  ).toBeGreaterThanOrEqual(timing.sentAtMs);
+  return receivedAtMs - timing.eventAtMs;
+}
+
 async function runRound(noobot, capture, testInfo, round, connectorId, previous = null) {
   const { repetitions, kind } = performanceRound(round);
   const before = commandsForSession(capture, noobot.sessionId).length;
@@ -131,6 +139,7 @@ async function runRound(noobot, capture, testInfo, round, connectorId, previous 
         `NOOBOT_PERF_CASE:${filePath} NOOBOT_PERF_ROUND:${round} NOOBOT_PERF_CONNECTOR:${connectorId}`,
       ),
     );
+  const frameOffset = capture.websocketReceived.length;
   const clickAtMs = performance.now();
   await noobot.page.locator(".send-btn").click();
   const command = await waitForCommand(
@@ -158,6 +167,7 @@ async function runRound(noobot, capture, testInfo, round, connectorId, previous 
   }
   const completion = await waitForTurnTerminal(capture, noobot.sessionId, turnScopeId, {
     timeoutMs: DEVELOPMENT_THRESHOLDS.performance.warmTurnMaxMs,
+    frameOffset,
   });
   expect(completion.eventType, JSON.stringify(completion.failure || {})).toBe("turn.completed");
   await expect(
@@ -242,9 +252,10 @@ async function runRound(noobot, capture, testInfo, round, connectorId, previous 
       String(record.payload).includes(turnScopeId),
   );
   expect(firstTool, "first tool must reach the browser").toBeTruthy();
+  const browserTiming = await readPerformanceInputTiming(noobot.page, command.commandId);
   const metrics = {
-    acceptedMs: lifecycleTime(capture, turnScopeId, "turn.action_accepted") - clickAtMs,
-    processingMs: lifecycleTime(capture, turnScopeId, "turn.processing_started") - clickAtMs,
+    acceptedMs: browserClickToLifecycle(browserTiming, "turn.action_accepted"),
+    processingMs: browserClickToLifecycle(browserTiming, "turn.processing_started"),
     uiReadyMs: Math.max(0, uiAtMs - terminal),
   };
   const toolSamples = Object.fromEntries(
@@ -343,7 +354,7 @@ async function runRound(noobot, capture, testInfo, round, connectorId, previous 
       clickToVisibleCompletionMs: uiAtMs - clickAtMs,
       clickToTerminalMs: terminal - clickAtMs,
       firstToolMs: firstTool.atMs - clickAtMs,
-      browser: await readPerformanceInputTiming(noobot.page, command.commandId),
+      browser: browserTiming,
     },
     metrics,
     diagnostics,
@@ -411,23 +422,16 @@ async function runStopContinue(noobot, capture, testInfo, cycle, connectorId) {
     { ...send, identity: { ...send.identity, dialogProcessId: processing.dialogProcessId } },
   );
   const stop = await waitForCommand(capture, noobot.sessionId, "turn.stop", before);
-  const stopFrame = capture.websocketSent.find((record) =>
-    findAgentCommands([record]).some((item) => item.commandId === stop.commandId),
-  );
   await assertTurnLifecycle(capture, noobot.sessionId, send.identity.turnScopeId);
-  const stopCompletedAtMs = lifecycleTime(
-    capture,
-    send.identity.turnScopeId,
-    "turn.stop_completed",
-  );
+  const browserTiming = await readPerformanceInputTiming(noobot.page, stop.commandId);
   return {
     cycle,
     stoppedTurnScopeId: send.identity.turnScopeId,
     stopTiming: {
-      clickToCommandMs: stopFrame.atMs - stopClickAtMs,
-      clickToCompletedMs: stopCompletedAtMs - stopClickAtMs,
+      clickToCommandMs: browserTiming.sentAtMs - browserTiming.eventAtMs,
+      clickToCompletedMs: browserClickToLifecycle(browserTiming, "turn.stop_completed"),
       clickToUiReadyMs: stoppedUiAtMs - stopClickAtMs,
-      browser: await readPerformanceInputTiming(noobot.page, stop.commandId),
+      browser: browserTiming,
     },
     continued,
   };
@@ -444,7 +448,7 @@ async function savePerformanceReport(testInfo, { samples, gate, stopContinues, h
         scope: testInfo.project.metadata.performanceMode,
         scenario: PERF_SCENARIO,
         clock:
-          "Playwright worker performance.now; timing includes session initialization, history preparation, UI configuration, replay and evidence verification; inputTiming starts before real locator.click and excludes text entry; fixture setup is additionally bounded by the Playwright test timeout",
+          "Lifecycle input latency uses the browser click event and WebSocket receipt on the browser clock. Suite elapsed time, locator timing and UI assertions use the Playwright worker clock. Fixture setup is bounded by the Playwright test timeout.",
         plugins: PERF_PLUGINS,
         plan:
           testInfo.project.metadata.performanceMode === "single"
@@ -502,21 +506,19 @@ test("@perf PBE-058 Harness performance session", async ({
     });
     await reloadAndWaitForReconnect(noobot.page, protocolCapture);
     await installPerformanceInputTiming(noobot.page);
-    await selectPlugins(noobot.page, PERF_PLUGINS);
-    await setHarnessCapability(noobot.page, "Planning", true);
-    await setHarnessCapability(noobot.page, "Planning Acceptance", true);
+    await withComposerOptionsPanel(noobot.page, async (panel) => {
+      await selectPluginsInPanel(panel, PERF_PLUGINS);
+      await setHarnessCapabilityInPanel(panel, "Planning", true);
+      await setHarnessCapabilityInPanel(panel, "Planning Acceptance", true);
+      const connectorOption = panel.locator(".connector-option", { hasText: connectorName });
+      await expect(connectorOption).toBeVisible();
+      await connectorOption.click();
+    });
     await noobot.page.getByTestId("right-feature-panel-toggle").click();
     await noobot.page.getByTestId("character-load-sample").click();
     await expect(noobot.page.locator(".character-animation-assets__preview-title")).toContainText(
       "RobotExpressive.glb",
     );
-    const options = await openComposerOptions(noobot.page);
-    const connectorOption = options.locator(".connector-option", {
-      hasText: connectorName,
-    });
-    await expect(connectorOption).toBeVisible();
-    await connectorOption.click();
-    await closeComposerOptions(noobot.page);
     timing.preparationMs = performance.now() - startedAtMs;
     for (const { round } of single ? PERF_ROUNDS.slice(0, 1) : PERF_ROUNDS) {
       samples.push(

@@ -55,7 +55,7 @@ const fixture = `<!doctype html><meta name="viewport" content="width=device-widt
     h(MessageStatusRow, { statusStepState: state.value }),
     h(ThinkingPanelRealtime, {
       messageItem: {}, isRunning: state.value !== 'completed', openNames: ['thinking-panel'],
-      translate: (key) => key, fetchExecutionReport: noop, getDetailKey: noop,
+      translate: (key) => key, fetchExecutionReport: noop, toolEvents: [],
       isExpanded: () => false, toggleExpanded: noop, thinkingDetailLabel: 'Thinking details',
       thinkingDurationLabel: '00:15', thinkingModelLoopRound: 2,
       latestModelAnalysisLog: { text: 'Thinking through the details.' },

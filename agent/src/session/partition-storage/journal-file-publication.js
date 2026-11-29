@@ -25,11 +25,7 @@ export async function discardJournalFileStage(target) {
 
 export const installJournalFile = publisher.writeDurableNewFile;
 
-export async function replaceJournalFile(target, bytes, beforeRename, directorySyncError) {
-  await publisher.replaceSyncedFile(target, bytes, beforeRename);
-  try {
-    await syncStorageDirectory(path.dirname(target));
-  } catch (cause) {
-    throw directorySyncError ? directorySyncError(cause) : cause;
-  }
+export async function replaceJournalFile(target, bytes, { beforeRename, prepare } = {}) {
+  await publisher.replaceSyncedFile(target, bytes, beforeRename, prepare);
+  await syncStorageDirectory(path.dirname(target));
 }

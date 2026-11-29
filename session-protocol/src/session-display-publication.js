@@ -80,6 +80,8 @@ export function describeSessionDisplayMessageRow(
     hasThinkingDetails,
     thinkingContentTimeline,
     activityTimeline,
+    toolEvents,
+    latestTaskCheck,
   },
 ) {
   requireDisplayRow(row);
@@ -98,6 +100,8 @@ export function describeSessionDisplayMessageRow(
     ...(hasThinkingDetails ? { hasThinkingDetails: true } : {}),
     ...(thinkingContentTimeline === undefined ? {} : { thinkingContentTimeline }),
     ...(activityTimeline === undefined ? {} : { activityTimeline }),
+    ...(toolEvents === undefined ? {} : { toolEvents }),
+    ...(latestTaskCheck === undefined ? {} : { latestTaskCheck }),
     ...(message.pending === undefined ? {} : { pending: message.pending }),
     ...(text(message.ts) ? { ts: text(message.ts) } : {}),
     contentReference,

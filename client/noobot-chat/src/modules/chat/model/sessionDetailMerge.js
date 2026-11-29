@@ -11,7 +11,11 @@ import {
 import { resolveMessageViewKey } from "@noobot/event-protocol/message-event";
 import { mergeCanonicalActivityTimelines } from "@noobot/event-protocol/activity-timeline";
 import { reduceThinkingDetailContentTimelines } from "@noobot/event-protocol/thinking-detail-content";
-import { mergeToolTimelines } from "../runtime/engine/toolTimeline.js";
+import { mergeToolTimelines, preferProjectedTaskCheck } from "../runtime/engine/toolTimeline.js";
+import {
+  mergeThinkingToolEventWindows,
+  selectMessageToolEvents,
+} from "@noobot/event-protocol/tool-timeline";
 
 function messageRole(item = {}) {
   return text(item?.role).toLowerCase();
@@ -46,47 +50,65 @@ function selectMessageFacts(previous, incoming) {
   return { ...previous, ...incoming };
 }
 
-function mergeThinkingContent(merged, previous, incoming) {
-  const observed =
+function mergeThinkingFacts(merged, previous, incoming) {
+  const sameTurn =
     previous.turnScopeId === incoming.turnScopeId &&
-    previous.dialogProcessId === incoming.dialogProcessId
-      ? previous.thinkingContentTimeline
-      : undefined;
+    previous.dialogProcessId === incoming.dialogProcessId;
+  const observed = sameTurn ? previous : {};
+  if (observed.toolTimeline !== undefined || incoming.toolTimeline !== undefined) {
+    merged.toolTimeline = mergeToolTimelines(
+      observed.toolTimeline ?? [],
+      incoming.toolTimeline ?? [],
+    );
+  } else delete merged.toolTimeline;
+  if (observed.toolEvents !== undefined || incoming.toolEvents !== undefined) {
+    merged.toolEvents = mergeThinkingToolEventWindows(
+      selectMessageToolEvents(observed),
+      selectMessageToolEvents(incoming),
+    );
+  } else delete merged.toolEvents;
+  if (observed.activityTimeline !== undefined || incoming.activityTimeline !== undefined) {
+    merged.activityTimeline = mergeCanonicalActivityTimelines(
+      observed.activityTimeline ?? [],
+      incoming.activityTimeline ?? [],
+    );
+  } else delete merged.activityTimeline;
+  const latestTaskCheck = preferProjectedTaskCheck(
+    observed.latestTaskCheck,
+    incoming.latestTaskCheck,
+  );
+  if (latestTaskCheck === undefined) delete merged.latestTaskCheck;
+  else merged.latestTaskCheck = latestTaskCheck;
+  const liveContent = observed.thinkingContentTimeline;
   const snapshot = incoming.thinkingContentTimeline;
-  if (observed === undefined && snapshot === undefined) {
+  if (liveContent === undefined && snapshot === undefined) {
     delete merged.thinkingContentTimeline;
     return merged;
   }
-  const timeline = reduceThinkingDetailContentTimelines(observed ?? [], snapshot ?? []);
+  const timeline = reduceThinkingDetailContentTimelines(liveContent ?? [], snapshot ?? []);
   merged.thinkingContentTimeline = timeline;
   if (timeline.length > 0) merged.hasThinkingDetails = true;
   return merged;
 }
 
 function mergeMessage(previous = {}, incoming = {}) {
-  const merged = selectMessageFacts(previous, incoming);
-  if (previous.toolTimeline !== undefined || incoming.toolTimeline !== undefined) {
-    merged.toolTimeline = mergeToolTimelines(
-      previous.toolTimeline ?? [],
-      incoming.toolTimeline ?? [],
-    );
-  }
-  if (previous.activityTimeline !== undefined || incoming.activityTimeline !== undefined) {
-    merged.activityTimeline = mergeCanonicalActivityTimelines(
-      previous.activityTimeline ?? [],
-      incoming.activityTimeline ?? [],
-    );
-  }
-  return mergeThinkingContent(merged, previous, incoming);
+  return mergeThinkingFacts(selectMessageFacts(previous, incoming), previous, incoming);
 }
 
 function replaceMessages(baseItems, incomingItems) {
   const observed = new Map();
   for (const item of baseItems) {
-    if (item.thinkingContentTimeline !== undefined) observed.set(messageKey(item), item);
+    if (
+      item.toolTimeline !== undefined ||
+      item.toolEvents !== undefined ||
+      item.activityTimeline !== undefined ||
+      item.thinkingContentTimeline !== undefined ||
+      item.latestTaskCheck !== undefined
+    )
+      observed.set(messageKey(item), item);
   }
   return incomingItems.map((item) =>
-    mergeThinkingContent({ ...item }, observed.get(messageKey(item)) ?? {}, item),
+    mergeThinkingFacts({ ...item }, observed.get(messageKey(item)) ?? {}, item),
   );
 }
 

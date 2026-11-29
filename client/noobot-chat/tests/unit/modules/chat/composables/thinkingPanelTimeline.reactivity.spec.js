@@ -13,10 +13,8 @@ vi.mock("../../../../../src/infrastructure/api/thinking/thinkingDetailService.js
 }));
 import { useThinkingTimeline } from "../../../../../src/modules/chat/composables/thinkingPanelTimeline.js";
 import { canonicalActivityFact } from "../helpers/messageEventFixture.js";
-import {
-  createUserInterjectionContentFact,
-  reduceThinkingDetailContentTimelines,
-} from "@noobot/event-protocol/thinking-detail-content";
+import { createUserInterjectionContentFact } from "@noobot/event-protocol/thinking-detail-content";
+import { thinkingToolEvents } from "../../../helpers/toolTimelineFixture.js";
 
 function interjectionFact(index) {
   return createUserInterjectionContentFact({
@@ -32,7 +30,7 @@ function interjectionFact(index) {
 }
 
 function toolMessage(index) {
-  return {
+  const message = {
     role: "assistant",
     type: "tool_call",
     messageUid: `uid-${index}`,
@@ -59,6 +57,8 @@ function toolMessage(index) {
     ],
     activityTimeline: [],
   };
+  message.toolEvents = thinkingToolEvents(message.toolTimeline);
+  return message;
 }
 
 describe("thinking panel round timeline reactivity", () => {
@@ -287,7 +287,10 @@ describe("thinking panel round timeline reactivity", () => {
     props.allMessages = [...allMessages, nextTurn];
     await nextTick();
     expect(timeline.currentExecutionLogs.value).toBe(before);
-    allMessages[1].toolTimeline[0].result.fileName = "changed.txt";
+    allMessages[1].toolEvents[1].result = {
+      ...allMessages[1].toolEvents[1].result,
+      fileName: "changed.txt",
+    };
     await nextTick();
     expect(timeline.currentExecutionLogs.value).not.toBe(before);
     expect(timeline.currentExecutionLogs.value.at(-1).detailValue.fileName).toBe("changed.txt");
@@ -305,7 +308,7 @@ describe("thinking panel round timeline reactivity", () => {
     const { allMessages, timeline } = mountRound();
     const before = timeline.currentExecutionLogs.value;
 
-    allMessages[1].toolTimeline[0].result = {
+    allMessages[1].toolEvents[1].result = {
       ok: true,
       path: { view: "workspace", path: "updated.txt" },
       fileName: "updated.txt",
@@ -360,11 +363,12 @@ describe("thinking panel round timeline reactivity", () => {
     async (variant) => {
       const snapshot = toolMessage(0);
       delete snapshot.toolTimeline[0].resultEvent;
+      snapshot.toolEvents = thinkingToolEvents(snapshot.toolTimeline);
       const completed = toolMessage(0);
       const state = reactive({ terminal: null, open: true });
       const props = reactive({
         variant,
-        messageItem: { ...snapshot, toolTimeline: [], pending: false },
+        messageItem: { ...snapshot, pending: false },
         allMessages: [],
         fetchThinkingDetail: vi.fn(async () => ({
           messageItem: state.terminal ? completed : snapshot,
@@ -398,6 +402,14 @@ describe("thinking panel round timeline reactivity", () => {
       await vi.waitFor(() => expect(timeline.loadedThinkingDetail.value?.page.generation).toBe(9));
       expect(timeline.getThinkingDetailCount(props.messageItem)).toBe(2);
       expect(props.fetchThinkingDetail).toHaveBeenCalledTimes(2);
+      if (variant === "panel") {
+        expect(timeline.currentExecutionLogs.value.map((log) => log.eventType)).toEqual([
+          "tool_call_start",
+        ]);
+        props.messageItem = { ...completed, pending: false };
+        await nextTick();
+        expect(props.fetchThinkingDetail).toHaveBeenCalledTimes(2);
+      }
       expect(timeline.currentExecutionLogs.value.map((log) => log.eventType)).toEqual([
         "tool_call_start",
         "tool_call_end",
@@ -475,7 +487,7 @@ describe("thinking panel round timeline reactivity", () => {
   });
 
   it.each(["panel", "details"])(
-    "merges restored and live analysis facts in %s",
+    "uses snapshot-only analysis in completed details and merges restored and live panel facts in %s",
     async (variant) => {
       const fact = (id, sequence, kind) =>
         canonicalActivityFact({
@@ -508,64 +520,83 @@ describe("thinking panel round timeline reactivity", () => {
       expect(timeline.getLatestModelAnalysisLog(props.messageItem).text).toBe("restored-model");
       expect(
         timeline.getAnalysisActivityTimeline(props.messageItem).map(({ text }) => text),
-      ).toEqual(["previous-model", "restored-guidance", "restored-model"]);
+      ).toEqual(
+        variant === "details"
+          ? ["restored-guidance", "restored-model"]
+          : ["previous-model", "restored-guidance", "restored-model"],
+      );
       const live = fact("live-model", 4, "main_model_analysis");
       props.messageItem.activityTimeline = [previous, live];
       await nextTick();
-      expect(timeline.getLatestModelAnalysisLog(props.messageItem).text).toBe("live-model");
-    },
-  );
-
-  it.each(["panel", "details"])(
-    "merges a loaded %s snapshot with later realtime interjections",
-    async (variant) => {
-      const settled = {
-        role: "assistant",
-        messageUid: "uid-settled",
-        presentationMessageId: "message-settled",
-        sessionId: "session-a",
-        turnScopeId: "turn-a",
-        dialogProcessId: "process-a",
-        content: "",
-        pending: false,
-        toolTimeline: [],
-        activityTimeline: [],
-      };
-      const allMessages = reactive([settled]);
-      detailServiceMock.getPage = async () => ({
-        exists: true,
-        revision: "revision-1",
-        messageItem: { ...settled, thinkingContentTimeline: [interjectionFact(1)] },
-        page: { generation: 3, messageCount: 1, after: 0, count: 1, nextCursor: null },
-      });
-      const props = reactive({
-        messageItem: allMessages[0],
-        allMessages,
-        userId: "user-a",
-        variant,
-      });
-      scope = effectScope();
-      const timeline = scope.run(() => useThinkingTimeline(props, () => ({ running: true })));
-      const texts = () => timeline.thinkingContentItems.value.map((item) => item.text);
-      const live = allMessages[0];
-
-      live.thinkingContentTimeline = reduceThinkingDetailContentTimelines(
-        [],
-        [interjectionFact(1)],
+      expect(timeline.getLatestModelAnalysisLog(props.messageItem).text).toBe(
+        variant === "details" ? "restored-model" : "live-model",
       );
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      await nextTick();
-      expect(timeline.loadedThinkingDetail.value).toBeTruthy();
-
-      for (const index of [2, 3]) {
-        live.thinkingContentTimeline = reduceThinkingDetailContentTimelines(
-          live.thinkingContentTimeline,
-          [interjectionFact(index)],
-        );
-        await nextTick();
-      }
-
-      expect(texts()).toEqual(["interjection 1", "interjection 2", "interjection 3"]);
     },
   );
+
+  it("renders live pending interjections and keeps completed detail pages isolated while loading", async () => {
+    const settled = {
+      role: "assistant",
+      messageUid: "uid-settled",
+      presentationMessageId: "message-settled",
+      sessionId: "session-a",
+      turnScopeId: "turn-a",
+      dialogProcessId: "process-a",
+      pending: false,
+    };
+    const firstPage = Promise.withResolvers();
+    const secondPage = Promise.withResolvers();
+    const pages = [0, 1, 2].map((after) => ({
+      messageItem: {
+        ...settled,
+        thinkingContentTimeline: after === 2 ? [interjectionFact(3)] : [],
+      },
+      page: {
+        generation: 3,
+        messageCount: 3,
+        after,
+        count: 1,
+        nextCursor: after < 2 ? { after: after + 1 } : null,
+      },
+    }));
+    const fetchThinkingDetail = vi
+      .fn()
+      .mockReturnValueOnce(firstPage.promise)
+      .mockReturnValueOnce(secondPage.promise)
+      .mockResolvedValueOnce(pages[2]);
+    const props = reactive({
+      messageItem: { ...settled, pending: true, thinkingContentTimeline: [interjectionFact(3)] },
+      userId: "user-a",
+      variant: "details",
+      fetchThinkingDetail,
+      releaseThinkingDetail: vi.fn(),
+    });
+    scope = effectScope();
+    const timeline = scope.run(() =>
+      useThinkingTimeline(props, () => ({ running: props.messageItem.pending }), {
+        shouldLoadThinkingDetail: () => false,
+      }),
+    );
+    const texts = () => timeline.thinkingContentItems.value.map((item) => item.text);
+    expect(texts()).toEqual(["interjection 3"]);
+    expect(fetchThinkingDetail).not.toHaveBeenCalled();
+
+    props.messageItem.pending = false;
+    const initialLoad = timeline.detailPagination.restart();
+    expect(timeline.detailPagination.loading.value).toBe(true);
+    expect(texts()).toEqual([]);
+    firstPage.resolve(pages[0]);
+    await initialLoad;
+    expect(texts()).toEqual([]);
+
+    const nextLoad = timeline.detailPagination.next();
+    props.messageItem.thinkingContentTimeline.push(interjectionFact(4));
+    expect(texts()).toEqual([]);
+    secondPage.resolve(pages[1]);
+    await nextLoad;
+    expect(texts()).toEqual([]);
+
+    await timeline.detailPagination.next();
+    expect(texts()).toEqual(["interjection 3"]);
+  });
 });

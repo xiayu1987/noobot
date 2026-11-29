@@ -133,7 +133,7 @@ export class RunConfigPluginPreparer {
         defaults: entry.manifest.configuration?.defaults,
       })),
     });
-    return { entries, plan };
+    return { entries, plan, effectiveConfig };
   }
 
   resolveExecutionIntent({ runConfig = {}, userConfig = {}, turnScopeId = "" } = {}) {
@@ -165,19 +165,7 @@ export class RunConfigPluginPreparer {
     });
   }
 
-  resolveOptions({ entry, userId = "", runConfig = {}, userConfig = {} }) {
-    const effectiveConfig = mergeConfig(this.globalConfig, plainObject(userConfig));
-    const configSnapshot = createConfigSnapshot({
-      config: effectiveConfig,
-      scope: { kind: "agent_turn", userId: text(userId) },
-    });
-    const plan = createPluginConfigPlan({
-      runConfig,
-      effectiveConfig,
-      manifests: [{ pluginId: entry.pluginId, defaults: entry.manifest.configuration?.defaults }],
-    });
-    const options =
-      plan.plugins.find((plugin) => plugin.pluginId === entry.pluginId)?.options || {};
+  #resolveOptions({ entry, options, userId, runConfig, configSnapshot }) {
     const basePath =
       text(options.basePath) || this.workspaceService.getWorkspacePath(requireUserId(userId));
     const next = { ...options, enabled: true, mode: "on", basePath };
@@ -196,6 +184,12 @@ export class RunConfigPluginPreparer {
           ? Math.min(Number(next.miniRunnerMaxTurns), turnCap)
           : turnCap;
       next.resolveModelMessages = this.createPluginResolveModelMessages();
+      next.capabilityModelInvoker = createAgentCapabilityModelInvoker({
+        maxTurns: next.miniRunnerMaxTurns,
+        enableToolBinding: false,
+        pluginId: entry.pluginId,
+        configSnapshot,
+      });
     }
 
     if (hasAgentLifecycle) {
@@ -203,31 +197,51 @@ export class RunConfigPluginPreparer {
       if (!Number.isFinite(Number(next.timeoutMs)) || Number(next.timeoutMs) < minTimeoutMs) {
         next.timeoutMs = minTimeoutMs;
       }
-      next.capabilityModelInvoker = createAgentCapabilityModelInvoker({
-        maxTurns: next.miniRunnerMaxTurns,
-        enableToolBinding: false,
-        pluginId: entry.pluginId,
-        configSnapshot,
-      });
     }
-
-    if (hasExecutionIntent) {
-      next.capabilityModelInvoker = createAgentCapabilityModelInvoker({
-        maxTurns: next.miniRunnerMaxTurns,
-        enableToolBinding: false,
-        pluginId: entry.pluginId,
-        configSnapshot,
-      });
-      next.subSessionRunner = this.createDetachedSubSessionRunner();
-    }
+    if (hasExecutionIntent) next.subSessionRunner = this.createDetachedSubSessionRunner();
     return next;
+  }
+
+  #registerHook(
+    { entry, transaction, agentHooks, orchestrationHooks },
+    point,
+    handler,
+    registrationOptions = {},
+  ) {
+    const declaration = requireDeclaredPluginHook(
+      entry.manifest,
+      PLUGIN_SURFACE.AGENT,
+      point,
+      registrationOptions?.id,
+    );
+    const manager = managerForPoint(point, agentHooks, orchestrationHooks);
+    const unregister = manager.on(point, handler, {
+      ...registrationOptions,
+      id: serializePluginContributionIdentity({
+        pluginId: entry.pluginId,
+        surface: entry.surface,
+        localId: registrationOptions?.id,
+      }),
+    });
+    transaction.stage({
+      type: "hook",
+      point: declaration.point,
+      registrationId: declaration.id,
+      unregister,
+    });
+    return unregister;
   }
 
   prepareRunConfig({ userId = "", runConfig = {}, userConfig = {} } = {}) {
     runConfig?.pluginActivationScope?.dispose?.();
-    const { entries: loadedEntries, plan } = this.createConfigPlan({ runConfig, userConfig });
-    const selected = new Set(plan.plugins.map((plugin) => plugin.pluginId));
-    const entries = loadedEntries.filter((entry) => selected.has(entry.pluginId));
+    const {
+      entries: loadedEntries,
+      plan,
+      effectiveConfig,
+    } = this.createConfigPlan({
+      runConfig,
+      userConfig,
+    });
     if (plan.pluginsDisabled) {
       return {
         ...runConfig,
@@ -238,6 +252,14 @@ export class RunConfigPluginPreparer {
         botHookManager: null,
       };
     }
+    const optionsByPluginId = new Map(
+      plan.plugins.map(({ pluginId, options }) => [pluginId, options]),
+    );
+    const entries = loadedEntries.filter((entry) => optionsByPluginId.has(entry.pluginId));
+    const configSnapshot = createConfigSnapshot({
+      config: effectiveConfig,
+      scope: { kind: "agent_turn", userId: text(userId) },
+    });
     const agentHooks = selectHookManager({
       runConfig,
       managerKey: "hookManager",
@@ -250,10 +272,15 @@ export class RunConfigPluginPreparer {
     });
     const policy = createPluginPolicyApi({ baseToolPolicy: runConfig?.toolPolicy });
     const configuredPlugins = { ...plainObject(runConfig?.plugins) };
-    const pluginTools = [];
+    const pluginTools = new Map();
     for (const entry of entries) {
-      const options = this.resolveOptions({ entry, userId, runConfig, userConfig });
-      configuredPlugins[entry.pluginId] = options;
+      configuredPlugins[entry.pluginId] = this.#resolveOptions({
+        entry,
+        options: optionsByPluginId.get(entry.pluginId),
+        userId,
+        runConfig,
+        configSnapshot,
+      });
     }
     const pluginLifecycleEvents = [];
     const pluginActivationScope = createPluginActivationScopeSync({
@@ -273,30 +300,13 @@ export class RunConfigPluginPreparer {
           capabilityAdapters: {
             [PLUGIN_HOST_PORT.HOOKS_REGISTER]: {
               path: ["hooks", "register"],
-              value(point, handler, registrationOptions = {}) {
-                const declaration = requireDeclaredPluginHook(
-                  entry.manifest,
-                  PLUGIN_SURFACE.AGENT,
+              value: (point, handler, registrationOptions) =>
+                this.#registerHook(
+                  { entry, transaction, agentHooks, orchestrationHooks },
                   point,
-                  registrationOptions?.id,
-                );
-                const manager = managerForPoint(point, agentHooks, orchestrationHooks);
-                const unregister = manager.on(point, handler, {
-                  ...registrationOptions,
-                  id: serializePluginContributionIdentity({
-                    pluginId: entry.pluginId,
-                    surface: entry.surface,
-                    localId: registrationOptions?.id,
-                  }),
-                });
-                transaction.stage({
-                  type: "hook",
-                  point: declaration.point,
-                  registrationId: declaration.id,
-                  unregister,
-                });
-                return unregister;
-              },
+                  handler,
+                  registrationOptions,
+                ),
             },
             [PLUGIN_HOST_PORT.HOOKS_EMIT]: {
               path: ["hooks", "emit"],
@@ -329,7 +339,7 @@ export class RunConfigPluginPreparer {
                 const declaration = requireDeclaredPluginTool(entry.manifest, toolId);
                 if (!isFunction(factory))
                   throw new TypeError(`plugin tool factory is required: ${toolId}`);
-                if (pluginTools.some((item) => item.id === declaration.id)) {
+                if (pluginTools.has(declaration.id)) {
                   throw new Error(`duplicate plugin tool: ${declaration.id}`);
                 }
                 const contribution = {
@@ -338,7 +348,7 @@ export class RunConfigPluginPreparer {
                   factory,
                   pluginId: entry.pluginId,
                 };
-                pluginTools.push(contribution);
+                pluginTools.set(declaration.id, contribution);
                 transaction.stage({ type: "tool", toolId: declaration.id });
                 return contribution;
               },
@@ -368,7 +378,7 @@ export class RunConfigPluginPreparer {
           }
         : {}),
       plugins: configuredPlugins,
-      pluginTools,
+      pluginTools: [...pluginTools.values()],
     };
   }
 }

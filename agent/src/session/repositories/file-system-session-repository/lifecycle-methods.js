@@ -33,11 +33,21 @@ class SessionLifecycleMethods {
 
   async withSessionLifecycleMutation(userId, sessionId, operation) {
     await this.sessionTreeRepository.assertWorkspaceInitialized(userId);
-    return this._withSessionLifecycleLock(userId, sessionId, operation);
+    return this._withSessionLifecycleLock(userId, sessionId, () =>
+      this._withSessionExecutionLock(userId, sessionId, operation),
+    );
   }
 
   _withSessionLifecycleLock(userId, sessionId, operation) {
     return this._withMutationLock(this._sessionLifecycleLockPath(userId, sessionId), operation);
+  }
+
+  _withSessionExecutionLock(userId, sessionId, operation) {
+    const lock = this._sessionLifecycleLockPath(userId, sessionId);
+    return this._withMutationLock(
+      path.join(path.dirname(lock), "execution", path.basename(lock)),
+      operation,
+    );
   }
 
   async withSessionLifecycleMutations(userId, sessionIds = [], operation) {
@@ -56,6 +66,20 @@ class SessionLifecycleMethods {
   }
 
   async withSessionMutation(userId, sessionId, operation, { persistenceContext } = {}) {
+    await this.sessionTreeRepository.assertWorkspaceInitialized(userId);
+    return this._withSessionLifecycleLock(userId, sessionId, () =>
+      this._withExistingSessionScope(userId, sessionId, operation, persistenceContext),
+    );
+  }
+
+  async withSessionExecutionMutation(userId, sessionId, operation, { persistenceContext } = {}) {
+    await this.sessionTreeRepository.assertWorkspaceInitialized(userId);
+    return this._withSessionExecutionLock(userId, sessionId, () =>
+      this._withExistingSessionScope(userId, sessionId, operation, persistenceContext),
+    );
+  }
+
+  _withExistingSessionScope(userId, sessionId, operation, persistenceContext) {
     return this._withScopedSessionMutation(userId, sessionId, operation, async () => {
       const scope = await this.locateSessionScope(userId, sessionId, persistenceContext);
       if (!scope) throw createSessionNotFoundError({ userId, sessionId });
@@ -91,12 +115,10 @@ class SessionLifecycleMethods {
   }
 
   async _withScopedSessionMutation(userId, sessionId, operation, resolveScope) {
-    return this.withSessionLifecycleMutation(userId, sessionId, async () => {
-      await this.assertSessionWritable(userId, sessionId);
-      const scope = await resolveScope();
-      await this._assertParentSessionWritable(userId, scope.resolvedParentSessionId);
-      return withSessionReadCache(scope.sessionDir, () => operation(scope));
-    });
+    await this.assertSessionWritable(userId, sessionId);
+    const scope = await resolveScope();
+    await this._assertParentSessionWritable(userId, scope.resolvedParentSessionId);
+    return withSessionReadCache(scope.sessionDir, () => operation(scope));
   }
 
   async _assertParentSessionWritable(userId, parentSessionId) {

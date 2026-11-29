@@ -152,6 +152,7 @@ export async function readPartitionTurnMembershipAndStates(
   turnScopeIds,
   header,
   checkMessage,
+  { requireVisibleAnchors = false } = {},
 ) {
   if (!turnScopeIds.every(isCanonicalText))
     throw new TypeError("Turn state requires a canonical scope ID");
@@ -161,19 +162,24 @@ export async function readPartitionTurnMembershipAndStates(
   );
   const candidates = new Map();
   for (const [key, entry] of lifecycle) {
-    if (entry === null) continue;
-    if (entry.sequence > header.sequence)
+    if (entry !== null && entry.sequence > header.sequence)
       throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Turn state exceeds lifecycle head");
-    candidates.set(key, turns.get(key));
+    if (entry !== null || requireVisibleAnchors) candidates.set(key, turns.get(key));
   }
   const { visibility, anchors } = await readPartitionTurnMembershipAnchors(
     read,
     candidates,
     checkMessage,
   );
-  const states = new Map(
-    [...visibility].filter(([, visible]) => visible).map(([key]) => [key, lifecycle.get(key)]),
-  );
+  const states = new Map();
+  for (const [key, visible] of visibility) {
+    if (requireVisibleAnchors && !visible && anchors.has(key))
+      throw partitionJournalError(
+        "SESSION_STORAGE_CORRUPT",
+        "Partition turn references a hidden first message",
+      );
+    if (visible && lifecycle.get(key) !== null) states.set(key, lifecycle.get(key));
+  }
   return { turns, states, anchors };
 }
 

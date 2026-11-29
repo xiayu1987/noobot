@@ -33,6 +33,7 @@ import {
   waitForLifecycle,
 } from "../helpers/scenario-assertions.js";
 import { uniquePrompt } from "../helpers/turn-scenarios.js";
+import { reloadAndWaitForReconnect } from "../helpers/reconnect-scenarios.js";
 import { runOpsWorkdirPath, runOpsWorkdir } from "../helpers/run-ops-workdir.js";
 
 const toolCallName = (call = {}) => String(call.function?.name || "").trim();
@@ -280,13 +281,16 @@ test("@full PBE-035 task_check 周期切片、checkpoint 保留与 history 模�
   expect(latestCheckResult).toBeTruthy();
   const latestCheckAbstract = toolResultPayload(latestCheckResult).summary.abstract;
   const thinkingShell = noobot.page.locator(".base-thinking-collapse").last();
-  await expect(thinkingShell).toBeVisible();
-  await thinkingShell.locator(".el-collapse-item__header").click();
-  await expect(
-    noobot.page.locator('[data-thinking-block="task-check"]').filter({
-      hasText: latestCheckAbstract,
-    }),
-  ).toHaveCount(1);
+  const header = thinkingShell.locator(".el-collapse-item__header");
+  const checkAbstract = thinkingShell.locator(
+    '[data-thinking-block="task-check"] .base-note-block__content',
+  );
+  await header.click();
+  await expect(checkAbstract).toHaveText(latestCheckAbstract);
+  await reloadAndWaitForReconnect(noobot.page, protocolCapture);
+  await expect(header).toBeVisible();
+  if ((await header.getAttribute("aria-expanded")) !== "true") await header.click();
+  await expect(checkAbstract).toHaveText(latestCheckAbstract);
 
   const thinkingDetailsAction = thinkingShell.locator(".thinking-detail-action-button");
   await thinkingDetailsAction.click();

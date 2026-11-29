@@ -399,6 +399,7 @@ test("session mutex, turn revision and session version conflicts do not mutate s
     }),
   );
   assert.equal(second.reason, "session_action_conflict");
+  assert.deepEqual(second.conflictingTurn, h.reload().turnLifecycle.turns.t1);
   assert.equal(stale.reason, "turn_revision_conflict");
   assert.equal(sessionStale.reason, SESSION_ERROR_CODE.AGGREGATE_VERSION_CONFLICT);
   assert.equal(h.reload().turnLifecycle.sequence, 1);

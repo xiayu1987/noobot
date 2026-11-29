@@ -146,7 +146,7 @@ test("repository preserves partial source outcomes and recovers projection witho
     const source = new FileSystemExecutionRepository({
       storageService,
       sessionRepository: {
-        async withSessionRead(_userId, _sessionId, run) {
+        async withSessionExecutionRead(_userId, _sessionId, run) {
           const empty = async () => ({ entries: [], sequence: 0, pending: false });
           return run({
             reader: { readTurnMessageDiagnosticPage: empty, readMessageDiagnosticPage: empty },
@@ -156,7 +156,7 @@ test("repository preserves partial source outcomes and recovers projection witho
         async requireSessionScope() {
           return { sessionDir };
         },
-        async withSessionMutation(_userId, _sessionId, write) {
+        async withSessionExecutionMutation(_userId, _sessionId, write) {
           return write({ sessionDir, resolvedParentSessionId: "" });
         },
       },

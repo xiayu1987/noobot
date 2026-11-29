@@ -6,8 +6,12 @@
 import { mergeAttachments } from "./dialogProcessChain.js";
 import { getMessageTransferEnvelopes } from "./transferEnvelopes.js";
 import { getMessageRole } from "./messageIdentity.js";
-import { mergeToolTimelines } from "../runtime/engine/toolTimeline.js";
-import { selectMessageToolTimeline } from "@noobot/event-protocol/tool-timeline";
+import { mergeToolTimelines, preferProjectedTaskCheck } from "../runtime/engine/toolTimeline.js";
+import {
+  mergeThinkingToolEventWindows,
+  selectMessageToolEvents,
+  selectMessageToolTimeline,
+} from "@noobot/event-protocol/tool-timeline";
 import {
   mergeCanonicalActivityTimelines,
   selectMessageActivityTimeline,
@@ -46,6 +50,15 @@ function mergeFoldedTimelines(previousMessage, currentMessage) {
     selectMessageToolTimeline(previousMessage),
     selectMessageToolTimeline(currentMessage),
   );
+  previousMessage.toolEvents = mergeThinkingToolEventWindows(
+    selectMessageToolEvents(previousMessage),
+    selectMessageToolEvents(currentMessage),
+  );
+  if (currentMessage.latestTaskCheck !== undefined)
+    previousMessage.latestTaskCheck = preferProjectedTaskCheck(
+      previousMessage.latestTaskCheck,
+      currentMessage.latestTaskCheck,
+    );
   previousMessage.activityTimeline = mergeCanonicalActivityTimelines(
     selectMessageActivityTimeline(previousMessage),
     selectMessageActivityTimeline(currentMessage),

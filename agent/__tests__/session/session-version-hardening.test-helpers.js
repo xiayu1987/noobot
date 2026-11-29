@@ -74,6 +74,18 @@ export async function harness({ fixtureChanges = [], ...initial } = {}) {
       session = await reader.exportSession();
       return result;
     },
+    async withPlannedSessionMutation(userId, sessionId, plan, options) {
+      const result = await sessionReaderMethods.withPlannedSessionMutation.call(
+        this,
+        userId,
+        sessionId,
+        plan,
+        options,
+      );
+      await using reader = await open();
+      session = await reader.exportSession();
+      return result;
+    },
     withSessionReader(userId, sessionId, operation, options) {
       return sessionReaderMethods.withSessionReader.call(
         this,

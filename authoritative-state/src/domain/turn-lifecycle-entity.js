@@ -37,6 +37,15 @@ function rejectionResult(request, decision) {
   if (decision.reason === "turn_revision_conflict") {
     result.currentRevision = request.current ? request.current.revision : 0;
   }
+  if (decision.reason === "session_action_conflict") {
+    const { turns, activeTurnScopeId } = request.lifecycle;
+    const conflictingTurn = turns[activeTurnScopeId];
+    if (!conflictingTurn)
+      throw Object.assign(new TypeError("Missing conflicting active lifecycle turn"), {
+        code: "TURN_LIFECYCLE_RECORD_INVALID",
+      });
+    result.conflictingTurn = conflictingTurn;
+  }
   if (decision.deduplicated) {
     result.deduplicated = true;
     result.receipt = decision.idempotency.receipt;

@@ -10,9 +10,12 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
+import { normalizeKnownConfigKeys } from "@noobot/agent-config-protocol";
+import { resolveConfiguredWorkspaceRoot } from "@noobot/runtime-topology-protocol/workspace-root";
 import { mcpTestServers } from "../mcp-test-service/config.mjs";
 import { MOCK_MODEL } from "../mock-model-service/scenario.mjs";
 import { BUILTIN_TOOL_IDS } from "../../agent/src/tools/constants/index.js";
+import { createWorkspacePathService } from "../../service/services/workspace-path-service.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -30,6 +33,8 @@ test("Docker workspace refresh isolates MCP configuration and preserves runtime 
   });
   const sourceGlobal = {
     super_admin: { user_id: "admin" },
+    workspace_root: path.join(directory, "outside-container", "workspace"),
+    workspace_template_path: path.join(directory, "outside-container", "template"),
     partitionSessionStorage: { journalLimits: { batchWaitMs: 2 } },
   };
   const example = JSON.parse(
@@ -49,13 +54,29 @@ test("Docker workspace refresh isolates MCP configuration and preserves runtime 
       env: { ...process.env, NOOBOT_E2E_PERF: String(pass) },
     });
     for (const file of ["global.config.json", "admin/config.json"]) {
-      const config = JSON.parse(await readFile(path.join(target, file), "utf8"));
+      const configPath = path.join(target, file);
+      const config = JSON.parse(await readFile(configPath, "utf8"));
       assert.deepEqual(config.mcp_servers, mcpTestServers());
-      if (file === "global.config.json")
+      if (file === "global.config.json") {
+        const serviceDir = path.resolve(import.meta.dirname, "../../service");
+        const paths = createWorkspacePathService({
+          serviceDir,
+          getGlobalConfigRaw: () => normalizeKnownConfigKeys(config),
+        });
+        assert.equal(
+          resolveConfiguredWorkspaceRoot({ globalConfigPath: configPath, serviceDir }),
+          source,
+        );
+        assert.equal(paths.workspaceRootPath(), source);
+        assert.equal(
+          paths.templateRootPath(),
+          path.resolve(serviceDir, example.workspace_template_path),
+        );
         assert.deepEqual(
           config.partitionSessionStorage,
           pass === 1 ? example.partitionSessionStorage : sourceGlobal.partitionSessionStorage,
         );
+      }
       if (pass === 1) {
         assert.equal(config.providers[MOCK_MODEL.alias].use_responses_api, false);
         assert.deepEqual(Object.keys(config.tools.bindings).sort(), [...BUILTIN_TOOL_IDS].sort());

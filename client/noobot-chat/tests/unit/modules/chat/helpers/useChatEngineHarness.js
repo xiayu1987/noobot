@@ -310,6 +310,7 @@ export const createHarness = ({
     serializeAttachments: vi.fn(async () => []),
     appendMessage,
     findMessageByViewKey,
+    findSession: messageView.findSession,
     findMessagesByPresentationId: messageView.findMessagesByPresentationId,
     findUserMessageForCommit: messageView.findUserMessageForCommit,
     materializeTurnPresentation: messageView.materializeTurnPresentation,

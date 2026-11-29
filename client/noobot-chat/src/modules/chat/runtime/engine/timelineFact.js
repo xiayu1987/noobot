@@ -27,6 +27,8 @@ function resolveSequenceIdentity(value = {}) {
 export function preferTimelineFact(left, right) {
   if (!left) return right;
   if (!right) return left;
+  if (left.authorityPosition !== undefined || right.authorityPosition !== undefined)
+    return compareTimelineFacts(left, right) > 0 ? left : right;
   const leftIdentity = resolveSequenceIdentity(left);
   const rightIdentity = resolveSequenceIdentity(right);
   if (
@@ -42,6 +44,11 @@ export function preferTimelineFact(left, right) {
 }
 
 export function compareTimelineFacts(left = {}, right = {}) {
+  if (left.authorityPosition !== undefined || right.authorityPosition !== undefined) {
+    if (left.authorityPosition === undefined) return -1;
+    if (right.authorityPosition === undefined) return 1;
+    return left.authorityPosition - right.authorityPosition;
+  }
   const leftIdentity = resolveSequenceIdentity(left);
   const rightIdentity = resolveSequenceIdentity(right);
   if (

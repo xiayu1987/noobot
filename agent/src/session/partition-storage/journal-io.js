@@ -364,10 +364,13 @@ export function discardUnpublishedJournalHead(root) {
   return discardJournalFileStage(journalHeadPath(root));
 }
 
-export function publishJournalHead(journal, head) {
+export function publishJournalHead(journal, head, prepare) {
   return writeJournalHead(journal.root, head, journal.work, (file, bytes) =>
-    replaceJournalFile(file, bytes, () => {
-      if (journal.failure) throw journal.failure;
+    replaceJournalFile(file, bytes, {
+      prepare,
+      beforeRename() {
+        if (journal.failure) throw journal.failure;
+      },
     }),
   );
 }

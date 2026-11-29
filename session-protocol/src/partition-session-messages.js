@@ -112,12 +112,14 @@ export async function requirePartitionMessageTurnOwnership(read, messages, trans
   if (!requested.size)
     return { turns: new Map(), lifecycle: new Map(), retiredLifecycle: new Set() };
   const keys = [...requested.keys()];
-  const turns = await read({
-    collection: PARTITION_MESSAGE_COLLECTIONS.turns,
-    keys,
-    includeOwner: true,
-  });
-  const lifecycleEntries = await read({ collection: "lifecycle", keys, includeOwner: true });
+  const [turnResult, lifecycleResult] = await Promise.allSettled([
+    read({ collection: PARTITION_MESSAGE_COLLECTIONS.turns, keys, includeOwner: true }),
+    read({ collection: "lifecycle", keys, includeOwner: true }),
+  ]);
+  if (turnResult.status === "rejected") throw turnResult.reason;
+  if (lifecycleResult.status === "rejected") throw lifecycleResult.reason;
+  const turns = turnResult.value;
+  const lifecycleEntries = lifecycleResult.value;
   const lifecycle = new Map();
   const retiredLifecycle = new Set();
   for (const [key, dialogs] of requested) {
@@ -167,12 +169,28 @@ export function requirePartitionTurnTimingRecord(value, turnScopeId, ownership) 
   return value;
 }
 
+async function readVisibleTurnPositions(read, records) {
+  const collection = PARTITION_MESSAGE_COLLECTIONS.order;
+  const keys = records.map(({ message: { turnScopeId }, turnOrdinal }) =>
+    partitionMessageEntryKey(collection, turnScopeId, turnOrdinal),
+  );
+  const positions = await read({ collection, keys: [...new Set(keys)] });
+  return { keys, positions };
+}
+
 export async function requirePartitionVisibleMessageTurnOwnership(read, records, target) {
-  const ownership = await requirePartitionMessageTurnOwnership(
+  const pendingOwnership = requirePartitionMessageTurnOwnership(
     read,
     records.map(({ message: { turnScopeId } }) => ({ turnScopeId })),
     target,
   );
+  if (!records.length) return pendingOwnership;
+  const [ownershipResult, positionResult] = await Promise.allSettled([
+    pendingOwnership,
+    readVisibleTurnPositions(read, records),
+  ]);
+  if (ownershipResult.status === "rejected") throw ownershipResult.reason;
+  const ownership = ownershipResult.value;
   const { turns } = ownership;
   for (const {
     message: { turnScopeId, dialogProcessId },
@@ -192,12 +210,8 @@ export async function requirePartitionVisibleMessageTurnOwnership(read, records,
         "Visible message disagrees with partition turn membership",
       );
   }
-  if (!records.length) return ownership;
-  const collection = PARTITION_MESSAGE_COLLECTIONS.order;
-  const keys = records.map(({ message: { turnScopeId }, turnOrdinal }) =>
-    partitionMessageEntryKey(collection, turnScopeId, turnOrdinal),
-  );
-  const positions = await read({ collection, keys: [...new Set(keys)] });
+  if (positionResult.status === "rejected") throw positionResult.reason;
+  const { keys, positions } = positionResult.value;
   for (const [
     index,
     {

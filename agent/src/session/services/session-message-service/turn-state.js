@@ -7,7 +7,6 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { projectCanonicalAttachmentIdentities } from "../../../artifacts/index.js";
 import { dedupeAttachments } from "./attachment-helpers.js";
-import { upsertSessionTurnTiming } from "./turn-timing.js";
 import { selectAuthoritativeActiveTurn } from "@noobot/authoritative-state/application";
 import {
   SESSION_ERROR_CODE,
@@ -24,9 +23,7 @@ import {
   resolveSessionMessageRecordDialogProcessId,
 } from "@noobot/session-protocol";
 import { createMessageUid } from "@noobot/session-protocol/message-identity";
-import { copyCheckpointReceiptLists } from "@noobot/session-protocol/summary-checkpoint-storage";
 import { normalizeMessageEntity } from "../../entities/message-entity.js";
-import { registerSessionMessageFacts } from "../../entities/session-message-facts.js";
 import { createSessionTurnLifecycleSnapshot } from "../../session-turn-read-model.js";
 import { resolveDeletedSessionAs } from "./session-deleted-result.js";
 import { text } from "@noobot/shared/value";
@@ -38,26 +35,10 @@ function validateAcceptedUserMessage(event) {
   return validation.materialize ? validation.value : null;
 }
 
-function resolveTurnAcceptance(service, session, event, sessionCaller) {
-  const acceptedUserMessageInput = validateAcceptedUserMessage({ ...event, sessionCaller });
-  const lifecycleEvent = { ...event };
-  if (
-    acceptedUserMessageInput &&
-    sessionCaller === SESSION_CALLER.USER &&
-    !session.turnLifecycle.turns[lifecycleEvent.turnScopeId]
-  ) {
-    lifecycleEvent.dialogProcessId = service.allocateDialogProcessId();
-  }
-  return { lifecycleEvent, acceptedUserMessageInput };
-}
-
-function findTurnScopeUserMessage(session, turnScopeId) {
-  const scope = text(turnScopeId);
-  return (
-    session.messages.find(
-      (message) => text(message?.role) === "user" && text(message?.turnScopeId) === scope,
-    ) || null
-  );
+function allocateTurnDialog(service, event, { sessionCaller, acceptedUserMessageInput, current }) {
+  return acceptedUserMessageInput && sessionCaller === SESSION_CALLER.USER && current === null
+    ? { ...event, dialogProcessId: service.allocateDialogProcessId() }
+    : event;
 }
 
 function resolveTurnAggregateConcurrency(session, expectedAggregateVersion) {
@@ -118,26 +99,30 @@ function createAcceptedUserMessage({
   });
 }
 
-async function commitTurnState(
+async function planTurnState(
   service,
   reader,
   scope,
   { userId, sessionId, expectedAggregateVersion, sessionCaller, event },
-  commitChanges,
 ) {
-  const session = await readTurnMutationSource(reader, event);
-  const { lifecycleEvent, acceptedUserMessageInput } = resolveTurnAcceptance(
-    service,
-    session,
-    event,
-    sessionCaller,
+  const acceptedUserMessageInput = validateAcceptedUserMessage({ ...event, sessionCaller });
+  const source = await readTurnMutationSource(
+    reader,
+    event.turnScopeId,
+    acceptedUserMessageInput !== null,
   );
   const { actualVersion, nextAggregateVersion, conflict } = resolveTurnAggregateConcurrency(
-    session,
+    source,
     expectedAggregateVersion,
   );
-  if (conflict) return conflict;
-  const existing = findTurnScopeUserMessage(session, event.turnScopeId);
+  if (conflict) return () => conflict;
+  const lifecycleEvent = allocateTurnDialog(service, event, {
+    sessionCaller,
+    acceptedUserMessageInput,
+    current: source.current,
+  });
+  const existing = source.userMessage;
+  const committedAt = service.now();
   const newMessage = existing
     ? null
     : createAcceptedUserMessage({
@@ -147,50 +132,34 @@ async function commitTurnState(
         userId,
         sessionId,
         parentSessionId: scope.resolvedParentSessionId,
-        nowValue: service.now(),
+        nowValue: committedAt,
       });
-  const committed = await commitChanges(
-    await reader.prepareRequest({
-      operationId: randomUUID(),
-      changes: {
-        turnTransition: { ...lifecycleEvent, userId, sessionId },
-        messages: newMessage ? [newMessage] : [],
-      },
-      committedAt: service.now(),
-    }),
-  );
-  const { turnTransition: transition } = committed.result;
-  if (!transition.applied) {
-    return {
-      ...transition,
-      session,
-      userMessage: existing,
-      dialogProcessId: text(transition.turn?.dialogProcessId),
-      aggregateVersion: actualVersion,
-    };
-  }
-  session.turnLifecycle = {
-    ...session.turnLifecycle,
-    ...transition.header,
-    turns: {
-      ...session.turnLifecycle.turns,
-      ...Object.fromEntries(transition.changedTurns.map((turn) => [turn.turnScopeId, turn])),
+  const request = await reader.prepareRequest({
+    operationId: randomUUID(),
+    changes: {
+      turnTransition: { ...lifecycleEvent, userId, sessionId },
+      messages: newMessage ? [newMessage] : [],
     },
-    commandReceipts: [transition.commandReceipt],
+    committedAt,
+  });
+  return async (commit) => {
+    const { result } = await commit(request);
+    const transition = result.turnTransition;
+    return projectTurnCommit(
+      transition,
+      existing ?? (transition.applied ? newMessage : null),
+      transition.applied && newMessage ? nextAggregateVersion : actualVersion,
+    );
   };
-  session.updatedAt = transition.turn.updatedAt;
-  if (newMessage) {
-    session.messages.push(newMessage);
-    session.aggregateVersion = nextAggregateVersion;
-  }
+}
+
+function projectTurnCommit(transition, userMessage, aggregateVersion) {
   return {
     ...transition,
-    lifecycle: session.turnLifecycle,
-    session,
-    userMessage: existing ?? newMessage,
+    userMessage,
     dialogProcessId: text(transition.turn?.dialogProcessId),
-    turnStatus: transition.turn?.terminalStatus || null,
-    aggregateVersion: session.aggregateVersion,
+    ...(transition.applied ? { turnStatus: transition.turn.terminalStatus } : {}),
+    aggregateVersion,
   };
 }
 
@@ -258,18 +227,17 @@ export async function applyTurnLifecycleEvent({
       ...event,
     });
   }
-  const mutation = this.sessionRepo.withSessionReader(
+  const mutation = this.sessionRepo.withPlannedSessionMutation(
     userId,
     sessionId,
-    async ({ reader, scope, commitChanges }) => {
-      return await commitTurnState(
-        this,
-        reader,
-        scope,
-        { userId, sessionId, expectedAggregateVersion, sessionCaller, event },
-        commitChanges,
-      );
-    },
+    (reader, scope) =>
+      planTurnState(this, reader, scope, {
+        userId,
+        sessionId,
+        expectedAggregateVersion,
+        sessionCaller,
+        event,
+      }),
     { persistenceContext },
   );
   return resolveDeletedSessionAs(mutation, { applied: false });
@@ -295,25 +263,25 @@ async function provisionSessionWithInitialTurn({
         persistenceContext,
       });
       if (recovered) {
-        return this.sessionRepo.withSessionReader(
+        return this.sessionRepo.withPlannedSessionMutation(
           userId,
           sessionId,
-          async ({ reader, scope: recoveredScope, commitChanges }) => {
+          async (reader, recoveredScope) => {
             if (!isDeepStrictEqual(await reader.readScopedMetadata(), initialSessionMetadata)) {
-              return {
+              return () => ({
                 applied: false,
                 reason: "initial_session_metadata_conflict",
                 sessionCreated: false,
-              };
+              });
             }
-            const result = await commitTurnState(
-              this,
-              reader,
-              recoveredScope,
-              { userId, sessionId, expectedAggregateVersion, sessionCaller, event },
-              commitChanges,
-            );
-            return { ...result, sessionCreated: false };
+            const complete = await planTurnState(this, reader, recoveredScope, {
+              userId,
+              sessionId,
+              expectedAggregateVersion,
+              sessionCaller,
+              event,
+            });
+            return async (commit) => ({ ...(await complete(commit)), sessionCreated: false });
           },
           { persistenceContext },
         );
@@ -327,12 +295,12 @@ async function provisionSessionWithInitialTurn({
         parentSessionId: resolvedParentSessionId,
         caller: sessionCaller,
       });
-      const { lifecycleEvent, acceptedUserMessageInput } = resolveTurnAcceptance(
-        this,
-        session,
-        event,
+      const acceptedUserMessageInput = validateAcceptedUserMessage({ ...event, sessionCaller });
+      const lifecycleEvent = allocateTurnDialog(this, event, {
         sessionCaller,
-      );
+        acceptedUserMessageInput,
+        current: null,
+      });
       const { actualVersion, conflict } = resolveTurnAggregateConcurrency(
         session,
         expectedAggregateVersion,
@@ -362,30 +330,13 @@ async function provisionSessionWithInitialTurn({
         scopedMetadata: initialSessionMetadata,
       });
       const { turnTransition: result, metadata } = committed.result;
-      if (!result.applied)
-        return {
-          ...result,
-          session: null,
-          userMessage: null,
-          dialogProcessId: text(result.turn?.dialogProcessId),
-          aggregateVersion: actualVersion,
-        };
-      Object.assign(session, metadata);
-      session.turnLifecycle = {
-        ...session.turnLifecycle,
-        ...result.header,
-        turns: Object.fromEntries(result.changedTurns.map((turn) => [turn.turnScopeId, turn])),
-        commandReceipts: [result.commandReceipt],
-      };
-      session.messages.push(userMessage);
-      registerSessionMessageFacts(session, userMessage);
+      if (!result.applied) return projectTurnCommit(result, null, actualVersion);
       return {
-        ...result,
-        lifecycle: session.turnLifecycle,
-        session: copyCheckpointReceiptLists(session),
-        userMessage,
-        dialogProcessId: text(result.turn?.dialogProcessId),
-        aggregateVersion: requireSessionAggregateVersion(session?.aggregateVersion),
+        ...projectTurnCommit(
+          result,
+          userMessage,
+          requireSessionAggregateVersion(metadata.aggregateVersion),
+        ),
         sessionCreated: true,
       };
     },
@@ -403,30 +354,22 @@ export async function upsertTurnTiming({
   thinkingFinishedAt,
   modelLoopRound,
 }) {
-  return this.sessionRepo.withSessionReader(
+  return this.sessionRepo.withSessionCommit(
     userId,
     sessionId,
-    async ({ reader, commitChanges }) => {
-      const session = await readTurnMutationSource(reader, { turnScopeId });
-      const before = structuredClone(session.turnTimings);
-      upsertSessionTurnTiming(session, {
-        turnScopeId,
-        dialogProcessId,
-        thinkingFinishedAt,
-        modelLoopRound,
-      });
-      if (isDeepStrictEqual(session.turnTimings, before))
-        return { upserted: false, reason: "unchanged", session };
-      const committedAt = this.now();
-      await commitChanges(
-        await reader.prepareRequest({
+    async ({ prepareRequest, commitChanges }) => {
+      const outcome = await commitChanges(
+        await prepareRequest({
           operationId: randomUUID(),
-          changes: { timings: session.turnTimings },
-          committedAt,
+          changes: {
+            timings: [{ turnScopeId, dialogProcessId, thinkingFinishedAt, modelLoopRound }],
+          },
+          committedAt: this.now(),
         }),
       );
-      session.updatedAt = committedAt;
-      return { upserted: true, session };
+      return outcome.status === "aborted"
+        ? { upserted: false, reason: "unchanged" }
+        : { upserted: true };
     },
     { persistenceContext },
   );
@@ -470,26 +413,26 @@ export async function assertReusedUserTurnIdentity({
   if (!normalizedTurnScopeId) throw new TypeError("reused Turn turnScopeId is required");
   const normalizedDialogProcessId = normalizeDialogProcessId(dialogProcessId);
   if (!normalizedDialogProcessId) throw new TypeError("reused Turn dialogProcessId is required");
-  await using reader = await this.sessionRepo.requireSessionReader(userId, sessionId, {
-    persistenceContext,
-  });
-  const session = await readTurnMutationSource(reader, {
-    turnScopeId: normalizedTurnScopeId,
-  });
-  const messages = session.messages;
-  const targetIndex = (() => {
-    for (let index = messages.length - 1; index >= 0; index -= 1) {
-      const messageItem = messages[index];
-      if (text(messageItem?.role) !== "user") continue;
-      if (text(messageItem?.turnScopeId) !== normalizedTurnScopeId) continue;
-      if (isInjectedOrPluginSessionMessageRecord(messageItem)) continue;
-      return index;
-    }
-    return -1;
-  })();
-  if (targetIndex < 0) throw new TypeError("reused Turn user message was not found");
-
-  const targetMessage = messages[targetIndex];
+  const [{ aggregateVersion }, targetMessage] = await this.sessionRepo.withSessionRead(
+    userId,
+    sessionId,
+    async ({ reader }) => {
+      const [metadata, turn] = await Promise.allSettled([
+        reader.readMetadata(),
+        reader.readTurnWithFirstMessage(normalizedTurnScopeId),
+      ]);
+      if (metadata.status === "rejected") throw metadata.reason;
+      if (turn.status === "rejected") throw turn.reason;
+      return [metadata.value, turn.value.firstMessage];
+    },
+    { persistenceContext },
+  );
+  if (
+    targetMessage?.role !== "user" ||
+    text(targetMessage.turnScopeId) !== normalizedTurnScopeId ||
+    isInjectedOrPluginSessionMessageRecord(targetMessage)
+  )
+    throw new TypeError("reused Turn user message was not found");
   if (resolveSessionMessageRecordDialogProcessId(targetMessage) !== normalizedDialogProcessId) {
     throw new TypeError("reused Turn dialogProcessId does not match Session authority");
   }
@@ -502,10 +445,8 @@ export async function assertReusedUserTurnIdentity({
   }
   return {
     asserted: true,
-    session: copyCheckpointReceiptLists(session),
     userMessage: targetMessage,
-    messageIndex: targetIndex,
-    aggregateVersion: requireSessionAggregateVersion(session?.aggregateVersion),
+    aggregateVersion: requireSessionAggregateVersion(aggregateVersion),
     dialogProcessId: normalizedDialogProcessId,
   };
 }

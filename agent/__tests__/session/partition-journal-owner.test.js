@@ -115,13 +115,12 @@ test(
     });
 
     await assert.rejects(
-      access.withOutboxMutation({ ...session, parentSessionId: "foreign" }, async (reader) => {
-        await reader.readEventSequence("message", "presentation");
+      access.withPlannedMutation({ ...session, parentSessionId: "foreign" }, () => {
         assert.fail("foreign scope must fail during planning");
       }),
       { code: "SESSION_SCOPE_IDENTITY_CONFLICT" },
     );
-    await access.withOutboxMutation(session, async (reader) => {
+    await access.withPlannedMutation(session, async (reader) => {
       assert.equal(reader.generation, retained.generation);
       await reader.readOutboxPage({ consumerId: "browser" });
       const request = await reader.prepareRequest(command("outbox-plan"));
@@ -136,7 +135,7 @@ test(
       };
     });
     await assert.rejects(
-      access.withOutboxMutation(session, async (reader) => {
+      access.withPlannedMutation(session, async (reader) => {
         const stale = await reader.prepareRequest(command("stale-plan"));
         return async (commit) => {
           await access.withCommit(session, async ({ prepareRequest, commitChanges }) =>

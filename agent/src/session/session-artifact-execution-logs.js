@@ -23,15 +23,11 @@ import {
   requireSessionExecutionIndex,
   requireTurnExecutionIndex,
 } from "@noobot/session-protocol";
-import { sessionMutationCoordinator } from "./session-mutation-coordinator.js";
-import {
-  SESSION_ARTIFACT_FILE_NAMES,
-  resolveSessionArtifactMutationLock,
-} from "./session-artifact-files.js";
+import { SESSION_ARTIFACT_FILE_NAMES, withSessionArtifactLock } from "./session-artifact-files.js";
 import { requireStorageService } from "./storage-service.js";
 import { PERSISTED_JSON_READ_ERROR_CODE } from "../shared/storage/json-file-reader.js";
 import { syncStorageDirectory, withStorageCleanup } from "./session-artifact-io.js";
-import { isCanonicalText, requireBoolean, requirePositiveInteger } from "@noobot/shared/value";
+import { isCanonicalText, requirePositiveInteger } from "@noobot/shared/value";
 
 function requireSessionDir(sessionDir, owner) {
   if (!isCanonicalText(sessionDir)) throw new TypeError(`${owner} requires sessionDir`);
@@ -342,8 +338,6 @@ async function appendTurnExecutionLogsUnlocked({
   return next;
 }
 
-const rollingLogQueues = new Map();
-
 function sealActiveSegment(segments, active) {
   if (active) segments[segments.length - 1] = { ...active, sealed: true };
 }
@@ -353,14 +347,12 @@ export async function appendRollingJsonlArtifactLog({
   sessionDir,
   log,
   maxSegmentBytes,
-  alreadyLocked,
 }) {
   return appendRollingJsonlArtifactLogs({
     storageService,
     sessionDir,
     logs: [log],
     maxSegmentBytes,
-    alreadyLocked,
   });
 }
 
@@ -369,18 +361,14 @@ export async function appendRollingJsonlArtifactLogs({
   sessionDir,
   logs,
   maxSegmentBytes,
-  alreadyLocked,
 }) {
   requireStorageService(storageService, "appendRollingJsonlArtifactLog");
   requireSessionDir(sessionDir, "appendRollingJsonlArtifactLog");
   requirePositiveInteger("appendRollingJsonlArtifactLog", "maxSegmentBytes", maxSegmentBytes);
-  requireBoolean("appendRollingJsonlArtifactLog", "alreadyLocked", alreadyLocked);
   const encoded = encodeExecutionLogBatch(logs);
-  const append = () =>
-    appendEncodedExecutionLogs({ storageService, sessionDir, encoded, maxSegmentBytes });
-  return alreadyLocked
-    ? append()
-    : sessionMutationCoordinator.run(resolveSessionArtifactMutationLock(sessionDir), append);
+  return withSessionArtifactLock(sessionDir, () =>
+    appendEncodedExecutionLogs({ storageService, sessionDir, encoded, maxSegmentBytes }),
+  );
 }
 
 function executionTurnGroupEnd(encoded, start) {
@@ -396,39 +384,30 @@ async function appendEncodedExecutionLogs({
   encoded,
   maxSegmentBytes,
 }) {
-  const queueKey = path.resolve(resolveExecutionEventsDir(sessionDir));
-  const previous = rollingLogQueues.get(queueKey) || Promise.resolve();
-  const append = async () => {
-    let result;
-    const progress = encoded.map(() => EXECUTION_LOG_APPEND_OUTCOME.NOT_WRITTEN);
-    try {
-      for (let start = 0; start < encoded.length;) {
-        const end = executionTurnGroupEnd(encoded, start);
-        result = await appendTurnExecutionLogsUnlocked({
-          storageService,
-          sessionDir,
-          dialogProcessId: encoded[start].dialogProcessId,
-          encoded: encoded.slice(start, end),
-          maxSegmentBytes,
-          progress,
-          start,
-        });
-        start = end;
-      }
-      return result;
-    } catch (cause) {
-      throw executionLogAppendFailure(
-        cause,
-        encoded.map(({ line }) => JSON.parse(line)),
-        progress,
-      );
-    }
-  };
-  const operation = previous.then(append, append);
-  rollingLogQueues.set(queueKey, operation);
+  const indexes = new Map();
+  const progress = encoded.map(() => EXECUTION_LOG_APPEND_OUTCOME.NOT_WRITTEN);
   try {
-    return await operation;
-  } finally {
-    if (rollingLogQueues.get(queueKey) === operation) rollingLogQueues.delete(queueKey);
+    for (let start = 0; start < encoded.length;) {
+      const end = executionTurnGroupEnd(encoded, start);
+      const { dialogProcessId } = encoded[start];
+      const index = await appendTurnExecutionLogsUnlocked({
+        storageService,
+        sessionDir,
+        dialogProcessId,
+        encoded: encoded.slice(start, end),
+        maxSegmentBytes,
+        progress,
+        start,
+      });
+      indexes.set(dialogProcessId, index);
+      start = end;
+    }
+    return indexes;
+  } catch (cause) {
+    throw executionLogAppendFailure(
+      cause,
+      encoded.map(({ line }) => JSON.parse(line)),
+      progress,
+    );
   }
 }

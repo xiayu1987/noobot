@@ -10,6 +10,7 @@ import { PartitionJournal } from "../../src/session/partition-storage/partition-
 import { PartitionTransactions } from "../../src/session/partition-storage/partition-transactions.js";
 import { PartitionSessionMessages } from "../../src/session/partition-storage/partition-session-messages.js";
 import { preparePartitionOutboxRetirement } from "../../src/session/partition-storage/partition-outbox.js";
+import { partitionThinkingIndexKey } from "@noobot/session-protocol/partition-collections";
 import { message } from "./partition-session-messages.test-helpers.js";
 import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
 import {
@@ -262,60 +263,58 @@ test("cursor advance rejects cross-page work and publishes acknowledgements one 
   assert.equal((await page(journal, repository)).after, cursor);
 });
 
-test("turn removal preparation reads only selected range descriptors regardless of event history", async (t) => {
+test("turn removal prepares the range and thinking index mutations from their stored descriptors", async (t) => {
   const { journal } = await fixture(t);
   const snapshot = await journal.snapshot();
-  for (const count of [10, 1000, 10000]) {
-    const reads = [];
-    const rangeOwner = { epoch: "fixture", sequence: 1 };
-    const mutations = [];
-    const result = await preparePartitionOutboxRetirement({
-      view: {
-        async getLatestMany({ collection, keys }) {
-          reads.push({ collection, keys });
-          assert.ok(
-            ["metadata", "turnOutbox"].includes(collection),
-            "must not read event bodies or positions",
-          );
-          return new Map(
-            keys.map((key) => [
-              key,
-              {
-                owner: rangeOwner,
-                mutation: {
-                  value:
-                    collection === "metadata"
-                      ? { outboxTail: count }
-                      : {
-                          turnScopeId: key,
-                          lastOrdinal: count,
-                          removedThrough: 0,
-                          eventCount: count,
-                        },
-                },
-              },
-            ]),
-          );
-        },
+  const { turnScopeId } = turn;
+  const key = partitionThinkingIndexKey(turnScopeId);
+  const owner = { epoch: "fixture", sequence: 1 };
+  const eventCount = snapshot.limits.transactionBytes + 1;
+  const range = { turnScopeId, lastOrdinal: eventCount, removedThrough: 0, eventCount };
+  const stored = new Map([
+    ["turnOutbox", new Map([[turnScopeId, range]])],
+    [
+      "metadata",
+      new Map([
+        ["lifecycle", { outboxTail: eventCount }],
+        [key, []],
+      ]),
+    ],
+  ]);
+  const reads = [];
+  const mutations = [];
+  await preparePartitionOutboxRetirement({
+    view: {
+      pageRecords: snapshot.limits.pageRecords,
+      async getLatestMany({ collection, keys }) {
+        reads.push({ collection, keys });
+        const values = stored.get(collection);
+        return new Map(
+          keys.map((key) => [
+            key,
+            values.has(key) ? { owner, mutation: { value: values.get(key) } } : null,
+          ]),
+        );
       },
-      mutations,
-      snapshot,
-      turnScopeIds: ["turn-1"],
-    });
-    assert.deepEqual(result, { removed: count });
-    assert.deepEqual(reads, [
-      { collection: "metadata", keys: ["lifecycle"] },
-      { collection: "turnOutbox", keys: ["turn-1"] },
-    ]);
-    assert.deepEqual(mutations, [
-      {
-        collection: "turnOutbox",
-        key: "turn-1",
-        owner: rangeOwner,
-        value: { turnScopeId: "turn-1", lastOrdinal: count, removedThrough: count, eventCount: 0 },
-      },
-    ]);
-  }
+    },
+    mutations,
+    snapshot,
+    turnScopeIds: [turnScopeId],
+  });
+  assert.deepEqual(reads, [
+    { collection: "metadata", keys: ["lifecycle"] },
+    { collection: "turnOutbox", keys: [turnScopeId] },
+    { collection: "metadata", keys: [key] },
+  ]);
+  assert.deepEqual(mutations, [
+    { collection: "metadata", key, owner, value: [] },
+    {
+      collection: "turnOutbox",
+      key: turnScopeId,
+      owner,
+      value: { ...range, removedThrough: range.lastOrdinal, eventCount: 0 },
+    },
+  ]);
 });
 
 test("partition delivery and cursor publish atomically, retain old snapshots and replay cold", async (t) => {

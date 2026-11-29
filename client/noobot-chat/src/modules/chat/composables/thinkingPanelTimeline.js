@@ -12,7 +12,6 @@ import {
   isAssistantWithoutTurnScope,
 } from "../model/messageIdentity.js";
 import { projectExecutionLogDisplay } from "../runtime/engine/utils.js";
-import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { logThinkingReplayDebug } from "../../debug/loggers/thinkingReplayDebugLogger.js";
 import { logStateMachineDebug } from "../../debug/loggers/stateMachineLogger.js";
 import {
@@ -27,6 +26,7 @@ import {
   mergeToolTimelines,
   selectLatestTaskCheckReceipt,
   selectTaskCheckReceipts,
+  selectThinkingToolEvents,
 } from "../runtime/engine/toolTimeline.js";
 import {
   selectActivityTimelineLogs,
@@ -39,19 +39,19 @@ import {
 import {
   countCanonicalToolTimelineEvents,
   selectMessageToolTimeline,
+  THINKING_TOOL_EVENT_LIMIT,
 } from "@noobot/event-protocol/tool-timeline";
 import {
   createThinkingAnalysisProjection,
   sourceToProjectionLatencyMs,
 } from "./thinkingPanelAnalysis.js";
 import { selectThinkingDetailCount } from "../model/thinkingDetailCount.js";
-import {
-  reduceThinkingDetailContentTimelines,
-  selectThinkingDetailContentTimeline,
-} from "@noobot/event-protocol/thinking-detail-content";
+import { selectThinkingDetailContentTimeline } from "@noobot/event-protocol/thinking-detail-content";
 import { thinkingDetailService } from "../../../infrastructure/api/thinking/thinkingDetailService.js";
 import { useThinkingDetailPagination } from "./thinkingDetailPagination.js";
 import { selectThinkingRoundTimeline } from "./thinkingRoundTimeline.js";
+
+const EMPTY_TIMELINE_MESSAGE = Object.freeze({});
 
 export function useThinkingTimeline(
   props,
@@ -66,8 +66,8 @@ export function useThinkingTimeline(
 
   function timelineMessage(messageItem = {}) {
     if (messageItem !== props.messageItem) return messageItem;
-    if (props.variant === "details" && loadedThinkingDetail.value)
-      return loadedThinkingDetail.value.messageItem;
+    if (props.variant === "details" && messageItem.pending !== true)
+      return loadedThinkingDetail.value?.messageItem ?? EMPTY_TIMELINE_MESSAGE;
     return liveTimelineMessage(messageItem);
   }
 
@@ -104,6 +104,7 @@ export function useThinkingTimeline(
     detailPagination.loading.value ? thinkingDetailLoadKey.value : "",
   );
   function selectActivityMessage(messageItem = props.messageItem) {
+    if (props.variant === "details") return timelineMessage(messageItem);
     const current = liveTimelineMessage(messageItem);
     return {
       activityTimeline: mergeCanonicalActivityTimelines(
@@ -113,10 +114,7 @@ export function useThinkingTimeline(
     };
   }
   const thinkingContentItems = computed(() =>
-    reduceThinkingDetailContentTimelines(
-      selectThinkingDetailContentTimeline(loadedThinkingDetail.value?.messageItem || {}),
-      selectThinkingDetailContentTimeline(liveTimelineMessage(props.messageItem)),
-    ).map((item = {}) => ({
+    selectThinkingDetailContentTimeline(timelineMessage(props.messageItem)).map((item) => ({
       ...item,
       content: item.text,
     })),
@@ -125,7 +123,6 @@ export function useThinkingTimeline(
     const detailMessageItem = loadedThinkingDetail.value?.messageItem;
     return hasThinkingLogs(detailMessageItem || props.messageItem);
   });
-  const EXECUTION_LOG_DISPLAY_LIMIT = QUANTITY_THRESHOLDS.client.executionLogDisplayLimit;
 
   function thinkingReplayScope(messageItem = props.messageItem || {}) {
     return {
@@ -193,36 +190,40 @@ export function useThinkingTimeline(
   const currentAnalysisProjection = computed(() =>
     selectLatestAnalysisActivities(selectActivityMessage()),
   );
+  const currentToolMessage = computed(() => timelineMessage(props.messageItem));
+  const thinkingDetailCount = computed(() => {
+    const current = currentToolMessage.value;
+    const detail = loadedThinkingDetail.value?.messageItem;
+    if (props.variant === "details" || !detail) return selectThinkingDetailCount(current);
+    return selectThinkingDetailCount({
+      toolTimeline: mergeToolTimelines(
+        selectMessageToolTimeline(detail),
+        selectMessageToolTimeline(current),
+      ),
+      activityTimeline: selectActivityMessage().activityTimeline,
+    });
+  });
+  const thinkingToolEvents = computed(() =>
+    props.variant === "details"
+      ? []
+      : selectThinkingToolEvents(currentToolMessage.value, loadedThinkingDetail.value?.messageItem),
+  );
   const currentToolTimelineLogs = computed(() => {
-    const current = timelineMessage(props.messageItem);
+    const message = currentToolMessage.value;
     if (props.variant === "details")
-      return selectToolTimelineLogs(current, { includeDetail: false }).filter(
+      return selectToolTimelineLogs(message, { includeDetail: false }).filter(
         (log) => log.detailValue !== undefined,
       );
-    const detail = loadedThinkingDetail.value?.messageItem;
-    const message = detail
-      ? {
-          toolTimeline: mergeToolTimelines(
-            selectMessageToolTimeline(current),
-            selectMessageToolTimeline(detail),
-          ),
-        }
-      : current;
-    return selectToolTimelineLogs(message, { limit: EXECUTION_LOG_DISPLAY_LIMIT });
+    return thinkingToolEvents.value;
   });
   const currentExecutionTimelineProjection = computed(() =>
     projectExecutionTimeline(currentToolTimelineLogs.value),
   );
 
   function getCanonicalExecutionLogs(messageItem = {}) {
-    const projection =
-      messageItem === props.messageItem
-        ? currentExecutionTimelineProjection.value
-        : buildExecutionTimelineProjection(messageItem);
-    if (projection.visibleLogs.length > 0) return projection.visibleLogs;
-    if (messageItem !== props.messageItem) return [];
-    const detailMessage = loadedThinkingDetail.value?.messageItem;
-    return detailMessage ? buildExecutionTimelineProjection(detailMessage).visibleLogs : [];
+    return messageItem === props.messageItem
+      ? currentExecutionTimelineProjection.value.visibleLogs
+      : buildExecutionTimelineProjection(messageItem).visibleLogs;
   }
 
   function getExecutionLogs(messageItem = {}) {
@@ -244,13 +245,8 @@ export function useThinkingTimeline(
   }
 
   function getExecutionLogCount(messageItem = {}) {
-    const currentCount = countCanonicalToolTimelineEvents(
-      selectMessageToolTimeline(timelineMessage(messageItem)),
-    );
-    if (currentCount > 0 || messageItem !== props.messageItem) return currentCount;
-    return countCanonicalToolTimelineEvents(
-      selectMessageToolTimeline(timelineMessage(loadedThinkingDetail.value?.messageItem || {})),
-    );
+    const message = messageItem === props.messageItem ? currentToolMessage.value : messageItem;
+    return countCanonicalToolTimelineEvents(selectMessageToolTimeline(message));
   }
 
   function hasSummaryThinkingDetails(messageItem = {}) {
@@ -258,21 +254,9 @@ export function useThinkingTimeline(
   }
 
   function getThinkingDetailCount(messageItem = {}) {
-    const current = timelineMessage(messageItem);
-    if (messageItem !== props.messageItem || props.variant === "details")
-      return selectThinkingDetailCount(current);
-    const detail = loadedThinkingDetail.value?.messageItem;
-    if (!detail) return selectThinkingDetailCount(current);
-    return selectThinkingDetailCount({
-      toolTimeline: mergeToolTimelines(
-        selectMessageToolTimeline(detail),
-        selectMessageToolTimeline(current),
-      ),
-      activityTimeline: mergeCanonicalActivityTimelines(
-        selectMessageActivityTimeline(detail),
-        selectMessageActivityTimeline(current),
-      ),
-    });
+    return messageItem === props.messageItem
+      ? thinkingDetailCount.value
+      : selectThinkingDetailCount(messageItem);
   }
 
   function getThinkingDetailForMessage(messageItem = {}) {
@@ -289,21 +273,11 @@ export function useThinkingTimeline(
     return null;
   }
 
-  const currentExecutionLogs = computed(() =>
-    getCanonicalExecutionLogs(props.messageItem).slice(-EXECUTION_LOG_DISPLAY_LIMIT),
+  const currentExecutionLogs = computed(() => currentExecutionTimelineProjection.value.visibleLogs);
+  const latestTaskCheckReceipt = computed(() =>
+    selectLatestTaskCheckReceipt(liveTimelineMessage(props.messageItem)),
   );
-  const latestTaskCheckReceipt = computed(() => {
-    const liveReceipt = selectLatestTaskCheckReceipt(timelineMessage(props.messageItem));
-    if (liveReceipt) return liveReceipt;
-    return selectLatestTaskCheckReceipt(
-      timelineMessage(loadedThinkingDetail.value?.messageItem || {}),
-    );
-  });
-  const taskCheckReceipts = computed(() => {
-    const liveReceipts = selectTaskCheckReceipts(timelineMessage(props.messageItem));
-    if (liveReceipts.length > 0) return liveReceipts;
-    return selectTaskCheckReceipts(timelineMessage(loadedThinkingDetail.value?.messageItem || {}));
-  });
+  const taskCheckReceipts = computed(() => selectTaskCheckReceipts(currentToolMessage.value));
 
   const { getLatestModelAnalysisLog, getAnalysisActivityTimeline, summarizeAnalysisProjection } =
     createThinkingAnalysisProjection({
@@ -341,7 +315,6 @@ export function useThinkingTimeline(
       const pending = props.messageItem?.pending === true;
       const timeline = currentExecutionTimelineProjection.value;
       const selectedLogs = currentExecutionLogs.value;
-      const source = timeline.visibleLogs.length > 0 ? "live" : "detail-fallback";
       const analysis = summarizeAnalysisProjection(props.messageItem);
       const projectedAtMs = Date.now();
       const projectedAt = new Date(projectedAtMs).toISOString();
@@ -349,7 +322,6 @@ export function useThinkingTimeline(
         ...identity,
         running,
         pending,
-        source,
         visibleLogCount: selectedLogs.length,
         visibleLogs: selectedLogs.slice(-10).map(summarizeRealtimeLog),
         ...analysis,
@@ -363,13 +335,12 @@ export function useThinkingTimeline(
         ...identity,
         running,
         pending,
-        source,
-        displayLimit: EXECUTION_LOG_DISPLAY_LIMIT,
+        displayLimit: THINKING_TOOL_EVENT_LIMIT,
         activityTimelineCount: selectActivityTimelineLogs(timelineMessage(props.messageItem))
           .length,
         toolTimelineEntryCount: timeline.toolLogs.length,
         candidateCount: timeline.allLogs.length,
-        candidates: summarizeToolLogWindow(timeline.allLogs.slice(-EXECUTION_LOG_DISPLAY_LIMIT)),
+        candidates: summarizeToolLogWindow(timeline.allLogs.slice(-THINKING_TOOL_EVENT_LIMIT)),
         selectedCount: selectedLogs.length,
         selected: summarizeToolLogWindow(selectedLogs),
       }));
@@ -378,7 +349,6 @@ export function useThinkingTimeline(
         presentationMessageId: String(props.messageItem?.presentationMessageId || ""),
         running,
         pending,
-        source,
         activityTimelineCount: selectActivityTimelineLogs(timelineMessage(props.messageItem))
           .length,
         toolTimelineLogCount: timeline.toolLogs.length,
@@ -506,6 +476,7 @@ export function useThinkingTimeline(
   return {
     detailPagination,
     thinkingContentItems,
+    thinkingToolEvents,
     hasThinking,
     loadedThinkingDetail,
     currentExecutionLogs,

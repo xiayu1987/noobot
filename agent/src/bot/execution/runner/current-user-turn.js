@@ -135,7 +135,6 @@ export async function prepareCurrentUserTurn({
       throw new TypeError("accepted Turn message identity does not match Session authority");
     }
     committedTurnResult = {
-      session: reusedTurnResult.session,
       sessionId,
       userMessage: currentUserMessage,
       attachments: currentUserMessage.attachments,

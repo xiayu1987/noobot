@@ -17,6 +17,7 @@ export const PARTITION_CHECKPOINT_JOURNAL_WORK = Object.freeze([
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import { encodeBoundedJournalJson, parseFrozenJournalJson } from "./partition-journal-json.js";
+export { copyJournalJson } from "./partition-journal-json.js";
 import {
   PARTITION_COLLECTION_NAMES,
   PARTITION_MESSAGE_CONTENT,
@@ -85,7 +86,7 @@ export {
   requiresImmediatePartitionProjection,
 } from "./partition-journal-capacity.js";
 
-export const PARTITION_JOURNAL_FORMAT = "noobot.partition-journal-prototype/98";
+export const PARTITION_JOURNAL_FORMAT = "noobot.partition-journal-prototype/100";
 
 const partitionFormatUpgrades = new Map(
   [
@@ -93,9 +94,11 @@ const partitionFormatUpgrades = new Map(
     [95, { rebuildTitles: false, migrateMetadata: true, rebuildContext: true }],
     [96, { rebuildTitles: false, migrateMetadata: true, rebuildContext: true }],
     [97, { rebuildTitles: false, migrateMetadata: false, rebuildContext: false }],
+    [98, { rebuildTitles: false, migrateMetadata: false, rebuildContext: false }],
+    [99, { rebuildTitles: false, migrateMetadata: false, rebuildContext: false }],
   ].map(([version, steps]) => [
     `noobot.partition-journal-prototype/${version}`,
-    Object.freeze(steps),
+    Object.freeze({ ...steps, rebuildActivityOrder: version < 98 }),
   ]),
 );
 

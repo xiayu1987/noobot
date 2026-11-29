@@ -202,6 +202,8 @@ test("layout upgrade plans exclude retired storage handlers", () => {
     "session-partition-metadata-v49",
     "session-context-injection-index-v50",
     "session-thinking-event-index-v51",
+    "session-thinking-tool-index-v52",
+    "session-thinking-preview-index-v53",
   ];
   for (const [installedVersion, expected] of [
     [WORKSPACE_LAYOUT_UNMARKED_VERSION, activeIds],
@@ -211,6 +213,8 @@ test("layout upgrade plans exclude retired storage handlers", () => {
     [48, activeIds.slice(4)],
     [49, activeIds.slice(5)],
     [50, activeIds.slice(6)],
+    [51, activeIds.slice(7)],
+    [52, activeIds.slice(8)],
   ]) {
     assert.deepEqual(
       planWorkspaceLayoutUpgrades({ installedVersion }).map(({ id }) => id),

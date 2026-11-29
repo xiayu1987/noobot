@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { isDeepStrictEqual } from "node:util";
 import { mergeTurnTimingRecord, SESSION_ERROR_CODE } from "@noobot/session-protocol";
 import { PartitionAdmissionRejection } from "@noobot/session-protocol/partition-journal";
 import { readPartitionTurnMembershipVisibility } from "@noobot/session-protocol/partition-turn-visibility";
@@ -56,6 +57,7 @@ export async function preparePartitionTimings({ view, mutations, timings, snapsh
       );
     const record = previous.get(key);
     const value = mergeTiming(timing, record, ownership);
+    if (isDeepStrictEqual(value, record?.mutation.value)) continue;
     mutations.push({ collection: "timings", key, value, owner: record?.owner ?? null });
   }
 }
