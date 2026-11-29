@@ -132,7 +132,7 @@ test("service resident budget rejects a second session until its retained reader
   assert.equal((await cold.facade.applyTurnLifecycleEvent(firstSend())).deduplicated, true);
 });
 
-test("service snapshot budget reports unavailable without fabricated content and recovers after reader release", async (t) => {
+test("service snapshot budget limits retained readers and mutations without blocking scoped display reads", async (t) => {
   const open = await fixture(t, { retentionRecords: 1 });
   const { runtime, facade, read } = open();
   await facade.applyTurnLifecycleEvent(firstSend());
@@ -144,14 +144,8 @@ test("service snapshot budget reports unavailable without fabricated content and
   await assert.rejects(facade.renameSession({ ...identity(), title: "must not publish" }), {
     code: "SESSION_PAGE_SNAPSHOT_CAPACITY",
   });
-  const unavailable = await facade.getSessionDisplayData(identity());
-  assert.equal(unavailable.exists, true);
-  assert.equal(unavailable.sessions.length, 1);
-  assert.equal(unavailable.sessions[0].sessionId, "one");
-  assert.equal(unavailable.sessions[0].availability, "unavailable");
-  assert.equal(unavailable.sessions[0].unavailableReason.code, "SESSION_PAGE_SNAPSHOT_CAPACITY");
-  assert.equal(Object.hasOwn(unavailable.sessions[0], "messages"), false);
-  assert.equal(Object.hasOwn(unavailable.sessions[0], "stats"), false);
+  assert.deepEqual(await facade.getSessionDisplayData(identity()), detail);
+  await assert.rejects(read(), { code: "SESSION_PAGE_SNAPSHOT_CAPACITY" });
   assert.equal((await reader.readMetadata()).sessionId, "one");
   assert.deepEqual(await readFile(join(sessionDir, "CURRENT")), head);
   await reader.close();

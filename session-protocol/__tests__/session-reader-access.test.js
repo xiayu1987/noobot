@@ -143,6 +143,7 @@ test("reader access projects authoritative placement without exposing other meta
     create() {},
     open() {},
     openArtifact() {},
+    withRead() {},
     withCommit() {},
     withOutboxMutation() {},
     withMutation() {},
@@ -212,6 +213,7 @@ test("reader access requires recovery and preserves its reader ownership and err
     create() {},
     open() {},
     openArtifact() {},
+    withRead() {},
     withCommit() {},
     withOutboxMutation() {},
     withMutation() {},
@@ -257,6 +259,9 @@ test("creation preserves its atomic input and outcome without opening a reader",
     openArtifact() {
       assert.fail("creation must not open an artifact reader");
     },
+    withRead() {
+      assert.fail("creation must not open a scoped reader");
+    },
     withCommit() {
       assert.fail("creation must not publish a second transaction");
     },
@@ -301,6 +306,7 @@ test("creation propagates uncertain durability without retrying or recovering", 
       assert.fail("uncertain creation must not open a reader");
     },
     openArtifact() {},
+    withRead() {},
     withCommit() {},
     withOutboxMutation() {},
     withMutation() {},

@@ -300,6 +300,7 @@ export function createSessionReaderAccess({
   create,
   open,
   openArtifact,
+  withRead,
   withCommit,
   withOutboxMutation,
   withMutation,
@@ -311,6 +312,7 @@ export function createSessionReaderAccess({
     !isFunction(create) ||
     !isFunction(open) ||
     !isFunction(openArtifact) ||
+    !isFunction(withRead) ||
     !isFunction(withCommit) ||
     !isFunction(withOutboxMutation) ||
     !isFunction(withMutation) ||
@@ -319,7 +321,7 @@ export function createSessionReaderAccess({
     !isFunction(recover)
   )
     throw new TypeError(
-      "Session reader access requires create, open, openArtifact, withCommit, withOutboxMutation, withMutation, withRemoval, readPlacement and recover operations",
+      "Session reader access requires create, open, openArtifact, withRead, withCommit, withOutboxMutation, withMutation, withRemoval, readPlacement and recover operations",
     );
   return Object.freeze({
     async create(scope, initialization) {
@@ -332,6 +334,7 @@ export function createSessionReaderAccess({
     },
     open,
     openArtifact,
+    withRead,
     withCommit,
     withOutboxMutation,
     withMutation,

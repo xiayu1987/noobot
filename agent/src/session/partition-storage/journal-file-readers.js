@@ -6,50 +6,45 @@
 
 async function closeFiles(files) {
   await files.ready;
-  const results = await Promise.allSettled([files.body?.close(), files.index?.close()]);
-  const failures = results
-    .filter(({ status }) => status === "rejected")
-    .map(({ reason }) => reason);
-  if (failures.length === 1) throw failures[0];
-  if (failures.length > 1)
-    throw new AggregateError(failures, "Journal partition reader close failed");
+  const handle = await files.opened?.catch(() => null);
+  if (handle) await handle.close();
 }
 
-export class JournalPartitionReaders {
+export class JournalFileReaders {
   constructor(limit) {
     this.limit = limit;
-    this.partitions = new Map();
+    this.files = new Map();
     this.pending = new Set();
     this.changed = Promise.withResolvers();
   }
 
-  async acquire(partition) {
+  async acquire(file) {
     for (;;) {
-      let files = this.partitions.get(partition);
+      let files = this.files.get(file);
       if (files) {
         files.users += 1;
-        this.partitions.delete(partition);
-        this.partitions.set(partition, files);
+        this.files.delete(file);
+        this.files.set(file, files);
         return files;
       }
-      const idle = [...this.partitions].find(([, entry]) => entry.users === 0);
-      if (this.partitions.size === this.limit && !idle) {
+      const idle = [...this.files].find(([, entry]) => entry.users === 0);
+      if (this.files.size === this.limit && !idle) {
         await this.changed.promise;
         continue;
       }
       let ready = Promise.resolve();
-      if (this.partitions.size === this.limit) {
-        this.partitions.delete(idle[0]);
+      if (this.files.size === this.limit) {
+        this.files.delete(idle[0]);
         ready = closeFiles(idle[1]);
       }
-      files = { body: null, index: null, users: 1, ready };
-      this.partitions.set(partition, files);
+      files = { opened: null, users: 1, ready };
+      this.files.set(file, files);
       return files;
     }
   }
 
-  async read(partition, operation) {
-    const pending = this.use(partition, operation);
+  async read(file, open, operation) {
+    const pending = this.use(file, open, operation);
     this.pending.add(pending);
     try {
       return await pending;
@@ -58,11 +53,12 @@ export class JournalPartitionReaders {
     }
   }
 
-  async use(partition, operation) {
-    const files = await this.acquire(partition);
+  async use(file, open, operation) {
+    const files = await this.acquire(file);
     try {
       await files.ready;
-      return await operation(files);
+      files.opened ??= Promise.resolve().then(open);
+      return await operation(await files.opened);
     } finally {
       files.users -= 1;
       const changed = this.changed;
@@ -73,7 +69,7 @@ export class JournalPartitionReaders {
 
   async close() {
     await Promise.allSettled(this.pending);
-    const results = await Promise.allSettled([...this.partitions.values()].map(closeFiles));
+    const results = await Promise.allSettled([...this.files.values()].map(closeFiles));
     const failures = results
       .filter(({ status }) => status === "rejected")
       .map(({ reason }) => reason);

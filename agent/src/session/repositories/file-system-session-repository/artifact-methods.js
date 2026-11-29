@@ -30,24 +30,33 @@ class SessionArtifactMethods {
     sessionId,
     { persistenceContext, scope, historyLimit, limits },
   ) {
-    await using reader = await this.requireSessionReader(userId, sessionId, { persistenceContext });
-    return await reader.readContextSource({ scope, historyLimit, limits });
+    return this.withSessionRead(
+      userId,
+      sessionId,
+      ({ reader }) => reader.readContextSource({ scope, historyLimit, limits }),
+      { persistenceContext },
+    );
   }
 
   async requireRunContextSource(userId, sessionId, { persistenceContext, lookupKey }) {
-    await using reader = await this.requireSessionReader(userId, sessionId, { persistenceContext });
-    const metadata = await reader.readMetadata();
-    const turn = await reader.readTurnState(lookupKey.turnScopeId);
-    const placement = await this.requireSessionScope(userId, sessionId, persistenceContext);
-    return {
-      turnLifecycle: {
-        ...(await reader.readLifecycleHead()),
-        turns: turn ? { [lookupKey.turnScopeId]: turn } : {},
+    return this.withSessionRead(
+      userId,
+      sessionId,
+      async ({ reader, scope }) => {
+        const metadata = await reader.readMetadata();
+        const turn = await reader.readTurnState(lookupKey.turnScopeId);
+        return {
+          turnLifecycle: {
+            ...(await reader.readLifecycleHead()),
+            turns: turn ? { [lookupKey.turnScopeId]: turn } : {},
+          },
+          modelAlias: metadata.modelAlias,
+          parentSessionId: metadata.parentSessionId,
+          sessionDir: scope.sessionDir,
+        };
       },
-      modelAlias: metadata.modelAlias,
-      parentSessionId: metadata.parentSessionId,
-      sessionDir: placement.sessionDir,
-    };
+      { persistenceContext },
+    );
   }
 
   async findTurnTerminalSource(userId, sessionId, { persistenceContext, turnScopeId }) {
@@ -92,13 +101,15 @@ class SessionArtifactMethods {
     sessionId,
     { persistenceContext, includeThinkingTimeline },
   ) {
-    await using reader = await this.requireSessionReader(userId, sessionId, {
-      persistenceContext,
-    });
-    return {
-      ...(await reader.readDisplayProjection({ includeThinkingTimeline })),
-      generation: reader.generation,
-    };
+    return this.withSessionRead(
+      userId,
+      sessionId,
+      async ({ reader }) => ({
+        ...(await reader.readDisplayProjection({ includeThinkingTimeline })),
+        generation: reader.generation,
+      }),
+      { persistenceContext },
+    );
   }
 
   _sessionPageAccess(userId, sessionId, persistenceContext) {

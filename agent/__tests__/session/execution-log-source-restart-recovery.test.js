@@ -27,7 +27,7 @@ function repositoryFor(sessionDir, delivered, storageService = TEST_STORAGE_SERV
     executionRepository: new FileSystemExecutionRepository({
       storageService,
       sessionRepository: {
-        async withSessionReader(_userId, _sessionId, run) {
+        async withSessionRead(_userId, _sessionId, run) {
           const empty = async () => ({ entries: [], sequence: 0, pending: false });
           return run({
             reader: { readTurnMessageDiagnosticPage: empty, readMessageDiagnosticPage: empty },

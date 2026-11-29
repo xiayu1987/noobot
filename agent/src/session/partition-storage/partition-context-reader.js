@@ -8,6 +8,7 @@ import {
   readIndexedContextWindow,
 } from "@noobot/context-protocol/assembly/source";
 import { projectTurnMessage } from "@noobot/session-protocol";
+import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { createContextReadBudget } from "@noobot/session-protocol/context-read-budget";
 import { readDirectoryOrdinals } from "@noobot/session-protocol/ordinal-directory";
 import {
@@ -119,13 +120,30 @@ async function readDialogCandidates({
   return { records, turns };
 }
 
+async function readCandidateBodyBatch(read, snapshot, records, messages) {
+  const batch = await Promise.allSettled(
+    records.map(async ({ record, lifecycle }) => ({
+      ...projectTurnMessage(record.message, lifecycle),
+      content: await readPartitionMessageBody(read, snapshot, record),
+    })),
+  );
+  for (const result of batch) {
+    if (result.status === "rejected") throw result.reason;
+    messages.push(result.value);
+  }
+}
+
 async function materializeSelectedCandidates(read, { source, selected, snapshot }) {
   const messages = [];
-  for (const { record, lifecycle } of source.records) {
-    if (!selected.has(record.message.messageUid)) continue;
-    const content = await readPartitionMessageBody(read, snapshot, record);
-    messages.push({ ...projectTurnMessage(record.message, lifecycle), content });
-  }
+  const records = source.records.filter(({ record }) => selected.has(record.message.messageUid));
+  const concurrency = QUANTITY_THRESHOLDS.partitionStorage.recordReadConcurrency;
+  for (let start = 0; start < records.length; start += concurrency)
+    await readCandidateBodyBatch(
+      read,
+      snapshot,
+      records.slice(start, start + concurrency),
+      messages,
+    );
   return messages;
 }
 

@@ -5,8 +5,13 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { open } from "node:fs/promises";
+import { tryAcquireDescriptorLock } from "@noobot/platform-compatibility/descriptor-lock";
 import { PartitionJournal } from "../../src/session/partition-storage/partition-journal.js";
-import { withPartitionSessionReader } from "../../src/session/partition-storage/partition-session-reader.js";
+import {
+  withPartitionSessionRead,
+  withPartitionSessionReader,
+} from "../../src/session/partition-storage/partition-session-reader.js";
 import { listSnapshotRetentionFiles } from "../helpers/partition-journal-cases.js";
 import {
   createMessageCase,
@@ -15,6 +20,101 @@ import {
   prepare,
   scope,
 } from "./partition-session-messages.test-helpers.js";
+
+test("read-only scope holds publication without allocating durable retention and closes escaped readers", async (t) => {
+  const { journal, sessionId } = await createMessageCase(t);
+  t.mock.method(journal, "snapshot", () => assert.fail("scoped reads must not retain a snapshot"));
+  let escaped;
+  const result = await withPartitionSessionRead(
+    { journal, sessionId, parentSessionId: "" },
+    async (reader) => {
+      escaped = reader;
+      assert.equal(reader.generation, journal.head.sequence);
+      assert.deepEqual(await listSnapshotRetentionFiles(journal), []);
+      await using contender = await open(journal.lockPath, "r+");
+      assert.equal(await tryAcquireDescriptorLock(contender), false);
+      return reader.readMetadata();
+    },
+  );
+  assert.equal(result.sessionId, sessionId);
+  await assert.rejects(escaped.readMetadata(), { code: "SESSION_READER_CLOSED" });
+  await using contender = await open(journal.lockPath, "r+");
+  assert.equal(await tryAcquireDescriptorLock(contender), true);
+  assert.deepEqual(await listSnapshotRetentionFiles(journal), []);
+});
+
+test("read-only scope preserves failures and releases publication after callback or initialization failure", async (t) => {
+  const { journal, sessionId } = await createMessageCase(t);
+  const options = { journal, sessionId, parentSessionId: "" };
+  const failure = new Error("read-only consumer failure");
+  let escaped;
+  await assert.rejects(
+    withPartitionSessionRead(options, async (reader) => {
+      escaped = reader;
+      throw failure;
+    }),
+    (error) => error === failure,
+  );
+  await assert.rejects(escaped.readMetadata(), { code: "SESSION_READER_CLOSED" });
+  await assert.rejects(
+    withPartitionSessionRead({ ...options, parentSessionId: "foreign" }, () =>
+      assert.fail("foreign scope must not run"),
+    ),
+    { code: "SESSION_SCOPE_IDENTITY_CONFLICT" },
+  );
+  const messages = openTestMessages(journal, sessionId);
+  await messages.commit(
+    await prepare(journal, messages, "after-read-failure", {
+      sessionMetadata: { customTitle: "publication recovered" },
+    }),
+  );
+  await withPartitionSessionRead(options, async (reader) => {
+    assert.equal((await reader.readMetadata()).customTitle, "publication recovered");
+  });
+  assert.deepEqual(await listSnapshotRetentionFiles(journal), []);
+});
+
+test("read-only scope drains unawaited reads before releasing publication", async (t) => {
+  const { journal, sessionId } = await createMessageCase(t);
+  const started = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const prototype = Object.getPrototypeOf(openTestMessages(journal, sessionId));
+  const original = prototype.readMetadata;
+  let calls = 0;
+  t.mock.method(prototype, "readMetadata", async function (...args) {
+    if (++calls === 2) {
+      started.resolve();
+      await resume.promise;
+    }
+    return original.apply(this, args);
+  });
+  let pending;
+  let escaped;
+  let finished = false;
+  const reading = withPartitionSessionRead(
+    { journal, sessionId, parentSessionId: "" },
+    (reader) => {
+      escaped = reader;
+      pending = reader.readMetadata();
+    },
+  ).then(() => {
+    finished = true;
+  });
+  try {
+    await started.promise;
+    await new Promise(setImmediate);
+    await assert.rejects(escaped.readMetadata(), { code: "SESSION_READER_CLOSED" });
+    assert.equal(finished, false);
+    await using contender = await open(journal.lockPath, "r+");
+    assert.equal(await tryAcquireDescriptorLock(contender), false);
+  } finally {
+    resume.resolve();
+    await reading;
+    assert.equal((await pending).sessionId, sessionId);
+  }
+  await using contender = await open(journal.lockPath, "r+");
+  assert.equal(await tryAcquireDescriptorLock(contender), true);
+});
 
 test("scoped partition reader binds generation and releases retention after its callback", async (t) => {
   const { journal, sessionId } = await createMessageCase(t);
@@ -85,6 +185,9 @@ test("first turn message reads only committed content from the retained snapshot
       assert.equal(original.messageUid, first.messageUid);
       assert.equal(original.content, first.content);
       assert.deepEqual(original.attachments, first.attachments);
+      const partitionOpens = journal.work.partitionOpens;
+      assert.deepEqual(await reader.readFirstTurnMessage(turnScopeId), original);
+      assert.equal(journal.work.partitionOpens, partitionOpens);
       await messages.commit(
         await prepare(journal, messages, "append-first", {
           messageContentAppends: [

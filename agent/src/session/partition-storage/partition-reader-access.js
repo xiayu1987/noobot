@@ -31,6 +31,7 @@ import {
 } from "../session-storage-authority.js";
 import {
   openPartitionSessionReader,
+  withPartitionSessionRead,
   withPartitionSessionReader,
 } from "./partition-session-reader.js";
 
@@ -119,6 +120,10 @@ export function createPartitionSessionReaderAccess({ acquireJournal, withJournal
           () => lease.release(),
         );
       }
+    },
+    async withRead(scope, run) {
+      await using lease = await acquireJournal(scope);
+      return await withPartitionSessionRead({ ...scope, journal: lease.journal }, run);
     },
     async withCommit(scope, run) {
       await using lease = await acquireJournal(scope);

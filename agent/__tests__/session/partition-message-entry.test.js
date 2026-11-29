@@ -5,7 +5,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { withPartitionSessionReader } from "../../src/session/partition-storage/partition-session-reader.js";
+import {
+  openPartitionSessionReader,
+  withPartitionSessionReader,
+} from "../../src/session/partition-storage/partition-session-reader.js";
 import { PartitionJournal } from "../../src/session/partition-storage/partition-journal.js";
 import { observeStorageIo } from "../helpers/storage-io-observation.js";
 import {
@@ -153,12 +156,16 @@ test("cold point metadata reads and attachment validation avoid the stored body"
   await journal.close();
   const cold = await PartitionJournal.open({ root, sessionId });
   t.after(() => cold.close());
-  const { result: attachments, work: attachmentWork } = await withPartitionSessionReader(
-    { journal: cold, sessionId, parentSessionId: "" },
-    (reader) =>
-      observeStorageIo(root, () =>
-        reader.readAttachmentBindingTarget({ messageUid: "user", turnScopeId: scope.turnScopeId }),
-      ),
+  await using attachmentReader = await openPartitionSessionReader({
+    journal: cold,
+    sessionId,
+    parentSessionId: "",
+  });
+  const { result: attachments, work: attachmentWork } = await observeStorageIo(root, () =>
+    attachmentReader.readAttachmentBindingTarget({
+      messageUid: "user",
+      turnScopeId: scope.turnScopeId,
+    }),
   );
   assert.deepEqual(attachments, []);
   assert.ok(attachmentWork.readBytes > 0);
@@ -166,25 +173,25 @@ test("cold point metadata reads and attachment validation avoid the stored body"
   assert.equal(attachmentWork.writeBytes, 0);
   const coldEntry = await PartitionJournal.open({ root, sessionId });
   t.after(() => coldEntry.close());
-  await withPartitionSessionReader(
-    { journal: coldEntry, sessionId, parentSessionId: "" },
-    async (reader) => {
-      const before = structuredClone(coldEntry.head);
-      const { result, work } = await observeStorageIo(root, () =>
-        reader.readMessageEntry({ messageUid: "user" }),
-      );
-      assert.equal(Object.hasOwn(result.message, "content"), false);
-      assert.ok(work.readBytes > 0);
-      assert.ok(
-        work.readBytes < Buffer.byteLength(content),
-        JSON.stringify({ readBytes: work.readBytes }),
-      );
-      assert.equal(work.writeBytes, 0);
-      assert.deepEqual(coldEntry.head, before);
-      await assert.rejects(
-        reader.readAttachmentBindingTarget({ messageUid: "user", turnScopeId: "foreign-turn" }),
-        { code: "SESSION_MESSAGE_NOT_FOUND" },
-      );
-    },
+  await using reader = await openPartitionSessionReader({
+    journal: coldEntry,
+    sessionId,
+    parentSessionId: "",
+  });
+  const before = structuredClone(coldEntry.head);
+  const { result, work } = await observeStorageIo(root, () =>
+    reader.readMessageEntry({ messageUid: "user" }),
+  );
+  assert.equal(Object.hasOwn(result.message, "content"), false);
+  assert.ok(work.readBytes > 0);
+  assert.ok(
+    work.readBytes < Buffer.byteLength(content),
+    JSON.stringify({ readBytes: work.readBytes }),
+  );
+  assert.equal(work.writeBytes, 0);
+  assert.deepEqual(coldEntry.head, before);
+  await assert.rejects(
+    reader.readAttachmentBindingTarget({ messageUid: "user", turnScopeId: "foreign-turn" }),
+    { code: "SESSION_MESSAGE_NOT_FOUND" },
   );
 });

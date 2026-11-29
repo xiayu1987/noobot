@@ -5,6 +5,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { projectContextSource } from "@noobot/context-protocol/assembly/source";
 import { CONTEXT_READ_LIMITS } from "@noobot/session-protocol/context-read-budget";
 import { PARTITION_CONTEXT_ROOT } from "@noobot/session-protocol/partition-context-index";
@@ -548,6 +550,61 @@ test("context materializes bodies independently within a small collection byte b
     messages.map(({ content }) => content),
   );
 });
+
+for (const fail of [false, true]) {
+  test(`context body concurrency is bounded, ordered and drained (failure=${fail})`, async (t) => {
+    const { journal, root, sessionId, commit } = await fixture(t);
+    const concurrency = QUANTITY_THRESHOLDS.partitionStorage.recordReadConcurrency;
+    const messages = Array.from({ length: concurrency * 2 + 1 }, (_, index) =>
+      historical(sessionId, `parallel-${index}`, {
+        dialogProcessId: "dialog-parallel",
+        turnScopeId: "turn-parallel",
+        content: `body-${index}`,
+      }),
+    );
+    for (const entry of messages) await commit(entry.messageUid, { messages: [entry] });
+    await journal.close();
+    const cold = await PartitionJournal.open({ root, sessionId });
+    t.after(() => cold.close());
+    const readSlots = cold.readRecordSlots.bind(cold);
+    let active = 0;
+    let peak = 0;
+    let started = 0;
+    const failure = new Error("body read failed");
+    t.mock.method(cold, "readRecordSlots", async (query) => {
+      const slots = await readSlots(query);
+      if (
+        ![...slots.values()].some(
+          ({ mutation }) => mutation.collection === PARTITION_MESSAGE_COLLECTIONS.content,
+        )
+      )
+        return slots;
+      const index = started++;
+      peak = Math.max(peak, ++active);
+      try {
+        await delay(index % concurrency === 0 ? 5 : 20);
+        if (fail && index === 0) throw failure;
+        return slots;
+      } finally {
+        active -= 1;
+      }
+    });
+    await using reader = await open(cold, sessionId);
+    const result = reader.readContextSource({ historyLimit: 1 });
+    if (fail) {
+      await assert.rejects(result, (cause) => cause === failure);
+      assert.equal(started, concurrency, "failure must not start a subsequent batch");
+    } else {
+      assert.deepEqual(
+        (await result).messages.map(({ content }) => content),
+        messages.map(({ content }) => content),
+      );
+      assert.equal(started, messages.length);
+    }
+    assert.equal(active, 0, "all pending body I/O must finish before returning");
+    assert.equal(peak, concurrency);
+  });
+}
 
 test("context batching rejects corrupt candidate membership beyond the first page", async (t) => {
   const { journal, sessionId, commit } = await fixture(t, {

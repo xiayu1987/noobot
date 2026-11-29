@@ -61,6 +61,7 @@ Bot 当前轮持久化 / 服务会话接口
 
 ### 2.2 读取、投影与恢复
 
+- 回调作用域与持久保留读者的生命周期遵循 [Session 读取契约](../session-protocol/README.md#callback-scoped-session-reads--回调作用域会话读取)。实体目录按树层级分批读取，查询通过二分定位按子节点分组，同一批次等待所有已启动读取完成后才传播错误；上下文正文物化同样遵守此资源边界。并发上限与作用域内保留文件数分别由 `QUANTITY_THRESHOLDS.partitionStorage.recordReadConcurrency` 和 `retainedReadFiles` 提供，正文、偏移和目录文件共享文件名额，不在调用点另设上限。
 - 自动标题仅从固定快照内的已提交消息派生，业务元数据不存 `autoTitle`；`customTitle` 是独立设置。候选索引只保存位置，标题读取校验可见归属后读取有界正文预览，不扫描历史。列表、详情与导出采用同一派生流程；迁移分别严格对账业务元数据与两端快照的派生标题。旧分区原型格式显式拒绝，不在线解释为当前格式。
 - [Partition Reader](../agent/src/session/partition-storage/partition-session-reader.js) 从快照读取轮状态、消息页、正文页、摘要检查点、工具配对、展示与上下文。展示、时序、上下文等索引遵循同一提交边界；实体更新可在协议预留内延后发布，未应用的记录数与字节受限。索引滞后不能授权绕过快照或转为无界扫描。
 - [仓储读取契约](../agent/src/session/repositories/file-system-session-repository/reader-methods.js) 中 `findSessionReader` 在不存在或已删除时返回空值，`requireSessionReader` 区分 `SESSION_NOT_FOUND` 和 `SESSION_DELETED`。已登记且存活的作用域必须打开权威存储；存储损坏或权威不匹配不能折叠成会话不存在。

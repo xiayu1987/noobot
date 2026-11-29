@@ -3,11 +3,23 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+async function readSnapshotFacts(reads) {
+  const results = await Promise.allSettled(reads.map((read) => Promise.resolve().then(read)));
+  return results.map((result) => {
+    if (result.status === "rejected") throw result.reason;
+    return result.value;
+  });
+}
+
 export async function readTurnMutationSource(reader, event) {
-  const metadata = await reader.readMetadata();
-  const header = await reader.readLifecycleHead();
-  const current = await reader.readTurnState(event.turnScopeId);
-  const receipt = event.commandId ? await reader.readCommand(event.commandId) : null;
+  const [metadata, header, current, receipt, accepted, timing] = await readSnapshotFacts([
+    () => reader.readMetadata(),
+    () => reader.readLifecycleHead(),
+    () => reader.readTurnState(event.turnScopeId),
+    () => (event.commandId ? reader.readCommand(event.commandId) : null),
+    () => reader.readFirstTurnMessage(event.turnScopeId),
+    () => reader.readTurnTiming(event.turnScopeId),
+  ]);
   const selected = new Map([[event.turnScopeId, current]]);
   const continuationOwner = current === null ? event : current;
   for (const scope of [
@@ -17,8 +29,6 @@ export async function readTurnMutationSource(reader, event) {
   ]) {
     if (scope && !selected.has(scope)) selected.set(scope, await reader.readTurnState(scope));
   }
-  const accepted = await reader.readFirstTurnMessage(event.turnScopeId);
-  const timing = await reader.readTurnTiming(event.turnScopeId);
   return {
     ...metadata,
     messages: accepted?.role === "user" ? [accepted] : [],

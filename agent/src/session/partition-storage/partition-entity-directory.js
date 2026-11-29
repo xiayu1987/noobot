@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import {
   PARTITION_ENTITY_DIRECTORY,
   PARTITION_ENTITY_DIRECTORY_FORMAT,
@@ -35,6 +36,7 @@ import {
 import { withJournalPublicationLock } from "./journal-publication-lock.js";
 import { syncStorageDirectory } from "../../shared/storage/durable-file.js";
 import { EntityDirectoryAppend, readEntityDirectoryNode } from "./entity-directory-io.js";
+import { withJournalRecordReader } from "./journal-record.js";
 import { publishJournalHead, readJournalHead } from "./journal-io.js";
 import { activePartitionEntry, readPartitionEntry } from "./journal-directory.js";
 import {
@@ -74,11 +76,7 @@ function selectLeafEntries(node, queries, results) {
   }
 }
 
-async function readEntityPaths(context, { position, level, bound, updateSequence }, queries) {
-  const { readNode, results, updateOwners } = context;
-  const node = await readNode(position);
-  checkPageBoundary(node, level, bound, updateSequence);
-  if (!node.level) return selectLeafEntries(node, queries, results);
+function groupEntityQueries(node, queries, updateOwners) {
   const children = new Map();
   for (const query of queries) {
     const slot = lowerBound(node.entries, query[0]);
@@ -87,9 +85,42 @@ async function readEntityPaths(context, { position, level, bound, updateSequence
     if (!children.has(slot)) children.set(slot, []);
     children.get(slot).push(query);
   }
-  for (const [slot, selected] of children) {
+  return children;
+}
+
+function appendEntityPaths(context, node, queries, next) {
+  if (!node.level) {
+    selectLeafEntries(node, queries, context.results);
+    return;
+  }
+  for (const [slot, selected] of groupEntityQueries(node, queries, context.updateOwners)) {
     const [bound, position, updateSequence] = node.entries[slot];
-    await readEntityPaths(context, { position, level: level - 1, bound, updateSequence }, selected);
+    next.push({ position, level: node.level - 1, bound, updateSequence, queries: selected });
+  }
+}
+
+async function readEntityPathBatch(context, entries, next) {
+  const batch = await Promise.allSettled(
+    entries.map(async (entry) => {
+      const node = await context.readNode(entry.position);
+      checkPageBoundary(node, entry.level, entry.bound, entry.updateSequence);
+      return { node, queries: entry.queries };
+    }),
+  );
+  for (const result of batch) {
+    if (result.status === "rejected") throw result.reason;
+    appendEntityPaths(context, result.value.node, result.value.queries, next);
+  }
+}
+
+async function readEntityPaths(context, root, queries) {
+  const concurrency = QUANTITY_THRESHOLDS.partitionStorage.recordReadConcurrency;
+  let pending = [{ ...root, queries }];
+  while (pending.length) {
+    const next = [];
+    for (let start = 0; start < pending.length; start += concurrency)
+      await readEntityPathBatch(context, pending.slice(start, start + concurrency), next);
+    pending = next;
   }
 }
 
@@ -725,7 +756,9 @@ export async function projectPartitionEntityUpdates(journal) {
       await syncStorageDirectory(journal.root);
       return { sequence: previous.sequence, projected: false };
     }
-    const head = await publishDeferredEntityUpdates(journal, previous);
+    const head = await withJournalRecordReader(journal.root, previous, () =>
+      publishDeferredEntityUpdates(journal, previous),
+    );
     return { sequence: head.sequence, projected: true };
   });
 }

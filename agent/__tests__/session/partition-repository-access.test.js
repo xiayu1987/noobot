@@ -217,6 +217,9 @@ test("filesystem repository reads and commits through one partition authority", 
     [previous] = lastAppend.receipt.result.messageReceipts;
   }
   const { serialized, receipt } = lastAppend;
+  const retainedReader = t.mock.method(repository, "requireSessionReader", () => {
+    throw new Error("Callback-scoped reads must not allocate a retained reader");
+  });
   const context = await repository.requireContextSource(userId, sessionId, {
     ...options,
     historyLimit: 1,
@@ -232,6 +235,13 @@ test("filesystem repository reads and commits through one partition authority", 
   assert.equal(display.generation, receipt.generation);
   assert.equal(display.messages[0].content, expectedContent);
   assert.equal(display.messages[0].sessionOrdinal, 1);
+  const runContext = await repository.requireRunContextSource(userId, sessionId, {
+    ...options,
+    lookupKey: { turnScopeId: messageScope.turnScopeId },
+  });
+  assert.equal(runContext.sessionDir, sessionDir);
+  assert.deepEqual(await readFile(headPath), before);
+  retainedReader.mock.restore();
   await owner.close();
   const replay = await replayInNewProcess({ workspaceRoot, scope, userId, serialized });
   assert.equal(receipt.replayed, false);

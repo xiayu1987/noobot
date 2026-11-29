@@ -41,6 +41,18 @@ canonical definition instead of duplicating it.
 
 `scripts/check-session-protocol-boundary.mjs` enforces these definition sites.
 
+## Callback-scoped session reads / 回调作用域会话读取
+
+`createSessionReaderAccess().withRead(scope, callback)` supplies a read-only reader
+bound to a stable publication for the callback's lifetime. The callback must not
+commit or retain the reader for later use. Disposal drains in-flight reads before
+releasing the publication lock; only readers that outlive that lock require a
+durable retention slot. Scoped and retained reads use the same reader contract.
+
+`createSessionReaderAccess().withRead(scope, callback)` 在回调期间提供绑定稳定发布位置的只读读者。
+回调不得提交，也不得将读者留到作用域外使用。释放时先等待在途读取完成，再释放发布锁；
+仅超出发布锁生命周期的读者需要持久保留槽。作用域读者与持久保留读者使用同一读取契约。
+
 ## Session changes submission lifecycle
 
 `createSessionChangesSubmission()` owns one submission attempt and its retries.

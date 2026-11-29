@@ -4,11 +4,55 @@
  * SPDX-License-Identifier: MIT
  */
 import { describe, expect, it } from "vitest";
+import { reactive, shallowRef } from "vue";
 import { createMessageFiles } from "./helpers/useMessageFiles-helper.js";
 import { useSessionMessageResources } from "../../../../../../src/modules/chat/composables/message/useSessionMessageResources.js";
 import { buildAttachmentRefIndex } from "../../../../../../src/modules/chat/composables/message/attachmentInlineRefPlugin.js";
 
 describe("useMessageFiles basic attachments", () => {
+  it("does not invalidate attachments when unrelated turns change the session projection", () => {
+    const attachment = {
+      attachmentId: "result-1",
+      sessionId: "session-1",
+      attachmentSource: "model",
+      name: "result.txt",
+    };
+    const message = reactive({
+      role: "assistant",
+      sessionId: "session-1",
+      turnScopeId: "turn-1",
+      attachments: [attachment],
+    });
+    const messages = shallowRef([message]);
+    const { displayedAttachments } = createMessageFiles({
+      getMessageItem: () => message,
+      getAllMessages: () => messages.value,
+    });
+    const original = displayedAttachments.value;
+    messages.value = [
+      message,
+      { role: "assistant", sessionId: "session-1", turnScopeId: "turn-2" },
+    ];
+    expect(displayedAttachments.value).toBe(original);
+    const sibling = reactive({
+      role: "assistant",
+      sessionId: "session-1",
+      turnScopeId: "turn-1",
+      attachments: [{ ...attachment, attachmentId: "result-2" }],
+    });
+    messages.value = [...messages.value, sibling];
+    expect(displayedAttachments.value.map((item) => item.attachmentId)).toEqual([
+      "result-1",
+      "result-2",
+    ]);
+    sibling.attachments.push({ ...attachment, attachmentId: "result-3" });
+    expect(displayedAttachments.value).toHaveLength(3);
+    messages.value = [message];
+    expect(displayedAttachments.value).toEqual(original);
+    message.attachments.push({ ...attachment, attachmentId: "result-4" });
+    expect(displayedAttachments.value).toHaveLength(2);
+  });
+
   it("collects a pending upload with preceding canonical assistant attachments", () => {
     const canonical = {
       attachmentId: "result-1",

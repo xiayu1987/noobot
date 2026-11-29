@@ -166,6 +166,7 @@ export const DEFAULT_QUANTITY_THRESHOLDS = deepFreeze({
     journalJsonMaxDepth: 64,
     entityPageWriteVectorLimit: 64,
     recordReadConcurrency: 4,
+    retainedReadFiles: 8,
   },
 
   sessionLog: {

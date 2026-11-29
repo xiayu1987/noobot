@@ -10,6 +10,7 @@ import path from "node:path";
 import { access, mkdtemp, rm } from "node:fs/promises";
 import { PARTITION_MESSAGE_COLLECTIONS } from "@noobot/session-protocol/partition-session-messages";
 import { PartitionTransactions } from "../../src/session/partition-storage/partition-transactions.js";
+import { PartitionJournal } from "../../src/session/partition-storage/partition-journal.js";
 import { partitionReaderAccess } from "../helpers/partition-reader-fixture.js";
 
 import {
@@ -146,7 +147,7 @@ function rejectMessageCollectionReads(operation) {
     );
 }
 
-test("connector selection does not read partition message records or bodies", async (t) => {
+test("connector selection reads scoped metadata without retention or message bodies", async (t) => {
   await withTempWorkspace(async (workspaceRoot) => {
     const runtime = createTestSessionServices({ workspaceRoot });
     await runtime.sessionMessageService.applyTurnLifecycleEvent(
@@ -158,6 +159,9 @@ test("connector selection does not read partition message records or bodies", as
       selectedConnectorIds: ["connector-1"],
     });
 
+    t.mock.method(PartitionJournal.prototype, "snapshot", () => {
+      assert.fail("connector metadata reads must not allocate durable snapshot retention");
+    });
     const original = PartitionTransactions.prototype.withCollectionReader;
     t.mock.method(
       PartitionTransactions.prototype,

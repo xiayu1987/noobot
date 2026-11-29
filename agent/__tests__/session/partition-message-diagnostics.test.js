@@ -4,10 +4,14 @@
  * SPDX-License-Identifier: MIT
  */
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdir, open as openFile, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { filePath as path } from "@noobot/path-resolver";
 import { messageDiagnosticKey } from "@noobot/session-protocol/session-changes";
+import { tryAcquireDescriptorLock } from "@noobot/platform-compatibility/descriptor-lock";
+import { TEST_STORAGE_SERVICE } from "../helpers/storage-service.js";
+import { withPartitionSessionRead } from "../../src/session/partition-storage/partition-session-reader.js";
+import { projectMessageDiagnostics } from "../../src/session/message-diagnostic-projection-store.js";
 import { emptyPartitionSession } from "../helpers/partition-session-cases.js";
 import { PartitionJournal } from "../../src/session/partition-storage/partition-journal.js";
 import { PartitionTransactions } from "../../src/session/partition-storage/partition-transactions.js";
@@ -126,6 +130,54 @@ test("partition diagnostics commit with messages, retain snapshots and replay on
   assert.deepEqual(await reader.commit(first), { ...result, replayed: true });
   assert.deepEqual(await readFile(`${root}/CURRENT`), before);
   assert.deepEqual(uids(await page(reopened, reader)), ["a", "b", "c"]);
+});
+
+test("scoped diagnostic delivery propagates failure, releases publication and resumes its cursor after reopen", async (t) => {
+  const { journal, repository, sessionId, root } = await fixture(t);
+  const sessionDir = path.join(root, "diagnostic-output");
+  await mkdir(sessionDir);
+  await repository.commit(await prepare(journal, repository, "first", changes(sessionId, ["a"])));
+  const failure = new Error("diagnostic delivery unavailable");
+  let attempted;
+  const project = (current, deliver) =>
+    withPartitionSessionRead({ journal: current, sessionId, parentSessionId }, (reader) =>
+      projectMessageDiagnostics({
+        storageService: TEST_STORAGE_SERVICE,
+        sessionDir,
+        reader,
+        deliver,
+      }),
+    );
+  await assert.rejects(
+    project(journal, async (entries) => {
+      attempted = entries;
+      await using contender = await openFile(journal.lockPath, "r+");
+      assert.equal(await tryAcquireDescriptorLock(contender), false);
+      throw failure;
+    }),
+    (error) => error.code === "EXECUTION_LOG_PROJECTION_FAILED" && error.cause === failure,
+  );
+  await repository.commit(await prepare(journal, repository, "second", changes(sessionId, ["b"])));
+  await journal.close();
+  const reopened = await PartitionJournal.open({ root, sessionId });
+  t.after(() => reopened.close());
+  let delivered;
+  assert.deepEqual(
+    await project(reopened, async (entries) => {
+      delivered = entries;
+      return entries.map(() => "written");
+    }),
+    { records: 2, pending: false },
+  );
+  assert.deepEqual(uids({ entries: delivered }), ["a", "b"]);
+  assert.deepEqual(delivered[0], attempted[0]);
+  assert.deepEqual(
+    await project(reopened, () => assert.fail("completed cursor must not redeliver")),
+    {
+      records: 0,
+      pending: false,
+    },
+  );
 });
 
 test("cold checkpoint retry skips its diagnostics while mixed work publishes new sources", async (t) => {

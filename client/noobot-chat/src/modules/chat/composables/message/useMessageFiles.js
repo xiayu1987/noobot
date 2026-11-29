@@ -109,22 +109,33 @@ function logDisplayedAttachmentsSummary({
 }
 
 export function useMessageFiles({ getMessageItem, getAllMessages }) {
-  const displayedAttachments = computed(() => {
+  const sameTurnMessages = computed((previous) => {
     const messageItem = getMessageItem();
     const sessionId = getMessageSessionId(messageItem);
     const turnScopeId = getMessageTurnScopeId(messageItem);
-    const sameTurnMessages =
+    const messages =
       getMessageRole(messageItem) === "assistant" && sessionId && turnScopeId
         ? useSessionMessageResources(getAllMessages()).siblingAssistants(messageItem)
         : [];
-    const turnAttachments = sameTurnMessages.reduce(
+    return previous &&
+      previous.length === messages.length &&
+      messages.every((message, index) => message === previous[index])
+      ? previous
+      : messages;
+  });
+  const ownAttachments = computed(() => getMessageAttachments(getMessageItem()));
+  const turnAttachments = computed(() =>
+    sameTurnMessages.value.reduce(
       (result, candidate) => mergeAttachments(result, getMessageAttachments(candidate)),
       [],
-    );
+    ),
+  );
+  const displayedAttachments = computed(() => {
+    const messageItem = getMessageItem();
     const sourceAttachments = filterAttachmentsForMessage(
-      turnAttachments.length
-        ? mergeAttachments(getMessageAttachments(messageItem), turnAttachments)
-        : getMessageAttachments(messageItem),
+      turnAttachments.value.length
+        ? mergeAttachments(ownAttachments.value, turnAttachments.value)
+        : ownAttachments.value,
       messageItem,
     );
     const freshPendingAssistant = isFreshPendingAssistant(messageItem);

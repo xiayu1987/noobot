@@ -71,7 +71,8 @@ export function withEntityDirectoryPublicationPages(journal, operation) {
 
 function getPageCache(journal) {
   let cache = publishedPages.get(journal);
-  if (!cache) publishedPages.set(journal, (cache = { nodes: new Map(), bytes: 0 }));
+  if (!cache)
+    publishedPages.set(journal, (cache = { nodes: new Map(), bytes: 0, pending: new WeakMap() }));
   return cache;
 }
 
@@ -148,34 +149,58 @@ async function readDirectoryPageInScope(journal, snapshot, { position, readBudge
     finishPartitionCommitPhase("entityDirectoryPage:cached", started);
     return baseOnly ? requireMaterializedBase(node) : node;
   }
-  try {
-    const bytes = await withJournalCatalogFile(
-      {
-        root: journal.root,
-        head: snapshot,
-        file: entityDirectoryPath(journal.root, position.segment),
-      },
-      (handle) =>
-        readJournalBytes(handle, {
-          length: position.bytes,
-          offset: position.offset,
-          work: journal.work,
-          readBudget,
-        }),
+  let pending = cache.pending.get(snapshot);
+  if (!pending) cache.pending.set(snapshot, (pending = new Map()));
+  const pendingKey = `${baseOnly}:${key}`;
+  let reading = pending.get(pendingKey);
+  if (!reading) {
+    reading = readColdDirectoryPage(
+      journal,
+      snapshot,
+      { position, readBudget, baseOnly },
+      { cache, key },
     );
-    const decoding = started === undefined ? undefined : startPartitionCommitPhase();
-    const decoded = decodeCommittedPage(bytes, snapshot, position, baseOnly);
-    const node =
-      bytes[0] === PARTITION_ENTITY_PAGE_CODEC.delta
-        ? await materializePageDelta(journal, snapshot, readBudget, decoded)
-        : decoded;
-    finishPartitionCommitPhase("entityDirectoryPage:decode", decoding);
-    countPageBytes(journal.work.entityDirectoryReadBytesByLevel, node.level, bytes.length);
-    cachePage(cache, key, cacheEntry(position, node), snapshot.limits.pageBytes);
-    return node;
+    pending.set(pendingKey, reading);
+  }
+  try {
+    return await reading;
   } finally {
+    if (pending.get(pendingKey) === reading) pending.delete(pendingKey);
     finishPartitionCommitPhase("entityDirectoryPage:cold", started);
   }
+}
+
+async function readColdDirectoryPage(
+  journal,
+  snapshot,
+  { position, readBudget, baseOnly },
+  { cache, key },
+) {
+  const bytes = await withJournalCatalogFile(
+    {
+      root: journal.root,
+      head: snapshot,
+      file: entityDirectoryPath(journal.root, position.segment),
+    },
+    (handle) =>
+      readJournalBytes(handle, {
+        length: position.bytes,
+        offset: position.offset,
+        work: journal.work,
+        readBudget,
+      }),
+  );
+  const decoding =
+    publicationPages.getStore() === journal ? startPartitionCommitPhase() : undefined;
+  const decoded = decodeCommittedPage(bytes, snapshot, position, baseOnly);
+  const node =
+    bytes[0] === PARTITION_ENTITY_PAGE_CODEC.delta
+      ? await materializePageDelta(journal, snapshot, readBudget, decoded)
+      : decoded;
+  finishPartitionCommitPhase("entityDirectoryPage:decode", decoding);
+  countPageBytes(journal.work.entityDirectoryReadBytesByLevel, node.level, bytes.length);
+  cachePage(cache, key, cacheEntry(position, node), snapshot.limits.pageBytes);
+  return node;
 }
 
 function decodeCommittedPage(bytes, snapshot, position, baseOnly) {

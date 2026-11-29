@@ -72,6 +72,18 @@ class SessionReaderMethods {
     );
   }
 
+  withSessionRead(userId, sessionId, run, { persistenceContext } = {}) {
+    return this.withSessionMutation(
+      userId,
+      sessionId,
+      (scope) =>
+        this.sessionReaderAccess.withRead(readerScope(sessionId, scope), (reader) =>
+          run({ reader, scope }),
+        ),
+      { persistenceContext },
+    );
+  }
+
   async withSessionReader(userId, sessionId, run, { persistenceContext } = {}) {
     return this.withSessionMutation(
       userId,

@@ -76,7 +76,7 @@ export class FileSystemExecutionRepository {
     let records = 0;
     let pending;
     do {
-      const result = await this.sessionRepository.withSessionReader(
+      const result = await this.sessionRepository.withSessionRead(
         userId,
         sessionId,
         ({ reader, scope }) =>
@@ -124,7 +124,7 @@ export class FileSystemExecutionRepository {
 
   async getTurnLogs(userId, sessionId, dialogProcessId, { persistenceContext } = {}) {
     requireDialogProcessKey(dialogProcessId);
-    return this.sessionRepository.withSessionReader(
+    return this.sessionRepository.withSessionRead(
       userId,
       sessionId,
       async ({ reader, scope }) => {

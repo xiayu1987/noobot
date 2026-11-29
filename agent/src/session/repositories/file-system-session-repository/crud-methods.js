@@ -157,8 +157,13 @@ class SessionCrudMethods {
   }
 
   async readSelectedConnectorIds(userId, sessionId, { persistenceContext } = {}) {
-    await using reader = await this.requireSessionReader(userId, sessionId, { persistenceContext });
-    return this.normalizeSelectedConnectorIds((await reader.readMetadata()).selectedConnectorIds);
+    return this.withSessionRead(
+      userId,
+      sessionId,
+      async ({ reader }) =>
+        this.normalizeSelectedConnectorIds((await reader.readMetadata()).selectedConnectorIds),
+      { persistenceContext },
+    );
   }
 
   async removeDeletedSessionDirectory(userId, directory) {

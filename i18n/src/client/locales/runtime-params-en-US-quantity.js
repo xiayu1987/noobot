@@ -37,6 +37,11 @@ export default {
       name: "Partition record read concurrency",
       description: "Maximum simultaneous record reads in a partition collection batch.",
     },
+    retainedReadFiles: {
+      name: "Partition read file handle limit",
+      description:
+        "Maximum file handles shared by bodies, offset indexes and entity directories in one read scope.",
+    },
   },
   artifact: {
     checkpointVerificationConcurrency: {

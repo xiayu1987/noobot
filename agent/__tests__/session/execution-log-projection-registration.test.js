@@ -25,7 +25,7 @@ test("missing registration never acknowledges a projection and restoring it repl
   const executionRepository = new FileSystemExecutionRepository({
     storageService: TEST_STORAGE_SERVICE,
     sessionRepository: {
-      async withSessionReader(_userId, _sessionId, run) {
+      async withSessionRead(_userId, _sessionId, run) {
         const empty = async () => ({ entries: [], sequence: 0, pending: false });
         return run({
           reader: { readTurnMessageDiagnosticPage: empty, readMessageDiagnosticPage: empty },

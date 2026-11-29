@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 import { AsyncLocalStorage } from "node:async_hooks";
-import { JournalPartitionReaders } from "./journal-partition-readers.js";
+import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
+import { JournalFileReaders } from "./journal-file-readers.js";
 import { withStorageCleanup } from "../../shared/storage/durable-file.js";
 import {
   partitionJournalError,
@@ -12,7 +13,7 @@ import {
   requirePartitionJournalReference,
 } from "@noobot/session-protocol/partition-journal";
 import { findSequencePartition, readPartitionEntry } from "./journal-directory.js";
-import { openJournalOffsetFile, readJournalOffset } from "./journal-offsets.js";
+import { journalOffsetsPath, openJournalOffsetFile, readJournalOffset } from "./journal-offsets.js";
 import {
   CommittedJournalDamage,
   journalPartitionPath,
@@ -24,8 +25,6 @@ import {
 const queryFrames = new WeakMap();
 const recordReaders = new AsyncLocalStorage();
 
-const RETAINED_PARTITIONS = 4;
-
 function activeRecordReader(root, head) {
   const reader = recordReaders.getStore();
   return reader && !reader.closed && reader.root === root && reader.head === head ? reader : null;
@@ -36,7 +35,7 @@ export function withJournalRecordReader(root, head, operation) {
   const reader = {
     root,
     head,
-    files: new JournalPartitionReaders(RETAINED_PARTITIONS),
+    files: new JournalFileReaders(QUANTITY_THRESHOLDS.partitionStorage.retainedReadFiles),
     closed: false,
   };
   return withStorageCleanup(
@@ -54,42 +53,17 @@ export function withJournalCatalogFile({ root, head, file }, operation) {
     return withJournalRecordReader(root, head, () =>
       withJournalCatalogFile({ root, head, file }, operation),
     );
-  return reader.files.read(file, (files) => {
-    files.body ??= reserveRecordFile(openCommittedJournalFile(file, "entity directory segment"));
-    return files.body.read(operation);
-  });
+  return reader.files.read(
+    file,
+    () => openCommittedJournalFile(file, "entity directory segment"),
+    operation,
+  );
 }
 
 async function openRecordBody(file, work) {
   const handle = await openCommittedJournalFile(file, "body");
   work.partitionOpens += 1;
   return handle;
-}
-
-function withRecordBody(file, reader, work, operation) {
-  reader.body ??= reserveRecordFile(openRecordBody(file, work));
-  return reader.body.read(operation);
-}
-
-function reserveRecordFile(opened) {
-  const reads = new Set();
-  return {
-    async read(operation) {
-      const pending = opened.then(operation);
-      reads.add(pending);
-      try {
-        return await pending;
-      } finally {
-        reads.delete(pending);
-      }
-    },
-    async close() {
-      if (reads.size) await Promise.allSettled(reads);
-
-      const handle = await opened.catch(() => null);
-      if (handle !== null) await handle.close();
-    },
-  };
 }
 
 function getQueryFrames(readBudget, head) {
@@ -163,14 +137,15 @@ async function readRecordInPartition({
     return withJournalRecordReader(root, head, () =>
       readRecordInPartition({ root, head, entry, sequence, work, readBudget, slots, cached }),
     );
-  return scoped.files.read(entry.partition, (reader) =>
-    readPartitionRecord({ root, head, entry, sequence, work, readBudget, slots, cached }, reader),
+  return readPartitionRecord(
+    { root, head, entry, sequence, work, readBudget, slots, cached },
+    scoped.files,
   );
 }
 
 async function readPartitionRecord(
   { root, head, entry, sequence, work, readBudget, slots, cached },
-  reader,
+  files,
 ) {
   const { partition } = entry;
   const offset =
@@ -182,42 +157,50 @@ async function readPartitionRecord(
       work,
       readBudget,
       withOffsetFile: (journalRoot, partitionId, operation) => {
-        reader.index ??= reserveRecordFile(openJournalOffsetFile(journalRoot, partitionId));
-        return reader.index.read(operation);
+        return files.read(
+          journalOffsetsPath(journalRoot, partitionId),
+          () => openJournalOffsetFile(journalRoot, partitionId),
+          operation,
+        );
       },
     }));
-  return withRecordBody(journalPartitionPath(root, partition), reader, work, async (handle) => {
-    const end = entry.committedBytes;
-    const range = {
-      offset,
-      end,
-      limits: head.limits,
-      work,
-      remainingBytes: head.limits.transactionBytes,
-      readBudget,
-    };
-    const record = slots
-      ? await readJournalFrameSlots(handle, {
-          range,
-          position: { epoch: head.epoch, sequence },
-          slots,
-          validatedFrame: cached?.frame,
-        })
-      : await readJournalFrame(handle, { ...range, publication: head.publication });
-    if (record === null)
-      throw partitionJournalError(
-        "SESSION_QUERY_BUDGET",
-        "Query exceeds journal frame byte budget",
-      );
-    if (!slots && (record.request.epoch !== head.epoch || record.request.sequence !== sequence))
-      throw new CommittedJournalDamage("Record handle identity mismatch");
-    if ((offset + record.bytes === end) !== (sequence === entry.lastSequence))
-      throw new CommittedJournalDamage("Record disagrees with partition boundary");
-    if (slots) return { ...record, offset };
-    return {
-      ...record,
-      cursor: { partition, offset, sequence: sequence - 1 },
-      end: { partition, offset: offset + record.bytes, sequence },
-    };
-  });
+  const file = journalPartitionPath(root, partition);
+  return files.read(
+    file,
+    () => openRecordBody(file, work),
+    async (handle) => {
+      const end = entry.committedBytes;
+      const range = {
+        offset,
+        end,
+        limits: head.limits,
+        work,
+        remainingBytes: head.limits.transactionBytes,
+        readBudget,
+      };
+      const record = slots
+        ? await readJournalFrameSlots(handle, {
+            range,
+            position: { epoch: head.epoch, sequence },
+            slots,
+            validatedFrame: cached?.frame,
+          })
+        : await readJournalFrame(handle, { ...range, publication: head.publication });
+      if (record === null)
+        throw partitionJournalError(
+          "SESSION_QUERY_BUDGET",
+          "Query exceeds journal frame byte budget",
+        );
+      if (!slots && (record.request.epoch !== head.epoch || record.request.sequence !== sequence))
+        throw new CommittedJournalDamage("Record handle identity mismatch");
+      if ((offset + record.bytes === end) !== (sequence === entry.lastSequence))
+        throw new CommittedJournalDamage("Record disagrees with partition boundary");
+      if (slots) return { ...record, offset };
+      return {
+        ...record,
+        cursor: { partition, offset, sequence: sequence - 1 },
+        end: { partition, offset: offset + record.bytes, sequence },
+      };
+    },
+  );
 }

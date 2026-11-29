@@ -34,6 +34,10 @@ export default {
       name: "分区记录读取并发数",
       description: "分区集合批次中同时读取记录的数量上限。",
     },
+    retainedReadFiles: {
+      name: "分区读取文件句柄上限",
+      description: "单个读取作用域内正文、偏移索引和实体目录共享的文件句柄数量上限。",
+    },
   },
   artifact: {
     checkpointVerificationConcurrency: {
