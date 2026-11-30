@@ -50,8 +50,18 @@ function requestOperationKind(headerText = "") {
   return text(match?.[1]);
 }
 
-function responsesInputMessages(body = {}) {
-  if (Array.isArray(body?.messages)) return body.messages;
+function requestMessages(body = {}) {
+  if (Array.isArray(body?.messages)) {
+    let system = [];
+    if (typeof body.system === "string") system = [body.system];
+    else if (Array.isArray(body.system)) {
+      system = body.system.filter((block) => block?.type === "text").map((block) => block.text);
+    }
+    return [
+      ...system.filter((content) => text(content)).map((content) => ({ role: "system", content })),
+      ...body.messages,
+    ];
+  }
   const input =
     typeof body?.input === "string"
       ? [{ role: "user", content: body.input }]
@@ -72,10 +82,10 @@ function mediaGenerationMessages(body = {}) {
 }
 
 const REQUEST_AUDIT_RULES = Object.freeze({
-  [MODEL_OPERATION_KIND.CHAT]: { messages: responsesInputMessages, requiresSystem: true },
-  [MODEL_OPERATION_KIND.WEB_SEARCH]: { messages: responsesInputMessages, requiresSystem: false },
+  [MODEL_OPERATION_KIND.CHAT]: { messages: requestMessages, requiresSystem: true },
+  [MODEL_OPERATION_KIND.WEB_SEARCH]: { messages: requestMessages, requiresSystem: false },
   [MODEL_OPERATION_KIND.MULTIMODAL_PARSE]: {
-    messages: responsesInputMessages,
+    messages: requestMessages,
     requiresSystem: false,
   },
   [MODEL_OPERATION_KIND.MEDIA_GENERATION]: {

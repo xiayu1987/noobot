@@ -277,6 +277,7 @@ export class ContextBuilder {
       await this.errorLogger.log({
         userId: this.runtimeIdentity.userId,
         sessionId: this.runtimeIdentity.sessionId,
+        persistenceScope: this.persistenceScope,
         source: BOT_MANAGE_LOG_SOURCE.MEMORY_INJECTION,
         event: BOT_MANAGE_LOG_EVENT.MEMORY_INJECTION_FAILED,
         error,

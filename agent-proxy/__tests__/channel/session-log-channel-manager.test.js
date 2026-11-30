@@ -12,11 +12,66 @@ import { AGENT_CHANNEL_STATE } from "@noobot/agent-transport-protocol";
 import { CONVERSATION_SOURCE_EVENT } from "../../src/shared/constants.js";
 import {
   canonicalMessageEvent,
+  canonicalInteractionRequest,
   createMockSocket,
 } from "./channel-manager.state-consistency.test-helpers.js";
 import { MESSAGE_EVENT_WIRE_EVENT } from "@noobot/event-protocol/message-event";
 import { authoritativeLifecycle } from "./channel-manager.state-consistency.reconnect.fixtures.js";
 import { TURN_EVENT, createTurnLifecycleReceipt } from "@noobot/session-protocol";
+import { INTERACTION_EVENT_TYPE } from "@noobot/event-protocol";
+
+test("detached interaction responses retain the request scope for every state transition", () => {
+  const records = [];
+  const manager = new ChannelManager(
+    { OPEN: 1 },
+    { sessionLogClient: { log: (_key, event) => records.push(event) } },
+  );
+  const channel = manager.ensureChannel(
+    createChannelKey({ userId: "user-1", sessionId: "parent-session" }),
+  );
+  const persistenceScope = {
+    scopeId: "agent:child",
+    parentSessionId: "parent-session",
+    relativeDir: "runtime/agent/session/child-session",
+    allowedRoot: "runtime/agent/session",
+  };
+  records.length = 0;
+  for (const requestId of ["child-request-1", "child-request-2"]) {
+    manager.pushChannelEvent(
+      channel,
+      INTERACTION_EVENT_TYPE.REQUEST,
+      canonicalInteractionRequest({
+        requestId,
+        sessionId: "child-session",
+        parentSessionId: "parent-session",
+        turnScopeId: "child-turn",
+        dialogProcessId: "child-dialog",
+      }),
+      persistenceScope,
+    );
+  }
+  manager.settleForwardedInteractionResponse(channel, {
+    interaction: { requestId: "child-request-1" },
+  });
+  assert.equal(
+    channel.conversationStateByScope.get("child-turn").state,
+    AGENT_CHANNEL_STATE.INTERACTION_PENDING,
+  );
+  manager.settleForwardedInteractionResponse(channel, {
+    interaction: { requestId: "child-request-2" },
+  });
+  assert.equal(
+    channel.conversationStateByScope.get("child-turn").state,
+    AGENT_CHANNEL_STATE.SENDING,
+  );
+  assert.equal(channel.pendingInteractionRequests.size, 0);
+  const states = records.filter((record) => record.event === "agentProxy.conversation.state");
+  assert.equal(states.length, 4);
+  for (const record of states) {
+    assert.equal(record.sessionId, "child-session");
+    assert.deepEqual(record.persistenceScope, persistenceScope);
+  }
+});
 
 test("child lifecycle states preserve authoritative parent identity in state and log", () => {
   const records = [];

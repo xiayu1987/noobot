@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
+import { flushRuntimeEvents } from "@noobot/runtime-events";
 import {
   recordServiceWebSocketRuntimeError,
   recordServiceWebSocketSendFailure,
@@ -14,7 +15,6 @@ import {
   startServerWithWs,
   closeServer,
   readJsonl,
-  waitForFile,
   requestRawUpgrade,
 } from "./chat-websocket-server.test-helpers.js";
 import {
@@ -46,7 +46,7 @@ test("chat-websocket-server: invalid upgrade URL writes sanitized system runtime
         "service",
         "transport.jsonl",
       );
-      await waitForFile(eventFile);
+      await flushRuntimeEvents();
       const [record] = await readJsonl(eventFile);
       assert.equal(record.scope, "system");
       assert.equal(record.source, "service");

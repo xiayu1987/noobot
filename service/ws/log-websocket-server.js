@@ -21,6 +21,7 @@ import {
   resolveSessionLogClientPolicy,
 } from "@noobot/runtime-events/session-log-protocol";
 import { HTTP_STATUS } from "#agent/constants";
+import { writeServiceRuntimeEvent } from "../services/session-runtime-event-writer.js";
 
 const MAX_LOG_MESSAGE_BYTES = MAX_SESSION_CHANNEL_MESSAGE_BYTES;
 const MAX_LOG_BATCH_SIZE = MAX_SESSION_CHANNEL_BATCH_SIZE;
@@ -43,24 +44,7 @@ function logDiagnostic(message, data = {}) {
 
 export async function writeSessionLogEvent(event = {}, { serviceBotAccess } = {}) {
   requireSessionLogChannel(event.channel);
-  const persist = () =>
-    writeRuntimeEvent(event, {
-      ...(event.persistenceScope
-        ? {
-            locationResolver: {
-              locateSessionScope: (userId, sessionId) =>
-                serviceBotAccess.session.locateSessionScope({
-                  userId,
-                  sessionId,
-                  persistenceScope: event.persistenceScope,
-                }),
-            },
-          }
-        : {}),
-    });
-  const result = event.persistenceScope
-    ? await serviceBotAccess.runOperation(persist)
-    : await persist();
+  const result = await writeServiceRuntimeEvent(event, { serviceBotAccess });
   if (result.ok && !result.skipped)
     logDiagnostic("written", {
       file: result.file,

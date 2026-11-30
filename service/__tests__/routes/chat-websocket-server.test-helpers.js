@@ -444,21 +444,6 @@ export async function readJsonl(filePath) {
     .map((line) => JSON.parse(line));
 }
 
-export async function waitForFile(filePath, { timeoutMs = 1000 } = {}) {
-  const deadline = Date.now() + timeoutMs;
-  let lastError;
-  while (Date.now() < deadline) {
-    try {
-      await fs.access(filePath);
-      return;
-    } catch (error) {
-      lastError = error;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-  }
-  throw lastError;
-}
-
 export async function waitForCondition(
   predicate,
   { timeoutMs = 1000, intervalMs = 5, message = "condition wait timed out" } = {},

@@ -5,11 +5,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
-import {
-  RUNTIME_EVENT_CATEGORIES,
-  RUNTIME_EVENT_CHANNELS,
-  writeRuntimeEvent,
-} from "@noobot/runtime-events";
+import { RUNTIME_EVENT_CATEGORIES, RUNTIME_EVENT_CHANNELS } from "@noobot/runtime-events";
 import {
   validateInteractionAuthority,
   validateInteractionRequestPayload,
@@ -154,6 +150,7 @@ function createInteractionPayload(input, authority, requestId, effectiveTimeoutM
 export function createUserInteractionBridge({
   ownerUserId,
   commitInteractionRequest,
+  writeRuntimeEvent,
   translateText,
   getCurrentLocale = () => "",
   interactionTimeoutMs = TIME_THRESHOLDS.service.userInteractionTimeoutMs,
@@ -162,6 +159,9 @@ export function createUserInteractionBridge({
   if (!interactionOwnerUserId) throw new TypeError("ownerUserId is required");
   if (!isFunction(commitInteractionRequest)) {
     throw new TypeError("commitInteractionRequest is required");
+  }
+  if (!isFunction(writeRuntimeEvent)) {
+    throw new TypeError("writeRuntimeEvent is required");
   }
   const interactionRequestsByIdentity = new Map();
   const writeInteractionLifecycle = (event, data, authority) =>
@@ -173,6 +173,7 @@ export function createUserInteractionBridge({
       event,
       userId: authority.session.userId,
       sessionId: authority.session.sessionId,
+      persistenceScope: authority.persistenceScope,
       dialogProcessId: authority.turn.dialogProcessId,
       turnScopeId: authority.turn.turnScopeId,
       data,
@@ -226,7 +227,7 @@ export function createUserInteractionBridge({
       requestItem.recordLifecycle = (event, data) => {
         requestItem.lifecycleWrites.push(
           writeInteractionLifecycle(event, data, interactionAuthority).then(
-            () => null,
+            (result) => (result.ok ? null : result.error),
             (error) => error,
           ),
         );

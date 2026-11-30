@@ -10,6 +10,7 @@ import path from "node:path";
 import { flushJsonLineBatches } from "@noobot/runtime-events";
 import { SESSION_CALLER } from "@noobot/shared/session-caller";
 import { createUserInteractionBridge } from "../../ws/chat-websocket/user-interaction-bridge.js";
+import { writeServiceRuntimeEvent } from "../../services/session-runtime-event-writer.js";
 import { findPendingInteraction } from "../../ws/chat-websocket/pending-interaction-registry.js";
 import {
   withRuntimeEventsRoot,
@@ -30,6 +31,7 @@ for (const commitFails of [false, true]) {
       const commits = [];
       const { userInteractionBridge } = createUserInteractionBridge({
         ownerUserId: "user-1",
+        writeRuntimeEvent: writeServiceRuntimeEvent,
         interactionTimeoutMs: 1,
         translateText: () => "interaction timed out",
         async commitInteractionRequest(request) {

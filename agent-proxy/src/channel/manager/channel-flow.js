@@ -37,8 +37,9 @@ function describeForwardError(error) {
 }
 
 function projectResolvedInteractionIdentity(resolvedEnvelope) {
-  const { identity, payload, ordering } = resolvedEnvelope;
+  const { identity, payload, ordering } = resolvedEnvelope.data;
   return {
+    persistenceScope: resolvedEnvelope.persistenceScope,
     dialogProcessId: payload.dialogProcessId,
     turnScopeId: identity.turnScopeId,
     sessionId: identity.sessionId,
@@ -51,6 +52,7 @@ function buildInteractionConversationPatch({ resolved, hasRemainingInteraction, 
   return {
     scope: AGENT_CHANNEL_STATE_SCOPE.TURN,
     sessionId: resolved.sessionId,
+    persistenceScope: resolved.persistenceScope,
     parentSessionId: resolved.parentSessionId,
     dialogProcessId: resolved.dialogProcessId,
     turnScopeId: resolved.turnScopeId,
@@ -184,7 +186,7 @@ class ChannelFlowMethods {
     if (!resolvedEnvelope) return;
     const resolved = projectResolvedInteractionIdentity(resolvedEnvelope);
     const hasRemainingInteraction = Array.from(channel.pendingInteractionRequests.values()).some(
-      (envelope) => envelope.identity.turnScopeId === resolved.turnScopeId,
+      (envelope) => envelope.data.identity.turnScopeId === resolved.turnScopeId,
     );
     this.updateConversationState(
       channel,

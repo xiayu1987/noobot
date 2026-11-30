@@ -385,10 +385,11 @@ function logRecoverableToolError(state, error) {
   if (!state.errorLogger || typeof state.errorLogger.log !== "function") return;
   const normalizedCause =
     typeof error?.cause === "string" ? error.cause : error?.cause?.message || "";
-  void state.errorLogger.log({
+  return state.errorLogger.log({
     userId: state.identity.userId,
     sessionId: state.identity.sessionId,
     parentSessionId: state.identity.parentSessionId,
+    persistenceScope: state.runtime.systemRuntime.persistenceScope,
     source: "tool-runner",
     event: "tool_invoke_error",
     error,
@@ -464,7 +465,7 @@ async function handleToolInvocationError(state, error) {
   state.toolResultText = recoverableToolErrorResult(state.call, recoverableError);
   state.rawToolResultText = state.toolResultText;
   await sanitizeToolOutput(state);
-  logRecoverableToolError(state, error);
+  await logRecoverableToolError(state, error);
 }
 
 async function invokeConfiguredTool(state) {

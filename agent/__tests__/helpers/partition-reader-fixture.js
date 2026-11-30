@@ -28,6 +28,8 @@ const owner = new PartitionJournalOwner({
   maxJournals: 64,
 });
 after(() => owner.close());
+export const releasePartitionReaderWorkspace = (workspaceRoot) =>
+  owner.releaseWorkspace(workspaceRoot);
 export const partitionReaderAccess = createPartitionSessionReaderAccess({
   acquireJournal: owner.acquire.bind(owner),
   withJournalRemoval: owner.withRemoval.bind(owner),

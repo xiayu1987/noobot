@@ -15,7 +15,6 @@ $ErrorActionPreference = 'Stop'
 $directory = $env:NOOBOT_PRIVATE_STORAGE_DIRECTORY
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent().User
 $security = [Security.AccessControl.DirectorySecurity]::new()
-$security.SetOwner($identity)
 $security.SetAccessRuleProtection($true, $false)
 $allowed = @($identity.Value, 'S-1-5-18', 'S-1-5-32-544')
 foreach ($sid in $allowed) {
@@ -33,6 +32,9 @@ if ($info.Exists) {
     throw 'Private storage directory must not be a reparse point'
   }
   $actual = $info.GetAccessControl()
+  if ($actual.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $identity.Value) {
+    $security.SetOwner($identity)
+  }
   $rules = @($actual.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
   $unexpected = @($rules | Where-Object {
     $_.IdentityReference.Value -notin $allowed -or
@@ -69,7 +71,9 @@ if ($names.Count -gt 0) {
         $rules.Count -ne $allowed.Count -or $principals.Count -ne $allowed.Count -or
         $unexpected.Count -ne 0) {
       $fileSecurity = [Security.AccessControl.FileSecurity]::new()
-      $fileSecurity.SetOwner($identity)
+      if ($actual.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $identity.Value) {
+        $fileSecurity.SetOwner($identity)
+      }
       $fileSecurity.SetAccessRuleProtection($true, $false)
       foreach ($sid in $allowed) {
         $fileSecurity.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(

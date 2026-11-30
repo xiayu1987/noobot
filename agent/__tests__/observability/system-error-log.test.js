@@ -86,6 +86,52 @@ test("appendSystemErrorLog writes session errors to runtime-events session event
   await assert.rejects(fs.access(path.join(basePath, "system-error.log")), /ENOENT/);
 });
 
+test("system error logger locates detached session errors through the session port", async (t) => {
+  const workspaceRoot = await makeTempDir();
+  useRuntimeEventsEnv(t, { workspaceRoot });
+  const eventsDir = await persistChildSessionFixture(workspaceRoot);
+  const sessionDir = path.join(workspaceRoot, "u1/runtime/agent/session/s1");
+  await fs.mkdir(path.dirname(sessionDir), { recursive: true });
+  await fs.rename(path.dirname(eventsDir), sessionDir);
+  const persistenceScope = {
+    scopeId: "agent:error-test",
+    parentSessionId: "p1",
+    relativeDir: "runtime/agent/session/s1",
+    allowedRoot: "runtime/agent/session",
+  };
+  const locations = [];
+  const logger = new SystemErrorLogger({
+    globalConfig: { workspaceRoot },
+    workspaceService: { ensureUserWorkspace: async () => path.join(workspaceRoot, "u1") },
+    sessionManager: {
+      async locateSessionScope(identity) {
+        locations.push(identity);
+        return { sessionDir };
+      },
+    },
+  });
+  await logger.log({ userId: "u1", sessionId: "s1", persistenceScope, error: new Error("boom") });
+  assert.deepEqual(locations, [{ userId: "u1", sessionId: "s1", persistenceScope }]);
+  const [record] = await readJsonLines(path.join(sessionDir, "events/system.jsonl"));
+  assert.deepEqual(record.persistenceScope, persistenceScope);
+  assert.equal(record.data.message, "boom");
+  await assert.rejects(fs.access(path.dirname(eventsDir)), { code: "ENOENT" });
+});
+
+test("system error logger propagates unsuccessful runtime event writes", async (t) => {
+  const workspaceRoot = await makeTempDir();
+  useRuntimeEventsEnv(t, { workspaceRoot });
+  await persistChildSessionFixture(workspaceRoot);
+  const logger = new SystemErrorLogger({
+    globalConfig: { workspaceRoot },
+    workspaceService: { ensureUserWorkspace: async () => path.join(workspaceRoot, "u1") },
+  });
+  await assert.rejects(
+    logger.log({ userId: "u1", sessionId: "missing", error: new Error("boom") }),
+    { code: "RUNTIME_EVENT_SESSION_NOT_REGISTERED" },
+  );
+});
+
 test("appendSystemErrorLog keeps non-session errors in local fallback file", async () => {
   const workspaceRoot = await makeTempDir();
   const basePath = path.join(workspaceRoot, "u1");

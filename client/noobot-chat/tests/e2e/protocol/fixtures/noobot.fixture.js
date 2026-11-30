@@ -113,6 +113,12 @@ function expectedModelAlias(invocation) {
 async function auditModelObservation({ userId, sessionId, policy, testInfo }) {
   const outputDir = testInfo.outputPath("protocol-evidence");
   await fs.mkdir(outputDir, { recursive: true });
+  if (policy.expectation === MODEL_CALL_EXPECTATION.REQUIRED) {
+    await waitForModelInvocationTraces(userId, sessionId, (observed) => observed.length > 0, {
+      timeoutMs: PROTOCOL_TIMEOUTS.model,
+      untilSessionSettled: true,
+    });
+  }
   let validationError = null;
   let prefixAudit = null;
   const traceAudit = createModelInvocationTraceAudit({ rootSessionId: sessionId });
@@ -170,12 +176,6 @@ async function auditModelObservation({ userId, sessionId, policy, testInfo }) {
     }
   } finally {
     await file.close();
-  }
-  if (policy.expectation === MODEL_CALL_EXPECTATION.REQUIRED && attemptCount === 0) {
-    await waitForModelInvocationTraces(userId, sessionId, (observed) => observed.length > 0, {
-      timeoutMs: PROTOCOL_TIMEOUTS.model,
-    });
-    return auditModelObservation({ userId, sessionId, policy, testInfo });
   }
   try {
     if (attemptCount > 0) prefixAudit = traceAudit.finish();

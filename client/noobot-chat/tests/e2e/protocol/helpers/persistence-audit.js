@@ -18,6 +18,7 @@ import { buildThinkingDetailPayload } from "@noobot/event-protocol/thinking-deta
 
 import { text } from "@noobot/shared/value";
 import { MODEL_CONTEXT_TRACE } from "@noobot/model-protocol";
+import { isSettledTurn } from "@noobot/session-protocol/turn-state";
 import { isRotatedPluginLogName } from "@noobot/plugin-protocol/log-artifact";
 import { openSessionAuditRuntime } from "./session-audit-runtime.js";
 export function workspaceRoot() {
@@ -424,7 +425,7 @@ export async function waitForSessionExecutionEventTree(
   let records = [];
   while (Date.now() < deadline) {
     records = await readSessionExecutionEventTree(userId, sessionId);
-    if (predicate(records)) return records;
+    if (await predicate(records)) return records;
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   throw new Error(
@@ -436,15 +437,21 @@ export async function waitForModelInvocationTraces(
   userId,
   sessionId,
   predicate,
-  { timeoutMs = PROTOCOL_TIMEOUTS.model } = {},
+  { timeoutMs = PROTOCOL_TIMEOUTS.model, untilSessionSettled = false } = {},
 ) {
   let traces = [];
   await waitForSessionExecutionEventTree(
     userId,
     sessionId,
-    (records) => {
+    async (records) => {
       traces = modelInvocationTraces(records);
-      return predicate(traces);
+      if (await predicate(traces)) return true;
+      if (!untilSessionSettled) return false;
+      const session = await readSessionFact(userId, sessionId);
+      const turns = Object.values(session.turnLifecycle.turns);
+      if (!turns.length || !turns.every(isSettledTurn)) return false;
+      traces = modelInvocationTraces(await readSessionExecutionEventTree(userId, sessionId));
+      return true;
     },
     { timeoutMs },
   );

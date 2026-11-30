@@ -82,6 +82,7 @@ async function recordSessionRunFailure({
   userId,
   sessionId,
   parentSessionId,
+  persistenceScope,
   message,
 }) {
   const abortReason = resolveExecutionAbortReason({ error, abortSignal });
@@ -141,6 +142,7 @@ async function recordSessionRunFailure({
       userId,
       sessionId,
       parentSessionId,
+      persistenceScope,
       source: BOT_MANAGE_LOG_SOURCE.RUN_SESSION,
       event: BOT_MANAGE_LOG_EVENT.RUN_SESSION_FAILED,
       error: executionFailure,

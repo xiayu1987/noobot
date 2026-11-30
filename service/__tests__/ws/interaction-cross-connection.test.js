@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { createInteractionResponseCommand } from "@noobot/agent-transport-protocol";
 
 import { createUserInteractionBridge } from "../../ws/chat-websocket/user-interaction-bridge.js";
+import { writeServiceRuntimeEvent } from "../../services/session-runtime-event-writer.js";
 import { createMessageQueryHandlers } from "../../ws/chat-websocket/message-query-handlers.js";
 import { findPendingInteraction } from "../../ws/chat-websocket/pending-interaction-registry.js";
 import { useProvisionedRuntimeEventsWorkspace } from "../runtime-events-root.test-helpers.js";
@@ -37,6 +38,7 @@ function createOriginConnection() {
   const committed = [];
   const bridge = createUserInteractionBridge({
     ownerUserId: OWNER,
+    writeRuntimeEvent: writeServiceRuntimeEvent,
     translateText: (key) => key,
     async commitInteractionRequest(request) {
       committed.push(request);

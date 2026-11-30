@@ -5,7 +5,6 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { partitionEntityKey } from "@noobot/session-protocol/partition-transaction";
 import { partitionEntityUpdateSequence } from "@noobot/session-protocol/partition-entity-directory";
@@ -62,6 +61,7 @@ for (const fail of [false, true]) {
     let peak = 0;
     let leafReads = 0;
     const failure = new Error("point-read failure");
+    const firstBatch = Promise.withResolvers();
     const offsets = new Set(leaves.map(([, position]) => position.offset));
     setFsAdapter({
       ...previous,
@@ -75,7 +75,8 @@ for (const fail of [false, true]) {
             active += 1;
             peak = Math.max(peak, active);
             try {
-              await delay(position === leaves[0][1].offset ? 1 : 10);
+              if (leafReads === concurrency) firstBatch.resolve();
+              await firstBatch.promise;
               if (fail && position === leaves[0][1].offset) throw failure;
               return await handle.read(buffer, offset, length, position);
             } finally {

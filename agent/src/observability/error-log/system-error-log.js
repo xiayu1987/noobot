@@ -30,6 +30,8 @@ export async function appendSystemErrorLog({
   userId = "",
   sessionId = "",
   parentSessionId = "",
+  persistenceScope = null,
+  locationResolver,
   source = "bot",
   event = "system_error",
   message = "",
@@ -49,22 +51,26 @@ export async function appendSystemErrorLog({
     extra: extra && typeof extra === "object" ? extra : {},
   };
   if (sessionId) {
-    await writeRuntimeEvent({
-      scope: "session",
-      userId,
-      sessionId,
-      parentSessionId,
-      source,
-      category: RUNTIME_EVENT_CATEGORIES.SYSTEM,
-      channel: RUNTIME_EVENT_CHANNELS.DIRECT,
-      event,
-      message,
-      data: {
-        message,
-        stack,
-        extra: record.extra,
+    const result = await writeRuntimeEvent(
+      {
+        scope: "session",
+        userId,
+        sessionId,
+        parentSessionId,
+        persistenceScope,
+        source,
+        category: RUNTIME_EVENT_CATEGORIES.SYSTEM,
+        channel: RUNTIME_EVENT_CHANNELS.DIRECT,
+        event,
+        data: {
+          message,
+          stack,
+          extra: record.extra,
+        },
       },
-    });
+      { locationResolver },
+    );
+    if (!result.ok) throw result.error;
   } else {
     const targetFiles = resolveTargetLogFiles({
       basePath,

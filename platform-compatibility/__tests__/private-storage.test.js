@@ -12,6 +12,7 @@ import { ensurePrivateStorageDirectory } from "../src/private-storage.js";
 import {
   assertPrivateStoragePermissions,
   grantPublicReadForTest,
+  restrictOwnerToModifyForTest,
 } from "./helpers/private-storage.js";
 
 async function fixture(t) {
@@ -54,6 +55,22 @@ test("private storage restricts declared old files with independent permissions 
   assert.equal(await readFile(file, "utf8"), "retained bytes");
   await assert.rejects(readFile(path.join(directory, "missing.json")), { code: "ENOENT" });
 });
+
+test(
+  "Windows owners can restrict existing storage without WRITE_OWNER permission",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const directory = await fixture(t);
+    const file = path.join(directory, "existing.json");
+    await writeFile(file, "retained bytes");
+    await restrictOwnerToModifyForTest(file);
+    await restrictOwnerToModifyForTest(directory);
+    await ensurePrivateStorageDirectory(directory, ["existing.json"]);
+    await assertPrivateStoragePermissions(directory);
+    await assertPrivateStoragePermissions(file);
+    assert.equal(await readFile(file, "utf8"), "retained bytes");
+  },
+);
 
 test("private storage rejects file names outside the declared directory", async (t) => {
   const directory = await fixture(t);

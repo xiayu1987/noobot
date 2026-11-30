@@ -6,6 +6,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
+import { createServer } from "node:http";
+import { listenHttpTestServer } from "./http-test-server.js";
 import {
   classifyRequestedPathError,
   createBadRequestError,
@@ -22,9 +24,7 @@ import {
 import { isPathOutOfScopeError, safeJoin } from "#agent/utils";
 
 async function withTestServer(app, run) {
-  const server = await new Promise((resolve) => {
-    const started = app.listen(0, "127.0.0.1", () => resolve(started));
-  });
+  const server = await listenHttpTestServer(createServer(app));
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
   try {

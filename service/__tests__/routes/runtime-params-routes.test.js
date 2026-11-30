@@ -9,6 +9,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import express from "express";
+import { createServer } from "node:http";
+import { listenHttpTestServer } from "./http-test-server.js";
 import { RUNTIME_PARAMS_API } from "@noobot/shared/runtime-params";
 import { createAuthService } from "../../services/auth-service.js";
 import { registerRuntimeParamsRoutes } from "../../routes/runtime-params-routes.js";
@@ -21,8 +23,7 @@ test("runtime parameter HTTP API enforces real authentication, authorization, va
   const admin = auth.issueApiKey({ userId: "admin", role: "super_admin" });
   const user = auth.issueApiKey({ userId: "ordinary", role: "user" });
   registerRuntimeParamsRoutes(app, { ...auth, workspaceRootPath: () => root });
-  const server = app.listen(0, "127.0.0.1");
-  await new Promise((resolve) => server.once("listening", resolve));
+  const server = await listenHttpTestServer(createServer(app));
   t.after(async () => {
     await new Promise((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
