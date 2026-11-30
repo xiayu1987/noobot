@@ -59,7 +59,9 @@ Node.js 和 npm 版本以根目录 `package.json` 为准。
 
 `npm ci` 自动安装仓库内的提交和推送钩子；可运行 `npm run hooks:install` 重新安装。
 作者和提交者必须符合 `scripts/check-commit-identity.mjs` 中的仓库所有者身份，禁止共同署名。
-推送前和 GitHub Actions 对新增提交执行同一身份规则。
+身份检查仅在本地提交和推送前执行，GitHub Actions 不再校验提交身份。
+通过 GitHub 网页或 API 创建的提交不经过本地钩子。
+GitHub Actions 继续执行代码质量检查、仓库回归和客户端构建。
 
 - `feat: ...`
 - `fix: ...`

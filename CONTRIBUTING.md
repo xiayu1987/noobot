@@ -61,8 +61,10 @@ and Git history for superseded documents. Preserve release notes and license not
 
 `npm ci` installs the tracked commit and push hooks; use `npm run hooks:install` to reinstall them.
 Authors and committers must match the repository owner's identities declared in
-`scripts/check-commit-identity.mjs`. Co-author trailers are forbidden. The same policy
-checks outgoing commits before push and incoming commits in GitHub Actions.
+`scripts/check-commit-identity.mjs`. Co-author trailers are forbidden. Identity checks
+run locally at commit and before push; GitHub Actions does not enforce commit identity.
+Commits created through the GitHub website or API do not run local hooks.
+Code quality checks, repository regressions, and client builds remain in GitHub Actions.
 
 - `feat: ...`
 - `fix: ...`
