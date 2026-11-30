@@ -79,4 +79,19 @@ describe("WorkflowCanvasGraph", () => {
     expect(items.map((item) => Object.hasOwn(item, "status"))).toEqual([false, true, false]);
     expect(items[1].status).toBe("running");
   });
+
+  it("selects a node from its step dialog process and updates when steps change", async () => {
+    const wrapper = mountGraph({
+      nodes: [
+        startNode,
+        { ...workNode, actionNodeStates: [{ steps: [{ dialogProcessId: "step-dialog" }] }] },
+      ],
+      flowtos: [{ from: "start", to: "work" }],
+      selectedDialogProcessId: "step-dialog",
+    });
+    const work = () => wrapper.findAllComponents({ name: "WorkflowGraphNode" })[1];
+    expect(work().props("selected")).toBe(true);
+    await wrapper.setProps({ nodes: [startNode, workNode] });
+    expect(work().props("selected")).toBe(false);
+  });
 });

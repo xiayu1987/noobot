@@ -9,6 +9,7 @@ import { useWorkflowLocale } from "../../i18n/index.js";
 import { BaseZoomControls } from "noobot-chat/plugin-api/ui";
 import WorkflowGraphNode from "./WorkflowGraphNode.vue";
 import WorkflowGraphEdges from "./WorkflowGraphEdges.vue";
+import { buildTopologyRows } from "../../utils/workflowTopology.js";
 import { resolveWorkflowDialogProcessId } from "../../utils/workflowDialogProcessId.js";
 import { WORKFLOW_NODE_TYPE } from "@noobot/event-protocol/workflow-runtime-event";
 import { resolveWorkflowNodeStatus } from "../../runtime/workflowRuntimeStatus.js";
@@ -87,99 +88,6 @@ function resolveSemanticNodeId(nodeItem = {}) {
   return text(nodeItem?.nodeId);
 }
 
-function buildTopologyRows(nodes = [], flowtos = []) {
-  const nodeList = Array.isArray(nodes) ? nodes : [];
-  const edgeList = (Array.isArray(flowtos) ? flowtos : [])
-    .map((flowto = {}, index) => ({
-      from: text(flowto?.from),
-      to: text(flowto?.to),
-      index,
-    }))
-    .filter((flowto) => flowto.from && flowto.to);
-  if (!nodeList.length || !edgeList.length) return [];
-
-  const nodeById = new Map();
-  const orderById = new Map();
-  nodeList.forEach((nodeItem = {}, index) => {
-    const id = resolveSemanticNodeId(nodeItem);
-    if (!id || nodeById.has(id)) return;
-    nodeById.set(id, nodeItem);
-    orderById.set(id, index);
-  });
-  if (!nodeById.size) return [];
-
-  const outgoing = new Map();
-  const indegree = new Map();
-  const firstIncomingEdgeOrder = new Map();
-  for (const id of nodeById.keys()) indegree.set(id, 0);
-  for (const edge of edgeList) {
-    if (!nodeById.has(edge.from) || !nodeById.has(edge.to)) continue;
-    if (!outgoing.has(edge.from)) outgoing.set(edge.from, []);
-    outgoing.get(edge.from).push(edge);
-    indegree.set(edge.to, Number(indegree.get(edge.to) || 0) + 1);
-    if (!firstIncomingEdgeOrder.has(edge.to)) firstIncomingEdgeOrder.set(edge.to, edge.index);
-  }
-  for (const list of outgoing.values()) {
-    list.sort((left, right) => Number(left.index || 0) - Number(right.index || 0));
-  }
-
-  const queue = Array.from(nodeById.keys())
-    .filter((id) => Number(indegree.get(id) || 0) === 0)
-    .sort((left, right) => Number(orderById.get(left) || 0) - Number(orderById.get(right) || 0));
-  const indegreeWork = new Map(indegree);
-  const rankById = new Map(Array.from(nodeById.keys()).map((id) => [id, 0]));
-  const visited = new Set();
-
-  while (queue.length) {
-    const id = queue.shift();
-    if (visited.has(id)) continue;
-    visited.add(id);
-    const currentRank = Number(rankById.get(id) || 0);
-    for (const edge of outgoing.get(id) || []) {
-      rankById.set(edge.to, Math.max(Number(rankById.get(edge.to) || 0), currentRank + 1));
-      indegreeWork.set(edge.to, Math.max(0, Number(indegreeWork.get(edge.to) || 0) - 1));
-      if (Number(indegreeWork.get(edge.to) || 0) === 0) queue.push(edge.to);
-    }
-    queue.sort((left, right) => {
-      const rankDelta = Number(rankById.get(left) || 0) - Number(rankById.get(right) || 0);
-      if (rankDelta) return rankDelta;
-      return Number(orderById.get(left) || 0) - Number(orderById.get(right) || 0);
-    });
-  }
-
-  let fallbackRank = Math.max(
-    0,
-    ...Array.from(rankById.values()).map((value) => Number(value || 0)),
-  );
-  for (const id of nodeById.keys()) {
-    if (visited.has(id)) continue;
-    fallbackRank += 1;
-    rankById.set(id, fallbackRank);
-  }
-
-  const rowMap = new Map();
-  for (const [id, nodeItem] of nodeById.entries()) {
-    const rank = Number(rankById.get(id) || 0);
-    if (!rowMap.has(rank)) rowMap.set(rank, []);
-    rowMap.get(rank).push(nodeItem);
-  }
-
-  return Array.from(rowMap.entries())
-    .sort((left, right) => Number(left[0] || 0) - Number(right[0] || 0))
-    .map(([rank, rowNodes]) => ({
-      key: `rank_${rank}`,
-      nodes: rowNodes.slice().sort((left, right) => {
-        const leftId = resolveSemanticNodeId(left);
-        const rightId = resolveSemanticNodeId(right);
-        const incomingDelta =
-          Number(firstIncomingEdgeOrder.get(leftId) ?? Number.MAX_SAFE_INTEGER) -
-          Number(firstIncomingEdgeOrder.get(rightId) ?? Number.MAX_SAFE_INTEGER);
-        if (incomingDelta) return incomingDelta;
-        return Number(orderById.get(leftId) || 0) - Number(orderById.get(rightId) || 0);
-      }),
-    }));
-}
-
 const layoutRows = computed(() => buildTopologyRows(normalizedNodes.value, props.flowtos));
 
 const flattenedNodes = computed(() => {
@@ -199,17 +107,7 @@ function nodeContainsDialogProcessId(nodeItem = {}, dialogProcessId = "") {
   const selected = text(dialogProcessId);
   if (!selected) return false;
   if (resolveDialogProcessId(nodeItem) === selected) return true;
-  if (
-    Array.isArray(nodeItem?._stepDialogProcessIds) &&
-    nodeItem._stepDialogProcessIds.includes(selected)
-  )
-    return true;
-  for (const stateBox of resolveActionNodeStates(nodeItem)) {
-    for (const stepItem of Array.isArray(stateBox?.steps) ? stateBox.steps : []) {
-      if (resolveDialogProcessId(stepItem) === selected) return true;
-    }
-  }
-  return false;
+  return nodeItem._stepDialogProcessIds.includes(selected);
 }
 
 const graphHeight = computed(() => {

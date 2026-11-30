@@ -3,6 +3,7 @@
 该目录用于承载「工作流消息」里的 Canvas 图形化流程组件，采用**布局协调器 + 原子子组件**模式：
 
 - `WorkflowCanvasGraph.vue`：布局协调器（计算节点位置、并行分组、选中态、缩放、minimap、运行态检查面板）
+- `../../utils/workflowTopology.js`：纯拓扑布局计算，按最长路径分层，同层按入边声明顺序、节点声明顺序排列；环及其阻塞的后继节点按节点声明顺序排在已遍历层之后。
 - `WorkflowGraphEdges.vue`：仅负责 canvas 连线渲染
 - `WorkflowGraphNode.vue`：仅负责模型节点卡片渲染与点击事件
 - `WorkflowGraphStatusBadge.vue`：仅负责节点状态徽标渲染
@@ -66,6 +67,7 @@ Model Node
 
 - 组件内部和对外 prop/event 统一使用 `dialogProcessId`。
 - 对话流程身份解析只读取 `dialogProcessId`，不从别名或其他字段推断。
+- 步骤身份在节点归一化时汇总，选中态统一读取该汇总结果。
 
 ## 扩展建议
 
