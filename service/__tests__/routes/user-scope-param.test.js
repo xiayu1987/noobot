@@ -6,6 +6,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
+import { createServer } from "node:http";
+import { listenHttpTestServer } from "./http-test-server.js";
 import { rateLimit } from "express-rate-limit";
 import { createHttpAdmissionOptions } from "../../security/http-admission.js";
 import { SUPER_ADMIN_ROLE } from "#agent/utils";
@@ -68,9 +70,7 @@ async function withScopedApp(run) {
     enforceUserScopeParam,
     runBotOperation: (operation) => operation(),
   });
-  const server = await new Promise((resolve) => {
-    const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
-  });
+  const server = await listenHttpTestServer(createServer(app));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   const request = async (path, apiKey) =>
     (await fetch(baseUrl + path, { headers: { "x-api-key": apiKey } })).status;

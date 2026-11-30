@@ -73,8 +73,12 @@ test("OpenVSCode shutdown preserves ownership after termination failure and allo
   const { service, instance, metadataPath } = await restoreRunningInstance(t);
   const failure = Object.assign(new Error("termination denied"), { code: "EACCES" });
   if (process.platform === "win32") {
+    const execFile = childProcess.execFile;
     t.mock.method(childProcess, "execFile", (...args) => {
-      assert.equal(args[0], "taskkill");
+      assert.equal(args[0], "powershell.exe");
+      const script = args[1].at(-1);
+      if (script.includes("SELECT ProcessId")) return execFile(...args);
+      assert.ok(script.includes("$p.Terminate()"));
       queueMicrotask(() => args.at(-1)(failure));
     });
     syncBuiltinESMExports();

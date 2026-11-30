@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 import { PartitionJournal } from "../../src/session/partition-storage/partition-journal.js";
+import { journalHeadPath } from "../../src/session/partition-storage/journal-io.js";
 import { PartitionTransactions } from "../../src/session/partition-storage/partition-transactions.js";
 import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
 import {
@@ -150,7 +151,7 @@ test("failed publication leaves retained entities unchanged and cold retry publi
     setFsAdapter({
       ...adapter,
       async rename(source, target) {
-        if (String(target) === `${root}/CURRENT`)
+        if (String(target) === journalHeadPath(root))
           throw Object.assign(new Error("Injected publication failure"), { code: "EIO" });
         return adapter.rename(source, target);
       },

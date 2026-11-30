@@ -6,6 +6,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
+import { createServer } from "node:http";
+import { listenHttpTestServer } from "./http-test-server.js";
 import os from "node:os";
 import path from "node:path";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -13,9 +15,7 @@ import { registerFileCrudRoutes } from "../../routes/file-crud-routes.js";
 import { buildWorkspaceTree } from "../../services/workspace-tree-service.js";
 
 async function withTestServer(app, run) {
-  const server = await new Promise((resolve) => {
-    const started = app.listen(0, "127.0.0.1", () => resolve(started));
-  });
+  const server = await listenHttpTestServer(createServer(app));
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
   try {

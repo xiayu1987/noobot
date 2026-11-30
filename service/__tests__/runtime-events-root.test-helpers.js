@@ -11,6 +11,7 @@ import { after, before } from "node:test";
 import { WORKSPACE_RUNTIME_DIRECTORIES } from "@noobot/workspace-protocol/layout";
 import { flushRuntimeEvents } from "@noobot/runtime-events";
 import { SESSION_CALLER } from "@noobot/shared/session-caller";
+import { releasePartitionReaderWorkspace } from "../../agent/__tests__/helpers/partition-reader-fixture.js";
 import {
   applyRuntimeEventsEnv,
   initializeSessionTree,
@@ -36,6 +37,7 @@ export async function withRuntimeEventsRoot(prefix, operation) {
       }
     });
   } finally {
+    await releasePartitionReaderWorkspace(workspaceRoot);
     await fs.rm(workspaceRoot, { recursive: true, force: true });
   }
 }
@@ -77,6 +79,7 @@ export function useProvisionedRuntimeEventsWorkspace(
       await flushRuntimeEvents();
     } finally {
       restoreRuntimeEventsEnv();
+      await releasePartitionReaderWorkspace(workspaceRoot);
       await fs.rm(workspaceRoot, { recursive: true, force: true });
     }
   });

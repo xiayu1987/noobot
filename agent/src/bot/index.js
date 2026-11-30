@@ -74,6 +74,7 @@ export class BotManager {
     this.errorLogger = new SystemErrorLogger({
       globalConfig,
       workspaceService: this.workspaceService,
+      sessionManager: this.session,
     });
     this.sessionRunner = new SessionExecutionEngine({
       globalConfig,

@@ -39,7 +39,12 @@ import {
   createAgentCommandReceipt,
   createTurnStopCommand,
 } from "@noobot/agent-transport-protocol";
-import { EVENT_FAMILY, createEventEnvelope, getEventFamily } from "@noobot/event-protocol";
+import {
+  EVENT_FAMILY,
+  INTERACTION_EVENT_TYPE,
+  createEventEnvelope,
+  getEventFamily,
+} from "@noobot/event-protocol";
 import {
   createPluginArtifactEnvelope,
   PLUGIN_ARTIFACT_EVENT,
@@ -165,7 +170,7 @@ test("reconnect projects a pending interaction without mutating its strict paylo
     interactionType: "confirmation",
     content: "Confirm operation",
   });
-  channel.pendingInteractionRequests.set("interaction-strict-1", pendingInteraction);
+  manager.pushChannelEvent(channel, INTERACTION_EVENT_TYPE.REQUEST, pendingInteraction);
   const reconnect = createMockSocket({ apiKey: "api-key-1", userId: "user-1" });
 
   await manager.handleReconnect(reconnect, reconnectControl({ sessionId }));
@@ -173,7 +178,7 @@ test("reconnect projects a pending interaction without mutating its strict paylo
   const replay = getEvent(reconnect, "reconnect_data")?.data?.sessions?.[0]?.replayBatch;
   assert.deepEqual(replay?.pendingInteractions, [pendingInteraction]);
   assert.deepEqual(
-    channel.pendingInteractionRequests.get("interaction-strict-1"),
+    channel.pendingInteractionRequests.get("interaction-strict-1").data,
     pendingInteraction,
   );
 });

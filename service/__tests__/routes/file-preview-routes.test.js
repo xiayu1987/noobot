@@ -6,6 +6,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
+import { createServer } from "node:http";
+import { listenHttpTestServer } from "./http-test-server.js";
 import os from "node:os";
 import path from "node:path";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -23,8 +25,7 @@ test("workspace media responses preserve Range, HEAD, MIME and path boundaries",
       throw new Error("unexpected directory request");
     },
   });
-  const server = app.listen(0, "127.0.0.1");
-  await new Promise((resolve) => server.once("listening", resolve));
+  const server = await listenHttpTestServer(createServer(app));
   try {
     await writeFile(path.join(root, "clip.mp4"), "0123456789");
     const url = `http://127.0.0.1:${server.address().port}/workspace/preview?path=clip.mp4`;
@@ -71,8 +72,7 @@ test("workspace file reads return the shared preview contract and preserve sourc
     resolveRootPath: () => root,
     translateText: (key) => key,
   });
-  const server = app.listen(0, "127.0.0.1");
-  await new Promise((resolve) => server.once("listening", resolve));
+  const server = await listenHttpTestServer(createServer(app));
   const fixtures = [
     ["source.md", Buffer.from("\uFEFF# 原文\r\n"), true, "markdown"],
     ["invalid.txt", Buffer.from([255]), false, "unsupported"],

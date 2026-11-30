@@ -72,6 +72,7 @@ export class MemoryPostProcessService {
   async recordMemorySummaryFailure({
     userId,
     sessionId,
+    persistenceScope,
     mode,
     stage,
     error,
@@ -87,6 +88,7 @@ export class MemoryPostProcessService {
       await this.errorLogger.log({
         userId,
         sessionId,
+        persistenceScope,
         source: BOT_MANAGE_LOG_SOURCE.MEMORY_SUMMARIZE,
         event: BOT_MANAGE_LOG_EVENT.MEMORY_SUMMARY_FAILED,
         error,
@@ -121,6 +123,7 @@ export class MemoryPostProcessService {
     userId,
     sessionId,
     parentSessionId,
+    persistenceScope,
     userConfig = {},
     runConfig,
     identity,
@@ -138,6 +141,7 @@ export class MemoryPostProcessService {
       this.recordMemorySummaryFailure({
         userId,
         sessionId,
+        persistenceScope,
         mode,
         stage,
         error,
@@ -236,6 +240,7 @@ export class MemoryPostProcessService {
           userId,
           sessionId,
           parentSessionId,
+          persistenceScope,
           source: BOT_MANAGE_LOG_SOURCE.MEMORY_POSTPROCESS,
           event: BOT_MANAGE_LOG_EVENT.MEMORY_POSTPROCESS_FAILED,
           error,
@@ -248,6 +253,7 @@ export class MemoryPostProcessService {
       userId,
       sessionId,
       parentSessionId,
+      persistenceScope,
       userConfig,
       runConfig,
       identity,

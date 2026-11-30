@@ -33,7 +33,9 @@ export function groupReconnectChannels(manager, channelKeys) {
 }
 
 function collectPendingInteractions(channels) {
-  return channels.flatMap((channel) => Array.from(channel.pendingInteractionRequests.values()));
+  return channels.flatMap((channel) =>
+    Array.from(channel.pendingInteractionRequests.values(), (envelope) => envelope.data),
+  );
 }
 
 function selectSnapshotChannel(channels) {

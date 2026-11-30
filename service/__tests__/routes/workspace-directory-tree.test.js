@@ -6,6 +6,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
+import { createServer } from "node:http";
+import { listenHttpTestServer } from "./http-test-server.js";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -24,8 +26,7 @@ test("directory queries return direct children, preserve nested paths and reject
     buildWorkspaceTree,
     translateText: (key) => key,
   });
-  const server = app.listen(0, "127.0.0.1");
-  await new Promise((resolve) => server.once("listening", resolve));
+  const server = await listenHttpTestServer(createServer(app));
   const base = `http://127.0.0.1:${server.address().port}/workspace/tree`;
   try {
     assert.deepEqual((await (await fetch(base)).json()).tree, [

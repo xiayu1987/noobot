@@ -6,6 +6,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
+import { createServer } from "node:http";
+import { listenHttpTestServer } from "./http-test-server.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
@@ -25,9 +27,7 @@ async function fixture(t, trackMutations) {
     trackMutations,
     resolveMutationRoot: () => path.join(root, "records"),
   });
-  const server = await new Promise((resolve) => {
-    const instance = app.listen(0, "127.0.0.1", () => resolve(instance));
-  });
+  const server = await listenHttpTestServer(createServer(app));
   t.after(
     () =>
       new Promise((resolve, reject) =>

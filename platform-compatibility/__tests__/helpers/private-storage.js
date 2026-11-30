@@ -22,17 +22,39 @@ $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
 Set-Acl -LiteralPath $file -AclObject $acl
 `;
 
-export async function grantPublicReadForTest(file) {
-  if (process.platform !== "win32") return chmod(file, 0o644);
+async function applyWindowsPermissionScript(file, script) {
   await execute(
     path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
     [
       "-NoProfile",
       "-NonInteractive",
       "-EncodedCommand",
-      Buffer.from(grantPublicRead, "utf16le").toString("base64"),
+      Buffer.from(script, "utf16le").toString("base64"),
     ],
     { windowsHide: true, env: { ...process.env, NOOBOT_PERMISSION_TEST_PATH: file } },
+  );
+}
+
+export async function grantPublicReadForTest(file) {
+  if (process.platform !== "win32") return chmod(file, 0o644);
+  await applyWindowsPermissionScript(file, grantPublicRead);
+}
+
+export async function restrictOwnerToModifyForTest(file) {
+  await applyWindowsPermissionScript(
+    file,
+    `
+$ErrorActionPreference = 'Stop'
+$entry = Get-Item -LiteralPath $env:NOOBOT_PERMISSION_TEST_PATH
+$acl = $entry.GetAccessControl()
+$acl.SetAccessRuleProtection($true, $false)
+foreach ($rule in @($acl.Access)) { $acl.RemoveAccessRuleSpecific($rule) }
+$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+  [Security.Principal.WindowsIdentity]::GetCurrent().User,
+  [Security.AccessControl.FileSystemRights]::Modify,
+  [Security.AccessControl.AccessControlType]::Allow))
+$entry.SetAccessControl($acl)
+`,
   );
 }
 

@@ -25,6 +25,7 @@ import {
 import { EXECUTION_ABORT_TYPE, createExecutionAbortReason } from "@noobot/session-protocol";
 import { text } from "@noobot/shared/value";
 import { readServiceClockMs } from "./service-clock.js";
+import { writeServiceRuntimeEvent } from "../../services/session-runtime-event-writer.js";
 
 const CHAT_CONNECTION_PERSISTENCE_SCOPE = null;
 
@@ -209,6 +210,8 @@ function createConnectionMessageRuntime(context) {
   const interaction = createUserInteractionBridge({
     ownerUserId: context.authInfo?.userId,
     commitInteractionRequest,
+    writeRuntimeEvent: (event) =>
+      writeServiceRuntimeEvent(event, { serviceBotAccess: context.serviceBotAccess }),
     translateText: context.translateText,
     getCurrentLocale: () => context.state.currentLocale,
   });

@@ -5,15 +5,23 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { flushJsonLineBatches } from "@noobot/runtime-events";
 
 import { SESSION_STORE_ERROR } from "@noobot/workspace-protocol/session-store";
 import { createUserInteractionBridge } from "../../ws/chat-websocket/user-interaction-bridge.js";
 import { findPendingInteraction } from "../../ws/chat-websocket/pending-interaction-registry.js";
 import {
   persistSession,
+  sessionDirPath,
   useProvisionedRuntimeEventsWorkspace,
 } from "../runtime-events-root.test-helpers.js";
 import { SESSION_CALLER } from "@noobot/shared/session-caller";
+import { writeServiceRuntimeEvent } from "../../services/session-runtime-event-writer.js";
+import { createServiceBotAccess } from "../../services/service-bot-access.js";
+
+let childSessionDir;
 
 useProvisionedRuntimeEventsWorkspace(
   ["user-1"],
@@ -24,10 +32,14 @@ useProvisionedRuntimeEventsWorkspace(
       parentSessionId: "root-session",
       caller: SESSION_CALLER.USER,
     });
+    const originalDir = await sessionDirPath(workspaceRoot, "user-1", "child-session");
+    childSessionDir = path.join(workspaceRoot, "user-1/runtime/agent/session/child-session");
+    await fs.mkdir(path.dirname(childSessionDir), { recursive: true });
+    await fs.rename(originalDir, childSessionDir);
   },
 );
 
-const bridgePorts = { ownerUserId: "user-1" };
+const bridgePorts = { ownerUserId: "user-1", writeRuntimeEvent: writeServiceRuntimeEvent };
 
 function pendingRequest(committedRequest) {
   return findPendingInteraction({
@@ -186,6 +198,17 @@ test("child interaction commits with its explicit scoped authority instead of ro
     relativeDir: "runtime/agent/session/child-session",
     allowedRoot: "runtime/agent/session",
   });
+  const locations = [];
+  const bot = {
+    session: {
+      async locateSessionScope(identity) {
+        assert.equal(serviceBotAccess.getRetainedBot(), bot);
+        locations.push(identity);
+        return { sessionDir: childSessionDir };
+      },
+    },
+  };
+  const serviceBotAccess = createServiceBotAccess({ getBot: () => bot });
   const { userInteractionBridge } = createUserInteractionBridge({
     async commitInteractionRequest(request) {
       committedRequests.push(request);
@@ -193,6 +216,7 @@ test("child interaction commits with its explicit scoped authority instead of ro
     },
     translateText: (key) => key,
     ...bridgePorts,
+    writeRuntimeEvent: (event) => writeServiceRuntimeEvent(event, { serviceBotAccess }),
   });
 
   const request = userInteractionBridge.requestUserInteraction({
@@ -219,6 +243,19 @@ test("child interaction commits with its explicit scoped authority instead of ro
   assert.equal(requestItem.turnScopeId, "child-turn");
   requestItem.resolve({ confirmed: true });
   assert.deepEqual(await request, { confirmed: true });
+  await flushJsonLineBatches();
+  assert.equal(locations.length, 3);
+  for (const identity of locations) {
+    assert.deepEqual(identity, { userId: "user-1", sessionId: "child-session", persistenceScope });
+  }
+  const records = (
+    await fs.readFile(path.join(childSessionDir, "events/interaction.jsonl"), "utf8")
+  )
+    .trim()
+    .split("\n")
+    .map(JSON.parse);
+  assert.equal(records.length, 3);
+  for (const record of records) assert.deepEqual(record.persistenceScope, persistenceScope);
 });
 
 test("lifecycle write failures reject the request with the outcome first", async () => {
@@ -230,6 +267,7 @@ test("lifecycle write failures reject the request with the outcome first", async
     },
     translateText: (key) => key,
     ownerUserId: "user-unprovisioned",
+    writeRuntimeEvent: writeServiceRuntimeEvent,
   });
   const request = userInteractionBridge.requestUserInteraction({
     interactionId: "unprovisioned-call",

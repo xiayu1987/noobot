@@ -160,6 +160,54 @@ test("Responses input is audited, with instructions as the constructed system", 
   assert.match(missing.failures[0], /missing constructed system block/);
 });
 
+test("Anthropic top-level system text and blocks are audited before messages", () => {
+  for (const system of ["constructed", [{ type: "text", text: "constructed" }]]) {
+    const result = auditLog(
+      requestEntry({ operation: "chat", body: { system, messages: userOnly } }),
+    );
+    assert.deepEqual(result.failures, []);
+    assert.equal(result.passes.length, 1);
+  }
+});
+
+test("Anthropic empty system and harness-only blocks do not replace constructed context", () => {
+  for (const system of ["", [], [{ type: "text", text: " " }]]) {
+    const result = auditLog(
+      requestEntry({ operation: "chat", body: { system, messages: userOnly } }),
+    );
+    assert.match(result.failures[0], /missing constructed system block/);
+  }
+  const harness = [{ type: "text", text: "[HARNESS_POLICY_SELECTION]" }];
+  const onlyHarness = auditLog(
+    requestEntry({ operation: "chat", body: { system: harness, messages: userOnly } }),
+  );
+  assert.match(onlyHarness.failures[0], /only contains harness injections/);
+  const constructed = auditLog(
+    requestEntry({
+      operation: "chat",
+      body: {
+        system: [...harness, { type: "text", text: "constructed agent context" }],
+        messages: userOnly,
+      },
+    }),
+  );
+  assert.deepEqual(constructed.failures, []);
+});
+
+test("Anthropic top-level system does not hide late system messages", () => {
+  const result = auditLog(
+    requestEntry({
+      operation: "chat",
+      body: {
+        system: [{ type: "text", text: "constructed" }],
+        messages: [...userOnly, { role: "system", content: "late" }],
+      },
+    }),
+  );
+  assert.equal(result.failures.length, 1);
+  assert.match(result.failures[0], /order violation/);
+});
+
 test("role-less Responses items count as conversation for order checks", () => {
   const { failures } = auditLog(
     requestEntry({

@@ -104,7 +104,7 @@ function isPendingInteractionInScope(envelope, scope) {
 function clearScopedPendingInteractions(channel, scope) {
   let clearedCount = 0;
   for (const [requestId, envelope] of channel.pendingInteractionRequests.entries()) {
-    if (!isPendingInteractionInScope(envelope, scope)) continue;
+    if (!isPendingInteractionInScope(envelope.data, scope)) continue;
     channel.pendingInteractionRequests.delete(requestId);
     clearedCount += 1;
   }
@@ -273,7 +273,7 @@ class ChannelStoreMethods {
           requestId,
         });
       } else {
-        channel.pendingInteractionRequests.set(requestId, protocolEnvelope);
+        channel.pendingInteractionRequests.set(requestId, envelope);
         this.updateConversationState(channel, {
           scope: AGENT_CHANNEL_STATE_SCOPE.TURN,
           dialogProcessId: interaction.dialogProcessId,
