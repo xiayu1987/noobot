@@ -6,6 +6,7 @@
 import { filePath as path } from "@noobot/path-resolver";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { constants as zlibConstants, deflateRawSync, inflateRawSync } from "node:zlib";
+import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import {
   partitionJournalError,
@@ -28,6 +29,7 @@ import {
 } from "@noobot/session-protocol/partition-entity-directory";
 import { fsOpen } from "../../shared/storage/fs-adapter.js";
 import { withJournalCatalogFile, withJournalRecordReader } from "./journal-record.js";
+import { PartitionByteCache } from "./partition-byte-cache.js";
 import { syncStorageDirectory, withStorageCleanup } from "../../shared/storage/durable-file.js";
 import {
   CommittedJournalDamage,
@@ -72,38 +74,20 @@ export function withEntityDirectoryPublicationPages(journal, operation) {
 function getPageCache(journal) {
   let cache = publishedPages.get(journal);
   if (!cache)
-    publishedPages.set(journal, (cache = { nodes: new Map(), bytes: 0, pending: new WeakMap() }));
+    publishedPages.set(
+      journal,
+      (cache = {
+        nodes: new PartitionByteCache(
+          LENGTH_THRESHOLDS.sessionStorage.partitionDirectoryCacheBytes,
+        ),
+        pending: new WeakMap(),
+      }),
+    );
   return cache;
-}
-
-function cachePage(cache, key, entry, limit) {
-  const { bytes } = entry;
-  if (bytes > limit) return;
-  const existing = cache.nodes.get(key);
-  if (existing) {
-    cache.nodes.delete(key);
-    cache.bytes -= existing.bytes;
-  }
-  while (cache.bytes + bytes > limit) {
-    const oldest = cache.nodes.keys().next().value;
-    cache.bytes -= cache.nodes.get(oldest).bytes;
-    cache.nodes.delete(oldest);
-  }
-  cache.nodes.set(key, entry);
-  cache.bytes += bytes;
 }
 
 function cacheEntry(position, node) {
   return { node, bytes: position.bytes };
-}
-
-function touchPage(nodes, key) {
-  const entry = nodes.get(key);
-  if (entry !== undefined) {
-    nodes.delete(key);
-    nodes.set(key, entry);
-  }
-  return entry;
 }
 
 function countPageBytes(byLevel, level, bytes) {
@@ -143,7 +127,7 @@ async function readDirectoryPageInScope(journal, snapshot, { position, readBudge
   const key = JSON.stringify(position);
 
   const cache = getPageCache(journal);
-  const cached = touchPage(cache.nodes, key);
+  const cached = cache.nodes.get(key);
   if (cached) {
     const node = requireEntityDirectoryNode(cached.node, snapshot);
     finishPartitionCommitPhase("entityDirectoryPage:cached", started);
@@ -199,7 +183,7 @@ async function readColdDirectoryPage(
       : decoded;
   finishPartitionCommitPhase("entityDirectoryPage:decode", decoding);
   countPageBytes(journal.work.entityDirectoryReadBytesByLevel, node.level, bytes.length);
-  cachePage(cache, key, cacheEntry(position, node), snapshot.limits.pageBytes);
+  cache.nodes.set(key, cacheEntry(position, node), position.bytes);
   return node;
 }
 
@@ -274,6 +258,7 @@ export class EntityDirectoryAppend {
     this.snapshot = snapshot;
     this.directory = structuredClone(snapshot.entityDirectory);
     this.pages = new Map();
+    this.replacedPages = new Set();
     this.sealedCollections = new Map();
   }
 
@@ -281,6 +266,7 @@ export class EntityDirectoryAppend {
     const next = new EntityDirectoryAppend(this.journal, this.snapshot);
     next.directory = structuredClone(this.directory);
     next.pages = new Map(this.pages);
+    next.replacedPages = new Set(this.replacedPages);
     next.sealedCollections = new Map(this.sealedCollections);
     return next;
   }
@@ -310,7 +296,21 @@ export class EntityDirectoryAppend {
   appendReplacementIfFits(node, previous, prior) {
     const base =
       previous === null ? null : (pageDeltas.get(prior) ?? { position: previous, node: prior });
-    return this.#appendWithBaseIfFits(node, base);
+    const position = this.#appendWithBaseIfFits(node, base);
+    if (position !== null) {
+      if (previous !== null) {
+        const priorPage = this.pages.get(`${previous.segment}:${previous.offset}`);
+        this.pages.get(`${position.segment}:${position.offset}`).replaces =
+          priorPage?.replaces ?? JSON.stringify(previous);
+      }
+      this.retirePage(previous);
+    }
+    return position;
+  }
+
+  retirePage(position) {
+    if (position !== null && position !== undefined)
+      this.replacedPages.add(JSON.stringify(position));
   }
 
   #appendWithBaseIfFits(node, base) {
@@ -415,6 +415,7 @@ export class EntityDirectoryAppend {
           "SESSION_STORAGE_CORRUPT",
           "Relocated entity directory page exceeds protocol budget",
         );
+      this.pages.get(`${next.segment}:${next.offset}`).replaces = page.replaces;
       relocated.set(key, next);
     }
     const retainRoot = (root) => {
@@ -482,17 +483,14 @@ export class EntityDirectoryAppend {
 
   cachePublishedPages(snapshot) {
     const cache = getPageCache(this.journal);
-    for (const { position, node } of this.pages.values()) {
+    for (const { position, node, replaces } of this.pages.values()) {
       const sealed = sealPartitionEntityDirectoryNode(node, snapshot);
       const delta = pageDeltas.get(node);
       if (delta) pageDeltas.set(sealed, delta);
-      cachePage(
-        cache,
-        JSON.stringify(position),
-        cacheEntry(position, sealed),
-        snapshot.limits.pageBytes,
-      );
+      const key = JSON.stringify(position);
+      cache.nodes.replace(replaces ?? key, key, cacheEntry(position, sealed), position.bytes);
     }
+    for (const key of this.replacedPages) cache.nodes.delete(key);
   }
 
   async persist() {

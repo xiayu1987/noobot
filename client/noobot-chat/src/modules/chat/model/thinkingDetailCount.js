@@ -8,6 +8,7 @@ import { countCanonicalThinkingDetailEvents } from "@noobot/event-protocol/tool-
 export function selectThinkingDetailCount(messageItem = {}) {
   return countCanonicalThinkingDetailEvents({
     toolTimeline: messageItem?.toolTimeline,
+    toolEvents: messageItem?.toolEvents,
     activityTimeline: messageItem?.activityTimeline,
   });
 }

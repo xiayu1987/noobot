@@ -10,7 +10,8 @@ import { sessionArtifactMethods } from "../../src/session/repositories/file-syst
 import { SessionPageSnapshots } from "../../src/session/session-page-snapshots.js";
 
 const lookupKey = { dialogProcessId: "dialog", turnScopeId: "turn" };
-const message = { sessionId: "session", ...lookupKey, messageUid: "message" };
+const message = { sessionId: "session", ...lookupKey, messageUid: "message", role: "user" };
+const lifecycle = { ...lookupKey, presentationMessageId: "presentation" };
 
 function fixture(page) {
   const work = { acquisitions: 0, releases: 0, reads: [] };
@@ -62,6 +63,8 @@ test("thinking page applies the same response contract to storage results and re
     generation: 1,
     messageCount: 1,
     records: [{ message }],
+    lifecycle,
+    activityTimeline: [],
     toolEvents: [],
     nextCursor: null,
   };
@@ -73,6 +76,8 @@ test("thinking page applies the same response contract to storage results and re
     generation: 1,
     messageCount: 1,
     messages: [message],
+    lifecycle,
+    activityTimeline: [],
     toolEvents: [],
     nextCursor: null,
   });

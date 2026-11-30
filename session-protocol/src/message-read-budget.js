@@ -14,6 +14,7 @@ import { TOOL_RESULT_MESSAGE_TYPE } from "./message-entity-contract.js";
 import { isCanonicalText, isPlainObject } from "@noobot/shared/value";
 import { PartitionAdmissionRejection } from "./partition-journal-capacity.js";
 import { requireTurnLookupKey } from "./identity/turn-lookup-key.js";
+import { requireTurnPartitionIdentity } from "./aggregate/turn-partition-identity.js";
 import { sessionStorageError } from "./session-storage-format.js";
 
 export function requirePageSnapshotPolicy(limits) {
@@ -478,6 +479,8 @@ function requireThinkingDetailPageIdentity(
     !Array.isArray(page.messages) ||
     page.messages.length < 1 ||
     page.messages.length > limit ||
+    !(page.lifecycle === null || isPlainObject(page.lifecycle)) ||
+    !Array.isArray(page.activityTimeline) ||
     Array.from(page.messages).some(
       (message) =>
         !isPlainObject(message) ||
@@ -487,6 +490,17 @@ function requireThinkingDetailPageIdentity(
     )
   )
     throw new TypeError("Invalid thinking detail page identity");
+  requireTurnPartitionIdentity(page.messages, page.lifecycle);
+  if (
+    page.activityTimeline.some(
+      (activity) =>
+        !isPlainObject(activity) ||
+        activity.sessionId !== sessionId ||
+        activity.dialogProcessId !== dialogProcessId ||
+        activity.turnScopeId !== turnScopeId,
+    )
+  )
+    throw new TypeError("Invalid thinking detail activity identity");
 }
 
 function requireThinkingDetailPageContinuation(page, cursor) {
@@ -531,12 +545,23 @@ export function prepareThinkingDetailPageTransition(selection, previous) {
 
   const generation = previous?.generation;
   const messageCount = previous?.messageCount;
+  const presentationMessageId = previous?.presentationMessageId;
+  if (cursor !== null && presentationMessageId !== null && !isCanonicalText(presentationMessageId))
+    throw new TypeError("Thinking detail continuation requires its presentation identity");
   return (page) => {
     requireThinkingDetailPage(page, request);
     if (page.exists === false) return page;
     if (page.nextCursor !== null) decodeSessionPageSnapshotCursor(page.nextCursor);
     if (cursor !== null && (page.generation !== generation || page.messageCount !== messageCount))
       throw new TypeError("Thinking detail page changed its retained snapshot facts");
+    if (
+      cursor !== null &&
+      presentationMessageId !== null &&
+      requireTurnPartitionIdentity(page.messages, page.lifecycle).presentationMessageId !== null &&
+      requireTurnPartitionIdentity(page.messages, page.lifecycle).presentationMessageId !==
+        presentationMessageId
+    )
+      throw new TypeError("Thinking detail page changed its presentation identity");
     return page;
   };
 }

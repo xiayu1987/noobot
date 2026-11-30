@@ -61,6 +61,8 @@ export async function readSessionThinkingDetail({
           generation: page.generation,
           messageCount: page.messageCount,
           messages: page.records.map(({ message }) => message),
+          lifecycle: page.lifecycle,
+          activityTimeline: page.activityTimeline,
           toolEvents: page.toolEvents,
           nextCursor: page.nextCursor,
         },

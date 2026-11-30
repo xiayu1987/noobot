@@ -120,8 +120,9 @@ export class PartitionJournalOwner {
         retiring: false,
         retirement: null,
       };
-      this.entries.set(root, entry);
     }
+    this.entries.delete(root);
+    this.entries.set(root, entry);
     entry.users += 1;
     const release = async () => {
       entry.users -= 1;

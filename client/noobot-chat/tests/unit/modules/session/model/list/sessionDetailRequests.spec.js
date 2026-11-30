@@ -64,6 +64,8 @@ describe("sessionDetailRequests thinking detail", () => {
       turnScopeId: "client-turn:eventual-detail",
       generation: 3,
       messageCount: 1,
+      lifecycle: null,
+      activityTimeline: [],
       nextCursor: null,
       messages: [
         {
@@ -118,7 +120,14 @@ describe("sessionDetailRequests thinking detail", () => {
         ...detailPayload,
         contentRevision: JSON.stringify([detailPayload.sessionId, detailPayload.generation, 0]),
       }),
-      page: { generation: 3, messageCount: 1, after: 0, count: 1, nextCursor: null },
+      page: {
+        generation: 3,
+        messageCount: 1,
+        presentationMessageId: "presentation-eventual-detail",
+        after: 0,
+        count: 1,
+        nextCursor: null,
+      },
     });
   });
 

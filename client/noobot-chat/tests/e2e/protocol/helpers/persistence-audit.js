@@ -221,6 +221,9 @@ export async function auditSessionSummaryArtifacts(
             dialogProcessId: message.dialogProcessId,
             contentRevision: JSON.stringify([page.generation, cursor]),
             messages: page.records.map(({ message: record }) => record),
+            lifecycle: page.lifecycle,
+            activityTimeline: page.activityTimeline,
+            toolEvents: page.toolEvents,
           },
           { after: cursor === null ? 0 : cursor.after },
         );

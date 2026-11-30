@@ -9,7 +9,7 @@ import { planPartitionEntityDirectory } from "./partition-entity-directory.js";
 import { observePartitionCommitPhase } from "./partition-commit-observation.js";
 const attached = new WeakSet();
 
-export function attachPartitionCollectionPublication(journal) {
+export function attachPartitionCollectionPublication(journal, cachePublishedEntities) {
   if (!attached.has(journal)) {
     journal.registerPublicationParticipant(PARTITION_COLLECTION_PUBLICATION, {
       validate: (request) => requirePartitionTransaction(request.payload, request.sequence),
@@ -35,7 +35,10 @@ export function attachPartitionCollectionPublication(journal) {
             publication.collectionRoots.set(partition, collectionRoot);
         }
       },
-      published: ({ state, snapshot }) => state?.cachePublishedPages(snapshot),
+      published: ({ previous, state, snapshot, entities }) => {
+        state?.cachePublishedPages(snapshot);
+        cachePublishedEntities({ previous, snapshot, entities });
+      },
     });
     attached.add(journal);
   }

@@ -169,6 +169,8 @@ export const DEFAULT_LENGTH_THRESHOLDS = deepFreeze({
   },
 
   sessionStorage: {
+    partitionEntityCacheBytes: 16 * MiB,
+    partitionDirectoryCacheBytes: 4 * MiB,
     executionProjectionOutputRecordBytes: 32 * MiB,
     messageReadBytes: 16 * MiB,
     messageWriteBatchBytes: 16 * MiB,

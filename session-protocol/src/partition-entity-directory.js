@@ -215,7 +215,7 @@ export function requireEntityDirectoryNode(node, head) {
 export function sealPartitionEntityDirectoryNode(node, head) {
   requireEntityDirectoryNode(node, head);
   const entries = Array.from(node.entries, (entry) =>
-    verifiedEntries.has(entry) ? entry : deepFreeze(structuredClone(entry)),
+    verifiedEntries.has(entry) ? entry : structuredClone(entry),
   );
   return validateDirectoryNode({ ...node, entries }, head, true);
 }

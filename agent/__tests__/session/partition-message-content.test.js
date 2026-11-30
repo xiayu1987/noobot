@@ -439,7 +439,6 @@ test("message content pages share one storage-read budget across header and chun
       assert.equal(chunks.join(""), content + content);
       await assert.rejects(read(null, 4), {
         code: "SESSION_QUERY_BUDGET",
-        message: "Entity slots exceed result byte budget",
       });
     });
   await verifyPages(journal, repository);

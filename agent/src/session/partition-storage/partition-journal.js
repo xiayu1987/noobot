@@ -201,9 +201,9 @@ export class PartitionJournal {
     return collectionRoots;
   }
 
-  cachePublication({ previous, snapshot, records, states }) {
+  cachePublication({ previous, snapshot, records, states, entities }) {
     for (const [name, { published }] of this.publicationParticipants)
-      published({ previous, snapshot, records, state: states.get(name) });
+      published({ previous, snapshot, records, entities, state: states.get(name) });
   }
 
   append(request) {

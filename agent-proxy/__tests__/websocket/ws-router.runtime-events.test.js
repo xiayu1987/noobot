@@ -12,11 +12,15 @@ import path from "node:path";
 import { WsRouter } from "../../src/websocket/ws-router.js";
 import { ChannelManager } from "../../src/channel/channel-manager.js";
 import { createChannelKey } from "../../src/shared/utils.js";
-import { FakeUpstreamWebSocket } from "../channel/channel-manager.state-consistency.test-helpers.js";
+import {
+  FakeUpstreamWebSocket,
+  createMockSocket as createDownstreamSocket,
+} from "../channel/channel-manager.state-consistency.test-helpers.js";
 import { CommandRegistry, PENDING_COMMAND_KIND } from "../../src/channel/command-registry.js";
 import { rootCommandIdentity } from "../shared/command-identity.js";
 import {
   AGENT_COMMAND,
+  AGENT_CHANNEL_STATE,
   AGENT_TRANSPORT_EVENT,
   AGENT_TRANSPORT_ERROR_CODE,
   createExecutionQueryCommand,
@@ -193,8 +197,10 @@ test("ws router forwards execution queries by authoritative commandType", () => 
   assert.equal(record.socket, socket);
 });
 
-test("ws router forwards continue command to upstream", () => {
+test("ws router admits continue through the shared run channel flow", () => {
   const channelManager = createForwardingChannelManager();
+  const started = [];
+  channelManager.startOrJoinChannel = (options) => started.push(options);
   const socket = createMockSocket();
   const payload = runCommand();
 
@@ -202,11 +208,9 @@ test("ws router forwards continue command to upstream", () => {
   socket.emit(WEBSOCKET_MESSAGE_EVENT, JSON.stringify(payload));
 
   assert.equal(channelManager.calls.errors.length, 0);
-  assert.equal(channelManager.calls.resolve.length, 1);
-  assert.equal(channelManager.calls.permission.length, 1);
-  assert.equal(channelManager.calls.permission[0].socket, socket);
-  assert.equal(channelManager.calls.forward.length, 1);
-  assert.deepEqual(channelManager.calls.forward[0].payload, payload);
+  assert.equal(channelManager.calls.resolve.length, 0);
+  assert.equal(channelManager.calls.forward.length, 0);
+  assert.deepEqual(started, [{ socket, payload }]);
 });
 
 test("ws router contains channel-start failures and closes only the failed connection", () => {
@@ -252,7 +256,7 @@ test("ws router contains action-handler failures and does not rethrow through Ev
   const socket = createMockSocket();
   new WsRouter(channelManager).handle(socket);
 
-  assert.doesNotThrow(() => socket.emit(WEBSOCKET_MESSAGE_EVENT, JSON.stringify(runCommand())));
+  assert.doesNotThrow(() => socket.emit(WEBSOCKET_MESSAGE_EVENT, JSON.stringify(stopCommand())));
   assert.equal(errors.length, 1);
   assert.equal(errors[0].code, AGENT_TRANSPORT_ERROR_CODE.ROUTE_FAILED);
   assert.deepEqual(socket.closeCalls, [{ code: 1011, reason: "route_failed" }]);
@@ -469,60 +473,41 @@ test("ws router does not reuse previous session active channel for another sessi
   assert.equal(channelManager.calls.start[0].payload.identity.sessionId, "session-new");
 });
 
-test("ws router restarts upstream on existing channel when continue action has closed upstream", () => {
-  const targetChannel = createChannel();
-  targetChannel.retention.cleanupAfterMs = 123;
-  targetChannel.upstreamClosed = true;
-  targetChannel._errorHandled = true;
-  const channelManager = createForwardingChannelManager({
-    targetChannel,
-    forwardResult: false,
+for (const closed of [false, true]) {
+  test(`continue replaces the terminal run transport when old socket is ${closed ? "closed" : "open"}`, () => {
+    const manager = new ChannelManager(FakeUpstreamWebSocket);
+    const socket = Object.assign(createMockSocket(), createDownstreamSocket());
+    const first = runCommand({ commandType: AGENT_COMMAND.SEND, turnScopeId: "turn-first" });
+    const router = new WsRouter(manager);
+    router.handle(socket);
+    try {
+      socket.emit(WEBSOCKET_MESSAGE_EVENT, JSON.stringify(first));
+      const channel = manager.resolveIdentityChannel(socket, first).channel;
+      const old = channel.transport.socket;
+      old.emit("open");
+      assert.equal(manager.markChannelTerminal(channel, AGENT_CHANNEL_STATE.USER_STOPPED), true);
+      if (closed) old.close(1000, "user_stopped");
+      const continued = runCommand({ turnScopeId: "turn-resume" });
+      socket.emit(WEBSOCKET_MESSAGE_EVENT, JSON.stringify(continued));
+      const next = channel.transport.socket;
+      assert.notEqual(next, old);
+      next.emit("open");
+      assert.deepEqual(
+        next.sent.map((raw) => JSON.parse(raw)),
+        [continued],
+      );
+      assert.deepEqual(
+        old.sent.map((raw) => JSON.parse(raw)),
+        [first],
+      );
+      assert.equal(channel.retention.terminalStatus, "");
+      assert.deepEqual(channel.startPayload, continued);
+    } finally {
+      for (const channel of manager.channelStore.values())
+        manager.closeUpstreamChannel(channel, 1000, "test_cleanup");
+    }
   });
-  channelManager.calls.close = [];
-  channelManager.calls.connect = [];
-  channelManager.closeUpstreamChannel = (channel, closeCode, reason) => {
-    channelManager.calls.close.push({ channel, closeCode, reason });
-  };
-  channelManager.resetChannelRun = (channel) =>
-    new ChannelManager(FakeUpstreamWebSocket).resetChannelRun(channel);
-  channelManager.connectUpstreamChannel = (channel, apiKey, locale, options) => {
-    channelManager.calls.connect.push({ channel, apiKey, locale, options });
-  };
-  const socket = createMockSocket();
-  const payload = runCommand({ turnScopeId: "turn-resume" });
-
-  new WsRouter(channelManager).handle(socket);
-  socket.emit(WEBSOCKET_MESSAGE_EVENT, JSON.stringify(payload));
-
-  assert.equal(channelManager.calls.errors.length, 0);
-  assert.equal(channelManager.calls.forward.length, 1);
-  assert.equal(channelManager.calls.forward[0].channel, targetChannel);
-  assert.equal(channelManager.calls.close.length, 1);
-  assert.equal(channelManager.calls.connect.length, 1);
-  assert.deepEqual(targetChannel.startPayload, payload);
-  assert.equal(targetChannel.retention.cleanupAfterMs, 0);
-  assert.equal(targetChannel.upstreamClosed, false);
-  assert.equal(targetChannel._errorHandled, false);
-  assert.equal(channelManager.calls.connect[0].apiKey, "api-key-1");
-  assert.equal(channelManager.calls.connect[0].locale, "zh-CN");
-  assert.deepEqual(channelManager.calls.connect[0].options, {
-    initialCommands: [payload],
-    purpose: "run",
-  });
-});
-
-test("ws router denies continue action without channel permission", () => {
-  const channelManager = createForwardingChannelManager({ hasPermission: false });
-  const socket = createMockSocket();
-
-  new WsRouter(channelManager).handle(socket);
-  socket.emit(WEBSOCKET_MESSAGE_EVENT, JSON.stringify(runCommand()));
-
-  assert.equal(channelManager.calls.forward.length, 0);
-  assert.equal(channelManager.calls.errors.length, 1);
-  assert.equal(channelManager.calls.errors[0].code, AGENT_TRANSPORT_ERROR_CODE.PERMISSION_DENIED);
-  assert.deepEqual(channelManager.calls.errors[0].params, { action: AGENT_COMMAND.CONTINUE });
-});
+}
 
 test("ws router rejects legacy agent actions instead of using a compatibility route", () => {
   const channelManager = createForwardingChannelManager();

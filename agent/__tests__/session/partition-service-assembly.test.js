@@ -338,6 +338,15 @@ test("partition service retains thinking pages across commits and releases unfin
         messages: [
           {
             ...message(identity.sessionId, messageUid),
+            type: "tool_call",
+            tool_calls: [
+              {
+                id: `call-${messageUid}`,
+                type: "function",
+                function: { name: "read_file", arguments: "{}" },
+              },
+            ],
+            presentationMessageId: firstSend().presentationMessageId,
             turnScopeId: "turn",
             dialogProcessId: accepted.dialogProcessId,
           },

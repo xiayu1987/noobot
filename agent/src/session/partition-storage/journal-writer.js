@@ -297,6 +297,7 @@ async function publishPlan(owner, previous, plan) {
     previous,
     snapshot: plan.head,
     states: plan.publicationStates,
+    entities: plan.stagedEntities,
     records: plan.writes.map(({ item, receipt }) => ({
       request: item.request,
       cursor: receipt.cursor,

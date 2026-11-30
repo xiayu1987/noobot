@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { isFunction } from "@noobot/shared/value";
+import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import {
   capturePartitionTransactionRequest,
@@ -30,6 +31,7 @@ import {
   partitionCollectionResultBytes,
 } from "@noobot/session-protocol/partition-collection-query";
 import { attachPartitionCollectionPublication } from "./partition-collection-index.js";
+import { PartitionByteCache } from "./partition-byte-cache.js";
 import {
   finishPartitionCommitPhase,
   observePartitionCommitPhase,
@@ -52,45 +54,30 @@ function rejectOwner() {
 
 const journalMutations = new WeakMap();
 
-function getJournalMutations(journal) {
-  let cache = journalMutations.get(journal);
-  if (!cache) {
-    cache = { records: new Map(), bytes: 0, slots: 0 };
-    journalMutations.set(journal, cache);
+function getJournalMutations(journal, snapshot) {
+  let state = journalMutations.get(journal);
+  if (!state || state.epoch !== snapshot.epoch || snapshot.sequence > state.sequence) {
+    state = {
+      epoch: snapshot.epoch,
+      sequence: snapshot.sequence,
+      cache: new PartitionByteCache(LENGTH_THRESHOLDS.sessionStorage.partitionEntityCacheBytes),
+    };
+    journalMutations.set(journal, state);
   }
-  return cache;
+  return state;
 }
 
-function mergeRecordSlots(slots, previous) {
-  for (const [slot, entry] of previous) if (!slots.has(slot)) slots.set(slot, entry);
-}
-
-function retainRecordSlots(cache, identity, slots, limits) {
-  const previous = cache.records.get(identity);
-  if (previous?.slots === slots) {
-    cache.records.delete(identity);
-    cache.records.set(identity, previous);
-    return;
-  }
-  if (previous) {
-    slots = new Map(slots);
-    mergeRecordSlots(slots, previous.slots);
-    cache.records.delete(identity);
-    cache.bytes -= previous.bytes;
-    cache.slots -= previous.slots.size;
-  }
-  const bytes = [...slots.values()].reduce((sum, entry) => sum + entry.encodedBytes, 0);
-  if (bytes > limits.pageBytes || slots.size > limits.pageRecords) return;
-  while (cache.bytes + bytes > limits.pageBytes || cache.slots + slots.size > limits.pageRecords) {
-    const oldest = cache.records.keys().next().value;
-    const entry = cache.records.get(oldest);
-    cache.records.delete(oldest);
-    cache.bytes -= entry.bytes;
-    cache.slots -= entry.slots.size;
-  }
-  cache.records.set(identity, { slots, bytes });
-  cache.bytes += bytes;
-  cache.slots += slots.size;
+function retainRecordSlot(state, { snapshot, reference, owner, entry, latest }) {
+  if (snapshot.epoch !== state.epoch || snapshot.sequence !== state.sequence) return;
+  const { record, slot } = reference;
+  const identity = `${record.epoch}:${record.partition}:${record.sequence}`;
+  const key = partitionEntityKey(entry.mutation.collection, entry.mutation.key);
+  const bytes = entry.encodedBytes + Buffer.byteLength(JSON.stringify({ reference, owner }));
+  state.cache.set(
+    key,
+    { identity, slot, entry, reference, owner, validatedAt: latest ? snapshot.sequence : null },
+    bytes,
+  );
 }
 
 function createCollectionReadState(snapshot) {
@@ -147,10 +134,10 @@ function cacheCollectionRead(cache, key, entry, limit) {
   if (cache.size > limit) cache.delete(cache.keys().next().value);
 }
 
-function selectRecordBatch(batch, { cache, limits, collection, select }) {
+function selectRecordBatch(batch, { cache, snapshot, latest, collection, select }) {
   for (const result of batch) {
     if (result.status === "rejected") throw result.reason;
-    const { identity, record, entries, slots } = result.value;
+    const { record, entries, slots } = result.value;
     for (const [key, slot, owner] of entries) {
       const entry = slots.get(slot);
       validateMutation({
@@ -161,15 +148,33 @@ function selectRecordBatch(batch, { cache, limits, collection, select }) {
         owner,
       });
       select(key, entry, owner);
+      retainRecordSlot(cache, { snapshot, reference: { record, slot }, owner, entry, latest });
     }
-    retainRecordSlots(cache, identity, slots, limits);
   }
 }
 
 export class PartitionTransactions {
   constructor(journal) {
     this.journal = journal;
-    attachPartitionCollectionPublication(journal);
+    attachPartitionCollectionPublication(journal, ({ previous, snapshot, entities }) => {
+      const state = journalMutations.get(journal);
+      if (!state) return;
+      if (state.epoch !== previous.epoch || state.sequence !== previous.sequence) {
+        journalMutations.delete(journal);
+        return;
+      }
+      state.sequence = snapshot.sequence;
+      for (const [key, entry] of entities) {
+        if (!state.cache.has(key)) continue;
+        retainRecordSlot(state, {
+          snapshot,
+          reference: entry.reference,
+          owner: entry.owner,
+          entry,
+          latest: true,
+        });
+      }
+    });
   }
 
   async prepareRequest(snapshot, request) {
@@ -345,6 +350,7 @@ export class PartitionTransactions {
     const cached = new Map();
     const selectors = new Map();
     const creation = lookup === lookupPartitionCreationEntries;
+    const retainedState = getJournalMutations(this.journal, query.snapshot);
     const keys = query.keys.filter((key) => {
       const entry = stagedEntities?.get(partitionEntityKey(query.collection, key));
       if (entry !== undefined) {
@@ -353,6 +359,13 @@ export class PartitionTransactions {
       }
       const owner = query.owners?.get(key);
       requireQueryOwner(query, owner);
+      if (!creation && retainedState.sequence === query.snapshot.sequence) {
+        const retained = retainedState.cache.get(partitionEntityKey(query.collection, key));
+        if (retained && retained.validatedAt !== null) {
+          cached.set(key, { reference: retained.reference, owner: retained.owner });
+          return false;
+        }
+      }
       if (!references) return true;
       const latest = JSON.stringify(["latest", query.collection, key]);
       const selector = creation ? JSON.stringify(["creation", query.collection, key]) : latest;
@@ -417,25 +430,43 @@ export class PartitionTransactions {
         readBudget,
         staged,
         includeOwner,
+        latest: true,
       });
     });
   }
 
-  async #loadRecordSlots({ snapshot, record, entries, readBudget }, cached) {
-    const slots = [...new Set(entries.map(([, slot]) => slot))].filter(
-      (slot) => !cached?.has(slot),
-    );
-    if (!slots.length) return cached;
+  async #loadRecordSlots({ snapshot, collection, identity, record, entries, readBudget }, cache) {
+    const cached = new Map();
+    const missing = new Set();
+    for (const [key, slot] of entries) {
+      const retained = cache.cache.get(partitionEntityKey(collection, key));
+      if (retained?.identity === identity && retained.slot === slot)
+        cached.set(slot, retained.entry);
+      else missing.add(slot);
+    }
+    if (!missing.size) return cached;
     const records = await observePartitionCommitPhase("readEntityRecordSlots", () =>
-      this.journal.readRecordSlots({ snapshot, reference: record, slots, readBudget }),
+      this.journal.readRecordSlots({
+        snapshot,
+        reference: record,
+        slots: [...missing],
+        readBudget,
+      }),
     );
-    if (cached) mergeRecordSlots(records, cached);
+    for (const [slot, entry] of cached) records.set(slot, entry);
     return records;
   }
 
-  async #readReferences({ query, directoryEntries, readBudget, staged, includeOwner }) {
+  async #readReferences({
+    query,
+    directoryEntries,
+    readBudget,
+    staged,
+    includeOwner,
+    latest = false,
+  }) {
     const { snapshot, collection } = query;
-    const cache = getJournalMutations(this.journal);
+    const cache = getJournalMutations(this.journal, snapshot);
     const values = new Map();
     const transactions = new Map();
     const consumeSlotBytes = createPartitionCollectionSlotBudget(snapshot);
@@ -463,13 +494,13 @@ export class PartitionTransactions {
       const batch = await Promise.allSettled(
         groups.slice(start, start + concurrency).map(async ([identity, group]) => {
           const slots = await this.#loadRecordSlots(
-            { snapshot, ...group, readBudget },
-            cache.records.get(identity)?.slots,
+            { snapshot, collection, identity, ...group, readBudget },
+            cache,
           );
           return { identity, ...group, slots };
         }),
       );
-      selectRecordBatch(batch, { cache, limits: snapshot.limits, collection, select });
+      selectRecordBatch(batch, { cache, snapshot, latest, collection, select });
     }
     return new Map(query.keys.map((key) => [key, values.get(key)]));
   }

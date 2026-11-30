@@ -84,7 +84,7 @@ export default defineConfig({
       metadata: { performanceMode: "single" },
       timeout: PROTOCOL_TIMEOUTS.model,
       retries: 0,
-      use: chromium,
+      use: { ...chromium, trace: "off", video: "off" },
     },
     {
       name: "chromium-perf-multi",
@@ -92,7 +92,7 @@ export default defineConfig({
       metadata: { performanceMode: "multi" },
       dependencies: ["chromium-perf-single"],
       retries: 0,
-      use: chromium,
+      use: { ...chromium, trace: "off", video: "off" },
     },
   ].filter(
     (project) => process.env.NOOBOT_E2E_FULL_SUITE !== "1" || !project.metadata?.performanceMode,

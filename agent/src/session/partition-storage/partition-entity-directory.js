@@ -482,6 +482,7 @@ async function mergeDirectoryEntries(writer, query) {
     node.level === 0
       ? mergeLeafEntries(writer, node, query)
       : await mergeBranchEntries(writer, node, query);
+  if (!merged.children.some(([, child]) => child === position)) writer.retirePage(position);
   if (key !== null && unique) creations.set(key, merged);
   return merged;
 }
@@ -549,6 +550,19 @@ function groupHistoricalEntries(entries, prefix) {
   return groups;
 }
 
+function historicalChildren(writer, node, previous, branchPrefix) {
+  const children = new Map();
+  if (node?.level === 0) {
+    children.set(partitionHistoricalDirectorySlot(node.entries[0][0], branchPrefix), previous);
+  } else if (node?.level === 1 && branchPrefix === node.sharedPrefix) {
+    for (const [slot, position] of node.entries) children.set(slot, position);
+    writer.retirePage(previous);
+  } else if (node?.level === 1) {
+    children.set(node.sharedPrefix[branchPrefix.length], previous);
+  }
+  return children;
+}
+
 async function appendHistoricalPage(writer, previous, prefix, additions) {
   const node = previous === undefined ? null : await writer.read(previous);
   if (node) checkHistoricalPath(node, prefix);
@@ -571,14 +585,7 @@ async function appendHistoricalPage(writer, previous, prefix, additions) {
     prefix,
     node?.level === 1 ? node.sharedPrefix : undefined,
   );
-  const children = new Map();
-  if (node?.level === 0) {
-    children.set(partitionHistoricalDirectorySlot(node.entries[0][0], branchPrefix), previous);
-  } else if (node?.level === 1 && branchPrefix === node.sharedPrefix) {
-    for (const [slot, position] of node.entries) children.set(slot, position);
-  } else if (node?.level === 1) {
-    children.set(node.sharedPrefix[branchPrefix.length], previous);
-  }
+  const children = historicalChildren(writer, node, previous, branchPrefix);
   for (const [slot, selected] of groupHistoricalEntries(additions, branchPrefix)) {
     const child = await appendHistoricalPage(
       writer,

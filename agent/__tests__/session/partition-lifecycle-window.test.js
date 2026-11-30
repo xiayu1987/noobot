@@ -101,17 +101,31 @@ test("terminal window keeps a fixed snapshot, includes active turn and retires d
   assert.deepEqual(retained.messageTurnScopeIds, ["first"]);
 });
 
-for (const pageBytes of [16 * 1024, 128 * 1024]) {
-  test(`lifecycle windows batch validated anchors within ${pageBytes} bytes`, async (t) => {
-    const { journal, sessionId, start, finish } = await fixture(t, { pageBytes });
+for (const [pageBytes, cold] of [
+  [16 * 1024, false],
+  [16 * 1024, true],
+  [128 * 1024, false],
+  [128 * 1024, true],
+]) {
+  test(`lifecycle windows batch validated anchors within ${pageBytes} bytes, cold=${cold}`, async (t) => {
+    const {
+      journal: writerJournal,
+      root,
+      sessionId,
+      start,
+      finish,
+    } = await fixture(t, { pageBytes });
     const expected = [];
     for (let index = 0; index < 9; index += 1) {
-      const turnScopeId = `terminal-${index}`;
+      const turnScopeId = `terminal-${index}-${"scope".repeat(24)}`;
       await finish(turnScopeId);
       expected.push(turnScopeId);
     }
     await start("active");
     expected.push("active");
+    if (cold) await writerJournal.close();
+    const journal = cold ? await PartitionJournal.open({ root, sessionId }) : writerJournal;
+    if (cold) t.after(() => journal.close());
     await using reader = await open(journal, sessionId);
     const queries = [];
     const original = PartitionSessionTransactions.prototype.read;
@@ -134,7 +148,7 @@ for (const pageBytes of [16 * 1024, 128 * 1024]) {
         );
       },
     );
-    if (pageBytes === 16 * 1024) {
+    if (cold && pageBytes === 16 * 1024) {
       await assert.rejects(reader.readLifecycleSource({ terminalLimit: 9 }), {
         code: "SESSION_QUERY_BUDGET",
       });

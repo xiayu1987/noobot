@@ -235,6 +235,22 @@ test("concurrent acquisitions share a journal and an active lease blocks evictio
   assert.equal(third.journal.head.sessionId, "two");
 });
 
+test("idle eviction retains a recently acquired journal across child-session scans", async (t) => {
+  const { owner, scope, create } = await fixture(t, 3);
+  await create("main");
+  const main = owner.entries.get(scope("main").sessionDir).journal;
+  await create("child-one");
+  await create("child-two");
+  const child = owner.entries.get(scope("child-one").sessionDir).journal;
+  await (await owner.acquire(scope("main"))).release();
+  await create("child-three");
+  assert.equal(main.closed, false);
+  assert.equal(child.closed, true);
+  assert.equal(owner.entries.size, 3);
+  await using retained = await owner.acquire(scope("main"));
+  assert.equal(retained.journal, main);
+});
+
 test("reader ownership survives until close and shutdown waits for its release", async (t) => {
   const { owner, scope, access, create } = await fixture(t);
   await create("one");

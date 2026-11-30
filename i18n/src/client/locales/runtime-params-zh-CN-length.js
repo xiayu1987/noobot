@@ -5,6 +5,14 @@
  */
 export default {
   sessionStorage: {
+    partitionEntityCacheBytes: {
+      name: "分区实体读取缓存",
+      description: "每个打开的会话日志可保留的实体字节上限，独立于单次查询分页限制。",
+    },
+    partitionDirectoryCacheBytes: {
+      name: "分区目录页读取缓存",
+      description: "每个打开的会话日志可保留的目录页编码字节上限，独立于单次查询分页限制。",
+    },
     executionProjectionOutputRecordBytes: {
       name: "执行投影输出记录上限",
       description: "执行投影输出记录编码后的最大字节数。",

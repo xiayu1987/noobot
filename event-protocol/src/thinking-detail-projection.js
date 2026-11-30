@@ -55,14 +55,14 @@ export function projectThinkingEventTimeline(
   return { toolTimeline, activityTimeline };
 }
 
-export function projectThinkingTimeline(messages, { turnScopeId, after = 0 }) {
+export function projectThinkingTimeline(messages, { turnScopeId, after = 0, activities = [] }) {
   const scope = requireCanonicalTurnScopeId(turnScopeId);
   const roundMessages = messages.filter((message) => message.turnScopeId === scope);
   const toolTimeline = mergeToolTimeline(roundMessages, selectMessageToolTimeline);
   const { activityTimeline, thinkingContentTimeline } = mergeThinkingDetailContentFragments([
     projectThinkingDetailContentFragment({
       messages: roundMessages,
-      activityTimeline: roundMessages.flatMap(selectMessageActivityTimeline),
+      activityTimeline: [...roundMessages.flatMap(selectMessageActivityTimeline), ...activities],
       after,
     }),
   ]);
@@ -79,9 +79,13 @@ function hasThinkingTimeline(message) {
 
 export function buildThinkingDetailPayload(turn, { after = 0 } = {}) {
   if (turn === null) return { exists: false };
-  const { presentationMessageId } = requireTurnPartitionIdentity(turn.messages);
+  const { presentationMessageId } = requireTurnPartitionIdentity(turn.messages, turn.lifecycle);
   const { roundMessages, toolTimeline, activityTimeline, thinkingContentTimeline } =
-    projectThinkingTimeline(turn.messages, { turnScopeId: turn.turnScopeId, after });
+    projectThinkingTimeline(turn.messages, {
+      turnScopeId: turn.turnScopeId,
+      after,
+      activities: turn.activityTimeline,
+    });
   const injectedMessages = roundMessages.filter(isThinkingDetailInjectedMessage);
   const detailMessages = roundMessages.filter(
     (message) => isThinkingDetailInjectedMessage(message) || hasThinkingTimeline(message),
@@ -128,6 +132,8 @@ export function buildThinkingDetailPagePayload(page, selection) {
     page: {
       generation: page.generation,
       messageCount: page.messageCount,
+      presentationMessageId: requireTurnPartitionIdentity(page.messages, page.lifecycle)
+        .presentationMessageId,
       after,
       count: page.messages.length,
       nextCursor: page.nextCursor,

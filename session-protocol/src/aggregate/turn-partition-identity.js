@@ -105,7 +105,7 @@ export function partitionTurnMessages(messages) {
   return [...buckets.values()].map(({ identity, conflict, ...bucket }) => bucket);
 }
 
-export function requireTurnPartitionIdentity(messages) {
+export function requireTurnPartitionIdentity(messages, lifecycle = null) {
   if (!Array.isArray(messages) || !messages.length) {
     throw partitionError(
       SESSION_ERROR_CODE.TURN_IDENTITY_REQUIRED,
@@ -119,6 +119,14 @@ export function requireTurnPartitionIdentity(messages) {
     if (!identity) identity = { presentationMessageId: null, ...next };
     else conflict ||= mergePartitionIdentity(identity, next);
   });
+  if (lifecycle !== null) {
+    if (!isPlainObject(lifecycle) || !isCanonicalText(lifecycle.presentationMessageId))
+      throw partitionError(
+        SESSION_ERROR_CODE.TURN_IDENTITY_REQUIRED,
+        "Missing lifecycle presentation identity",
+      );
+    conflict ||= mergePartitionIdentity(identity, lifecycle);
+  }
   assertPartitionConflict(conflict);
   return Object.freeze(identity);
 }

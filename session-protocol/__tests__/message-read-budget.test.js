@@ -235,18 +235,27 @@ test("thinking detail response rejects identity drift, sparse pages and invalid 
     cursor: null,
     limit: 2,
   };
-  const message = { sessionId: "session", dialogProcessId: "dialog", turnScopeId: "turn" };
+  const message = {
+    sessionId: "session",
+    dialogProcessId: "dialog",
+    turnScopeId: "turn",
+    role: "user",
+  };
+  const lifecycle = { dialogProcessId: "dialog", turnScopeId: "turn", presentationMessageId: "pm" };
   const first = {
     exists: true,
     ...message,
     generation: 3,
     messageCount: 2,
     messages: [message],
+    lifecycle,
+    activityTimeline: [],
     nextCursor: { after: 1, scope: "snapshot" },
   };
   assert.equal(requireThinkingDetailPageResponse(first, selection), first);
   const retainedFirst = {
     ...first,
+    presentationMessageId: "pm",
     nextCursor: encodeSessionPageSnapshotCursor("reader", first.nextCursor),
   };
   assert.equal(prepareThinkingDetailPageTransition(selection, null)(retainedFirst), retainedFirst);
@@ -258,6 +267,17 @@ test("thinking detail response rejects identity drift, sparse pages and invalid 
   const retainedSelection = { ...selection, cursor: { ...retainedFirst.nextCursor } };
   const acceptLast = prepareThinkingDetailPageTransition(retainedSelection, retainedFirst);
   assert.equal(acceptLast(last), last);
+  const userOnly = { ...retainedFirst, lifecycle: null, presentationMessageId: null };
+  const assistantPage = {
+    ...last,
+    lifecycle: null,
+    messages: [{ ...message, role: "assistant", presentationMessageId: "pm" }],
+  };
+  assert.equal(
+    prepareThinkingDetailPageTransition(retainedSelection, userOnly)(assistantPage),
+    assistantPage,
+  );
+  assert.equal(acceptLast({ ...last, lifecycle: null }).lifecycle, null);
   assert.throws(() => prepareThinkingDetailPageTransition(retainedSelection, null), TypeError);
   for (const nextCursor of [
     null,
@@ -276,6 +296,10 @@ test("thinking detail response rejects identity drift, sparse pages and invalid 
   assert.throws(() => acceptLast({ exists: false }), TypeError);
   for (const change of [
     { sessionId: "foreign" },
+    { lifecycle: undefined },
+    { lifecycle: { ...lifecycle, turnScopeId: "foreign" } },
+    { activityTimeline: undefined },
+    { activityTimeline: [{ ...message, sessionId: "foreign" }] },
     { dialogProcessId: "foreign" },
     { turnScopeId: "foreign" },
     { generation: 0 },
@@ -298,6 +322,7 @@ test("thinking detail response rejects identity drift, sparse pages and invalid 
     );
   for (const change of [
     { generation: 4 },
+    { lifecycle: { ...lifecycle, presentationMessageId: "other" } },
     { messageCount: 3 },
     { nextCursor: first.nextCursor },
     { messageCount: 3, nextCursor: { after: 2, scope: "foreign" } },

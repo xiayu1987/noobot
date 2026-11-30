@@ -66,6 +66,8 @@ function page(messages, overrides = {}) {
     generation: 3,
     messageCount: messages.length,
     messages,
+    lifecycle: null,
+    activityTimeline: [],
     nextCursor: null,
     ...overrides,
   };
@@ -81,7 +83,14 @@ function detail(messages, { after = 0, messageCount = messages.length, nextCurso
       },
       { after },
     ),
-    page: { generation: 3, messageCount, after, count: messages.length, nextCursor },
+    page: {
+      generation: 3,
+      messageCount,
+      presentationMessageId: "presentation",
+      after,
+      count: messages.length,
+      nextCursor,
+    },
   };
 }
 

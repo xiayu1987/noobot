@@ -141,10 +141,19 @@ export function countCanonicalToolTimelineEvents(timeline) {
 }
 
 export function countCanonicalThinkingDetailEvents(message) {
-  return (
-    countCanonicalToolTimelineEvents(selectMessageToolTimeline(message)) +
-    selectCanonicalActivityTimeline(message).length
-  );
+  const timeline = selectMessageToolTimeline(message);
+  const eventIds = new Set();
+  for (const entry of timeline) {
+    if (entry.call) eventIds.add(entry.call.eventId);
+    if (entry.resultEvent) eventIds.add(entry.resultEvent.eventId);
+  }
+  let count = countCanonicalToolTimelineEvents(timeline);
+  for (const event of selectMessageToolEvents(message)) {
+    if (eventIds.has(event.eventId)) continue;
+    eventIds.add(event.eventId);
+    count += 1;
+  }
+  return count + selectCanonicalActivityTimeline(message).length;
 }
 
 export function toolTimelineEventFacet(envelope) {

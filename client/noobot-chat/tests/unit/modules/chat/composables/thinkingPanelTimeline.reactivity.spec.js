@@ -304,6 +304,20 @@ describe("thinking panel round timeline reactivity", () => {
     expect(serialize).not.toHaveBeenCalled();
   });
 
+  it("counts restored call events after a terminal panel is remounted without its detail snapshot", () => {
+    const messageItem = toolMessage(0);
+    delete messageItem.toolTimeline[0].call;
+    const props = reactive({ messageItem, allMessages: [], variant: "panel" });
+    scope = effectScope();
+    const timeline = scope.run(() =>
+      useThinkingTimeline(props, () => ({ running: false }), {
+        shouldLoadThinkingDetail: () => false,
+      }),
+    );
+    expect(timeline.getThinkingDetailCount(props.messageItem)).toBe(2);
+    expect(timeline.loadedThinkingDetail.value).toBeNull();
+  });
+
   it("reprojects the round when a sibling tool timeline changes", async () => {
     const { allMessages, timeline } = mountRound();
     const before = timeline.currentExecutionLogs.value;
@@ -323,6 +337,7 @@ describe("thinking panel round timeline reactivity", () => {
   it("keeps replay facts when completion collapses the panel and releases its cursor", async () => {
     const snapshot = toolMessage(0);
     snapshot.toolTimeline[0].resultEvent = undefined;
+    snapshot.toolEvents = thinkingToolEvents(snapshot.toolTimeline);
     const props = reactive({
       messageItem: { ...snapshot, toolTimeline: [], pending: false },
       allMessages: [],
@@ -460,6 +475,7 @@ describe("thinking panel round timeline reactivity", () => {
   it("counts snapshot activities together with later live tool events without duplicating either", async () => {
     const live = { ...toolMessage(0), pending: false };
     live.toolTimeline[0].resultEvent = undefined;
+    live.toolEvents = thinkingToolEvents(live.toolTimeline);
     const activity = canonicalActivityFact({
       eventId: "activity-before-reconnect",
       activityId: "activity-before-reconnect",

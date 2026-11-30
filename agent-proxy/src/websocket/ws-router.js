@@ -3,7 +3,6 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { UPSTREAM_CLOSE_REASON } from "../shared/constants.js";
 import {
   writeAgentProxyInvalidJsonPayloadEvent,
   writeAgentProxyWebSocketLifecycleEvent,
@@ -19,6 +18,7 @@ import {
   AGENT_TRANSPORT_EVENT,
   EXECUTION_QUERY_COMMAND_TYPES,
   RECONNECT_CONTROL_ACTION,
+  RUN_COMMAND_TYPES,
   createAgentCommandRejection,
   isAgentTransportProtocolError,
   parseAgentCommand,
@@ -257,12 +257,8 @@ export class WsRouter {
 
   _routeAgentCommand(socket, command) {
     const { commandType } = command;
-    if (commandType === AGENT_COMMAND.SEND || commandType === AGENT_COMMAND.RESEND) {
+    if (RUN_COMMAND_TYPES.includes(commandType)) {
       this.channelManager.startOrJoinChannel({ socket, payload: command });
-      return;
-    }
-    if (commandType === AGENT_COMMAND.CONTINUE) {
-      this._forwardRunAction(socket, command, commandType);
       return;
     }
     if (EXECUTION_QUERY_COMMAND_TYPES.includes(commandType)) {
@@ -356,81 +352,6 @@ export class WsRouter {
       socket,
       payload,
       this._commandError(socket, AGENT_TRANSPORT_ERROR_CODE.UPSTREAM_UNAVAILABLE),
-    );
-  }
-
-  _forwardRunAction(socket, payload, action) {
-    const targetChannel = this.channelManager.resolveChannelFromSocketMessage(socket, payload);
-    if (!targetChannel) {
-      this.channelManager.startOrJoinChannel({ socket, payload });
-      void writeAgentProxyRouteDebugEvent({
-        event: "agentProxy.route.forwardRun.recreated",
-        payload,
-        socket,
-        data: { action, reason: "target_channel_not_found" },
-      });
-      return;
-    }
-    if (!this.channelManager.hasChannelPermission(targetChannel, socket)) {
-      void writeAgentProxyRouteDebugEvent({
-        event: "agentProxy.route.forwardRun.permissionDenied",
-        payload,
-        socket,
-        channel: targetChannel,
-        data: { action, reason: "permission_denied" },
-      });
-      this.channelManager.sendSocketError(socket, {
-        code: AGENT_TRANSPORT_ERROR_CODE.PERMISSION_DENIED,
-        params: { action },
-        identity: payload.identity,
-      });
-      return;
-    }
-    const forwarded = this.channelManager.forwardToUpstream(targetChannel, payload);
-    void writeAgentProxyRouteDebugEvent({
-      event: "agentProxy.route.forwardRun.forwardResult",
-      payload,
-      socket,
-      channel: targetChannel,
-      data: { action, forwarded },
-    });
-    if (forwarded) return;
-
-    if (action === AGENT_COMMAND.CONTINUE) {
-      this._restartUpstreamRunAction(socket, targetChannel, payload);
-      void writeAgentProxyRouteDebugEvent({
-        event: "agentProxy.route.forwardRun.restartResult",
-        payload,
-        socket,
-        channel: targetChannel,
-        data: { action },
-      });
-      return;
-    }
-
-    void writeAgentProxyRouteDebugEvent({
-      event: "agentProxy.route.forwardRun.unavailable",
-      payload,
-      socket,
-      channel: targetChannel,
-      data: { action, reason: "forward_and_restart_failed" },
-    });
-    this.channelManager.sendSocketError(socket, {
-      code: AGENT_TRANSPORT_ERROR_CODE.UPSTREAM_UNAVAILABLE,
-      identity: payload.identity,
-    });
-  }
-
-  _restartUpstreamRunAction(socket, targetChannel, payload) {
-    targetChannel.startPayload = { ...payload };
-    targetChannel.startFingerprint = "";
-    this.channelManager.resetChannelRun(targetChannel);
-    this.channelManager.closeUpstreamChannel(targetChannel, 1000, UPSTREAM_CLOSE_REASON.RESTART);
-    this.channelManager.connectUpstreamChannel(
-      targetChannel,
-      socket.__agentProxyApiKey,
-      socket.__agentProxyLocale,
-      { initialCommands: [targetChannel.startPayload], purpose: "run" },
     );
   }
 }

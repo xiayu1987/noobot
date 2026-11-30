@@ -20,6 +20,8 @@ describe("workflow node thinking detail cursor ownership", () => {
         ...identity,
         generation: 4,
         messageCount: 2,
+        lifecycle: null,
+        activityTimeline: [],
         messages: [identity],
         nextCursor: null,
       }),
@@ -43,7 +45,7 @@ describe("workflow node thinking detail cursor ownership", () => {
       rootSessionId,
       props: { userId, workflowSessionService: { getThinkingDetail, releaseThinkingDetail } },
       translate: (key) => key,
-      snapshot: { generation: 3, messageCount: 2, nextCursor: cursor },
+      snapshot: { generation: 3, messageCount: 2, presentationMessageId: null, nextCursor: cursor },
     };
     await expect(
       fetchWorkflowNodeThinkingDetail({

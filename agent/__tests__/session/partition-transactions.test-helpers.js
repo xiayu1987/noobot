@@ -4,6 +4,22 @@
  * SPDX-License-Identifier: MIT
  */
 
+import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
+
+export function entityCacheTestLimits() {
+  const cacheBytes = LENGTH_THRESHOLDS.sessionStorage.partitionEntityCacheBytes;
+  const transactionBytes = Math.ceil(cacheBytes / 2);
+  return {
+    transactionBytes,
+    partitionBytes: cacheBytes,
+    pageBytes: transactionBytes,
+    queueBytes: 2 * cacheBytes,
+    batchBytes: cacheBytes,
+    receiptBytes: cacheBytes,
+    entityProjectionBytes: cacheBytes,
+  };
+}
+
 function request(
   journal,
   sequence,

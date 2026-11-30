@@ -5,6 +5,16 @@
  */
 export default {
   sessionStorage: {
+    partitionEntityCacheBytes: {
+      name: "Partition entity read cache",
+      description:
+        "Maximum retained entity bytes per open session journal, independent of query page limits.",
+    },
+    partitionDirectoryCacheBytes: {
+      name: "Partition directory page read cache",
+      description:
+        "Maximum retained encoded directory page bytes per open session journal, independent of query page limits.",
+    },
     executionProjectionOutputRecordBytes: {
       name: "Execution projection output record limit",
       description: "Maximum encoded bytes in an execution projection output record.",

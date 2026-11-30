@@ -38,6 +38,8 @@ import {
 } from "@noobot/event-protocol/activity-timeline";
 import {
   countCanonicalToolTimelineEvents,
+  mergeThinkingToolEventWindows,
+  selectMessageToolEvents,
   selectMessageToolTimeline,
   THINKING_TOOL_EVENT_LIMIT,
 } from "@noobot/event-protocol/tool-timeline";
@@ -196,6 +198,10 @@ export function useThinkingTimeline(
     const detail = loadedThinkingDetail.value?.messageItem;
     if (props.variant === "details" || !detail) return selectThinkingDetailCount(current);
     return selectThinkingDetailCount({
+      toolEvents: mergeThinkingToolEventWindows(
+        selectMessageToolEvents(detail),
+        selectMessageToolEvents(current),
+      ),
       toolTimeline: mergeToolTimelines(
         selectMessageToolTimeline(detail),
         selectMessageToolTimeline(current),
@@ -307,6 +313,7 @@ export function useThinkingTimeline(
         analysis.activityTimelineCount,
         analysis.latestModelAnalysisEventId,
         analysis.latestModelAnalysisOutputLength,
+        thinkingDetailCount.value,
       ].join("|");
     },
     () => {

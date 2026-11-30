@@ -512,7 +512,9 @@ export class PartitionSessionMessages {
           snapshot,
           { turnScopeId, includeToolDetails: true },
         );
-        budget.consume("bytes", messageReadJsonBytes(thinking.toolEvents));
+        budget.consume("bytes", messageReadJsonBytes(thinking));
+        page.lifecycle = lifecycle;
+        page.activityTimeline = thinking.activityTimeline;
         page.toolEvents = thinking.toolEvents;
       }
       return page;

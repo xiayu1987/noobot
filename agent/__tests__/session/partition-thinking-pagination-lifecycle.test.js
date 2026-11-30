@@ -7,7 +7,22 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { partitionRepositoryPerformanceFixture } from "../helpers/partition-repository-performance-fixture.js";
 import { observeStorageIo } from "../helpers/storage-io-observation.js";
-import { message, scope } from "./partition-session-messages.test-helpers.js";
+import { message as createMessage, scope } from "./partition-session-messages.test-helpers.js";
+
+function message(sessionId, messageUid) {
+  return {
+    ...createMessage(sessionId, messageUid),
+    type: "tool_call",
+    tool_calls: [
+      {
+        id: `call-${messageUid}`,
+        type: "function",
+        function: { name: "read_file", arguments: "{}" },
+      },
+    ],
+    presentationMessageId: "presentation-turn-1",
+  };
+}
 
 const selection = { userId: "u1", sessionId: "s1", ...scope, cursor: null, limit: 1 };
 

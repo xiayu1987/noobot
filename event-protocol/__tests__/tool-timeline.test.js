@@ -115,6 +115,20 @@ test("canonical detail counts match the event records exposed to renderers", () 
   assert.equal(countCanonicalToolTimelineEvents(toolTimeline), 3);
   assert.equal(
     countCanonicalThinkingDetailEvents({
+      toolTimeline: [{ resultEvent: { eventId: "result-1" } }],
+      toolEvents: [{ eventId: "call-1" }, { eventId: "result-1" }],
+    }),
+    2,
+  );
+  assert.equal(
+    countCanonicalThinkingDetailEvents({
+      toolTimeline,
+      toolEvents: [{ eventId: "call-1" }, { eventId: "result-1" }],
+    }),
+    3,
+  );
+  assert.equal(
+    countCanonicalThinkingDetailEvents({
       toolTimeline,
       activityTimeline: [
         projectCanonicalActivityTimelineEvent(
