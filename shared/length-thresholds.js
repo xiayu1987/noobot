@@ -132,8 +132,6 @@ export const DEFAULT_LENGTH_THRESHOLDS = deepFreeze({
   },
 
   toolIO: {
-    connectorCommandFileBytes: LENGTH_TIERS.bytes.connectorCommandFile,
-
     cleanedTextChars: LENGTH_TIERS.chars.cleanedText,
 
     runtimeCleanAnyChars: LENGTH_TIERS.chars.externalToolHeavy,
@@ -201,12 +199,6 @@ export const DEFAULT_LENGTH_THRESHOLDS = deepFreeze({
     executionEventSegmentBytes: LENGTH_TIERS.bytes.jsonlBuffer,
     executionLogBatchBytes: 5 * MiB,
     executionLogPendingBytes: 20 * MiB,
-    turnMaterializerPayloadCacheBytes: 112 * MiB,
-    turnMaterializerIdentityCacheBytes: 16 * MiB,
-    verifiedSnapshotCacheBytes: 128 * MiB,
-    verifiedCheckpointIdentityCacheBytes: 16 * MiB,
-    artifactEventJournalCacheBytes: 64 * MiB,
-    authorityOutboxJournalTailGuardBytes: 64,
   },
 
   display: {
@@ -227,7 +219,6 @@ export const DEFAULT_LENGTH_THRESHOLDS = deepFreeze({
   },
 
   contextPreview: {
-    planningCompactTextChars: LENGTH_TIERS.contextPreviewChars.compactPlanning,
     planningContextGoalChars: LENGTH_TIERS.contextPreviewChars.compactPayload,
     workflowCompactTextChars: LENGTH_TIERS.contextPreviewChars.compactPlanning,
     workflowResultTextChars: LENGTH_TIERS.contextPreviewChars.structuredWorkflow,

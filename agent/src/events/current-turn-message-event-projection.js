@@ -10,6 +10,7 @@ import {
   selectMessageActivityTimeline,
 } from "@noobot/event-protocol/activity-timeline";
 import {
+  applyCanonicalToolTimelineEvent,
   isCanonicalToolMessageEvent,
   reduceCanonicalToolTimeline,
   selectMessageToolTimeline,
@@ -97,10 +98,11 @@ export function initializeCurrentTurnMessageEventProjection(runtime = {}) {
         pendingMessageEvents.delete(eventId);
       }
     }
+    const indexByKey = new Map();
     return facts.reduce(
       (projection, fact) => {
         if (isCanonicalToolMessageEvent(fact)) {
-          projection.toolTimeline = reduceCanonicalToolTimeline(projection.toolTimeline, fact);
+          applyCanonicalToolTimelineEvent(projection.toolTimeline, fact, { indexByKey });
         } else if (isCanonicalActivityMessageEvent(fact)) {
           projection.activityTimeline = reduceCanonicalActivityTimeline(
             projection.activityTimeline,

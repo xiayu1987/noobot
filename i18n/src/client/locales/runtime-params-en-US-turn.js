@@ -53,16 +53,6 @@ export default {
     },
   },
   subTasks: {
-    processContentTaskMaxToolLoopTurns: {
-      name: "Sub tasks process content task max tool loop turns",
-      description:
-        "Turn or attempt count threshold used by sub tasks process content task max tool loop turns.",
-    },
-    processConnectorToolMaxToolLoopTurns: {
-      name: "Sub tasks process connector tool max tool loop turns",
-      description:
-        "Turn or attempt count threshold used by sub tasks process connector tool max tool loop turns.",
-    },
     callMcpTaskMaxToolLoopTurns: {
       name: "Sub tasks call MCP task max tool loop turns",
       description:

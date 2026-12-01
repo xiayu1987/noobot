@@ -209,10 +209,6 @@ export default {
       name: "智能体权威状态发件箱压缩间隔",
       description: "智能体权威状态发件箱压缩间隔使用的执行间隔。",
     },
-    snapshotIdentityGuardMs: {
-      name: "智能体快照身份保护",
-      description: "智能体快照身份保护使用的持续时长。",
-    },
     terminalResolutionRetryDelayMs: {
       name: "轮次终态裁定重试间隔",
       description: "轮次终态裁定重试前等待的时长。",
@@ -412,14 +408,6 @@ export default {
     flushHookTimeoutMs: {
       name: "Harness刷盘钩子超时",
       description: "Harness刷盘钩子超时的最长等待时间。",
-    },
-    tmpFileMaxAgeMs: {
-      name: "Harness临时文件最大时长",
-      description: "Harness临时文件最大时长使用的保留期限。",
-    },
-    tmpCleanupMinIntervalMs: {
-      name: "Harness临时文件清理最小间隔",
-      description: "Harness临时文件清理最小间隔使用的执行间隔。",
     },
     cleanupGraceMs: {
       name: "Harness清理宽限",

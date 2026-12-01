@@ -11,6 +11,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import {
   createDefaultRuntimeParamsDocument,
+  migrateRuntimeParamsDocument,
   RUNTIME_PARAM_CATALOG,
   RUNTIME_PARAMS_SCHEMA_VERSION,
   validateRuntimeOverrides,
@@ -25,6 +26,23 @@ import { runtimeParamsZhCN } from "../../i18n/src/client/locales/runtime-params-
 import { runtimeParamsEnUS } from "../../i18n/src/client/locales/runtime-params-en-US.js";
 
 const key = "quantity.memory.maxItems";
+const retiredV3Keys = [
+  "length.artifact.artifactEventJournalCacheBytes",
+  "length.artifact.authorityOutboxJournalTailGuardBytes",
+  "length.artifact.turnMaterializerIdentityCacheBytes",
+  "length.artifact.turnMaterializerPayloadCacheBytes",
+  "length.artifact.verifiedCheckpointIdentityCacheBytes",
+  "length.artifact.verifiedSnapshotCacheBytes",
+  "length.contextPreview.planningCompactTextChars",
+  "length.toolIO.connectorCommandFileBytes",
+  "quantity.agentProxy.maxReplayEvents",
+  "quantity.artifact.checkpointVerificationConcurrency",
+  "quantity.eventProtocol.authorityOutboxProjectionCacheSessions",
+  "quantity.web.readableExtractMaxLines",
+  "time.agent.snapshotIdentityGuardMs",
+  "turn.subTasks.processConnectorToolMaxToolLoopTurns",
+  "turn.subTasks.processContentTaskMaxToolLoopTurns",
+];
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "runtime-params-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -244,6 +262,41 @@ test("generic writes reject protected file, temporary siblings and symlink alias
   );
 });
 
+test("v1 and v2 retire all unused overrides without losing live values or audit history", () => {
+  for (const schemaVersion of [1, 2]) {
+    const document = {
+      schemaVersion,
+      revision: 1,
+      overrides: { [key]: 42, ...Object.fromEntries(retiredV3Keys.map((name) => [name, 2])) },
+      history: [
+        {
+          revision: 1,
+          actor: "admin",
+          at: "2026-12-01T00:00:00Z",
+          changes: retiredV3Keys.map((name) => ({ key: name, before: 1, after: 2 })),
+        },
+      ],
+    };
+    const migrated = migrateRuntimeParamsDocument(document);
+    assert.deepEqual(validateRuntimeParamsDocument(migrated).overrides, { [key]: 42 });
+    assert.equal(migrated.history, document.history);
+    assert.equal(migrateRuntimeParamsDocument(migrated), migrated);
+    assert.equal(Object.keys(document.overrides).length, 16);
+    for (const retired of retiredV3Keys) {
+      assert.throws(() => validateRuntimeOverrides({ [retired]: 2 }), {
+        code: "UNKNOWN_RUNTIME_PARAM",
+      });
+      assert.throws(
+        () => migrateRuntimeParamsDocument({ ...document, overrides: { [retired]: -1 } }),
+        { code: "INVALID_RUNTIME_PARAM_VALUE" },
+      );
+    }
+    assert.throws(() => validateRuntimeParamsDocument({ ...migrated, overrides: { unknown: 2 } }), {
+      code: "UNKNOWN_RUNTIME_PARAM",
+    });
+  }
+});
+
 test("startup removes retired overrides once and preserves audit history across restarts", (t) => {
   const { file, store } = fixture(t);
   store.save({ revision: 0, overrides: { [key]: 42 } }, "admin");
@@ -251,7 +304,10 @@ test("startup removes retired overrides once and preserves audit history across 
   const stored = JSON.parse(fs.readFileSync(file, "utf8"));
   stored.schemaVersion = 1;
   stored.overrides[retiredKey] = 25;
+  for (const retired of retiredV3Keys) stored.overrides[retired] = 2;
   stored.history[0].changes.push({ key: retiredKey, before: 10, after: 25 });
+  for (const retired of retiredV3Keys)
+    stored.history[0].changes.push({ key: retired, before: 1, after: 2 });
   fs.writeFileSync(file, JSON.stringify(stored));
   assert.throws(() => readRuntimeParamsDocument(file), { code: "INVALID_RUNTIME_PARAMS_DOCUMENT" });
   const script = `import {initializeRuntimeParams} from ${JSON.stringify(new URL("../runtime-params-node.js", import.meta.url).href)};

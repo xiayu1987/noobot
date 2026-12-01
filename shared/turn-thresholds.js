@@ -41,10 +41,6 @@ export const DEFAULT_TURN_THRESHOLDS = deepFreeze({
   },
 
   subTasks: {
-    processContentTaskMaxToolLoopTurns: 50,
-
-    processConnectorToolMaxToolLoopTurns: 50,
-
     callMcpTaskMaxToolLoopTurns: 6,
 
     mcpTaskMaxTurns: 12,

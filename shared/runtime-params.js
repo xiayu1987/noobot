@@ -19,7 +19,7 @@ import {
   runtimeParamUnit,
 } from "./runtime-param-policy.js";
 
-export const RUNTIME_PARAMS_SCHEMA_VERSION = 2;
+export const RUNTIME_PARAMS_SCHEMA_VERSION = 3;
 export const RUNTIME_PARAMS_API = "/internal/admin/runtime-params";
 export const RUNTIME_PARAMS_SNAPSHOT_API = "/internal/runtime-params/snapshot";
 
@@ -56,7 +56,24 @@ const entries = [];
 for (const [category, group] of Object.entries(defaults)) collect(group, category, entries);
 export const RUNTIME_PARAM_CATALOG = deepFreeze(entries);
 const byKey = new Map(entries.map((entry) => [entry.key, entry]));
-const retiredRuntimeParamKeys = new Set(["quantity.client.executionLogDisplayLimit"]);
+const retiredRuntimeParams = new Map([
+  ["quantity.client.executionLogDisplayLimit", 2],
+  ["length.artifact.artifactEventJournalCacheBytes", 3],
+  ["length.artifact.authorityOutboxJournalTailGuardBytes", 3],
+  ["length.artifact.turnMaterializerIdentityCacheBytes", 3],
+  ["length.artifact.turnMaterializerPayloadCacheBytes", 3],
+  ["length.artifact.verifiedCheckpointIdentityCacheBytes", 3],
+  ["length.artifact.verifiedSnapshotCacheBytes", 3],
+  ["length.contextPreview.planningCompactTextChars", 3],
+  ["length.toolIO.connectorCommandFileBytes", 3],
+  ["quantity.agentProxy.maxReplayEvents", 3],
+  ["quantity.artifact.checkpointVerificationConcurrency", 3],
+  ["quantity.eventProtocol.authorityOutboxProjectionCacheSessions", 3],
+  ["quantity.web.readableExtractMaxLines", 3],
+  ["time.agent.snapshotIdentityGuardMs", 3],
+  ["turn.subTasks.processConnectorToolMaxToolLoopTurns", 3],
+  ["turn.subTasks.processContentTaskMaxToolLoopTurns", 3],
+]);
 
 export function runtimeParamsError(code, message, statusCode = 400) {
   const error = new Error(message);
@@ -110,7 +127,7 @@ function validateAuditChanges(changes) {
   for (const item of changes) {
     if (
       !isPlainObject(item) ||
-      !(byKey.get(item.key)?.editable || retiredRuntimeParamKeys.has(item.key)) ||
+      !(byKey.get(item.key)?.editable || retiredRuntimeParams.has(item.key)) ||
       Object.keys(item).some((key) => !["key", "before", "after"].includes(key)) ||
       changedKeys.has(item.key) ||
       !Number.isSafeInteger(item.before) ||
@@ -176,11 +193,11 @@ export function createDefaultRuntimeParamsDocument() {
 
 export function migrateRuntimeParamsDocument(document) {
   requireObject(document, "runtime params document");
-  if (document.schemaVersion !== 1) return document;
+  if (![1, 2].includes(document.schemaVersion)) return document;
   requireObject(document.overrides, "overrides");
   const overrides = { ...document.overrides };
-  for (const key of retiredRuntimeParamKeys) {
-    if (!Object.hasOwn(overrides, key)) continue;
+  for (const [key, version] of retiredRuntimeParams) {
+    if (document.schemaVersion >= version || !Object.hasOwn(overrides, key)) continue;
     const { minimum, maximum } = runtimeParamRange(key);
     const value = overrides[key];
     if (!Number.isSafeInteger(value) || value < minimum || value > maximum)

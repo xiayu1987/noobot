@@ -179,6 +179,44 @@ test("canonical realtime application mutates one indexed timeline without changi
   ]);
 });
 
+test("indexed appends do not read prior entries", () => {
+  const timeline = [];
+  const indexByKey = new Map();
+  applyCanonicalToolTimelineEvent(timeline, event("tool_call_start", 1), { indexByKey });
+  const indexedTimeline = new Proxy(timeline, {
+    get(target, property, receiver) {
+      assert.notEqual(property, "0", "a new call must not read a prior timeline entry");
+      return Reflect.get(target, property, receiver);
+    },
+  });
+  applyCanonicalToolTimelineEvent(
+    indexedTimeline,
+    event("tool_call_start", 2, { toolCallId: "call-2" }),
+    { indexByKey },
+  );
+  assert.equal(timeline.length, 2);
+  assert.equal(timeline[0].toolCallId, "call-1");
+  assert.equal(timeline[1].toolCallId, "call-2");
+  assert.equal(indexByKey.get("call:call-2"), 1);
+});
+
+test("incomplete and stale timeline indexes reject events without mutation", () => {
+  const timeline = reduceCanonicalToolTimeline([], event("tool_call_start", 1));
+  const before = structuredClone(timeline);
+  for (const indexByKey of [
+    new Map(),
+    new Map([["call:call-1", 1]]),
+    new Map([["call:call-1", "0"]]),
+    new Map([["call:call-1", undefined]]),
+  ]) {
+    assert.throws(
+      () => applyCanonicalToolTimelineEvent(timeline, event("tool_call_end", 2), { indexByKey }),
+      /tool timeline index must match its timeline/,
+    );
+    assert.deepEqual(timeline, before);
+  }
+});
+
 test("@performance canonical realtime application remains linear for long tool runs", () => {
   const timeline = [];
   const indexByKey = new Map();

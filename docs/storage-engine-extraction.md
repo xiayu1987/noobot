@@ -96,7 +96,9 @@ Harness JSON 接入持久发布，JSONL 接入可恢复追加；Harness 和 Runt
 - 记忆专项覆盖原 40,000 字符边界 Unicode 保真、并发完整块不丢失、替换失败保留旧正文、迁移数字排序和清理重试。引擎专项对已有 100,000 字节正文追加断言历史正文读取为零、正文仅写新增 UTF-8 字节。
 - 本阶段前序工作树已通过 Service 533 项、Client Shared 144 项和扩展回归 251 项；对应日志为 `storage-fifth-service-final.log`、`storage-fifth-client-final.log`、`storage-fifth-expanded-final.log`。后续变更涉及共用锁与恢复入口，并由上述最新 Agent、Harness、引擎及门禁覆盖；不将前序结果称为最新全工作树的重复执行。
 - Linux 桌面后端前序产物准备及生产入口加载通过：引擎 25 个、存储协议 1 个、文件变更协议 3 个、Runtime Events 4 个、Harness 1 个入口均解析到产物内部。日志 `storage-fifth-desktop-final.log`、`storage-fifth-desktop-imports-final.log`。该产物早于最后的恢复入口调整，不代表最新源码已重新打包。
-- 最新后端重新准备受依赖下载阻塞：npm 获取 `langsmith@0.14.1` 的 tarball 返回 404，离线重试返回 `ENOTCACHED`；原构建流程未完成，未执行最新产物入口加载。日志 `storage-fifth-latest-desktop.log`、`storage-fifth-latest-desktop-offline.log`。根工作树已安装的依赖链为 `@noobot/model-runtime -> @langchain/core@1.3.5 -> langsmith@0.11.8`，并非本次构建尝试解析的版本；未更改依赖版本或跳过安装来消除失败。
+- 后端重新准备曾因 `langsmith@0.14.1` tarball 返回 404、离线无缓存而失败，日志 `storage-fifth-latest-desktop.log`、`storage-fifth-latest-desktop-offline.log`。根因是打包独立生成清单后执行 `npm install`，未沿用根锁文件，且 overrides 取自 Service，与根项目不同。现统一使用根 overrides，从根锁文件移除未打包工作区及其链接、工作区内依赖节点，保留其余锁定版本、下载地址和完整性摘要，以 `npm ci` 安装。目标平台 ripgrep 也改用根锁定的精确版本，补装保持省略 dev 和 peer；未新增版本覆盖或下载回退。
+- 修复后 Windows 后端准备在 Linux 成功，包含 Windows x64 ripgrep 1.18.0（验证 PE 文件头）。核对补装后的 305 个已安装依赖，其版本、下载地址及完整性摘要均与根锁文件一致，`langsmith` 为 0.11.8，生成锁文件各依赖节点未改变。引擎 25 个、存储协议 1 个、文件变更协议 3 个、Runtime Events 4 个、Harness 1 个生产入口全部从最新产物内部解析及加载。日志 `backend-locked-build.log`、`backend-locked-artifact-check.log`。
+- 打包锁文件回归新增 3 项，覆盖锁定身份保留、移除前端工作区链接及局部依赖、拒绝旧格式或版本及缺失工作区。Client Shared 全量 147/147、质量门禁 49/49 通过，日志 `backend-locked-client-tests.log`、`backend-locked-quality.log`。根依赖版本和根锁文件均未修改。
 
 I/O 探针在运行目录初始化后分别执行单次 JSON 发布、关闭轮转的 JSONL 追加、开启轮转但未达到阈值的追加、触发轮转的追加。四者均记录两次目录同步、三次适配器文件句柄同步（含目录句柄）；目录同步与句柄同步计数存在包含关系，不能相加。引擎目录扫描次数分别为 1 / 0 / 1 / 1。日志 `storage-fifth-final-io.log`。JSON 的扫描用于清理中断发布遗留的暂存文件；JSONL 启用归档保留时需要扫描归档并读取其元数据，成本随目录项增长。这些探针只度量小目录单次操作，不证明大目录吞吐或稳定延迟。持久确认增加的同步成本是明确的契约变化，不声称与旧无同步实现等价。
 

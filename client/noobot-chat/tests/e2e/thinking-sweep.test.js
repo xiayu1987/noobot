@@ -131,7 +131,10 @@ test(
           const sweptLabels = [elapsed, runningTitle, ...(await labels.all())];
           for (const label of sweptLabels) {
             const first = await label.evaluate(readTextSweep);
-            assert.equal(first.clip, "text, text");
+            assert.ok(
+              first.clip.split(",").every((clip) => clip.trim() === "text"),
+              `all sweep backgrounds must clip to text: ${first.clip}`,
+            );
             assert.match(first.image, /linear-gradient\(104deg,.*49%.*58%/);
             assert.match(first.width, /40%.*192px|192px.*40%/);
             assert.equal(first.position, -10);

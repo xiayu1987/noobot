@@ -257,11 +257,14 @@ export function applyCanonicalToolTimelineEvent(timeline, envelope, { indexByKey
   const toolCallId = payload.toolCallId;
   const key = toolTimelineCallKey(toolCallId);
   const indexedPosition = indexByKey.get(key);
-  const index =
-    Number.isInteger(indexedPosition) && timeline[indexedPosition]?.key === key
-      ? indexedPosition
-      : timeline.findIndex((item) => item.key === key);
-  if (index >= 0) indexByKey.set(key, index);
+  if (
+    indexByKey.size !== timeline.length ||
+    (indexByKey.has(key) &&
+      (!Number.isInteger(indexedPosition) || timeline[indexedPosition]?.key !== key))
+  ) {
+    throw new TypeError("tool timeline index must match its timeline");
+  }
+  const index = indexedPosition ?? -1;
   const current = index >= 0 ? timeline[index] : { key, toolCallId };
   const eventFact = createToolEventFact(envelope);
   const riskLevel = normalizeSecurityRiskLevel(payload.securityAssessment?.effectiveRiskLevel);

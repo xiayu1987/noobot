@@ -210,10 +210,6 @@ export default {
       name: "Agent authority outbox compact interval",
       description: "Execution interval for agent authority outbox compact interval.",
     },
-    snapshotIdentityGuardMs: {
-      name: "Agent snapshot identity guard",
-      description: "Duration used by agent snapshot identity guard.",
-    },
     terminalResolutionRetryDelayMs: {
       name: "Turn terminal resolution retry delay",
       description: "Delay before retrying terminal resolution for a turn.",
@@ -414,14 +410,6 @@ export default {
     flushHookTimeoutMs: {
       name: "Harness flush hook timeout",
       description: "Maximum wait for harness flush hook timeout.",
-    },
-    tmpFileMaxAgeMs: {
-      name: "Harness tmp file max age",
-      description: "Retention period for harness tmp file max age.",
-    },
-    tmpCleanupMinIntervalMs: {
-      name: "Harness tmp cleanup min interval",
-      description: "Execution interval for harness tmp cleanup min interval.",
     },
     cleanupGraceMs: {
       name: "Harness cleanup grace",

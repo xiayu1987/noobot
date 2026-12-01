@@ -119,10 +119,6 @@ export default {
       name: "Memory long prompt payload",
       description: "Length or capacity threshold used by memory long prompt payload.",
     },
-    fileSplitChars: {
-      name: "Memory file split",
-      description: "Length or capacity threshold used by memory file split.",
-    },
     parserCandidatePreviewChars: {
       name: "Memory parser candidate preview",
       description: "Length or capacity threshold used by memory parser candidate preview.",
@@ -191,10 +187,6 @@ export default {
     },
   },
   toolIO: {
-    connectorCommandFileBytes: {
-      name: "Tool IO connector command file",
-      description: "Length or capacity threshold used by tool io connector command file.",
-    },
     cleanedTextChars: {
       name: "Tool IO cleaned text",
       description: "Length or capacity threshold used by tool io cleaned text.",
@@ -334,32 +326,6 @@ export default {
       description:
         "Maximum accepted UTF-8 JSONL bytes including active writes. Must cover a complete batch; producers must drain persistence before retrying rejected admission.",
     },
-    turnMaterializerPayloadCacheBytes: {
-      name: "Artifact turn message body cache",
-      description: "Maximum retained bytes of verified turn message projections.",
-    },
-    turnMaterializerIdentityCacheBytes: {
-      name: "Artifact turn message identity cache",
-      description: "Independent byte budget for verified message ownership projections.",
-    },
-    verifiedSnapshotCacheBytes: {
-      name: "Artifact verified snapshot cache",
-      description: "Length or capacity threshold used by artifact verified snapshot cache.",
-    },
-    verifiedCheckpointIdentityCacheBytes: {
-      name: "Artifact verified checkpoint identity cache",
-      description:
-        "Length or capacity threshold used by artifact verified checkpoint identity cache.",
-    },
-    artifactEventJournalCacheBytes: {
-      name: "Artifact event journal cache",
-      description: "Maximum bytes of verified session artifact event journals kept in memory.",
-    },
-    authorityOutboxJournalTailGuardBytes: {
-      name: "Artifact authority outbox journal tail guard",
-      description:
-        "Trailing bytes compared to confirm the already-read part of the authority outbox journal was not rewritten.",
-    },
   },
   display: {
     toolOperationSubjectChars: {
@@ -400,10 +366,6 @@ export default {
     },
   },
   contextPreview: {
-    planningCompactTextChars: {
-      name: "Context preview planning compact text",
-      description: "Length or capacity threshold used by context preview planning compact text.",
-    },
     planningContextGoalChars: {
       name: "Context preview planning context goal",
       description: "Length or capacity threshold used by context preview planning context goal.",

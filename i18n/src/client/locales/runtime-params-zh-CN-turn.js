@@ -51,14 +51,6 @@ export default {
     },
   },
   subTasks: {
-    processContentTaskMaxToolLoopTurns: {
-      name: "子任务处理内容任务最大工具循环轮次",
-      description: "子任务处理内容任务最大工具循环轮次使用的轮次或尝试次数阈值。",
-    },
-    processConnectorToolMaxToolLoopTurns: {
-      name: "子任务处理连接器工具最大工具循环轮次",
-      description: "子任务处理连接器工具最大工具循环轮次使用的轮次或尝试次数阈值。",
-    },
     callMcpTaskMaxToolLoopTurns: {
       name: "子任务调用MCP任务最大工具循环轮次",
       description: "子任务调用MCP任务最大工具循环轮次使用的轮次或尝试次数阈值。",

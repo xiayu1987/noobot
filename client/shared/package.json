@@ -26,7 +26,7 @@
     "noobot-i18n": "file:../../i18n"
   },
   "peerDependencies": {
-    "electron": "45.2.3"
+    "electron": "45.5.0"
   },
   "devDependencies": {
     "electron-builder": "^26.18.0",

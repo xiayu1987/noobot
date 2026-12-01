@@ -20,6 +20,7 @@ export const QUALITY_STEPS = Object.freeze([
   "check:source-cycles",
   "check:empty-promise-catches",
   "check:i18n-imports",
+  "check:config-liveness",
   "check:parent-sessionid-unification",
   "check:plugin-i18n-keyset",
   "check:source-cjk-literals",

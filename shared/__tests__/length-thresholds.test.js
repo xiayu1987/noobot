@@ -57,7 +57,6 @@ test("memory parser previews resolve from their owning group", () => {
 test("context preview group only carries model context payload budgets", () => {
   assert.deepEqual(Object.keys(LENGTH_THRESHOLDS.contextPreview).sort(), [
     "harnessDynamicPolicyPromptChars",
-    "planningCompactTextChars",
     "planningContextGoalChars",
     "workflowCompactTextChars",
     "workflowResultTextChars",

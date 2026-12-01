@@ -26,6 +26,19 @@ identities must be canonical. Planning and session snapshot payloads retain thei
 matching envelope turn identity. A node state event cannot create a child turn in
 the parent session or bypass the outbox's turn visibility checks.
 
+## Tool timeline indexing
+
+`applyCanonicalToolTimelineEvent(timeline, envelope, { indexByKey })` requires a
+complete index of the supplied timeline: each canonical call key maps to its
+current integer array position. Callers initialize the index when adopting an
+existing timeline and keep it synchronized with any structural changes. The
+reducer updates both the timeline and its index when appending a new call.
+Index size or addressed-position mismatches throw before either is mutated;
+the reducer never scans history to repair an index. New-call lookup and existing
+call lookup therefore use constant work, independent of timeline length.
+`reduceCanonicalToolTimeline` builds this index for its copied input; its immutable
+copy still requires linear work.
+
 ## Module layout
 
 Public subpaths in `package.json#exports` are the supported import surface.

@@ -43,13 +43,7 @@ export default {
         "Maximum file handles shared by bodies, offset indexes and entity directories in one read scope.",
     },
   },
-  artifact: {
-    checkpointVerificationConcurrency: {
-      name: "Checkpoint verification concurrency",
-      description:
-        "Maximum simultaneous checkpoint reads; results and errors retain manifest order.",
-    },
-  },
+  artifact: {},
   clientPreview: {
     resourceConcurrency: {
       name: "Resource concurrency",
@@ -109,11 +103,6 @@ export default {
     authorityOutboxPendingBatchSize: {
       name: "Event protocol authority outbox pending batch size",
       description: "Count threshold used by event protocol authority outbox pending batch size.",
-    },
-    authorityOutboxProjectionCacheSessions: {
-      name: "Event protocol authority outbox projection cache sessions",
-      description:
-        "Maximum number of sessions whose authority outbox projection is kept in memory.",
     },
   },
   longMemory: {
@@ -240,10 +229,6 @@ export default {
     maxRedirects: {
       name: "Web max redirects",
       description: "Count threshold used by web max redirects.",
-    },
-    readableExtractMaxLines: {
-      name: "Web readable extract max lines",
-      description: "Count threshold used by web readable extract max lines.",
     },
     textMaxLines: {
       name: "Web text max lines",
@@ -396,10 +381,6 @@ export default {
     ideHttpRateLimitMaxRequests: {
       name: "Agent proxy IDE HTTP rate limit max requests",
       description: "Count threshold used by agent proxy ide http rate limit max requests.",
-    },
-    maxReplayEvents: {
-      name: "Event replay limit",
-      description: "Maximum number of events processed by proxy replay.",
     },
     invalidUpstreamFrameLimit: {
       name: "Agent proxy invalid upstream frame limit",

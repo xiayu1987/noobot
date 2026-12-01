@@ -14,7 +14,6 @@ const QUANTITY_TIERS = deepFreeze({
   smallDisplay: 10,
   standardBatch: 50,
   webTextLines: 4000,
-  readableExtractLines: 1200,
 });
 
 export const DEFAULT_QUANTITY_THRESHOLDS = deepFreeze({
@@ -36,7 +35,6 @@ export const DEFAULT_QUANTITY_THRESHOLDS = deepFreeze({
     thinkingToolEventLimit: QUANTITY_TIERS.smallDisplay,
     authorityOutboxPageSize: 256,
     authorityOutboxPendingBatchSize: 100,
-    authorityOutboxProjectionCacheSessions: 64,
   },
   longMemory: {
     workAssistantCollaborationMaxItems: 5,
@@ -59,9 +57,6 @@ export const DEFAULT_QUANTITY_THRESHOLDS = deepFreeze({
   },
   contextProtocol: {
     turnSummaryCheckpointReceiptLimit: 50,
-  },
-  artifact: {
-    checkpointVerificationConcurrency: 4,
   },
   memory: {
     maxItems: 30,
@@ -101,7 +96,6 @@ export const DEFAULT_QUANTITY_THRESHOLDS = deepFreeze({
 
   web: {
     maxRedirects: 8,
-    readableExtractMaxLines: QUANTITY_TIERS.readableExtractLines,
 
     textMaxLines: QUANTITY_TIERS.webTextLines,
   },
@@ -184,7 +178,6 @@ export const DEFAULT_QUANTITY_THRESHOLDS = deepFreeze({
     wsRateLimitMaxUpgrades: 80,
     ideWsRateLimitMaxUpgrades: 60,
     ideHttpRateLimitMaxRequests: 2000,
-    maxReplayEvents: 5000,
     invalidUpstreamFrameLimit: 5,
     commandRemovalHistoryLimit: 256,
   },

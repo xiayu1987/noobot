@@ -63,9 +63,9 @@
     "client/mac"
   ],
   "devDependencies": {
-    "@vue/compiler-sfc": "3.5.45",
-    "es-module-lexer": "^3.0.4",
-    "eslint": "^10.14.0",
+    "@vue/compiler-sfc": "3.5.46",
+    "es-module-lexer": "^3.0.5",
+    "eslint": "^10.16.0",
     "eslint-plugin-security": "^4.2.1",
     "eslint-plugin-unused-imports": "^4.4.1",
     "eslint-plugin-vue": "^10.12.0",
@@ -74,7 +74,7 @@
     "jscpd": "5.4.3",
     "knip": "6.44.2",
     "prettier": "^3.9.10",
-    "vue": "3.5.45",
+    "vue": "3.5.46",
     "vue-eslint-parser": "^10.4.2"
   },
   "overrides": {
@@ -126,6 +126,7 @@
     "test:e2e:docker-orchestration": "node ./scripts/run-with-isolated-tmp.mjs node --test scripts/e2e-docker/restart.shell-test.mjs",
     "e2e:docker": "bash scripts/e2e-docker/run.sh",
     "check:i18n-imports": "node ./scripts/check-i18n-imports.mjs",
+    "check:config-liveness": "node ./scripts/check-config-liveness.mjs",
     "check:parent-sessionid-unification": "node ./scripts/check-parent-sessionid-unification.mjs",
     "check:workflow-dialog-process-static-guard": "node ./scripts/run-with-isolated-tmp.mjs node --test plugin/noobot-plugin-workflow/__tests__/core/workflow-dialog-process-static-guard.test.js",
     "check:plugin-i18n-keyset": "node ./scripts/check-plugin-i18n-keyset.mjs",

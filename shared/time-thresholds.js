@@ -100,7 +100,6 @@ export const DEFAULT_TIME_THRESHOLDS = deepFreeze({
     executionLogQueueWaitMs: TIME_TIERS.flushMs,
     authorityOutboxDeliveredRetentionMs: TIME_TIERS.fiveMinutesMs,
     authorityOutboxCompactIntervalMs: TIME_TIERS.standardCommandMs,
-    snapshotIdentityGuardMs: TIME_TIERS.oneSecondMs,
     terminalResolutionRetryDelayMs: 250,
   },
 

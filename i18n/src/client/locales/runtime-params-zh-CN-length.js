@@ -115,10 +115,6 @@ export default {
       name: "记忆长期提示词载荷",
       description: "记忆长期提示词载荷使用的长度或容量阈值。",
     },
-    fileSplitChars: {
-      name: "记忆文件分割",
-      description: "记忆文件分割使用的长度或容量阈值。",
-    },
     parserCandidatePreviewChars: {
       name: "记忆解析器候选预览",
       description: "记忆解析器候选预览使用的长度或容量阈值。",
@@ -184,10 +180,6 @@ export default {
     },
   },
   toolIO: {
-    connectorCommandFileBytes: {
-      name: "工具IO连接器命令文件",
-      description: "工具IO连接器命令文件使用的长度或容量阈值。",
-    },
     cleanedTextChars: {
       name: "工具IO清理后文本",
       description: "工具IO清理后文本使用的长度或容量阈值。",
@@ -326,30 +318,6 @@ export default {
       description:
         "已接收日志的 UTF-8 JSONL 字节上限，包含在途写入。必须容纳完整批次；接收被拒绝后，生产者须先等待持久化排空。",
     },
-    turnMaterializerPayloadCacheBytes: {
-      name: "产物轮次消息正文缓存",
-      description: "已验证轮次消息投影的驻留字节上限。",
-    },
-    turnMaterializerIdentityCacheBytes: {
-      name: "产物轮次消息身份缓存",
-      description: "已验证消息归属投影的独立字节预算。",
-    },
-    verifiedSnapshotCacheBytes: {
-      name: "产物已验证快照缓存",
-      description: "产物已验证快照缓存使用的长度或容量阈值。",
-    },
-    verifiedCheckpointIdentityCacheBytes: {
-      name: "产物已验证检查点身份缓存",
-      description: "产物已验证检查点身份缓存使用的长度或容量阈值。",
-    },
-    artifactEventJournalCacheBytes: {
-      name: "产物事件日志缓存",
-      description: "内存中保留已校验会话产物事件日志的字节上限。",
-    },
-    authorityOutboxJournalTailGuardBytes: {
-      name: "产物权威状态发件箱日志尾部校验",
-      description: "增量读取权威状态发件箱日志时，用于确认已读部分未被改写的尾部字节数。",
-    },
   },
   display: {
     toolOperationSubjectChars: {
@@ -390,10 +358,6 @@ export default {
     },
   },
   contextPreview: {
-    planningCompactTextChars: {
-      name: "上下文预览规划压缩文本",
-      description: "上下文预览规划压缩文本使用的长度或容量阈值。",
-    },
     planningContextGoalChars: {
       name: "上下文预览规划上下文目标",
       description: "上下文预览规划上下文目标使用的长度或容量阈值。",

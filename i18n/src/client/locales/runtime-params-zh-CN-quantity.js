@@ -39,12 +39,7 @@ export default {
       description: "单个读取作用域内正文、偏移索引和实体目录共享的文件句柄数量上限。",
     },
   },
-  artifact: {
-    checkpointVerificationConcurrency: {
-      name: "检查点校验并发数",
-      description: "同时读取检查点的最大数量；结果和错误保持清单顺序。",
-    },
-  },
+  artifact: {},
   clientPreview: {
     resourceConcurrency: {
       name: "资源读取并发数",
@@ -101,10 +96,6 @@ export default {
     authorityOutboxPendingBatchSize: {
       name: "事件协议权威状态发件箱待处理批次大小",
       description: "事件协议权威状态发件箱待处理批次大小使用的数量阈值。",
-    },
-    authorityOutboxProjectionCacheSessions: {
-      name: "事件协议权威状态发件箱投影缓存会话数",
-      description: "内存中保留权威状态发件箱投影的会话数量上限。",
     },
   },
   longMemory: {
@@ -227,10 +218,6 @@ export default {
     maxRedirects: {
       name: "网页最大重定向",
       description: "网页最大重定向使用的数量阈值。",
-    },
-    readableExtractMaxLines: {
-      name: "网页可读提取最大行数",
-      description: "网页可读提取最大行数使用的数量阈值。",
     },
     textMaxLines: {
       name: "网页文本最大行数",
@@ -377,10 +364,6 @@ export default {
     ideHttpRateLimitMaxRequests: {
       name: "智能体代理IDEHTTP速率上限最大请求",
       description: "智能体代理IDEHTTP速率上限最大请求使用的数量阈值。",
-    },
-    maxReplayEvents: {
-      name: "事件重放数量上限",
-      description: "代理重放流程允许处理的事件数量上限。",
     },
     invalidUpstreamFrameLimit: {
       name: "智能体代理无效上游帧上限",

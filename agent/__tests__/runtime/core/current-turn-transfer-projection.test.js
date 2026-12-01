@@ -11,6 +11,7 @@ import { createCurrentTurnMessagesStore } from "../../../src/runtime/turn/curren
 import { initializeCurrentTurnMessageEventProjection } from "../../../src/events/current-turn-message-event-projection.js";
 import { createEventEnvelope, EVENT_FAMILY, getEventFamily } from "@noobot/event-protocol";
 import { MESSAGE_EVENT_WIRE_EVENT } from "@noobot/event-protocol/message-event";
+import { reduceCanonicalToolTimeline } from "@noobot/event-protocol/tool-timeline";
 
 function messageEvent(eventId, eventType, sequence, payload = {}) {
   return createEventEnvelope({
@@ -241,6 +242,55 @@ test("a completed activity attaches to its own model message, not the latest ass
   });
   assert.equal(own.activityTimeline.length, 1);
   assert.equal(own.activityTimeline[0].text, "第二次调用的分析。");
+});
+
+test("pending tool batches preserve protocol reduction, ownership and independent indexes", async () => {
+  const runtime = initializeCurrentTurnMessageEventProjection({
+    currentTurnMessages: createCurrentTurnMessagesStore([]),
+    persistCurrentTurnMessages: async () => assert.fail("pending events must not persist"),
+  });
+  const facts = [
+    messageEvent("result-a", "tool_call_end", 1, {
+      toolCallId: "call-a",
+      result: "done",
+      success: true,
+    }),
+    messageEvent("call-b", "tool_call_start", 2, { toolCallId: "call-b", args: { value: 2 } }),
+    messageEvent("call-a", "tool_call_start", 3, { toolCallId: "call-a", args: { value: 1 } }),
+    messageEvent("result-b", "tool_call_end", 4, {
+      toolCallId: "call-b",
+      result: "failed",
+      success: false,
+    }),
+  ];
+  const other = messageEvent("other-call", "tool_call_start", 5, {
+    modelMessageId: "model-message-2",
+    toolCallId: "call-a",
+    args: { value: 3 },
+  });
+  for (const fact of [facts[0], other, ...facts.slice(1), facts[0]]) {
+    await runtime.projectCurrentTurnMessageEvent(fact);
+  }
+  const first = runtime.materializePendingCurrentTurnMessageEvents({
+    modelMessageId: "model-message-1",
+  });
+  assert.deepEqual(first.toolTimeline, facts.reduce(reduceCanonicalToolTimeline, []));
+  assert.equal(first.toolTimeline.length, 2);
+  assert.equal(first.toolTimeline[0].call.eventId, "call-a");
+  assert.equal(first.toolTimeline[0].resultEvent.eventId, "result-a");
+  assert.equal(first.toolTimeline[1].status, "failed");
+  const snapshot = structuredClone(first);
+  const second = runtime.materializePendingCurrentTurnMessageEvents({
+    modelMessageId: "model-message-2",
+  });
+  assert.deepEqual(second.toolTimeline, reduceCanonicalToolTimeline([], other));
+  assert.equal(second.toolTimeline.length, 1);
+  assert.equal(second.toolTimeline[0].call.eventId, "other-call");
+  assert.deepEqual(first, snapshot);
+  assert.deepEqual(runtime.materializeUnownedCurrentTurnMessageEvents(), {
+    activityTimeline: [],
+    toolTimeline: [],
+  });
 });
 
 test("pending materialization keeps events owned by another invocation pending", async () => {

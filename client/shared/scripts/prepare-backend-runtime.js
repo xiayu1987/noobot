@@ -16,6 +16,7 @@ import {
   resolveDesktopBackendRuntimeWorkspaces,
 } from "./backend-runtime-workspaces.js";
 import { shouldCopyBackendRuntimeFile } from "./backend-runtime-copy-filter.js";
+import { createBackendRuntimeLock } from "./backend-runtime-lock.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const repoRoot = path.resolve(path.dirname(__filename), "../../..");
@@ -126,26 +127,26 @@ async function main() {
 
   log("Writing runtime package.json");
   const rootPkg = JSON.parse(await readFile(path.join(repoRoot, "package.json"), "utf8"));
-  const servicePkg = JSON.parse(
-    await readFile(path.join(repoRoot, "service/package.json"), "utf8"),
-  );
-  const agentPkg = JSON.parse(await readFile(path.join(repoRoot, "agent/package.json"), "utf8"));
+  const rootLock = JSON.parse(await readFile(path.join(repoRoot, "package-lock.json"), "utf8"));
   const desktopPkg = JSON.parse(
     await readFile(path.join(desktopProjectDir, "package.json"), "utf8"),
   );
+  const runtimePackage = {
+    name: "noobot-backend-runtime",
+    version: rootPkg.version,
+    private: true,
+    workspaces: runtimeWorkspaces,
+    overrides: rootPkg.overrides,
+  };
+  const runtimeLock = createBackendRuntimeLock({
+    rootPackage: rootPkg,
+    rootLock,
+    runtimePackage,
+  });
+  await writeFile(path.join(backendRoot, "package.json"), JSON.stringify(runtimePackage, null, 2));
   await writeFile(
-    path.join(backendRoot, "package.json"),
-    JSON.stringify(
-      {
-        name: "noobot-backend-runtime",
-        version: rootPkg.version,
-        private: true,
-        workspaces: runtimeWorkspaces,
-        overrides: servicePkg.overrides || {},
-      },
-      null,
-      2,
-    ),
+    path.join(backendRoot, "package-lock.json"),
+    JSON.stringify(runtimeLock, null, 2),
   );
 
   const npmCommand = getNpmCommand();
@@ -154,7 +155,7 @@ async function main() {
     npmCommand.command,
     [
       ...npmCommand.argsPrefix,
-      "install",
+      "ci",
       "--omit=dev",
       "--omit=peer",
       "--ignore-scripts",
@@ -166,8 +167,8 @@ async function main() {
     },
   );
 
-  const ripgrepVersion = agentPkg.dependencies?.["@vscode/ripgrep"];
-  if (!ripgrepVersion) fail("agent dependency @vscode/ripgrep is missing");
+  const ripgrepVersion = runtimeLock.packages["node_modules/@vscode/ripgrep"]?.version;
+  if (!ripgrepVersion) fail("root lockfile dependency @vscode/ripgrep is missing");
   const ripgrepPackages = getDesktopRipgrepPackages(
     desktopPkg.name,
     ripgrepVersion,
@@ -181,6 +182,8 @@ async function main() {
       [
         ...npmCommand.argsPrefix,
         "install",
+        "--omit=dev",
+        "--omit=peer",
         "--no-save",
         "--force",
         "--ignore-scripts",
