@@ -17,7 +17,7 @@ import {
   ensureSessionTree,
   rebuildStoredSessionTree,
 } from "../src/workspace-lifecycle/session-storage-upgrade.js";
-import { getFsAdapter, setFsAdapter } from "../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { partitionReaderAccess } from "./helpers/partition-reader-fixture.js";
 import { emptyPartitionSession } from "./helpers/partition-session-cases.js";
 

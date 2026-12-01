@@ -5,8 +5,8 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
-import { JournalFileReaders } from "./journal-file-readers.js";
-import { withStorageCleanup } from "../../shared/storage/durable-file.js";
+import { FileReaders } from "@noobot/storage-engine/file-readers";
+import { withStorageCleanup } from "@noobot/storage-engine/durable-file";
 import {
   partitionJournalError,
   requireCapturedPartitionJournalSnapshot,
@@ -35,7 +35,7 @@ export function withJournalRecordReader(root, head, operation) {
   const reader = {
     root,
     head,
-    files: new JournalFileReaders(QUANTITY_THRESHOLDS.partitionStorage.retainedReadFiles),
+    files: new FileReaders(QUANTITY_THRESHOLDS.partitionStorage.retainedReadFiles),
     closed: false,
   };
   return withStorageCleanup(

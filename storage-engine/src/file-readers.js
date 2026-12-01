@@ -10,8 +10,10 @@ async function closeFiles(files) {
   if (handle) await handle.close();
 }
 
-export class JournalFileReaders {
+export class FileReaders {
   constructor(limit) {
+    if (!Number.isSafeInteger(limit) || limit <= 0)
+      throw new TypeError("File reader limit must be a positive integer");
     this.limit = limit;
     this.files = new Map();
     this.pending = new Set();
@@ -27,13 +29,14 @@ export class JournalFileReaders {
         this.files.set(file, files);
         return files;
       }
-      const idle = [...this.files].find(([, entry]) => entry.users === 0);
-      if (this.files.size === this.limit && !idle) {
+      const full = this.files.size === this.limit;
+      const idle = full ? this.files.entries().find(([, entry]) => entry.users === 0) : null;
+      if (full && !idle) {
         await this.changed.promise;
         continue;
       }
       let ready = Promise.resolve();
-      if (this.files.size === this.limit) {
+      if (full) {
         this.files.delete(idle[0]);
         ready = closeFiles(idle[1]);
       }
@@ -74,7 +77,6 @@ export class JournalFileReaders {
       .filter(({ status }) => status === "rejected")
       .map(({ reason }) => reason);
     if (failures.length === 1) throw failures[0];
-    if (failures.length > 1)
-      throw new AggregateError(failures, "Journal record reader close failed");
+    if (failures.length > 1) throw new AggregateError(failures, "Storage file reader close failed");
   }
 }

@@ -12,7 +12,6 @@ import ENodeType from "../../design/model/node/enums/node-type.js";
 import EStateType from "../../design/model/node/enums/state-type.js";
 import CantFlowException from "../exception/cant-flow-exception.js";
 import FlowPolicyException from "../exception/flow-policy-exception.js";
-import { isFunction } from "@noobot/shared/value";
 
 class BizinstFlowEngine {
   static instance = new BizinstFlowEngine();
@@ -88,8 +87,7 @@ class BizinstFlowEngine {
   _goNextFromNodeState(bizinst, currentNodeState, flowListener) {
     if (!bizinst || !currentNodeState || !flowListener) return;
     const currentNodeStateBox = this.getNodeStateBox(currentNodeState);
-    if (!currentNodeStateBox || !currentNodeStateBox.getNodeStartFlowtos) return;
-    const flowtos = currentNodeStateBox.getNodeStartFlowtos() || [];
+    const flowtos = currentNodeStateBox.getNodeStartFlowtos();
 
     let canFlowtoCount = 0;
     for (const flowto of flowtos) {
@@ -97,11 +95,12 @@ class BizinstFlowEngine {
       if (!flowtoBox.canFlow(bizinst)) continue;
       canFlowtoCount++;
 
-      const currentNode = currentNodeState.getNode?.();
-      const currentStateType = currentNode?.getStateType?.();
-      const currentNodeType = currentNode?.getNodeType?.();
+      const currentNode = currentNodeState.getNode();
+      const currentNodeType = currentNode.getNodeType();
       const currentNodeAllowsParallelOutgoing =
-        currentStateType === EStateType.Branch || currentNodeType === ENodeType.ActionNode;
+        currentNodeType === ENodeType.ActionNode ||
+        (currentNodeType === ENodeType.StateNode &&
+          currentNode.getStateType() === EStateType.Branch);
       if (!currentNodeAllowsParallelOutgoing && canFlowtoCount > 1) {
         throw new FlowPolicyException("Multiple flowtos match the conditions.");
       }
@@ -109,83 +108,63 @@ class BizinstFlowEngine {
       const flowtoState = flowtoBox.createFlowtoState(bizinst.getState().getBizinstModel());
       flowListener.discoverModelState(bizinst, flowtoState);
 
-      const flowtoStateBox = this.getModelStateBoxFactory().getFlowtoStateBox(flowtoState);
-      const endNode = flowtoStateBox.getFlowtoState().getFlowto().getEndNode();
-
-      const nodeType = endNode?.getNodeType?.();
-      const isActionNode = nodeType === ENodeType.ActionNode || isFunction(endNode?.getStepCount);
-      const isCompositeNode =
-        nodeType === ENodeType.CompositeNode || isFunction(endNode?.getSubModel);
-
-      if (isActionNode) {
-        const nextActionNodeState = this.getModelBoxFactory()
-          .getActionNodeBox(endNode)
-          .createNodeState(bizinst.getState().getBizinstModel());
-        const nextActionNodeStateBox =
-          this.getModelStateBoxFactory().getActionNodeStateBox(nextActionNodeState);
-        const pathState = flowtoStateBox.createPathState(
-          bizinst.getState().getBizinstModel(),
-          currentNodeState,
-          nextActionNodeState,
-        );
-        flowListener.discoverModelState(bizinst, nextActionNodeState);
-        flowListener.goThrough(bizinst, pathState, 1);
-        flowListener.arriveStepState(bizinst, nextActionNodeStateBox.getFirstStepState());
-        continue;
-      }
-
-      if (isCompositeNode) {
-        const nextCompositeNodeState = this.getModelBoxFactory()
-          .getCompositeNodeBox(endNode)
-          .createNodeState(bizinst.getState().getBizinstModel());
-        const pathState = flowtoStateBox.createPathState(
-          bizinst.getState().getBizinstModel(),
-          currentNodeState,
-          nextCompositeNodeState,
-        );
-        flowListener.discoverModelState(bizinst, nextCompositeNodeState);
-        flowListener.goThrough(bizinst, pathState, 1);
-        flowListener.startChildBizinst(bizinst, nextCompositeNodeState);
-        this.startBizinst(nextCompositeNodeState.getBizinst(), flowListener);
-        continue;
-      }
-
-      const nextStateNodeState = this.getModelBoxFactory()
-        .getStateNodeBox(endNode)
-        .createNodeState(bizinst.getState().getBizinstModel());
-      const pathState = flowtoStateBox.createPathState(
-        bizinst.getState().getBizinstModel(),
-        currentNodeState,
-        nextStateNodeState,
-      );
-      const nextStateNodeStateBox =
-        this.getModelStateBoxFactory().getStateNodeStateBox(nextStateNodeState);
-
-      flowListener.discoverModelState(bizinst, nextStateNodeState);
-      flowListener.goThrough(bizinst, pathState, 1);
-      flowListener.takePartInStateChange(bizinst, nextStateNodeState);
-
-      if (nextStateNodeStateBox.canForwardChange(bizinst)) {
-        const stateType = nextStateNodeState.getNode().getStateType();
-        const hasOutgoingFlowto =
-          this.getModelBoxFactory()
-            .getStateNodeBox(nextStateNodeState.getNode())
-            .getNodeStartFlowtos().length > 0;
-        if (
-          stateType === EStateType.End ||
-          (stateType === EStateType.Merge && !hasOutgoingFlowto)
-        ) {
-          flowListener.end(bizinst, nextStateNodeState);
-        } else {
-          this._goNextFromNodeState(bizinst, nextStateNodeState, flowListener);
-          flowListener.forwardStateNodeStateChange(bizinst, nextStateNodeState);
-        }
-      }
-      continue;
+      this._arriveFromFlowto(bizinst, currentNodeState, flowtoState, flowListener);
     }
     if (canFlowtoCount === 0) {
       throw new CantFlowException("No flowto matches the conditions.");
     }
+  }
+
+  _getNodeBox(node) {
+    const factory = this.getModelBoxFactory();
+    switch (node.getNodeType()) {
+      case ENodeType.ActionNode:
+        return factory.getActionNodeBox(node);
+      case ENodeType.CompositeNode:
+        return factory.getCompositeNodeBox(node);
+      case ENodeType.StateNode:
+        return factory.getStateNodeBox(node);
+      default:
+        throw new TypeError(`Invalid workflow node type: ${node.getNodeType()}`);
+    }
+  }
+
+  _arriveFromFlowto(bizinst, currentNodeState, flowtoState, flowListener) {
+    const flowtoStateBox = this.getModelStateBoxFactory().getFlowtoStateBox(flowtoState);
+    const endNode = flowtoStateBox.getFlowtoState().getFlowto().getEndNode();
+    const bizinstModel = bizinst.getState().getBizinstModel();
+    const nextNodeState = this._getNodeBox(endNode).createNodeState(bizinstModel);
+    const pathState = flowtoStateBox.createPathState(bizinstModel, currentNodeState, nextNodeState);
+    flowListener.discoverModelState(bizinst, nextNodeState);
+    flowListener.goThrough(bizinst, pathState, 1);
+
+    if (endNode.getNodeType() === ENodeType.ActionNode) {
+      const nextNodeStateBox = this.getNodeStateBox(nextNodeState);
+      flowListener.arriveStepState(bizinst, nextNodeStateBox.getFirstStepState());
+      return;
+    }
+    if (endNode.getNodeType() === ENodeType.CompositeNode) {
+      flowListener.startChildBizinst(bizinst, nextNodeState);
+      this.startBizinst(nextNodeState.getBizinst(), flowListener);
+      return;
+    }
+    this._forwardStateNodeState(bizinst, nextNodeState, flowListener);
+  }
+
+  _forwardStateNodeState(bizinst, nodeState, flowListener) {
+    const nodeStateBox = this.getNodeStateBox(nodeState);
+    flowListener.takePartInStateChange(bizinst, nodeState);
+    if (!nodeStateBox.canForwardChange(bizinst)) return;
+    const node = nodeState.getNode();
+    const stateType = node.getStateType();
+    const hasOutgoingFlowto =
+      this.getModelBoxFactory().getStateNodeBox(node).getNodeStartFlowtos().length > 0;
+    if (stateType === EStateType.End || (stateType === EStateType.Merge && !hasOutgoingFlowto)) {
+      flowListener.end(bizinst, nodeState);
+      return;
+    }
+    this._goNextFromNodeState(bizinst, nodeState, flowListener);
+    flowListener.forwardStateNodeStateChange(bizinst, nodeState);
   }
 
   _goPreFromNodeState(bizinst, currentNodeState, flowListener) {
@@ -198,13 +177,13 @@ class BizinstFlowEngine {
     const preNodeState = pathState.getStartNodeState();
     flowListener.goThrough(bizinst, pathState, 0);
 
-    if (preNodeState && isFunction(preNodeState.getStepStates)) {
+    if (preNodeState.getNode().getNodeType() === ENodeType.ActionNode) {
       const preActionNodeStateBox =
         this.getModelStateBoxFactory().getActionNodeStateBox(preNodeState);
       flowListener.arriveStepState(bizinst, preActionNodeStateBox.getLastStepState());
       return;
     }
-    if (preNodeState && typeof preNodeState.getBizinst === "function") {
+    if (preNodeState.getNode().getNodeType() === ENodeType.CompositeNode) {
       flowListener.openChildBizinst(bizinst, preNodeState);
       this.openBizinst(preNodeState.getBizinst(), flowListener);
       return;
@@ -222,11 +201,16 @@ class BizinstFlowEngine {
 
   getNodeStateBox(nodeState) {
     const factory = this.getModelStateBoxFactory();
-    if (nodeState && typeof nodeState.getStepStates === "function")
-      return factory.getActionNodeStateBox(nodeState);
-    if (nodeState && typeof nodeState.getBizinst === "function")
-      return factory.getCompositeNodeStateBox(nodeState);
-    return factory.getStateNodeStateBox(nodeState);
+    switch (nodeState.getNode().getNodeType()) {
+      case ENodeType.ActionNode:
+        return factory.getActionNodeStateBox(nodeState);
+      case ENodeType.CompositeNode:
+        return factory.getCompositeNodeStateBox(nodeState);
+      case ENodeType.StateNode:
+        return factory.getStateNodeStateBox(nodeState);
+      default:
+        throw new TypeError(`Invalid workflow node type: ${nodeState.getNode().getNodeType()}`);
+    }
   }
 
   getStartNodeBox(model) {

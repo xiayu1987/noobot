@@ -6,7 +6,7 @@
 import { filePath as path } from "@noobot/path-resolver";
 import { performance } from "node:perf_hooks";
 import { isFunction } from "@noobot/shared/value";
-import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 
 export async function observeStorageIo(root, operation) {
   const previous = getFsAdapter();

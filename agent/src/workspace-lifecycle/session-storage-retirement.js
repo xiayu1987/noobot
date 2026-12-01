@@ -9,7 +9,7 @@ import { SESSION_STORAGE_QUARANTINE_STATUS } from "@noobot/workspace-protocol/mi
 import { inspectSessionDirectory, ignoreSessionProgress } from "./session-directory-walk.js";
 import { assertWorkspaceQuarantineEmpty, quarantineMigrationUnit } from "./migration-quarantine.js";
 import { withSessionStorageAuthorityLock } from "../session/session-storage-authority.js";
-import { fsLstat } from "../shared/storage/fs-adapter.js";
+import { fsLstat } from "@noobot/storage-engine/fs-adapter";
 import { attachSessionRoot } from "../artifacts/service/attachment-storage-layout.js";
 
 async function quarantineSessionStorage({ base, sessionDir, format, status, error, parentPath }) {

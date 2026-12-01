@@ -12,7 +12,7 @@ import {
 } from "@noobot/attachment-protocol";
 import { fromPersistedAttachmentRecord } from "./service/persisted-record-adapter.js";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
-import { withStorageCleanup } from "../shared/storage/durable-file.js";
+import { withStorageCleanup } from "@noobot/storage-engine/durable-file";
 
 const recordFields = "attachmentId, clientAttachmentId, storageRef, json";
 const insertRecord =

@@ -161,6 +161,45 @@ test("parent cancellation propagates the single abort fact without hook failure 
   assert.deepEqual(reportedErrors, []);
 });
 
+for (const point of [
+  HOOK_POINT.BOT.BEFORE_AGENT_DISPATCH,
+  HOOK_POINT.WORKFLOW.NODE_AGENT_EXECUTE,
+]) {
+  test(`${point} retains operation ownership until cancelled execution finishes`, async () => {
+    const manager = createHookManager();
+    const controller = new AbortController();
+    const started = Promise.withResolvers();
+    const cleanup = Promise.withResolvers();
+    const events = [];
+    manager.on(
+      point,
+      async (_context, { signal }) => {
+        const cancelled = new Promise((resolve) =>
+          signal.addEventListener("abort", resolve, { once: true }),
+        );
+        started.resolve();
+        await cancelled;
+        await cleanup.promise;
+        events.push("terminal-event-delivered");
+      },
+      { id: "execution-owner" },
+    );
+    const reason = new Error("user stop");
+    const operation = manager.emit(point, {}, { signal: controller.signal }).finally(() => {
+      events.push("operation-released");
+    });
+    const rejected = assert.rejects(operation, (error) => error === reason);
+    await started.promise;
+    controller.abort(reason);
+    await new Promise((resolve) => setImmediate(resolve));
+    const eventsBeforeCleanup = [...events];
+    cleanup.resolve();
+    await rejected;
+    assert.deepEqual(eventsBeforeCleanup, []);
+    assert.deepEqual(events, ["terminal-event-delivered", "operation-released"]);
+  });
+}
+
 test("observer point returns a canonical failure outcome without failing the flow", async () => {
   const manager = createHookManager();
   manager.on(

@@ -9,7 +9,7 @@ import {
   requirePartitionSessionAuthority,
   runPlannedSessionMutation,
 } from "@noobot/session-protocol/session-reader";
-import { withStorageCleanup } from "../../shared/storage/durable-file.js";
+import { withStorageCleanup } from "@noobot/storage-engine/durable-file";
 import { isFunction } from "@noobot/shared/value";
 import { createSessionNotFoundError } from "@noobot/session-protocol";
 import { readJournalHead } from "./journal-io.js";

@@ -189,6 +189,24 @@ test("@full PBE-031 Workflow 运行中停止并继续", async ({ noobot, protoco
     ),
   ).toBe(false);
 
+  const stoppedChildren = stoppedExecutionEvents.filter(
+    (record) =>
+      record.event === "detached_sub_session_stop_committed" &&
+      record.parentSessionId === noobot.sessionId,
+  );
+  for (const child of stoppedChildren) {
+    await waitForLifecycle(
+      protocolCapture,
+      child.sessionId,
+      "turn.stop_completed",
+      0,
+      child.turnScopeId,
+    );
+  }
+  expect(
+    stoppedExecutionEvents.filter((record) => record.event === "execution_upstream_forward_failed"),
+  ).toEqual([]);
+
   const beforeContinue = commandsForSession(protocolCapture, noobot.sessionId).length;
   await sendMessage(
     noobot.page,

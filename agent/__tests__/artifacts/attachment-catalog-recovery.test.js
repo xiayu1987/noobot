@@ -17,9 +17,9 @@ const writerSource = `
   import { writeSync } from "node:fs";
   import { open } from "node:fs/promises";
   import { AttachmentService } from ${JSON.stringify(moduleUrl("../../src/artifacts/service/attachment-service.js"))};
-  import { setFsAdapter } from ${JSON.stringify(moduleUrl("../../src/shared/storage/fs-adapter.js"))};
+  import { getFsAdapter, setFsAdapter } from ${JSON.stringify(import.meta.resolve("@noobot/storage-engine/fs-adapter"))};
   const [workspaceRoot, raw] = process.argv.slice(1);
-  setFsAdapter({ open: async (path, ...options) => {
+  setFsAdapter({ ...getFsAdapter(), open: async (path, ...options) => {
     const handle = await open(path, ...options);
     if (!String(path).endsWith(".txt")) return handle;
     return {

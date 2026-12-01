@@ -27,7 +27,7 @@ import {
   planWorkspaceLayoutUpgrades,
   renderWorkspaceLayoutState,
 } from "@noobot/workspace-protocol";
-import { writeFileAtomic } from "../shared/storage/atomic-file-write.js";
+import { writeFileAtomic } from "@noobot/platform-compatibility/atomic-file-write";
 import { repairWorkspaceMemoryDocuments } from "../memory/storage/repair.js";
 import { ensureSessionTree, rebuildStoredSessionTree } from "./session-storage-upgrade.js";
 import { assertWorkspaceQuarantineEmpty } from "./migration-quarantine.js";
@@ -37,13 +37,15 @@ import { retireUnsupportedSessionStorage } from "./session-storage-retirement.js
 import { upgradeAttachmentCatalogs } from "./attachment-catalog-upgrade.js";
 import { upgradeWorkspacePartitionFormat } from "./upgrade-workspace-partition-format.js";
 import { withExclusiveWorkspaceStorage } from "./workspace-storage-lock.js";
-import { writeDurableJsonFile } from "../shared/storage/durable-file.js";
+import { writeDurableJsonFile } from "@noobot/storage-engine/durable-file";
+import { upgradeMemoryText } from "./memory-text-upgrade.js";
 
 const LAYOUT_UPGRADE_HANDLERS = Object.freeze({
   [WORKSPACE_LAYOUT_UPGRADE_OWNER.DIRECTORY_LOCK_RETIREMENT]: retireWorkspaceDirectoryLocks,
   [WORKSPACE_LAYOUT_UPGRADE_OWNER.SESSION_STORAGE_RETIREMENT]: retireUnsupportedSessionStorage,
   [WORKSPACE_LAYOUT_UPGRADE_OWNER.ATTACHMENT_CATALOG]: upgradeAttachmentCatalogs,
   [WORKSPACE_LAYOUT_UPGRADE_OWNER.SESSION_PARTITION_FORMAT]: upgradeWorkspacePartitionFormat,
+  [WORKSPACE_LAYOUT_UPGRADE_OWNER.MEMORY_TEXT]: upgradeMemoryText,
 });
 
 async function pathExists(filePath) {

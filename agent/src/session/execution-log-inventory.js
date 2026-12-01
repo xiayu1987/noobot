@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 import { filePath as path } from "@noobot/path-resolver";
-import { durableJsonPublicationTarget } from "../shared/storage/durable-file.js";
-import { fsReaddir } from "../shared/storage/fs-adapter.js";
+import { durableJsonPublicationTarget } from "@noobot/storage-engine/durable-file";
+import { fsReaddir } from "@noobot/storage-engine/fs-adapter";
 import {
   EXECUTION_EVENT_INDEX_ERROR_CODE,
   EXECUTION_EVENT_INDEX_FILE,

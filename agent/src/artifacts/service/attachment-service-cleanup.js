@@ -5,8 +5,8 @@
  */
 
 import { withAttachmentSessionStorage } from "../index-manager.js";
-import { fsRm } from "../../shared/storage/fs-adapter.js";
-import { syncStorageDirectory } from "../../shared/storage/durable-file.js";
+import { fsRm } from "@noobot/storage-engine/fs-adapter";
+import { syncStorageDirectory } from "@noobot/storage-engine/durable-file";
 import { safeStr } from "../../shared/utils/shared-utils.js";
 import { resolveBasePath } from "./attachment-scope-resolver.js";
 import { attachScopedRoot, attachSessionRoot } from "./attachment-storage-layout.js";

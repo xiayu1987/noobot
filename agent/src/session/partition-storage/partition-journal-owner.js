@@ -13,8 +13,8 @@ import {
 } from "@noobot/session-protocol/partition-journal";
 import { PartitionJournal } from "./partition-journal.js";
 import { readPartitionStorageRoot } from "../session-storage-authority.js";
-import { syncStorageDirectory } from "../../shared/storage/durable-file.js";
-import { withUnretainedJournal } from "./journal-snapshots.js";
+import { syncStorageDirectory } from "@noobot/storage-engine/durable-file";
+import { withUnretainedJournal } from "./session-snapshot-store.js";
 
 export class PartitionJournalOwner {
   constructor({ durableAncestor, limits, maxJournals, allowNewJournals = true }) {
@@ -152,7 +152,7 @@ export class PartitionJournalOwner {
           }
           return remove();
         },
-        { residentJournal: entry?.journal, sessionDir },
+        { residentJournal: entry?.journal, removalDirectory: sessionDir },
       );
     });
   }

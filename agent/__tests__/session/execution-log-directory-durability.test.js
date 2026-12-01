@@ -13,7 +13,7 @@ import {
   resolveExecutionTurnDir,
   resolveExecutionEventsDir,
 } from "../../src/session/session-artifact-execution-logs.js";
-import { getFsAdapter, setFsAdapter, resetFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter, resetFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { TEST_STORAGE_SERVICE as storageService } from "../helpers/storage-service.js";
 import { withTemp } from "../helpers/temporary-directory.js";
 
@@ -43,6 +43,7 @@ for (const failurePosition of [0, 1, 2, 3]) {
       const synced = [];
       const adapter = getFsAdapter();
       setFsAdapter({
+        ...getFsAdapter(),
         async syncDirectory(directory) {
           if (!interrupted && directory === directories[failurePosition]) {
             interrupted = true;

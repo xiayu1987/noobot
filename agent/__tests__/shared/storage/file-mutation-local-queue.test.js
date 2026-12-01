@@ -9,7 +9,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { setImmediate } from "node:timers/promises";
 import os from "node:os";
 import path from "node:path";
-import { FileMutationCoordinator } from "../../../src/shared/storage/file-mutation-coordinator.js";
+import { FileMutationCoordinator } from "@noobot/storage-engine/file-mutation-coordinator";
 
 async function fixture(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), "noobot-local-mutation-"));

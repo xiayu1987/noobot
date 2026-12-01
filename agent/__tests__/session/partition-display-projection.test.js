@@ -18,7 +18,7 @@ import { SessionPageSnapshots } from "../../src/session/session-page-snapshots.j
 import { openPartitionSessionReader } from "../../src/session/partition-storage/partition-session-reader.js";
 import { PartitionJournal } from "../../src/session/partition-storage/partition-journal.js";
 import { buildSessionDisplayProjection } from "../../src/session/session-summary-builders/session-display-summary.js";
-import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { observeStorageIo } from "../helpers/storage-io-observation.js";
 import { canonicalActivity } from "./session-repository-boundary.summaries.fixtures.js";
 import {

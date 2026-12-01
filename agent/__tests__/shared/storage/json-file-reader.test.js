@@ -5,7 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readPersistedJsonFile } from "../../../src/shared/storage/json-file-reader.js";
+import { readPersistedJsonFile } from "@noobot/storage-engine/json-file-reader";
 
 test("persisted JSON reads the current source and returns independent values", async () => {
   let source = '{"nested":{"value":1}}';

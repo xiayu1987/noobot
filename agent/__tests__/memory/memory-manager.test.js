@@ -350,7 +350,7 @@ test("maybeSummarize uses configured memoryModel for long memory and experience 
   const dateDirs = await readdir(summaryRoot);
   assert.equal(dateDirs.length, 1);
   const files = await readdir(path.join(summaryRoot, dateDirs[0]));
-  assert.deepEqual(files, ["模型选择.md"]);
+  assert.deepEqual(files.sort(), ["模型选择.md"]);
 });
 
 test("maybeSummarize retries an invalid patch, continues later stages and retains unacknowledged memory", async () => {
@@ -509,7 +509,7 @@ test("append daily domain results writes per-domain md and metadata", async () =
 
   const dayDir = path.join(userRoot, "memory/daily_summary/2026-05-13");
   const files = await readdir(dayDir);
-  assert.deepEqual(files, ["前端_开发_基础.md"]);
+  assert.deepEqual(files.sort(), ["前端_开发_基础.md"]);
 
   const content = await readFile(path.join(dayDir, "前端_开发_基础.md"), "utf8");
   assert.match(content, /经验：/);

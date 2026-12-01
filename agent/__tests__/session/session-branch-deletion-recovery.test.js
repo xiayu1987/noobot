@@ -26,7 +26,7 @@ import {
   scopedSessionPageIdentity,
   treeSessionPageScope,
 } from "@noobot/session-protocol/message-read-budget";
-import { getFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { sessionDeletionStagingName } from "@noobot/workspace-protocol/session-tombstone";
 import { PARTITION_JOURNAL_HEAD_FILE } from "@noobot/session-protocol/partition-journal";
 import { journalRemovalLockPath } from "../../src/session/partition-storage/journal-publication-lock.js";
@@ -439,11 +439,14 @@ test("tree branch deletion resumes after a directory removal is interrupted", as
     const adapter = getFsAdapter();
     const remove = adapter.rm;
     const summaries = t.mock.method(repo, "removeSessionDisplaySummaries");
-    const fault = t.mock.method(adapter, "rm", async (target, options) => {
-      if (target !== staging) return remove(target, options);
-      await assert.rejects(access(path.join(staging, child)), { code: "ENOENT" });
-      await rm(path.join(staging, PARTITION_JOURNAL_HEAD_FILE));
-      throw cause;
+    setFsAdapter({
+      ...adapter,
+      rm: async (target, options) => {
+        if (target !== staging) return remove(target, options);
+        await assert.rejects(access(path.join(staging, child)), { code: "ENOENT" });
+        await rm(path.join(staging, PARTITION_JOURNAL_HEAD_FILE));
+        throw cause;
+      },
     });
     const request = { userId, sessionIds: [root] };
     try {
@@ -452,7 +455,7 @@ test("tree branch deletion resumes after a directory removal is interrupted", as
         (error) => error === cause,
       );
     } finally {
-      fault.mock.restore();
+      setFsAdapter(adapter);
       await runtime.close();
     }
     assert.deepEqual(

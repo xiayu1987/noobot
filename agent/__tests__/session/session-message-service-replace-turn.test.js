@@ -9,7 +9,7 @@ import { rename } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { parseTurnReplaceRequest } from "@noobot/session-protocol";
-import { setFsAdapter, resetFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter, resetFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { journalHeadPath } from "../../src/session/partition-storage/journal-io.js";
 import {
   PARTITION_MESSAGE_COLLECTIONS,
@@ -486,6 +486,7 @@ test("replaceTurn head publication failure retains the old graph and retries the
   const original = await before.exportSession();
   let injected = false;
   setFsAdapter({
+    ...getFsAdapter(),
     rename: async (source, target) => {
       if (target === journalHeadPath(f.scope.sessionDir)) {
         injected = true;

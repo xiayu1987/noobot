@@ -17,7 +17,7 @@ const FORMER_PLATFORM_FACT_OWNERS = Object.freeze([
     patterns: [/platform[^\n]*===?[^\n]*["']win32["']/g, /["']cmd\.exe["']|["']\/bin\/sh["']/g],
   },
   {
-    file: "agent/src/shared/storage/atomic-file-write.js",
+    file: "storage-engine/src/durable-file.js",
     patterns: [/EPERM|EACCES|EBUSY/g, /platform[^\n]*===?/g],
   },
   {

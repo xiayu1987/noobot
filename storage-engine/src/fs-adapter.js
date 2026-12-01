@@ -11,26 +11,21 @@ import {
   realpath as nodeRealpath,
   lstat as nodeLstat,
   open as nodeOpen,
+  unlink as nodeUnlink,
 } from "@noobot/shared/file-system";
-import {
-  link as nodeLink,
-  mkdir as nodeMkdir,
-  writeFile as nodeWriteFile,
-  rename as nodeRename,
-  rm as nodeRm,
-} from "node:fs/promises";
+import nativeFs from "node:fs/promises";
 import { syncDirectory } from "@noobot/platform-compatibility/file-system";
-import { isFunction } from "@noobot/shared/value";
-
+import { requireStorageFilesystem } from "@noobot/storage-protocol";
 function createDefaultFsAdapter() {
   return {
     access: (...args) => nodeAccess(...args),
-    link: (...args) => nodeLink(...args),
-    mkdir: (...args) => nodeMkdir(...args),
+    link: (...args) => nativeFs.link(...args),
+    mkdir: (...args) => nativeFs.mkdir(...args),
     readFile: (...args) => nodeReadFile(...args),
-    writeFile: (...args) => nodeWriteFile(...args),
-    rename: (...args) => nodeRename(...args),
-    rm: (...args) => nodeRm(...args),
+    writeFile: (...args) => nativeFs.writeFile(...args),
+    rename: (...args) => nativeFs.rename(...args),
+    rm: (...args) => nativeFs.rm(...args),
+    unlink: (...args) => nodeUnlink(...args),
     stat: (...args) => nodeStat(...args),
     readdir: (...args) => nodeReaddir(...args),
     realpath: (...args) => nodeRealpath(...args),
@@ -40,33 +35,11 @@ function createDefaultFsAdapter() {
   };
 }
 
-const defaultFsAdapter = createDefaultFsAdapter();
+const defaultFsAdapter = requireStorageFilesystem(createDefaultFsAdapter());
 let activeFsAdapter = defaultFsAdapter;
 
-function normalizeFsAdapter(adapter = null) {
-  const source = adapter && typeof adapter === "object" ? adapter : {};
-  return {
-    access: typeof source.access === "function" ? source.access : defaultFsAdapter.access,
-    link: typeof source.link === "function" ? source.link : defaultFsAdapter.link,
-    mkdir: typeof source.mkdir === "function" ? source.mkdir : defaultFsAdapter.mkdir,
-    readFile: typeof source.readFile === "function" ? source.readFile : defaultFsAdapter.readFile,
-    writeFile:
-      typeof source.writeFile === "function" ? source.writeFile : defaultFsAdapter.writeFile,
-    rename: typeof source.rename === "function" ? source.rename : defaultFsAdapter.rename,
-    rm: typeof source.rm === "function" ? source.rm : defaultFsAdapter.rm,
-    stat: typeof source.stat === "function" ? source.stat : defaultFsAdapter.stat,
-    readdir: typeof source.readdir === "function" ? source.readdir : defaultFsAdapter.readdir,
-    realpath: typeof source.realpath === "function" ? source.realpath : defaultFsAdapter.realpath,
-    lstat: typeof source.lstat === "function" ? source.lstat : defaultFsAdapter.lstat,
-    open: typeof source.open === "function" ? source.open : defaultFsAdapter.open,
-    syncDirectory: isFunction(source.syncDirectory)
-      ? source.syncDirectory
-      : defaultFsAdapter.syncDirectory,
-  };
-}
-
-export function setFsAdapter(adapter = null) {
-  activeFsAdapter = normalizeFsAdapter(adapter);
+export function setFsAdapter(adapter) {
+  activeFsAdapter = requireStorageFilesystem(adapter);
   return activeFsAdapter;
 }
 
@@ -105,6 +78,10 @@ export async function fsRename(...args) {
 
 export async function fsRm(...args) {
   return activeFsAdapter.rm(...args);
+}
+
+export async function fsUnlink(...args) {
+  return activeFsAdapter.unlink(...args);
 }
 
 export async function fsStat(...args) {

@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { JournalFileReaders } from "../../src/session/partition-storage/journal-file-readers.js";
+import { FileReaders } from "@noobot/storage-engine/file-readers";
 
 function trackFiles() {
   const opens = new Map();
@@ -36,7 +36,7 @@ function trackFiles() {
 }
 
 test("catalog and record files share a handle-counted LRU without evicting spare capacity", async () => {
-  const pool = new JournalFileReaders(8);
+  const pool = new FileReaders(8);
   const files = trackFiles();
   const paths = [
     "catalog/a",
@@ -65,7 +65,7 @@ test("catalog and record files share a handle-counted LRU without evicting spare
 });
 
 test("concurrent same-file reads share opening and close waits for every pending read", async () => {
-  const pool = new JournalFileReaders(2);
+  const pool = new FileReaders(2);
   const files = trackFiles();
   const started = Promise.withResolvers();
   const release = Promise.withResolvers();
@@ -90,7 +90,7 @@ test("concurrent same-file reads share opening and close waits for every pending
 });
 
 test("busy capacity queues distinct files and drains all queued reads before closing", async () => {
-  const pool = new JournalFileReaders(2);
+  const pool = new FileReaders(2);
   const files = trackFiles();
   const release = Promise.withResolvers();
   const started = Promise.withResolvers();
@@ -111,7 +111,7 @@ test("busy capacity queues distinct files and drains all queued reads before clo
 });
 
 test("open and read errors retain their identity and release capacity", async () => {
-  const pool = new JournalFileReaders(1);
+  const pool = new FileReaders(1);
   const files = trackFiles();
   const failure = new Error("open failed");
   await assert.rejects(
@@ -136,7 +136,7 @@ test("open and read errors retain their identity and release capacity", async ()
 });
 
 test("close failures propagate after all handles have been closed", async () => {
-  const pool = new JournalFileReaders(2);
+  const pool = new FileReaders(2);
   const failures = [new Error("close a"), new Error("close b")];
   let closed = 0;
   for (const [i, failure] of failures.entries()) {

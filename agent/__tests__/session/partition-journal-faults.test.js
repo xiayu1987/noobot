@@ -14,7 +14,7 @@ import {
   journalRetentionsDirectory,
 } from "../../src/session/partition-storage/journal-io.js";
 import { journalOffsetsPath } from "../../src/session/partition-storage/journal-offsets.js";
-import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import {
   createJournalCase,
   journalRequest,

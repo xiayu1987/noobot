@@ -25,7 +25,6 @@ npm test
 - `noobot-agent/model`
 - `noobot-agent/event`
 - `noobot-agent/tracking`
-- `noobot-agent/store`
 - `noobot-agent/session`
 - `noobot-agent/attach`
 - `noobot-agent/semantic-transfer`
@@ -54,10 +53,12 @@ import { runAgentTurn } from "noobot-agent/agent";
 
 - 日志：`setLoggerAdapter`、`getLoggerAdapter`
 - 事件：`setEventAdapter`、`getEventAdapter`
-- 文件存储：`setFsAdapter`、`getFsAdapter`、`resetFsAdapter`
+- 文件存储：从 `@noobot/storage-engine/fs-adapter` 导入 `setFsAdapter`、`getFsAdapter`、`resetFsAdapter`
 - 工具构建：`setToolBuilderAdapter`、`getToolBuilderAdapter`、`resetToolBuilderAdapter`
 
 Provider 配置和模型请求执行不是 Agent Adapter。`@noobot/model-protocol` 负责模型契约，`@noobot/model-runtime` 负责供应商请求执行。
+
+`@noobot/storage-protocol` 负责存储契约，`@noobot/storage-engine` 负责持久文件、日志传输、提交和快照。Session 仓储通过这些契约提供领域适配器。公开工厂和依赖边界见[存储引擎](../storage-engine/README.md)。
 
 ## 环境变量
 

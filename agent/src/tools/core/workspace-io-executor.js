@@ -12,7 +12,7 @@ import {
 import {
   ATOMIC_RENAME_RETRY_DELAYS_MS,
   writeFileAtomicCreatingParents,
-} from "../../shared/storage/atomic-file-write.js";
+} from "@noobot/platform-compatibility/atomic-file-write";
 
 export function createWorkspaceIoExecutor({
   executionPolicy,

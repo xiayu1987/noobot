@@ -13,8 +13,13 @@ import {
   sendMessage,
   stopActiveTurn,
 } from "./browser-actions.js";
-import { readSnapshots, waitForModelInvocationTraces } from "./persistence-audit.js";
+import {
+  modelInvocationTraces,
+  readSnapshots,
+  waitForSessionExecutionEvents,
+} from "./persistence-audit.js";
 import { readE2eCredentials } from "../fixtures/auth.fixture.js";
+import { PROTOCOL_TIMEOUTS } from "./protocol-timeouts.js";
 import {
   assertCommandChain,
   assertContinuation,
@@ -28,11 +33,21 @@ export function uniquePrompt(testInfo, purpose = "protocol") {
   return `[PBE:${testInfo.testId}:${Date.now()}] ${purpose}`;
 }
 
-export async function stopAfterModelInvocation(page, sessionId, turnScopeId) {
+export async function waitForTurnModelInvocation(sessionId, turnScopeId) {
   const { userId } = readE2eCredentials();
-  await waitForModelInvocationTraces(userId, sessionId, (records) =>
-    records.some((record) => record.sessionId === sessionId && record.turnScopeId === turnScopeId),
+  await waitForSessionExecutionEvents(
+    userId,
+    sessionId,
+    (records) =>
+      modelInvocationTraces(records).some(
+        (record) => record.sessionId === sessionId && record.turnScopeId === turnScopeId,
+      ),
+    { timeoutMs: PROTOCOL_TIMEOUTS.model },
   );
+}
+
+export async function stopAfterModelInvocation(page, sessionId, turnScopeId) {
+  await waitForTurnModelInvocation(sessionId, turnScopeId);
   await stopActiveTurn(page);
 }
 

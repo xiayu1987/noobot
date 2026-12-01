@@ -24,7 +24,7 @@ import {
 const childSource = `
   import { PartitionJournal } from ${JSON.stringify(new URL("../../src/session/partition-storage/partition-journal.js", import.meta.url).href)};
   import { PartitionTransactions } from ${JSON.stringify(new URL("../../src/session/partition-storage/partition-transactions.js", import.meta.url).href)};
-  import { getFsAdapter, setFsAdapter } from ${JSON.stringify(new URL("../../src/shared/storage/fs-adapter.js", import.meta.url).href)};
+  import { getFsAdapter, setFsAdapter } from ${JSON.stringify(import.meta.resolve("@noobot/storage-engine/fs-adapter"))};
   import { basename } from "node:path";
   const journal = await PartitionJournal.open(JSON.parse(process.argv[1]));
   process.send({ ready: true });
@@ -127,7 +127,7 @@ async function createWriter(t, options) {
 
 const bootstrapSource = `
   import { PartitionJournal } from ${JSON.stringify(new URL("../../src/session/partition-storage/partition-journal.js", import.meta.url).href)};
-  import { getFsAdapter, setFsAdapter } from ${JSON.stringify(new URL("../../src/shared/storage/fs-adapter.js", import.meta.url).href)};
+  import { getFsAdapter, setFsAdapter } from ${JSON.stringify(import.meta.resolve("@noobot/storage-engine/fs-adapter"))};
   const { exitAt, ...options } = JSON.parse(process.argv[1]);
   if (exitAt) {
     const adapter = getFsAdapter();

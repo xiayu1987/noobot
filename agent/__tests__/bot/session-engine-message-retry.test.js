@@ -16,7 +16,7 @@ import { initializeUserWorkspace } from "../helpers/user-workspace.js";
 import { createSessionFacade } from "../../src/session/index.js";
 import { bindCurrentTurnPersistence } from "../../src/bot/execution/runner/current-turn-persistence.js";
 import { createCurrentTurnMessagesStore } from "../../src/runtime/turn/current-turn-ledger.js";
-import { setFsAdapter, resetFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter, resetFsAdapter } from "@noobot/storage-engine/fs-adapter";
 
 const identity = { userId: "u1", sessionId: "s1", dialogProcessId: "d1", turnScopeId: "t1" };
 
@@ -83,6 +83,7 @@ for (const failure of ["before publication", "after publication", "lost response
     );
     if (failure !== "lost response") {
       setFsAdapter({
+        ...getFsAdapter(),
         rename: async (source, target) => {
           if (String(target) !== path.join(scope.sessionDir, PARTITION_JOURNAL_HEAD_FILE) || !armed)
             return rename(source, target);

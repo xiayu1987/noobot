@@ -35,6 +35,7 @@ export {
 
 export const FILE_MUTATION_PROTOCOL = "noobot.file-mutation-result";
 export const FILE_MUTATION_VERSION = 3;
+export const FILE_MUTATION_RECOVERY_PREFIX = ".noobot-mutation-intent-";
 
 export const MUTATION_SNAPSHOT_STATE = Object.freeze({
   AVAILABLE: "available",

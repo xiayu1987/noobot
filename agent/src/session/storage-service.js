@@ -3,14 +3,14 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { fsReadFile, fsRm, fsRename, fsStat, fsWriteFile } from "../shared/storage/fs-adapter.js";
-import { writeFileAtomic } from "../shared/storage/atomic-file-write.js";
-import { writeDurableJsonFile } from "../shared/storage/durable-file.js";
+import { fsReadFile, fsRm, fsRename, fsStat, fsWriteFile } from "@noobot/storage-engine/fs-adapter";
+import { writeFileAtomic } from "@noobot/platform-compatibility/atomic-file-write";
+import { writeDurableJsonFile } from "@noobot/storage-engine/durable-file";
 import {
   isMissingPersistencePathError,
   readOptionalPersistedJsonFile,
   readPersistedJsonFile,
-} from "../shared/storage/json-file-reader.js";
+} from "@noobot/storage-engine/json-file-reader";
 import { isFunction, isObjectLike } from "@noobot/shared/value";
 
 const STORAGE_SERVICE_METHODS = Object.freeze([

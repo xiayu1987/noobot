@@ -170,8 +170,6 @@ export const DEFAULT_TIME_THRESHOLDS = deepFreeze({
     jsonlRetryBaseDelayMs: 200,
     jsonlRetryMaxDelayMs: TIME_TIERS.fiveSecondsMs,
     flushHookTimeoutMs: TIME_TIERS.flushMs,
-    tmpFileMaxAgeMs: TIME_TIERS.oneDayMs,
-    tmpCleanupMinIntervalMs: TIME_TIERS.fiveMinutesMs,
     cleanupGraceMs: 10 * MINUTE_MS,
     maxRunAgeDays: TIME_TIERS.thirtyDays,
     fsmCacheMaxAgeMs: 30 * MINUTE_MS,

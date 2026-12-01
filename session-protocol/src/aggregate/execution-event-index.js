@@ -6,6 +6,7 @@
 import { isPlainObject } from "@noobot/shared/value";
 import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
+import { storageTextByteLength } from "#storage-text";
 import { isCanonicalDialogProcessKey, requireDialogProcessKey } from "../identity.js";
 import { requireExecutionLogProjectionOutcomes } from "./execution-log-projection.js";
 export * from "./execution-log-projection.js";
@@ -216,7 +217,6 @@ export function requireExecutionSegmentSequence(file) {
   return sequence;
 }
 
-const utf8 = new TextEncoder();
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 export function decodeExecutionSegmentRecordBytes(bytes, file, dialogProcessId) {
@@ -236,7 +236,7 @@ export function decodeExecutionSegmentRecordBytes(bytes, file, dialogProcessId) 
 export function encodeExecutionSegmentRecord(record) {
   if (!isPlainObject(record)) throw new TypeError("execution event record must be a plain object");
   const line = `${JSON.stringify(record)}\n`;
-  return Object.freeze({ line, bytes: utf8.encode(line).length });
+  return Object.freeze({ line, bytes: storageTextByteLength(line) });
 }
 
 export function decodeExecutionSegmentRecord(line, file, dialogProcessId) {
@@ -278,7 +278,7 @@ export function decodeExecutionSegment(raw, file) {
   if (raw && !raw.endsWith("\n")) throw executionSegmentTornWrite(file);
   const lines = raw ? raw.slice(0, -1).split("\n") : [];
   const records = lines.map((line) => decodeExecutionSegmentRecord(line, file));
-  return Object.freeze({ bytes: utf8.encode(raw).length, records: Object.freeze(records) });
+  return Object.freeze({ bytes: storageTextByteLength(raw), records: Object.freeze(records) });
 }
 
 function requireIndexDocument(index, label, fields) {

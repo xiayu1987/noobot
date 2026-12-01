@@ -13,7 +13,7 @@ import { ATTACHMENT_CATALOG_ERROR } from "@noobot/attachment-protocol";
 import { readAttachmentRecords } from "../src/artifacts/index-manager.js";
 import { legacyAttachmentScopeIndexPath } from "../src/artifacts/service/attachment-storage-layout.js";
 import { toPersistedAttachmentRecord } from "../src/artifacts/service/persisted-record-adapter.js";
-import { getFsAdapter } from "../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { upgradeAttachmentCatalogs } from "../src/workspace-lifecycle/attachment-catalog-upgrade.js";
 import {
   resolveWorkspaceBackupBase,
@@ -68,12 +68,19 @@ test("v45 verifies the catalog on restart before retiring the source index", asy
   const adapter = getFsAdapter();
   const remove = adapter.rm.bind(adapter);
   const failure = Object.assign(new Error("interrupted before source retirement"), { code: "EIO" });
-  const fault = t.mock.method(adapter, "rm", (target, options) => {
-    if (target === legacy) throw failure;
-    return remove(target, options);
+  setFsAdapter({
+    ...adapter,
+    rm: (target, options) => {
+      if (target === legacy) throw failure;
+      return remove(target, options);
+    },
   });
-  const [interrupted] = await upgrade();
-  fault.mock.restore();
+  let interrupted;
+  try {
+    [interrupted] = await upgrade();
+  } finally {
+    setFsAdapter(adapter);
+  }
   assert.equal(interrupted.failed.code, "EIO");
   assert.equal(JSON.parse(await readFile(layout, "utf8")).version, 44);
   assert.equal(await readFile(legacy, "utf8"), raw);

@@ -21,9 +21,8 @@ import {
 import {
   auditSessionSummaryArtifacts,
   sessionSummaryAuditIdentity,
-  modelInvocationTraces,
-  iterateSessionExecutionEventTree,
-  waitForModelInvocationTraces,
+  iterateModelInvocationTraces,
+  waitForModelObservation,
 } from "../helpers/persistence-audit.js";
 import { registerSuiteSession } from "../suite-session-cleanup.js";
 import { PROTOCOL_TIMEOUTS } from "../helpers/protocol-timeouts.js";
@@ -110,13 +109,12 @@ function expectedModelAlias(invocation) {
   return alias;
 }
 
-async function auditModelObservation({ userId, sessionId, policy, testInfo }) {
+export async function auditModelObservation({ userId, sessionId, policy, testInfo }) {
   const outputDir = testInfo.outputPath("protocol-evidence");
   await fs.mkdir(outputDir, { recursive: true });
   if (policy.expectation === MODEL_CALL_EXPECTATION.REQUIRED) {
-    await waitForModelInvocationTraces(userId, sessionId, (observed) => observed.length > 0, {
+    await waitForModelObservation(userId, sessionId, {
       timeoutMs: PROTOCOL_TIMEOUTS.model,
-      untilSessionSettled: true,
     });
   }
   let validationError = null;
@@ -141,8 +139,7 @@ async function auditModelObservation({ userId, sessionId, policy, testInfo }) {
   const tracesPath = path.join(outputDir, "model-invocations.jsonl");
   const file = await fs.open(tracesPath, "w");
   try {
-    for await (const record of iterateSessionExecutionEventTree(userId, sessionId)) {
-      if (!modelInvocationTraces([record]).length) continue;
+    for await (const record of iterateModelInvocationTraces(userId, sessionId)) {
       await file.write(`${JSON.stringify(record)}\n`);
       attemptCount += 1;
       const invocation = record.data.invocation;

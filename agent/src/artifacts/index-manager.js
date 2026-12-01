@@ -7,13 +7,13 @@ import { hash } from "node:crypto";
 import { filePath as path } from "@noobot/path-resolver";
 import { WORKSPACE_LAYOUT } from "@noobot/workspace-protocol";
 import { ATTACHMENT_CATALOG_ERROR, AttachmentProtocolError } from "@noobot/attachment-protocol";
-import { fsLstat, fsOpen, fsReaddir, fsRename, fsRm } from "../shared/storage/fs-adapter.js";
+import { fsLstat, fsReaddir, fsRename, fsRm } from "@noobot/storage-engine/fs-adapter";
 import {
   ensureDurableStorageDirectory,
   syncStorageDirectory,
-  withStorageCleanup,
-} from "../shared/storage/durable-file.js";
-import { renameFileAtomic } from "../shared/storage/atomic-file-write.js";
+  writeDurableFileBatch,
+} from "@noobot/storage-engine/durable-file";
+import { renameFileAtomic } from "@noobot/platform-compatibility/atomic-file-write";
 import { SessionMutationCoordinator } from "../session/session-mutation-coordinator.js";
 import {
   assertSessionsWritable,
@@ -123,17 +123,10 @@ async function publishAttachmentBodies(basePath, catalog, directory, entries) {
   if (entries.length === 0) return;
   const records = entries.map(({ record }) => toPersistedAttachmentRecord(basePath, record));
   catalog.stageBodies(records);
-  for (const { record, contentBytes } of entries) {
-    const handle = await fsOpen(record.path, "wx");
-    await withStorageCleanup(
-      async () => {
-        await handle.writeFile(contentBytes);
-        await handle.sync();
-      },
-      () => handle.close(),
-    );
-  }
-  await syncStorageDirectory(directory);
+  await writeDurableFileBatch(
+    directory,
+    entries.map(({ record, contentBytes }) => ({ file: record.path, bytes: contentBytes })),
+  );
   catalog.publish(records);
 }
 

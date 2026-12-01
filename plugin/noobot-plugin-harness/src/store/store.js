@@ -6,7 +6,17 @@
 import * as fs from "@noobot/shared/file-system";
 import nativeFs from "node:fs/promises";
 import { syncDirectory } from "@noobot/platform-compatibility/file-system";
-import { runBestEffort } from "@noobot/shared/best-effort";
+import {
+  writeDurableJsonFile,
+  recoverDurableJsonPublication,
+} from "@noobot/storage-engine/durable-file";
+import {
+  readStorageFileState,
+  rotateStorageFile,
+  listStorageArchives,
+  removeStorageArchives,
+} from "@noobot/storage-engine/rotating-file";
+import { createTextFileStore } from "@noobot/storage-engine/text-file";
 import path from "node:path";
 import { HARNESS_FLUSH_REASONS, HARNESS_TERMINAL_RUN_STATUSES } from "../core/constants.js";
 import { createHarnessJsonlFlushStrategySchema } from "../core/options.js";
@@ -25,6 +35,16 @@ const manifestCache = new Map();
 const manifestWriteTimers = new Map();
 const pendingJsonlRuns = new Map();
 const runWriteQueues = new Map();
+const pendingJsonlAppends = new Map();
+function createJsonlStore() {
+  return createTextFileStore({
+    timeoutMs: TIME_THRESHOLDS.fileMutation.lockTimeoutMs,
+    pollMs: TIME_THRESHOLDS.fileMutation.lockPollIntervalMs,
+    missingError: (cause) => cause,
+    busyError: () => new Error("Harness JSONL target is busy"),
+    identityError: () => new Error("Harness JSONL target identity changed"),
+  });
+}
 const MISSING_MANIFEST = Symbol("missing harness manifest");
 
 function cleanupStaleManifests() {
@@ -135,18 +155,9 @@ const jsonlFlushTimers = new Map();
 
 const jsonlFlushFailures = new Map();
 const jsonlFlushStrategies = new Map();
-const tmpCleanupLastRunByFile = new Map();
 
 function isMissingPathError(error) {
   return error?.code === "ENOENT";
-}
-
-async function unlinkIfPresent(filePath) {
-  try {
-    await fs.unlink(filePath);
-  } catch (error) {
-    if (!isMissingPathError(error)) throw error;
-  }
 }
 
 async function withRunWrite(run, operation, { buffered = false } = {}) {
@@ -246,9 +257,7 @@ export function discardRunBuffers(runDir) {
     jsonlFlushFailures.delete(key);
     jsonlFlushStrategies.delete(key);
     pendingJsonlRuns.delete(key);
-  }
-  for (const key of tmpCleanupLastRunByFile.keys()) {
-    if (path.dirname(key) === runDir) tmpCleanupLastRunByFile.delete(key);
+    pendingJsonlAppends.delete(key);
   }
 }
 
@@ -312,50 +321,6 @@ function calculateJsonlBufferBytes(buffer = []) {
   return buffer.reduce((sum, line) => sum + estimateUtf8Bytes(line), 0);
 }
 
-async function cleanupStaleTmpFilesForTarget(filePath = "", { force = false } = {}) {
-  const targetPath = text(filePath);
-  if (!targetPath) return 0;
-  const now = Date.now();
-  const last = Number(tmpCleanupLastRunByFile.get(targetPath) || 0);
-  if (!force && now - last < TIME_THRESHOLDS.harness.tmpCleanupMinIntervalMs) return 0;
-  tmpCleanupLastRunByFile.set(targetPath, now);
-  const dir = path.dirname(targetPath);
-  const prefix = `${path.basename(targetPath)}.tmp.`;
-  let entries = [];
-  try {
-    entries = await fs.readdir(dir, { withFileTypes: true });
-  } catch (error) {
-    if (!isMissingPathError(error)) {
-      console.warn(`[harness] Failed to inspect temporary files near ${targetPath}:`, error);
-    }
-    return 0;
-  }
-  let removed = 0;
-  for (const entry of entries) {
-    if (!entry?.isFile?.() || !String(entry.name || "").startsWith(prefix)) continue;
-    const tmpPath = path.join(dir, entry.name);
-    removed += await removeStaleTmpFile(tmpPath, now);
-  }
-  if (removed > 0) {
-    console.warn(`[harness] Cleaned ${removed} stale tmp file(s) near ${targetPath}`);
-  }
-  return removed;
-}
-
-async function removeStaleTmpFile(tmpPath, now) {
-  try {
-    const stat = await fs.stat(tmpPath);
-    if (now - stat.mtimeMs <= TIME_THRESHOLDS.harness.tmpFileMaxAgeMs) return 0;
-    await fs.unlink(tmpPath);
-    return 1;
-  } catch (error) {
-    if (!isMissingPathError(error)) {
-      console.warn(`[harness] Failed to clean temporary file ${tmpPath}:`, error);
-    }
-  }
-  return 0;
-}
-
 export async function appendJsonlBuffered(run, filePath, record, flushStrategy, flushHint = {}) {
   requireRunArtifactPath(run, filePath);
   if (!filePath || !record) throw new TypeError("JSONL append requires a path and record");
@@ -367,6 +332,10 @@ export async function appendJsonlBuffered(run, filePath, record, flushStrategy, 
 }
 
 async function appendJsonlRecord({ run, filePath, line, strategy, flushHint }) {
+  if (jsonlFlushFailures.has(filePath)) {
+    clearJsonlFlushTimer(filePath);
+    await flushJsonlBufferLocked(filePath, requireJsonlFlushStrategy(filePath));
+  }
   let buffer = jsonlBuffers.get(filePath);
   if (
     buffer &&
@@ -463,24 +432,8 @@ function requireRunArtifactPath(run, filePath) {
 
 async function writeJsonValidated(filePath, data) {
   const content = JSON.stringify(data, null, 2);
-  const tmpPath = `${filePath}.tmp.${randomUUID()}`;
-
-  await cleanupStaleTmpFilesForTarget(filePath);
-
-  try {
-    await nativeFs.writeFile(tmpPath, content, "utf-8");
-    await verifyJsonWrite(tmpPath, content);
-    await nativeFs.rename(tmpPath, filePath);
-  } finally {
-    await unlinkIfPresent(tmpPath);
-  }
-}
-
-async function verifyJsonWrite(tmpPath, content) {
-  if (process.env.HARNESS_VALIDATE_WRITES !== "1") return;
-  const written = await fs.readFile(tmpPath, "utf-8");
-  JSON.parse(written);
-  if (written !== content) throw new Error(`JSON write verification mismatch: ${tmpPath}`);
+  await recoverDurableJsonPublication(filePath);
+  await writeDurableJsonFile(filePath, content);
 }
 
 function buildRotatedJsonlPath(filePath = "") {
@@ -505,56 +458,36 @@ function isRotatedJsonlForFile(entryName = "", filePath = "") {
 async function pruneRotatedJsonlFiles(filePath = "", maxFiles = 0) {
   const keep = Number(maxFiles);
   if (!Number.isFinite(keep) || keep <= 0) return;
-  const dir = path.dirname(filePath);
-  let entries = [];
-  try {
-    entries = await fs.readdir(dir, { withFileTypes: true });
-  } catch (error) {
-    if (!isMissingPathError(error)) {
-      console.warn(`[harness] Failed to inspect rotated JSONL files near ${filePath}:`, error);
-    }
-    return;
-  }
-  const rotated = [];
-  for (const entry of entries) {
-    if (!entry?.isFile?.() || !isRotatedJsonlForFile(entry.name, filePath)) continue;
-    const rotatedPath = path.join(dir, entry.name);
-    try {
-      const stat = await fs.stat(rotatedPath);
-      rotated.push({ path: rotatedPath, mtimeMs: Number(stat?.mtimeMs || 0) });
-    } catch (error) {
-      if (!isMissingPathError(error)) {
-        console.warn(`[harness] Failed to inspect rotated JSONL file ${rotatedPath}:`, error);
-      }
-    }
-  }
-  if (rotated.length <= keep) return;
-  rotated.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  for (const item of rotated.slice(keep)) {
-    await runBestEffort(() => fs.unlink(item.path), {
-      operationName: "harnessStore.removeRotatedJsonlFile",
-      context: { filePath: item.path },
-    });
-  }
+  const rotated = await listStorageArchives(filePath, (candidate) =>
+    isRotatedJsonlForFile(path.basename(candidate), filePath),
+  );
+  await removeStorageArchives(
+    rotated.slice(0, Math.max(0, rotated.length - keep)).map(({ file }) => file),
+  );
 }
 
 async function rotateJsonlIfNeeded(filePath, content, strategy) {
   const { maxFileBytes } = strategy;
   if (maxFileBytes <= 0) return;
-  let currentSize = 0;
-  try {
-    const stat = await fs.stat(filePath);
-    currentSize = Number(stat?.size || 0);
-  } catch (error) {
-    if (isMissingPathError(error)) return;
-    throw error;
-  }
-  if (currentSize <= 0 || currentSize + estimateUtf8Bytes(content) <= maxFileBytes) return;
-  await nativeFs.rename(filePath, buildRotatedJsonlPath(filePath));
-  await pruneRotatedJsonlFiles(filePath, strategy.maxFiles);
+  await rotateStorageFile({
+    file: filePath,
+    state: await readStorageFileState(filePath),
+    appendBytes: estimateUtf8Bytes(content),
+    maxBytes: maxFileBytes,
+    archive: buildRotatedJsonlPath,
+  });
 }
 
 async function appendFileValidated(filePath, content, strategy) {
-  await rotateJsonlIfNeeded(filePath, content, strategy);
-  await nativeFs.appendFile(filePath, content, "utf-8");
+  let commit = pendingJsonlAppends.get(filePath);
+  if (!commit) {
+    const jsonlStore = createJsonlStore();
+    await jsonlStore.recover(filePath);
+    await rotateJsonlIfNeeded(filePath, content, strategy);
+    commit = jsonlStore.prepareAppend(filePath, content);
+    pendingJsonlAppends.set(filePath, commit);
+  }
+  if (strategy.maxFileBytes > 0) await pruneRotatedJsonlFiles(filePath, strategy.maxFiles);
+  await commit();
+  pendingJsonlAppends.delete(filePath);
 }

@@ -6,7 +6,7 @@
 import { readdir } from "@noobot/shared/file-system";
 import { filePath as path } from "@noobot/path-resolver";
 import { WORKSPACE_LAYOUT } from "@noobot/workspace-protocol";
-import { isMissingPersistencePathError } from "../../shared/storage/json-file-reader.js";
+import { isMissingPersistencePathError } from "@noobot/storage-engine/json-file-reader";
 import { text } from "@noobot/shared/value";
 
 async function readWorkspaceDirectoryEntries(directory) {

@@ -98,8 +98,6 @@ export const DEFAULT_LENGTH_THRESHOLDS = deepFreeze({
   memory: {
     longPromptPayloadChars: LENGTH_TIERS.chars.mainContext,
 
-    fileSplitChars: LENGTH_TIERS.chars.persistedChunk,
-
     parserCandidatePreviewChars: LENGTH_TIERS.displayChars.memoryParserCandidatePreview,
 
     parserRawPreviewChars: LENGTH_TIERS.extractionChars.htmlProbe,

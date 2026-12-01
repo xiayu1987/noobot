@@ -16,7 +16,7 @@ import { TEST_SCOPED_SESSION_ROOTS } from "../helpers/scoped-session-roots.js";
 import { journalTestLimits } from "../helpers/partition-journal-cases.js";
 import { createAcceptedAgentExecution } from "../helpers/accepted-run-identity.js";
 import { initializeUserWorkspace } from "../helpers/user-workspace.js";
-import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import {
   commitTestSessionChanges,
   executeEmptySessionCleanup,

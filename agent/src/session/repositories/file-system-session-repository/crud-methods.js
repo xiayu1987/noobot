@@ -3,8 +3,8 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { fsLstat, fsMkdir, fsRename, fsRm } from "../../../shared/storage/fs-adapter.js";
-import { syncStorageDirectory, withStorageCleanup } from "../../../shared/storage/durable-file.js";
+import { fsLstat, fsMkdir, fsRename, fsRm } from "@noobot/storage-engine/fs-adapter";
+import { syncStorageDirectory, withStorageCleanup } from "@noobot/storage-engine/durable-file";
 import { filePath as path } from "@noobot/path-resolver";
 import { normalizeSessionEntity } from "../../entities/session-entity.js";
 import { assertSessionScopeIdentity, createEmptyTurnLifecycle } from "@noobot/session-protocol";

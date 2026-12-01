@@ -12,7 +12,7 @@ import { PartitionSessionMessages } from "../../src/session/partition-storage/pa
 import { preparePartitionOutboxRetirement } from "../../src/session/partition-storage/partition-outbox.js";
 import { partitionThinkingIndexKey } from "@noobot/session-protocol/partition-collections";
 import { message } from "./partition-session-messages.test-helpers.js";
-import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import {
   commitFixtureTransaction,
   createTransactionCase,

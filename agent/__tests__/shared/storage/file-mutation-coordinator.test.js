@@ -8,8 +8,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, open, rm, readFile, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { FileMutationCoordinator } from "../../../src/shared/storage/file-mutation-coordinator.js";
-import { resetFsAdapter, setFsAdapter } from "../../../src/shared/storage/fs-adapter.js";
+import { FileMutationCoordinator } from "@noobot/storage-engine/file-mutation-coordinator";
+import { getFsAdapter, resetFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -115,6 +115,7 @@ test("own waiter with a delayed heartbeat stays elected instead of being reaped"
   let lockCreated = false;
   let waiterRemovalsBeforeLock = 0;
   setFsAdapter({
+    ...getFsAdapter(),
     open: async (target, flags) => {
       const handle = await open(target, flags);
       if (target === lockPath) lockCreated = true;

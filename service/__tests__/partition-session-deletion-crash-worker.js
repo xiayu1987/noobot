@@ -15,7 +15,7 @@ import {
   attachmentScopeIndexPath,
   attachSessionRoot,
 } from "../../agent/src/artifacts/service/attachment-storage-layout.js";
-import { getFsAdapter, setFsAdapter } from "../../agent/src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { resolveSessionArtifactMutationLock } from "../../agent/src/session/session-artifact-files.js";
 import { createPartitionBotRuntime, identity } from "./partition-bot-assembly.test-helpers.js";
 import {

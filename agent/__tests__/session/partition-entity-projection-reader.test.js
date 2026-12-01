@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { PARTITION_ENTITY_DIRECTORY } from "@noobot/session-protocol/partition-entity-directory";
 import { PartitionJournal } from "../../src/session/partition-storage/partition-journal.js";
 import { PartitionTransactions } from "../../src/session/partition-storage/partition-transactions.js";
-import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import {
   commitFixtureTransaction,
   createTransactionCase,

@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { isPlainObject } from "@noobot/shared/value";
 import { sessionMutationCoordinator } from "../../session/session-mutation-coordinator.js";
 import { assertSessionsWritable } from "../../session/session-deletion-state.js";
-import { recoverDurableJsonPublication } from "../../shared/storage/durable-file.js";
+import { recoverDurableJsonPublication } from "@noobot/storage-engine/durable-file";
 import {
   acknowledgeShortMemoryBatch,
   excludeShortMemoryItemsBySessionIds,

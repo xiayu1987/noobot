@@ -13,7 +13,7 @@ import { PartitionSessionMessages } from "../../src/session/partition-storage/pa
 import { createTransactionCase } from "../helpers/partition-journal-cases.js";
 import { initializePartitionSession } from "../helpers/partition-session-cases.js";
 import { message } from "./partition-session-messages.test-helpers.js";
-import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 
 const committedAt = "2026-11-20T00:00:00.000Z";
 const identity = { pluginId: "workflow", artifactType: "result", artifactId: "result-1" };

@@ -6,7 +6,7 @@
 import { lstat, readdir, rmdir, stat, unlink } from "node:fs/promises";
 import { filePath as path } from "@noobot/path-resolver";
 import { WORKSPACE_LAYOUT } from "@noobot/workspace-protocol";
-import { readDirectoryEntriesIfPresent } from "../shared/storage/dir-entries.js";
+import { readDirectoryEntriesIfPresent } from "@noobot/storage-engine/dir-entries";
 import {
   FileMutationCoordinator,
   isHeartbeatFresh,

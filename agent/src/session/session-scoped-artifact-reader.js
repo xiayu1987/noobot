@@ -27,7 +27,7 @@ import {
   scopedSessionPageIdentity,
 } from "@noobot/session-protocol/message-read-budget";
 import { partitionJournalError } from "@noobot/session-protocol/partition-journal";
-import { withStorageCleanup } from "../shared/storage/durable-file.js";
+import { withStorageCleanup } from "@noobot/storage-engine/durable-file";
 import { readRequiredMessageContentPage } from "./session-message-content-page.js";
 import { assertStorageBatchSucceeded } from "./storage-batch-results.js";
 

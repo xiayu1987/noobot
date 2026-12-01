@@ -95,8 +95,11 @@ export async function readMessageDiagnosticPage(storage, options, dialogProcessI
       sourceId: messageDiagnosticSourceId(storage.sessionId, position),
     };
   });
-  const batches = [...partitionExecutionLogRecords(entries.map(({ record }) => record))];
-  const count = batches[0]?.length ?? 0;
+  let count = 0;
+  for (const batch of partitionExecutionLogRecords(entries.map(({ record }) => record))) {
+    count = batch.length;
+    break;
+  }
   return {
     entries: entries.slice(0, count),
     sequence: after + count,

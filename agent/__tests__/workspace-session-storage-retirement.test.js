@@ -21,7 +21,7 @@ import {
   upgradeWorkspaceLayout,
   assertWorkspaceStorageReady,
 } from "../src/workspace-lifecycle/sections.js";
-import { getFsAdapter, setFsAdapter } from "../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { createTestPartitionStorageBudget } from "./helpers/partition-journal-cases.js";
 import {
   deleteQuarantinedSession,

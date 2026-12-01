@@ -30,8 +30,8 @@ import {
   createDurableFilePublisher,
   ensureDurableStorageDirectory,
   syncStorageDirectory,
-} from "../shared/storage/durable-file.js";
-import { fsLstat, fsOpen, fsReaddir, fsRm } from "../shared/storage/fs-adapter.js";
+} from "@noobot/storage-engine/durable-file";
+import { fsLstat, fsOpen, fsReaddir, fsRm } from "@noobot/storage-engine/fs-adapter";
 import {
   partitionMigrationRoot,
   readSessionStorageAuthority,
@@ -46,7 +46,7 @@ import {
   publishJournalHead,
   readJournalHead,
 } from "../session/partition-storage/journal-io.js";
-import { drainJournalRetentions } from "../session/partition-storage/journal-snapshots.js";
+import { drainJournalRetentions } from "../session/partition-storage/session-snapshot-store.js";
 import { PartitionJournal } from "../session/partition-storage/partition-journal.js";
 import { discoverSessionDirectories, ignoreSessionProgress } from "./session-directory-walk.js";
 import { quarantineSessionStorageTree } from "./session-storage-retirement.js";

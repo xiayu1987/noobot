@@ -18,8 +18,9 @@ import {
   partitionEpochOctets,
 } from "@noobot/session-protocol/partition-journal";
 import { planPartitionTransaction } from "@noobot/session-protocol/partition-transaction";
-import { fsStat } from "../../shared/storage/fs-adapter.js";
-import { syncStorageDirectory } from "../../shared/storage/durable-file.js";
+import { fsStat } from "@noobot/storage-engine/fs-adapter";
+import { prepareDurableDirectory } from "@noobot/storage-engine/durable-directory";
+import { syncStorageDirectory } from "@noobot/storage-engine/durable-file";
 import { withJournalPublicationLock } from "./journal-publication-lock.js";
 import { withSessionStorageAuthorityLock } from "../session-storage-authority.js";
 import { readPartitionSessionAuthority } from "./partition-session-authority.js";
@@ -28,7 +29,6 @@ import {
   encodeJournalFrame,
   discardUnpublishedJournalHead,
   initializeJournalHead,
-  prepareJournalDirectory,
   readJournalHead,
 } from "./journal-io.js";
 import {
@@ -54,7 +54,7 @@ import {
   withJournalSnapshot,
   withLockedJournalSnapshot,
   usingJournalSnapshot,
-} from "./journal-snapshots.js";
+} from "./session-snapshot-store.js";
 
 function createWorkCounters() {
   return {
@@ -102,7 +102,7 @@ export class PartitionJournal {
       throw new TypeError("Journal root must be below its durable ancestor");
     await withSessionStorageAuthorityLock(owner.root, async () => {
       await readPartitionSessionAuthority(owner.root);
-      await prepareJournalDirectory(ancestor, owner.root);
+      await prepareDurableDirectory(ancestor, owner.root);
       await initializeJournalHead(owner.root, owner.head, owner.work);
     });
     owner.receipts = [];

@@ -8,7 +8,7 @@ import test from "node:test";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { readDirectoryEntriesIfPresent } from "../../../src/shared/storage/dir-entries.js";
+import { readDirectoryEntriesIfPresent } from "@noobot/storage-engine/dir-entries";
 
 test("readDirectoryEntriesIfPresent lists entries and treats a missing directory as empty", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "dir-entries-"));

@@ -23,7 +23,7 @@ import {
   readPartitionTurnState,
 } from "@noobot/session-protocol/partition-session-state";
 import { countDisplayRowAttachments } from "../session-summary-builders/display-summary-stats.js";
-import { requireRetainedJournalSnapshotId } from "./journal-snapshots.js";
+import { requireRetainedJournalSnapshotId } from "./session-snapshot-store.js";
 import { PARTITION_MESSAGE_COLLECTIONS } from "@noobot/session-protocol/partition-session-messages";
 import { checkMessage } from "./partition-message-reader.js";
 import { bindDisplayThinking, projectDisplayThinkingFacets } from "./partition-display-thinking.js";

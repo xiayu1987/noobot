@@ -6,6 +6,7 @@
 import { isPlainObject } from "@noobot/shared/value";
 import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 import { storageDigest } from "#storage-digest";
+import { storageTextByteLength } from "#storage-text";
 import { requireDialogProcessKey } from "../identity.js";
 import {
   MESSAGE_DIAGNOSTIC_SOURCE,
@@ -51,7 +52,7 @@ export function executionProjectionOutputEntryBytes(line, receipt) {
   });
   const payload = JSON.stringify({ ...intent, payload: "" });
   const raw = `${JSON.stringify({ payload, checksum: SIZING_CHECKSUM })}\n`;
-  const bytes = utf8.encode(raw).byteLength + escapedProjectionPayloadBytes(line);
+  const bytes = storageTextByteLength(raw) + escapedProjectionPayloadBytes(line);
   if (bytes > executionProjectionOutputRecordBytes())
     throw new RangeError("Projection output entry exceeds its byte budget");
   return bytes;

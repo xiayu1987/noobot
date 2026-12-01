@@ -35,6 +35,7 @@ import { tTool } from "../core/tool-i18n.js";
 import { TOOL_NAME } from "../constants/index.js";
 import { applyFileMutation, rollbackFileMutation } from "./file-mutation-service.js";
 import { fileContentSha256, withFileMutationLocks } from "./file-mutation-state.js";
+import { recoverTextFileAppend } from "@noobot/storage-engine/text-file";
 import {
   applyPatchHunks,
   parseApplyPatch,
@@ -376,16 +377,23 @@ async function applyPatchMutations({
   const mutationRoot = resolveRuntimeFileMutationRoot(runtime);
   const commitPlan = async (plan, operationFields) => {
     const rollbackState = {};
-    const mutation = await applyFileMutation({
-      filePath: plan.filePath,
-      locator: mutationLocator(plan.pathRef),
-      expectedSha256: plan.expectedSha256,
-      mutationRoot,
-      sessionScope: runtime.systemRuntime.persistenceScope,
-      rollbackState,
-      stageBytes: (target, value) => workspaceIo.writeBytes(target, value),
-      ...operationFields,
-    });
+    let mutation;
+    try {
+      mutation = await applyFileMutation({
+        filePath: plan.filePath,
+        locator: mutationLocator(plan.pathRef),
+        expectedSha256: plan.expectedSha256,
+        mutationRoot,
+        sessionScope: runtime.systemRuntime.persistenceScope,
+        rollbackState,
+        stageBytes: (target, value) => workspaceIo.writeBytes(target, value),
+        ...operationFields,
+      });
+    } catch (error) {
+      if (rollbackState.committedRecord)
+        committed.push({ mutation: rollbackState.committedRecord, plan, rollbackState });
+      throw error;
+    }
     mutations.push(mutation);
     committed.push({ mutation, plan, rollbackState });
   };
@@ -540,7 +548,10 @@ async function runPatchFile({
     prepared.targets
       .flatMap((item) => [item.resolvedOldPath, item.resolvedNewPath])
       .filter(Boolean),
-    async () => {
+    async (identities) => {
+      if (!dryRun) {
+        for (const file of new Set(identities)) await recoverTextFileAppend(file);
+      }
       const plans = await buildPatchPlans({
         targets: prepared.targets,
         contentEncoding,

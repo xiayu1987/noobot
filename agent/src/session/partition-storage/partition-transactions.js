@@ -31,7 +31,7 @@ import {
   partitionCollectionResultBytes,
 } from "@noobot/session-protocol/partition-collection-query";
 import { attachPartitionCollectionPublication } from "./partition-collection-index.js";
-import { PartitionByteCache } from "./partition-byte-cache.js";
+import { ByteCache } from "@noobot/storage-engine/byte-cache";
 import {
   finishPartitionCommitPhase,
   observePartitionCommitPhase,
@@ -60,7 +60,7 @@ function getJournalMutations(journal, snapshot) {
     state = {
       epoch: snapshot.epoch,
       sequence: snapshot.sequence,
-      cache: new PartitionByteCache(LENGTH_THRESHOLDS.sessionStorage.partitionEntityCacheBytes),
+      cache: new ByteCache(LENGTH_THRESHOLDS.sessionStorage.partitionEntityCacheBytes),
     };
     journalMutations.set(journal, state);
   }

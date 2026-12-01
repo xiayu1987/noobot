@@ -69,6 +69,11 @@ does not call the hook error observer, and stops dispatching remaining serial ha
 Cancellation policy belongs to each hook point descriptor. Terminal error and abort observers are
 `detached`, so they can record the terminal fact after the parent execution signal has been cancelled.
 
+`bot.before_agent_dispatch` and `workflow.node_agent_execute` own execution until their
+handlers settle, including after cancellation or timeout (`drainOnAbort`). Handlers must
+propagate the invocation signal and await child execution and terminal event delivery.
+This keeps the enclosing operation alive through execution cleanup.
+
 ### Session deletion hooks
 
 `service.after_session_delete` receives the authoritative `deletedSessionIds`

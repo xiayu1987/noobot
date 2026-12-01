@@ -11,7 +11,7 @@ import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { FileSystemConnectorInstanceRepository } from "../../src/session/repositories/file-system-connector-instance-repository.js";
-import { getFsAdapter, setFsAdapter, resetFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter, resetFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { assertPrivateStoragePermissions } from "../../../platform-compatibility/__tests__/helpers/private-storage.js";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 
@@ -20,7 +20,7 @@ const repositoryUrl = new URL(
   "../../src/session/repositories/file-system-connector-instance-repository.js",
   import.meta.url,
 ).href;
-const adapterUrl = new URL("../../src/shared/storage/fs-adapter.js", import.meta.url).href;
+const adapterUrl = import.meta.resolve("@noobot/storage-engine/fs-adapter");
 const runtimeParamsUrl = new URL("../../../shared/testing/runtime-params.js", import.meta.url).href;
 const input = (id) => ({
   userId: "u1",

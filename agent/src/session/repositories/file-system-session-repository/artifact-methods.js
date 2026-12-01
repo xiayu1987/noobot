@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { requireTurnLookupKey } from "@noobot/session-protocol/turn-lookup-key";
-import { fsRm } from "../../../shared/storage/fs-adapter.js";
+import { fsRm } from "@noobot/storage-engine/fs-adapter";
 import { applySessionSettings } from "@noobot/session-protocol";
 import {
   requireThinkingDetailPageSelection,

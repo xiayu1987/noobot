@@ -22,7 +22,7 @@ import {
 import { journalPartitionPath } from "../../src/session/partition-storage/journal-io.js";
 import { journalDirectoryPath } from "../../src/session/partition-storage/journal-directory.js";
 import { entityDirectoryPath } from "../../src/session/partition-storage/entity-directory-io.js";
-import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { request, createAt } from "./partition-transactions.test-helpers.js";
 
 test("entity reads reject wrong ownership, slots, future snapshots and conflicting retry", async (t) => {

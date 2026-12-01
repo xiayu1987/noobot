@@ -4,6 +4,10 @@
  * SPDX-License-Identifier: MIT
  */
 import fs from "node:fs/promises";
+import {
+  ensureDurableStorageDirectory,
+  writeDurableJsonFile,
+} from "@noobot/storage-engine/durable-file";
 import { filePath as path } from "@noobot/path-resolver";
 import { resolveWorkspaceSessionLocation } from "@noobot/runtime-events";
 import { projectSystemRuntimeTurnProgress } from "@noobot/agent-config-protocol";
@@ -154,8 +158,8 @@ export async function saveStoppedModelMessageSnapshot({
     userMetaBackwrites,
     turnProgress,
   });
-  await fs.mkdir(path.dirname(location.file), { recursive: true });
-  await fs.writeFile(location.file, JSON.stringify(snapshot, null, 2), "utf8");
+  await ensureDurableStorageDirectory(path.dirname(location.file));
+  await writeDurableJsonFile(location.file, JSON.stringify(snapshot, null, 2));
   return { saved: true, snapshot };
 }
 

@@ -5,13 +5,7 @@
  */
 
 import { filePath as path, isPathWithinRoot } from "@noobot/path-resolver";
-import {
-  fsLstat,
-  fsOpen,
-  fsReadFile,
-  fsRealpath,
-  fsStat,
-} from "../../shared/storage/fs-adapter.js";
+import { fsLstat, fsOpen, fsReadFile, fsRealpath, fsStat } from "@noobot/storage-engine/fs-adapter";
 import { safeStr } from "../../shared/utils/shared-utils.js";
 import {
   ATTACHMENT_BODY_ERROR_CODE,

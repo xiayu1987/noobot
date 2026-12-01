@@ -11,7 +11,7 @@ import {
   encodePartitionJournalDirectory,
   PARTITION_JOURNAL_FRAME,
 } from "@noobot/session-protocol/partition-journal";
-import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { createJournalCase, journalRequest } from "../helpers/partition-journal-cases.js";
 import { observeStorageIo } from "../helpers/storage-io-observation.js";
 import { filePath as path } from "@noobot/path-resolver";

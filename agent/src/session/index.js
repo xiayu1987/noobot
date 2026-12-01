@@ -6,7 +6,7 @@
 import { PathResolver } from "./path-resolver.js";
 import { SessionPathResolver } from "./session-path-resolver.js";
 import { StorageService } from "./storage-service.js";
-import { ATOMIC_RENAME_RETRY_DELAYS_MS } from "../shared/storage/atomic-file-write.js";
+import { ATOMIC_RENAME_RETRY_DELAYS_MS } from "@noobot/platform-compatibility/atomic-file-write";
 import { FileSystemSessionTreeRepository } from "./repositories/file-system-session-tree-repository.js";
 import { FileSystemSessionRepository } from "./repositories/file-system-session-repository.js";
 import { FileSystemExecutionRepository } from "./repositories/file-system-execution-repository.js";

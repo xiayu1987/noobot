@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { filePath as path } from "@noobot/path-resolver";
 import { PARTITION_JOURNAL_PUBLICATION_LOCK } from "@noobot/session-protocol/partition-journal";
 import { PartitionJournal } from "../../src/session/partition-storage/partition-journal.js";
-import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import {
   createJournalCase,
   journalRequest,

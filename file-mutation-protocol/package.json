@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.js",
     "./package.json": "./package.json",
-    "./text-codec-node": "./src/text-codec-node.js"
+    "./text-codec-node": "./src/text-codec-node.js",
+    "./recovery-node": "./src/recovery-node.js"
   },
   "scripts": {
     "test": "node ../scripts/run-with-isolated-tmp.mjs node --test __tests__/*.test.js"

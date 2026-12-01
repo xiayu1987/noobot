@@ -16,10 +16,8 @@ import {
   encodeExecutionProjectionOutputRecord,
 } from "@noobot/session-protocol";
 import { appendJsonLine, flushJsonLineBatches } from "../src/transports/jsonl.js";
-import {
-  recoverProjectionOutput,
-  syncOutputDirectory,
-} from "../src/transports/projection-output.js";
+import { recoverProjectionOutput } from "../src/transports/projection-output.js";
+import { syncBatchedStorageDirectory as syncOutputDirectory } from "@noobot/storage-engine/directory-sync";
 
 for (const mode of ["ordinary", "projection", "replay"]) {
   test(`${mode} confirmation waits for lock cleanup and reports its failure`, async (t) => {

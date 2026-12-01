@@ -13,6 +13,7 @@
     "./testing": "./__tests__/testing.js"
   },
   "dependencies": {
+    "@noobot/storage-engine": "file:../storage-engine",
     "@noobot/platform-compatibility": "file:../platform-compatibility",
     "@noobot/shared": "file:../shared",
     "@noobot/sanitize": "file:../sanitize",

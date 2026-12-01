@@ -34,7 +34,8 @@ case "$1 $2" in
   'network inspect') exit "$TEST_NETWORK_MISSING" ;;
   'network rm') exit 99 ;;
   'rm -f')
-    case "$3" in validation|validation-mcp|validation-mock) ;; *) exit 98 ;; esac ;;
+    [ "$3" = --volumes ] || exit 97
+    case "$4" in validation|validation-mcp|validation-mock) ;; *) exit 98 ;; esac ;;
 esac
 `,
       node: `#!/bin/sh
@@ -68,8 +69,9 @@ printf 'curl %s\\n' "$*" >> "$TEST_DOCKER_LOG"
       },
     });
     const calls = (await readFile(dockerLog, "utf8")).trim().split("\n");
-    assert.ok(calls.includes("rm -f validation"));
-    assert.ok(calls.includes("rm -f validation-mcp"));
+    for (const container of ["validation", "validation-mcp", "validation-mock"]) {
+      assert.ok(calls.includes(`rm -f --volumes ${container}`));
+    }
     assert.ok(calls.includes("network inspect validation-network"));
     assert.equal(calls.filter((call) => call.startsWith("curl -fsS http://127.0.0.1:")).length, 1);
     assert.equal(calls.includes("network create validation-network"), !networkExists);

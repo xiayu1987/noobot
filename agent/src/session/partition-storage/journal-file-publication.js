@@ -6,21 +6,15 @@
 import {
   createDurableFilePublisher,
   syncStorageDirectory,
-} from "../../shared/storage/durable-file.js";
-import { fsRm } from "../../shared/storage/fs-adapter.js";
+} from "@noobot/storage-engine/durable-file";
+import { discardStorageStage } from "@noobot/storage-engine/recovery-cleanup";
 import { filePath as path } from "@noobot/path-resolver";
 
 const journalStage = (target) => `${target}.publish.tmp`;
 const publisher = createDurableFilePublisher(journalStage, { exclusiveStage: true });
 
-export async function discardJournalFileStage(target) {
-  try {
-    await fsRm(journalStage(target));
-  } catch (error) {
-    if (error.code === "ENOENT") return;
-    throw error;
-  }
-  await syncStorageDirectory(path.dirname(target));
+export function discardJournalFileStage(target) {
+  return discardStorageStage(journalStage(target));
 }
 
 export const installJournalFile = publisher.writeDurableNewFile;

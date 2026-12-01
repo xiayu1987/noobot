@@ -13,7 +13,7 @@ import { PartitionJournal } from "../../src/session/partition-storage/partition-
 import { PartitionTransactions } from "../../src/session/partition-storage/partition-transactions.js";
 import { entityDirectoryPath } from "../../src/session/partition-storage/entity-directory-io.js";
 import { journalOffsetsPath } from "../../src/session/partition-storage/journal-offsets.js";
-import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import {
   commitFixtureTransaction,
   createTransactionCase,

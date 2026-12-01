@@ -180,7 +180,12 @@ test("record persistence failure restores original UTF-16 bytes in the automatic
         await fs.writeFile(mutationRoot, "block record persistence");
       },
     }),
-    { code: "file_mutation_commit_failed" },
+    (error) => {
+      assert.equal(error.code, "file_mutation_commit_and_rollback_failed");
+      assert.equal(error.details.targetState, "restored");
+      assert.equal(error.details.rollbackError.cause.code, "ENOTDIR");
+      return true;
+    },
   );
   assert.deepEqual(await fs.readFile(filePath), bytes);
 });

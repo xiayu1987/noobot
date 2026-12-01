@@ -66,7 +66,8 @@
     "@noobot/platform-compatibility": "file:../platform-compatibility",
     "@noobot/file-mutation-protocol": "file:../file-mutation-protocol",
     "@noobot/workspace-protocol": "file:../workspace-protocol",
-    "@noobot/security-assessment-protocol": "file:../security-assessment-protocol"
+    "@noobot/security-assessment-protocol": "file:../security-assessment-protocol",
+    "@noobot/storage-engine": "file:../storage-engine"
   },
   "overrides": {
     "systeminformation": "^5.33.19"

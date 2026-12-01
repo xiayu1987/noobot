@@ -8,8 +8,8 @@ import { filePath as path } from "@noobot/path-resolver";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { acquireDescriptorLock } from "@noobot/platform-compatibility/descriptor-lock";
 import { createSessionMutationBusyError } from "@noobot/session-protocol";
-import { withStorageCleanup } from "../shared/storage/durable-file.js";
-import { fsMkdir, fsOpen } from "../shared/storage/fs-adapter.js";
+import { withStorageCleanup } from "@noobot/storage-engine/durable-file";
+import { fsMkdir, fsOpen } from "@noobot/storage-engine/fs-adapter";
 
 function configuredTiming() {
   const { lockTimeoutMs: timeoutMs, lockPollIntervalMs: pollMs } = TIME_THRESHOLDS.fileMutation;

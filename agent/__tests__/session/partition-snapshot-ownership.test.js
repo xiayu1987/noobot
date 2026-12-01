@@ -11,13 +11,13 @@ import { test } from "node:test";
 import { filePath as path } from "@noobot/path-resolver";
 import { PARTITION_JOURNAL_DIRECTORIES } from "@noobot/session-protocol/partition-journal";
 import { PartitionJournal } from "../../src/session/partition-storage/partition-journal.js";
-import { withUnretainedJournal } from "../../src/session/partition-storage/journal-snapshots.js";
+import { withUnretainedJournal } from "../../src/session/partition-storage/session-snapshot-store.js";
 import { createJournalCase } from "../helpers/partition-journal-cases.js";
-import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 
 const source = `
   import { PartitionJournal } from ${JSON.stringify(new URL("../../src/session/partition-storage/partition-journal.js", import.meta.url).href)};
-  import { getFsAdapter, setFsAdapter } from ${JSON.stringify(new URL("../../src/shared/storage/fs-adapter.js", import.meta.url).href)};
+  import { getFsAdapter, setFsAdapter } from ${JSON.stringify(import.meta.resolve("@noobot/storage-engine/fs-adapter"))};
   import { basename } from "node:path";
   const { boundary, exitDuringRelease, ...options } = JSON.parse(process.argv[1]);
   const journal = await PartitionJournal.open(options);

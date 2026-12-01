@@ -16,7 +16,7 @@ import {
   journalPartitionPath,
   journalRetentionsDirectory,
 } from "../../src/session/partition-storage/journal-io.js";
-import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import {
   commitFixtureTransaction,
   createJournalCase,

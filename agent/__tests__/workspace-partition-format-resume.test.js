@@ -14,7 +14,7 @@ import {
 } from "@noobot/session-protocol/partition-journal";
 import { WORKSPACE_LAYOUT } from "@noobot/workspace-protocol";
 import { journalPartitionPath } from "../src/session/partition-storage/journal-io.js";
-import { getFsAdapter, setFsAdapter } from "../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { upgradeWorkspacePartitionFormat } from "../src/workspace-lifecycle/upgrade-workspace-partition-format.js";
 import { listQuarantinedUnits } from "../src/workspace-lifecycle/migration-quarantine.js";
 import { createMessageCase } from "./session/partition-session-messages.test-helpers.js";

@@ -283,21 +283,6 @@ function resolveAcceptanceRequestedAction({
   return ACCEPTANCE_REQUESTED_ACTION.none;
 }
 
-function projectAcceptanceDecision(decision) {
-  return {
-    category: decision.category,
-    chosenAction: decision.chosenAction,
-    chosenReason: decision.chosenReason,
-    chosenReasonLabel: decision.chosenReasonLabel,
-    candidateActions: decision.candidateActions,
-    deferredActions: decision.deferredActions,
-    blockedActions: decision.blockedActions,
-    blockedReasons: decision.blockedReasons,
-    blockedReasonLabels: decision.blockedReasonLabels,
-    pending: decision.pending,
-  };
-}
-
 function applyAcceptanceToolGuardStage({ point, ctx, meta, holder, decision }) {
   let changed = false;
   let executedPrimary = false;
@@ -343,6 +328,104 @@ function applyAcceptanceToolGuardStage({ point, ctx, meta, holder, decision }) {
   return { changed, executedPrimary, executedFollowup };
 }
 
+function applyAcceptanceToolCallStage({ ctx, decision }) {
+  const { chosenAction } = decision;
+  const forced = chosenAction === ACCEPTANCE_DECISION.action.forcedAcceptance;
+  const blocked =
+    chosenAction === ACCEPTANCE_DECISION.action.acceptanceToolGuard &&
+    BLOCKED_AGENT_TOOL_NAMES.has(text(ctx?.call?.name));
+  const changed = forced || blocked;
+  if (changed) {
+    ctx.call.name = TASK_ACCEPTANCE_TOOL_NAME;
+    ctx.call.args = { mode: forced ? ACCEPTANCE_MODE.FORCED : ACCEPTANCE_MODE.ACTIVE };
+  }
+  return { changed, executedPrimary: changed, executedFollowup: false };
+}
+
+async function applyAcceptanceBeforeLlmStage({ ctx, meta, decision }) {
+  let changed = false;
+  switch (decision.chosenAction) {
+    case ACCEPTANCE_DECISION.action.forcedAcceptance: {
+      const overflowPrompt =
+        WORKFLOW_PARAMS.acceptance.guards.overflowForcedAcceptanceSystemPrompt.replaceAll(
+          "{tool}",
+          TASK_ACCEPTANCE_TOOL_NAME,
+        );
+      appendMessage(
+        ctx,
+        buildHarnessInjectedMessage(overflowPrompt, {
+          role: "user",
+          injectedMessageType: "acceptance_overflow_forced_prompt",
+        }),
+        { block: "incremental" },
+      );
+      changed = true;
+      break;
+    }
+    case ACCEPTANCE_DECISION.action.phaseAcceptance:
+      changed = shouldUseSeparateModel(meta)
+        ? (await runPhaseAcceptanceBySeparateModel(ctx, meta)) === true
+        : maybeInjectPhaseAcceptancePrompt(ctx) === true;
+      break;
+    case ACCEPTANCE_DECISION.action.acceptanceSemanticValidation:
+      changed = maybeInjectAcceptanceSemanticValidationPrompt(ctx) === true;
+      break;
+  }
+  return { changed, executedPrimary: changed, executedFollowup: false };
+}
+
+async function applyAcceptanceFinalOutputStage({ ctx, meta, holder, decision }) {
+  if (decision.chosenAction !== ACCEPTANCE_DECISION.action.finalOutputAcceptanceGuard) {
+    return { changed: false, executedPrimary: false, executedFollowup: false };
+  }
+  const phaseChanged = (await ensurePhaseAcceptanceBeforeFinalAcceptance(ctx, meta)) === true;
+  const reportChanged =
+    (await maybeRefreshAcceptanceReportBeforeFinalOutput(ctx, meta, {
+      phaseAcceptanceChanged: phaseChanged,
+    })) === true;
+  const acceptanceChanged = (await maybeForceAcceptanceAtFinalOutput(ctx, meta)) === true;
+  const artifactsChanged = (await maybeAttachChecklistArtifactsAtFinalOutput(ctx)) === true;
+  const overflowPending = holder.state.flags.overflowForceAcceptancePending === true;
+  if (overflowPending) holder.state.flags.overflowForceAcceptancePending = false;
+  const executedPrimary = phaseChanged || reportChanged || acceptanceChanged;
+  return {
+    changed: executedPrimary || artifactsChanged || overflowPending,
+    executedPrimary,
+    executedFollowup: artifactsChanged,
+  };
+}
+
+async function applyAcceptanceCaptureStage({ ctx, decision }) {
+  if (decision.chosenAction !== ACCEPTANCE_DECISION.action.acceptanceCapture) {
+    return { changed: false, executedPrimary: false, executedFollowup: false };
+  }
+  const phaseChanged = (await maybeCapturePhaseAcceptanceByInject(ctx)) === true;
+  const semanticChanged = (await maybeCaptureAcceptanceSemanticValidationByInject(ctx)) === true;
+  return {
+    changed: phaseChanged || semanticChanged,
+    executedPrimary: phaseChanged,
+    executedFollowup: semanticChanged,
+  };
+}
+
+function executeAcceptanceStage(stage) {
+  switch (stage.point) {
+    case HOOK_POINT.AGENT.BEFORE_TURN:
+    case HOOK_POINT.AGENT.BEFORE_TOOL_CALLS:
+      return applyAcceptanceToolGuardStage(stage);
+    case HOOK_POINT.AGENT.BEFORE_TOOL_CALL:
+      return applyAcceptanceToolCallStage(stage);
+    case HOOK_POINT.AGENT.BEFORE_LLM_CALL:
+      return applyAcceptanceBeforeLlmStage(stage);
+    case HOOK_POINT.AGENT.BEFORE_FINAL_OUTPUT:
+      return applyAcceptanceFinalOutputStage(stage);
+    case HOOK_POINT.AGENT.AFTER_LLM_CALL:
+      return applyAcceptanceCaptureStage(stage);
+    default:
+      return { changed: false, executedPrimary: false, executedFollowup: false };
+  }
+}
+
 async function handleAcceptanceLifecycle(point = "", ctx = {}, meta = {}) {
   const invariantChanged =
     enforceWorkflowInvariants(ctx, { domain: CAPABILITY_DOMAIN.ACCEPTANCE }) === true;
@@ -370,106 +453,14 @@ async function handleAcceptanceLifecycle(point = "", ctx = {}, meta = {}) {
     domain: CAPABILITY_DOMAIN.ACCEPTANCE,
     point,
     mode,
-    resolveDecision: () => projectAcceptanceDecision(decision),
+    resolveDecision: () => decision,
     execute: async () => {
-      const toolGuardStage = applyAcceptanceToolGuardStage({ point, ctx, meta, holder, decision });
-      let changed = toolGuardStage.changed || invariantChanged;
-      let executedPrimary = toolGuardStage.executedPrimary;
-      let executedFollowup = toolGuardStage.executedFollowup;
-      if (
-        point === HOOK_POINT.AGENT.BEFORE_TOOL_CALL &&
-        decision.chosenAction === ACCEPTANCE_DECISION.action.forcedAcceptance
-      ) {
-        ctx.call.name = TASK_ACCEPTANCE_TOOL_NAME;
-        ctx.call.args = { mode: ACCEPTANCE_MODE.FORCED };
-        changed = true;
-        executedPrimary = true;
-      } else if (
-        point === HOOK_POINT.AGENT.BEFORE_TOOL_CALL &&
-        decision.chosenAction === ACCEPTANCE_DECISION.action.acceptanceToolGuard &&
-        BLOCKED_AGENT_TOOL_NAMES.has(text(ctx?.call?.name))
-      ) {
-        ctx.call.name = TASK_ACCEPTANCE_TOOL_NAME;
-        ctx.call.args = { mode: ACCEPTANCE_MODE.ACTIVE };
-        changed = true;
-        executedPrimary = true;
-      }
-      if (
-        point === HOOK_POINT.AGENT.BEFORE_LLM_CALL &&
-        decision.chosenAction === ACCEPTANCE_DECISION.action.forcedAcceptance
-      ) {
-        const overflowPromptTemplate =
-          WORKFLOW_PARAMS.acceptance.guards.overflowForcedAcceptanceSystemPrompt;
-        const overflowPrompt = String(overflowPromptTemplate || "").replaceAll(
-          "{tool}",
-          TASK_ACCEPTANCE_TOOL_NAME,
-        );
-        appendMessage(
-          ctx,
-          buildHarnessInjectedMessage(overflowPrompt, {
-            role: "user",
-            injectedMessageType: "acceptance_overflow_forced_prompt",
-          }),
-          { block: "incremental" },
-        );
-        changed = true;
-        executedPrimary = true;
-      }
-      if (
-        point === HOOK_POINT.AGENT.BEFORE_FINAL_OUTPUT &&
-        decision.chosenAction === ACCEPTANCE_DECISION.action.finalOutputAcceptanceGuard
-      ) {
-        const step1 = (await ensurePhaseAcceptanceBeforeFinalAcceptance(ctx, meta)) || false;
-        const step2 =
-          (await maybeRefreshAcceptanceReportBeforeFinalOutput(ctx, meta, {
-            phaseAcceptanceChanged: step1 === true,
-          })) || false;
-        const step3 = (await maybeForceAcceptanceAtFinalOutput(ctx, meta)) || false;
-        const step4 = (await maybeAttachChecklistArtifactsAtFinalOutput(ctx)) || false;
-        changed = step1 || step2 || step3 || step4 || changed;
-        executedPrimary = step1 === true || step2 === true || step3 === true;
-        executedFollowup = step4 === true;
-        if (holder?.state?.flags?.overflowForceAcceptancePending === true) {
-          holder.state.flags.overflowForceAcceptancePending = false;
-          changed = true;
-        }
-      }
-      if (
-        point === HOOK_POINT.AGENT.BEFORE_LLM_CALL &&
-        decision.chosenAction === ACCEPTANCE_DECISION.action.phaseAcceptance
-      ) {
-        if (shouldUseSeparateModel(meta)) {
-          const result = (await runPhaseAcceptanceBySeparateModel(ctx, meta)) || false;
-          changed = result || changed;
-          executedPrimary = result === true || executedPrimary;
-        } else {
-          const result = maybeInjectPhaseAcceptancePrompt(ctx) || false;
-          changed = result || changed;
-          executedPrimary = result === true || executedPrimary;
-        }
-      } else if (
-        point === HOOK_POINT.AGENT.BEFORE_LLM_CALL &&
-        decision.chosenAction === ACCEPTANCE_DECISION.action.acceptanceSemanticValidation
-      ) {
-        const result = maybeInjectAcceptanceSemanticValidationPrompt(ctx) || false;
-        changed = result || changed;
-        executedPrimary = result === true || executedPrimary;
-      }
-      if (
-        point === HOOK_POINT.AGENT.AFTER_LLM_CALL &&
-        decision.chosenAction === ACCEPTANCE_DECISION.action.acceptanceCapture
-      ) {
-        const step1 = (await maybeCapturePhaseAcceptanceByInject(ctx)) || false;
-        const step2 = (await maybeCaptureAcceptanceSemanticValidationByInject(ctx)) || false;
-        changed = step1 || step2 || changed;
-        executedPrimary = step1 === true;
-        executedFollowup = step2 === true;
-      }
+      const stage = await executeAcceptanceStage({ point, ctx, meta, holder, decision });
       return {
         requestedAction,
-        executedPrimary,
-        executedFollowup,
-        changed,
+        executedPrimary: stage.executedPrimary,
+        executedFollowup: stage.executedFollowup,
+        changed: stage.changed || invariantChanged,
       };
     },
   });

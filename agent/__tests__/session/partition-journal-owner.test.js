@@ -11,7 +11,7 @@ import { test } from "node:test";
 import { PartitionJournalOwner } from "../../src/session/partition-storage/partition-journal-owner.js";
 import { createPartitionSessionReaderAccess } from "../../src/session/partition-storage/partition-reader-access.js";
 import { journalPartitionPath } from "../../src/session/partition-storage/journal-io.js";
-import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import {
   journalTestLimits,
   listSnapshotRetentionFiles,

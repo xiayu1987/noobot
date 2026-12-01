@@ -88,7 +88,7 @@ wait_ready() {
 
 stop_container() {
   if docker container inspect "$1" >/dev/null 2>&1; then
-    docker rm -f "$1" >/dev/null
+    docker rm -f --volumes "$1" >/dev/null
   fi
 }
 

@@ -9,7 +9,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { PLATFORM } from "@noobot/platform-compatibility/platform";
-import { syncOutputDirectory } from "../src/transports/projection-output.js";
+import { syncBatchedStorageDirectory as syncOutputDirectory } from "@noobot/storage-engine/directory-sync";
 
 for (const failed of [false, true]) {
   test(`directory barriers share admitted requests and isolate later writes; failure=${failed}`, async (t) => {

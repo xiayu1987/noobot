@@ -7,8 +7,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFile, readdir, rm } from "node:fs/promises";
 import { filePath as path } from "@noobot/path-resolver";
-import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
-import { withUnretainedJournal } from "../../src/session/partition-storage/journal-snapshots.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
+import { withUnretainedJournal } from "../../src/session/partition-storage/session-snapshot-store.js";
 import { createJournalCase, journalRequest } from "../helpers/partition-journal-cases.js";
 import { enableDirectorySyncCapability } from "../helpers/directory-sync-capability.js";
 

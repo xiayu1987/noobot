@@ -22,6 +22,33 @@ import {
   writeContextMessageMetadata,
 } from "@noobot/context-protocol/message/codec";
 import { SNAPSHOT_VERSION } from "@noobot/context-protocol/policy/snapshot";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
+
+test("snapshot publication failure preserves the previous readable snapshot", async (t) => {
+  const workspaceRoot = await createWorkspace();
+  t.after(() => fs.rm(workspaceRoot, { recursive: true, force: true }));
+  const options = {
+    globalConfig: { workspaceRoot },
+    identity,
+    messageBlocks: { system: [], history: [], incremental: [] },
+  };
+  await saveStoppedModelMessageSnapshot(options);
+  const file = snapshotFileOf(workspaceRoot);
+  const previous = await fs.readFile(file);
+  const adapter = getFsAdapter();
+  t.after(() => setFsAdapter(adapter));
+  setFsAdapter({
+    ...adapter,
+    async rename(source, target) {
+      if (target === file) throw new Error("injected snapshot publication failure");
+      return adapter.rename(source, target);
+    },
+  });
+  await assert.rejects(saveStoppedModelMessageSnapshot(options), /injected snapshot/);
+  assert.deepEqual(await fs.readFile(file), previous);
+  assert.equal((await loadStoppedModelMessageSnapshot(options)).version, SNAPSHOT_VERSION);
+  assert.deepEqual(await fs.readdir(path.dirname(file)), [path.basename(file)]);
+});
 
 const identity = {
   userId: "admin",

@@ -11,7 +11,7 @@ import {
   requirePartitionSessionAuthority,
 } from "@noobot/session-protocol/session-reader";
 import { readFilePrefix } from "@noobot/shared/read-file-prefix";
-import { fsLstat, fsOpen } from "../shared/storage/fs-adapter.js";
+import { fsLstat, fsOpen } from "@noobot/storage-engine/fs-adapter";
 import { resolveSessionArtifactMutationLock } from "./session-artifact-files.js";
 import { sessionMutationCoordinator } from "./session-mutation-coordinator.js";
 import { readJournalHead } from "./partition-storage/journal-io.js";

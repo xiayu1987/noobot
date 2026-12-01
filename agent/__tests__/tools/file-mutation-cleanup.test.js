@@ -58,8 +58,7 @@ test("staging and cleanup failures preserve the main error and report uncommitte
     (error) => {
       assert.equal(error.cause, primary);
       assert.equal(error.details.targetState, "not_committed");
-      assert.equal(error.details.cleanupErrors.length, 1);
-      assert.equal(error.details.cleanupErrors[0].code, "EACCES");
+      assert.equal(error.details.rollbackError.cause.code, "EACCES");
       return true;
     },
   );
@@ -68,19 +67,19 @@ test("staging and cleanup failures preserve the main error and report uncommitte
 
 test("record persistence and cleanup failure report restored bytes", async (t) => {
   const options = await fixture(t);
-  failOperation(t, "rename", (_source, target) => target.startsWith(options.mutationRoot));
-  failOperation(t, "rm", (file) => file.startsWith(options.mutationRoot));
+  failOperation(t, "rename", (_source, target) => path.dirname(target) === options.mutationRoot);
+  failOperation(t, "rm", (file) => path.basename(file).startsWith(".noobot-mutation-"));
   await assert.rejects(applyFileMutation(options), (error) => {
-    assert.equal(error.code, "file_mutation_commit_failed");
+    assert.equal(error.code, "file_mutation_commit_and_rollback_failed");
     assert.equal(error.details.targetState, "restored");
-    assert.equal(error.details.cleanupErrors.length, 1);
+    assert.equal(error.details.rollbackError.cause.code, "EACCES");
     assert.equal(error.cause.code, "EACCES");
     return true;
   });
   assert.equal(await fs.readFile(options.filePath, "utf8"), "before");
 });
 
-test("rollback record removal failure reports restored target and failed cleanup", async (t) => {
+test("rollback record removal failure restores the pre-rollback target and retains its record", async (t) => {
   const options = await fixture(t);
   const restoreState = {};
   const result = await applyFileMutation({ ...options, rollbackState: restoreState });
@@ -92,19 +91,24 @@ test("rollback record removal failure reports restored target and failed cleanup
       restoreState,
     }),
     (error) => {
-      assert.equal(error.code, "file_mutation_cleanup_failed");
+      assert.equal(error.code, "file_mutation_commit_failed");
       assert.equal(error.details.targetState, "restored");
-      assert.equal(error.details.cleanupErrors[0].code, "EACCES");
+      assert.equal(error.cause.code, "EACCES");
       return true;
     },
   );
-  assert.equal(await fs.readFile(options.filePath, "utf8"), "before");
+  assert.equal(await fs.readFile(options.filePath, "utf8"), "after");
+  assert.equal(
+    JSON.parse(await fs.readFile(path.join(options.mutationRoot, `${result.mutations[0].id}.json`)))
+      .mutations[0].id,
+    result.mutations[0].id,
+  );
 });
 
 test("failed restoration is not mislabeled as an external conflict", async (t) => {
   const options = await fixture(t);
-  failOperation(t, "rename", (_source, target) => target.startsWith(options.mutationRoot));
-  failOperation(t, "writeFile", (file) => path.basename(file).startsWith(".noobot-atomic-"));
+  failOperation(t, "rename", (_source, target) => path.dirname(target) === options.mutationRoot);
+  failOperation(t, "open", (file) => file.startsWith(`${options.filePath}.publication-`));
   await assert.rejects(applyFileMutation(options), (error) => {
     assert.equal(error.code, "file_mutation_commit_and_rollback_failed");
     assert.equal(error.details.targetState, "restore_failed");
@@ -115,9 +119,14 @@ test("failed restoration is not mislabeled as an external conflict", async (t) =
 
 test("restoration and atomic cleanup failures survive JSON serialization", async (t) => {
   const options = await fixture(t);
-  failOperation(t, "rename", (_source, target) => target.startsWith(options.mutationRoot));
-  failOperation(t, "writeFile", (file) => path.basename(file).startsWith(".noobot-atomic-"));
-  failOperation(t, "rm", (file) => path.basename(file).startsWith(".noobot-atomic-"));
+  failOperation(
+    t,
+    "rename",
+    (source, target) =>
+      source.startsWith(`${options.filePath}.publication-`) ||
+      path.dirname(target) === options.mutationRoot,
+  );
+  failOperation(t, "rm", (file) => file.startsWith(`${options.filePath}.publication-`));
   await assert.rejects(applyFileMutation(options), (error) => {
     const details = JSON.parse(JSON.stringify(error.details));
     assert.equal(error.cause.code, "EACCES");

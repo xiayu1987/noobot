@@ -11,12 +11,12 @@ import {
   AttachmentProtocolError,
   parsePersistedAttachmentIndex,
 } from "@noobot/attachment-protocol";
-import { fsLstat, fsReadFile, fsReaddir, fsRm } from "../shared/storage/fs-adapter.js";
+import { fsLstat, fsReadFile, fsReaddir, fsRm } from "@noobot/storage-engine/fs-adapter";
 import {
   ensureDurableStorageDirectory,
   syncStorageDirectory,
   writeDurableJsonFile,
-} from "../shared/storage/durable-file.js";
+} from "@noobot/storage-engine/durable-file";
 import { publishAttachmentCatalog, recoverAttachmentScope } from "../artifacts/index-manager.js";
 import { withAttachmentCatalog } from "../artifacts/attachment-catalog.js";
 import {

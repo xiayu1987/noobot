@@ -16,7 +16,7 @@ import {
   sessionPageSnapshotError,
   sessionPageWorkspaceScope,
 } from "@noobot/session-protocol/message-read-budget";
-import { withStorageCleanup } from "../shared/storage/durable-file.js";
+import { withStorageCleanup } from "@noobot/storage-engine/durable-file";
 import { logger } from "../observability/console/logger.js";
 
 function matchesScope(identity, scope) {

@@ -1,0 +1,17 @@
+{
+  "name": "@noobot/storage-protocol",
+  "version": "4.4.8",
+  "private": true,
+  "type": "module",
+  "description": "Domain independent storage transport contracts",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "test": "node ../scripts/run-with-isolated-tmp.mjs node --test __tests__/*.test.js"
+  },
+  "dependencies": {
+    "@noobot/path-resolver": "file:../path-resolver",
+    "@noobot/shared": "file:../shared"
+  }
+}

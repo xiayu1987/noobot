@@ -27,16 +27,17 @@ import {
   requireEntityDirectoryNode,
   sealPartitionEntityDirectoryNode,
 } from "@noobot/session-protocol/partition-entity-directory";
-import { fsOpen } from "../../shared/storage/fs-adapter.js";
 import { withJournalCatalogFile, withJournalRecordReader } from "./journal-record.js";
-import { PartitionByteCache } from "./partition-byte-cache.js";
-import { syncStorageDirectory, withStorageCleanup } from "../../shared/storage/durable-file.js";
+import {
+  createPageCachePool,
+  createPageRuntime,
+  collectReachablePages,
+} from "@noobot/storage-engine/page-runtime";
 import {
   CommittedJournalDamage,
   clampJournalTail,
   journalCatalogDirectory,
   openCommittedJournalFile,
-  prepareJournalDirectory,
   readJournalBytes,
   restoreDurableTail,
 } from "./journal-io.js";
@@ -46,44 +47,19 @@ import {
   startPartitionCommitPhase,
 } from "./partition-commit-observation.js";
 
-const publishedPages = new WeakMap();
+const getPageCache = createPageCachePool(
+  () => LENGTH_THRESHOLDS.sessionStorage.partitionDirectoryCacheBytes,
+);
+const pageRuntime = createPageRuntime({
+  openCommittedFile: openCommittedJournalFile,
+  clampTail: clampJournalTail,
+  restoreDurableTail,
+});
 const publicationPages = new AsyncLocalStorage();
 const pageDeltas = new WeakMap();
 
-async function writePageVector(handle, buffers, position, work) {
-  while (buffers.length) {
-    const { bytesWritten } = await handle.writev(buffers, position);
-    if (bytesWritten === 0) throw new Error("Entity directory write made no progress");
-    position += bytesWritten;
-    work.writeBytes += bytesWritten;
-    let remaining = bytesWritten;
-    let complete = 0;
-    while (complete < buffers.length && remaining >= buffers[complete].length) {
-      remaining -= buffers[complete].length;
-      complete += 1;
-    }
-    buffers.splice(0, complete);
-    if (remaining) buffers[0] = buffers[0].subarray(remaining);
-  }
-}
-
 export function withEntityDirectoryPublicationPages(journal, operation) {
   return publicationPages.run(journal, operation);
-}
-
-function getPageCache(journal) {
-  let cache = publishedPages.get(journal);
-  if (!cache)
-    publishedPages.set(
-      journal,
-      (cache = {
-        nodes: new PartitionByteCache(
-          LENGTH_THRESHOLDS.sessionStorage.partitionDirectoryCacheBytes,
-        ),
-        pending: new WeakMap(),
-      }),
-    );
-  return cache;
 }
 
 function cacheEntry(position, node) {
@@ -133,23 +109,12 @@ async function readDirectoryPageInScope(journal, snapshot, { position, readBudge
     finishPartitionCommitPhase("entityDirectoryPage:cached", started);
     return baseOnly ? requireMaterializedBase(node) : node;
   }
-  let pending = cache.pending.get(snapshot);
-  if (!pending) cache.pending.set(snapshot, (pending = new Map()));
   const pendingKey = `${baseOnly}:${key}`;
-  let reading = pending.get(pendingKey);
-  if (!reading) {
-    reading = readColdDirectoryPage(
-      journal,
-      snapshot,
-      { position, readBudget, baseOnly },
-      { cache, key },
-    );
-    pending.set(pendingKey, reading);
-  }
   try {
-    return await reading;
+    return await cache.readPending(snapshot, pendingKey, () =>
+      readColdDirectoryPage(journal, snapshot, { position, readBudget, baseOnly }, { cache, key }),
+    );
   } finally {
-    if (pending.get(pendingKey) === reading) pending.delete(pendingKey);
     finishPartitionCommitPhase("entityDirectoryPage:cold", started);
   }
 }
@@ -358,20 +323,17 @@ export class EntityDirectoryAppend {
   }
 
   #stagedPageRoots() {
-    const reachable = new Map();
-    const pageKey = ({ segment, offset }) => `${segment}:${offset}`;
-    const mark = (position, root) => {
-      const key = pageKey(position);
-      const page = this.pages.get(key);
-      if (!page || reachable.has(key)) return;
-      reachable.set(key, root);
-      for (const dependency of entityDirectoryPageDependencies(page.node)) mark(dependency, root);
-    };
+    const roots = new Map();
     for (const name of ["identities", "historicalOperations", "latestUpdates", "activeCollection"])
-      if (this.directory[name]) mark(this.directory[name].position, name);
+      if (this.directory[name]) roots.set(name, this.directory[name].position);
+    const sealedRoots = [];
     for (const { collectionRoot } of this.sealedCollections.values())
-      if (collectionRoot) mark(collectionRoot.position, "sealedCollection");
-    return reachable;
+      if (collectionRoot) sealedRoots.push(["sealedCollection", collectionRoot.position]);
+    return collectReachablePages(
+      this.pages,
+      [...roots, ...sealedRoots],
+      entityDirectoryPageDependencies,
+    );
   }
 
   retainPublishedPages() {
@@ -444,41 +406,29 @@ export class EntityDirectoryAppend {
     const { segment, offset } = pages[0].position;
     const extending = segment === this.snapshot.entityDirectory.segment && offset > 0;
     const file = entityDirectoryPath(this.journal.root, segment);
-    const handle = extending
-      ? await openCommittedJournalFile(file, "entity directory segment", "r+")
-      : await fsOpen(file, "w+");
-    await withStorageCleanup(
-      async () => {
-        if (extending) await clampJournalTail(handle, this.snapshot.entityDirectory.offset);
-        const vectorLimit = QUANTITY_THRESHOLDS.partitionStorage.entityPageWriteVectorLimit;
-        for (let start = 0; start < pages.length; start += vectorLimit) {
-          const batch = pages.slice(start, start + vectorLimit);
-          await writePageVector(
-            handle,
-            batch.map((page) => page.bytes),
-            batch[0].position.offset,
-            this.journal.work,
-          );
+    await pageRuntime.persistSegment({
+      file,
+      pages,
+      extending,
+      committedBytes: this.snapshot.entityDirectory.offset,
+      vectorLimit: QUANTITY_THRESHOLDS.partitionStorage.entityPageWriteVectorLimit,
+      work: this.journal.work,
+      observe: (page) => {
+        if (roots) {
+          const { segment, offset } = page.position;
+          partitionEntityPageWrite.publish({
+            root: roots.get(`${segment}:${offset}`),
+            level: page.node.level,
+            bytes: page.bytes.length,
+          });
         }
-        for (const page of pages) {
-          if (roots) {
-            const { segment, offset } = page.position;
-            partitionEntityPageWrite.publish({
-              root: roots.get(`${segment}:${offset}`),
-              level: page.node.level,
-              bytes: page.bytes.length,
-            });
-          }
-          countPageBytes(
-            this.journal.work.entityDirectoryWriteBytesByLevel,
-            page.node.level,
-            page.bytes.length,
-          );
-        }
-        await handle.sync();
+        countPageBytes(
+          this.journal.work.entityDirectoryWriteBytesByLevel,
+          page.node.level,
+          page.bytes.length,
+        );
       },
-      () => handle.close(),
-    );
+    });
   }
 
   cachePublishedPages(snapshot) {
@@ -497,27 +447,13 @@ export class EntityDirectoryAppend {
     if (!this.pages.size) return;
     const roots = partitionEntityPageWrite.hasSubscribers ? this.#stagedPageRoots() : null;
     const directory = journalCatalogDirectory(this.journal.root);
-    const { segment, offset } = this.snapshot.entityDirectory;
-    if (this.pages.values().next().value.position.segment > segment)
-      await restoreDurableTail(
-        entityDirectoryPath(this.journal.root, segment),
-        offset,
-        "entity directory segment",
-      );
-    if (offset === 0) await prepareJournalDirectory(this.journal.root, directory);
-    const persistSegmentInDurableOrder = async (pages) => {
-      await this.persistSegment(pages, roots);
-      if (pages[0].position.segment !== segment || offset === 0)
-        await syncStorageDirectory(directory);
-    };
-    let pages = [];
-    for (const page of this.pages.values()) {
-      if (pages.length && pages[0].position.segment !== page.position.segment) {
-        await persistSegmentInDurableOrder(pages);
-        pages = [];
-      }
-      pages.push(page);
-    }
-    await persistSegmentInDurableOrder(pages);
+    await pageRuntime.persistSegments({
+      root: this.journal.root,
+      directory,
+      committed: this.snapshot.entityDirectory,
+      pages: this.pages,
+      filePath: (segment) => entityDirectoryPath(this.journal.root, segment),
+      persist: (pages) => this.persistSegment(pages, roots),
+    });
   }
 }

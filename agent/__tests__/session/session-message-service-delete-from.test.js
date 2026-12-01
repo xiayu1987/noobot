@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { rename } from "node:fs/promises";
 import { journalHeadPath } from "../../src/session/partition-storage/journal-io.js";
-import { setFsAdapter, resetFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter, resetFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import {
   sessionMutationFixture,
   mutationMessage as message,
@@ -291,6 +291,7 @@ test("deleteFromMessage exposes no partial state on CURRENT failure and retries 
   const before = await f.open();
   let injected = false;
   setFsAdapter({
+    ...getFsAdapter(),
     rename: async (source, target) => {
       if (target === journalHeadPath(f.scope.sessionDir)) {
         injected = true;

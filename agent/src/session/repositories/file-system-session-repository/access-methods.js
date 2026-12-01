@@ -20,7 +20,7 @@ import {
   SESSION_DELETION_STAGE,
   sessionTombstoneBranchDeletions,
 } from "@noobot/workspace-protocol/session-tombstone";
-import { syncStorageDirectory } from "../../../shared/storage/durable-file.js";
+import { syncStorageDirectory } from "@noobot/storage-engine/durable-file";
 
 function requireIdentity(value, message, code) {
   const normalized = text(value);

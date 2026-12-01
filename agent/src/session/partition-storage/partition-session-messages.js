@@ -73,7 +73,7 @@ import {
   readPartitionDisplayStatistics,
 } from "./partition-display-publication.js";
 import { readPartitionDisplayArtifactPage } from "./partition-display-artifacts.js";
-import { requireRetainedJournalSnapshotId } from "./journal-snapshots.js";
+import { requireRetainedJournalSnapshotId } from "./session-snapshot-store.js";
 
 import {
   prepareIndexedMessages,

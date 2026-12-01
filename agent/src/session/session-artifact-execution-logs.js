@@ -25,7 +25,7 @@ import {
 } from "@noobot/session-protocol";
 import { SESSION_ARTIFACT_FILE_NAMES, withSessionArtifactLock } from "./session-artifact-files.js";
 import { requireStorageService } from "./storage-service.js";
-import { PERSISTED_JSON_READ_ERROR_CODE } from "../shared/storage/json-file-reader.js";
+import { PERSISTED_JSON_READ_ERROR_CODE } from "@noobot/storage-engine/json-file-reader";
 import { syncStorageDirectory, withStorageCleanup } from "./session-artifact-io.js";
 import { isCanonicalText, requirePositiveInteger } from "@noobot/shared/value";
 

@@ -96,3 +96,21 @@ jobs:
           agent/__tests__/workspace-partition-format-upgrade.test.js
           agent/__tests__/workspace-session-storage-retirement.test.js
           session-protocol/__tests__/session-reader-access.test.js
+          storage-protocol/__tests__/contracts.test.js
+          storage-engine/__tests__/journal-committer.test.js
+          storage-engine/__tests__/partition-runtime.test.js
+          storage-engine/__tests__/snapshot-removal.test.js
+          agent/__tests__/session/storage-engine-extraction.test.js
+          storage-engine/__tests__/durable-file-batch.test.js
+          storage-engine/__tests__/recoverable-replacement.test.js
+          storage-engine/__tests__/text-file.test.js
+          agent/__tests__/workspace-memory-text-upgrade.test.js
+          agent/__tests__/memory/storage-file-ops.test.js
+          plugin/noobot-plugin-harness/__tests__/core/harness-optimization.jsonl-store.test.js
+          plugin/noobot-plugin-harness/__tests__/core/harness-storage-crash.test.js
+          agent/__tests__/tools/file-patch-concurrency.test.js
+          agent/__tests__/tools/file-tool-risk-confirmation.test.js
+          agent/__tests__/tools/file-mutation-recovery.test.js
+          agent/__tests__/tools/file-mutation-cleanup.test.js
+          agent/__tests__/tools/file-text-fidelity.test.js
+          agent/__tests__/runtime/core/model-message-snapshot-store.test.js

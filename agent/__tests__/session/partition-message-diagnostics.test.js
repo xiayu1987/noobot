@@ -18,7 +18,7 @@ import { PartitionTransactions } from "../../src/session/partition-storage/parti
 import { PartitionSessionTransactions } from "../../src/session/partition-storage/partition-session-transactions.js";
 import { PartitionSessionMessages } from "../../src/session/partition-storage/partition-session-messages.js";
 import { preparePartitionMessageDiagnostics } from "../../src/session/partition-storage/partition-message-diagnostics.js";
-import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import {
   commitFixtureTransaction,
   createTransactionCase,

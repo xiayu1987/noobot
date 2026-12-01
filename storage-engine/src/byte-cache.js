@@ -3,7 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-export class PartitionByteCache {
+export class ByteCache {
   #probation = new Map();
   #protected = new Map();
   #protectedBytes = 0;
@@ -11,6 +11,8 @@ export class PartitionByteCache {
   #limit;
 
   constructor(limit) {
+    if (!Number.isSafeInteger(limit) || limit < 0)
+      throw new TypeError("Byte cache limit must be a nonnegative integer");
     this.#limit = limit;
   }
 
@@ -50,6 +52,8 @@ export class PartitionByteCache {
   }
 
   replace(previousKey, key, value, bytes) {
+    if (!Number.isSafeInteger(bytes) || bytes < 0)
+      throw new TypeError("Cache entry bytes must be a nonnegative integer");
     const retained = this.#protected.has(previousKey) || this.#protected.has(key);
     this.delete(previousKey);
     this.delete(key);

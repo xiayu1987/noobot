@@ -10,7 +10,7 @@ import path from "node:path";
 import { ExecutionLogRepository } from "../../src/observability/execution-log/execution-log-repository.js";
 import { ExecutionLogService } from "../../src/observability/execution-log/execution-log-service.js";
 import { FileSystemExecutionRepository } from "../../src/session/repositories/file-system-execution-repository.js";
-import { setFsAdapter, resetFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter, resetFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { TEST_STORAGE_SERVICE } from "../helpers/storage-service.js";
 import {
   persistChildSessionFixture,
@@ -46,6 +46,7 @@ test("real runtime output deduplicates source replay after cursor publication fa
   const { executionRepository, repository } = repositoryAt(sessionDir);
   const failure = new Error("projection cursor publication failed");
   setFsAdapter({
+    ...getFsAdapter(),
     async rename(source, destination) {
       if (destination.endsWith("projection-cursor.json")) throw failure;
       return rename(source, destination);

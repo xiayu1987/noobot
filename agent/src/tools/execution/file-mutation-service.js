@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
+import { recoverTextFileAppend } from "@noobot/storage-engine/text-file";
 import { filePath as path } from "@noobot/path-resolver";
 import {
   FILE_MUTATION_ERROR_CODE,
@@ -12,7 +13,6 @@ import {
   createFileDiff,
   createFileMutationDownload,
   createFileMutationError,
-  describeFileMutationFailure,
   createFileMutationLocator,
   createFileMutationResult,
   assertFileText,
@@ -28,7 +28,11 @@ import {
 } from "./file-mutation-state.js";
 import { resolveSessionGeneratedDataRoot } from "../../session/session-generated-data.js";
 import { text, isFunction } from "@noobot/shared/value";
-import { renameFileAtomic, writeFileAtomic } from "../../shared/storage/atomic-file-write.js";
+import {
+  publishFileMutation,
+  recoverFileMutationTarget,
+  stageStorageReplacementBytes,
+} from "./file-mutation-publication.js";
 
 export function resolveFileMutationRoot(sessionDir) {
   return resolveSessionGeneratedDataRoot(sessionDir, "fileMutations");
@@ -74,22 +78,11 @@ function aggregateMutationId(scopeId, locator) {
 
 async function readOptionalRecord(mutationRoot, mutationId) {
   try {
-    return await readFileMutation({ mutationRoot, mutationId });
+    return await readStoredFileMutation({ mutationRoot, mutationId });
   } catch (error) {
     if (error?.code === FILE_MUTATION_ERROR_CODE.RECORD_NOT_FOUND) return null;
     throw error;
   }
-}
-
-async function restoreTarget(filePath, before) {
-  if (before.exists) {
-    await writeFileAtomic({ filePath, content: before.buffer, writeFile, rename, remove: rm });
-  } else {
-    await unlink(filePath).catch((error) => {
-      if (error?.code !== "ENOENT") throw error;
-    });
-  }
-  await assertFileMutationVersion(filePath, before.exists ? digest(before.buffer) : null);
 }
 
 function collectExternalChanges(existingRecord, before, beforeSha256) {
@@ -243,81 +236,52 @@ function buildAggregateMeta(request, history) {
   };
 }
 
-async function cleanupMutationFiles(paths) {
-  const results = await Promise.allSettled(paths.map((filePath) => rm(filePath, { force: true })));
-  return results.flatMap((result, index) =>
-    result.status === "rejected"
-      ? [{ path: paths[index], error: result.reason.message, code: result.reason.code }]
-      : [],
-  );
-}
-
-async function restoreFailedCommit({ filePath, before, afterMeta, targetCommitted }) {
-  if (!targetCommitted) return "not_committed";
-  await assertFileMutationVersion(filePath, afterMeta.sha256);
-  await restoreTarget(filePath, before);
-  return "restored";
-}
-
-async function commitMutationRecord({
-  root,
+function buildMutationPublication({
   id,
-  record,
-  filePath,
+  request,
   before,
   beforeSha256,
-  afterMeta,
+  existingMutation,
+  history,
   next,
-  rollbackState,
-  stageBytes,
+  sessionScope,
 }) {
-  await mkdir(root, { recursive: true });
-  const recordPath = path.join(root, `${id}.json`);
-  const temporaryRecordPath = `${recordPath}.${randomUUID()}.tmp`;
-  const stagedPath = path.join(path.dirname(filePath), `.noobot-mutation-${randomUUID()}`);
-  await assertFileMutationVersion(filePath, beforeSha256);
-  let targetCommitted = false;
+  const result = createFileMutationResult({
+    id,
+    operation: before.exists ? request.operation : "create",
+    locator: request.locator,
+    fileName: path.basename(request.locator.path),
+    before: buildBeforeMeta({ existingMutation, before, beforeSha256, id }),
+    after: buildAfterMeta(next, id),
+    diff: history.aggregateDiff
+      ? { ...history.aggregateDiff, snapshotRef: { mutationId: id, section: "diff" } }
+      : null,
+    aggregate: buildAggregateMeta(request, history),
+    sessionScope,
+  });
+  const record = {
+    ...result,
+    snapshots: {
+      before: history.initialBeforeContent,
+      after: next.nextContent,
+      diff: history.aggregateDiff,
+      ...(request.isAggregate
+        ? { diffs: history.diffs, externalChanges: history.externalChanges }
+        : {}),
+    },
+  };
+  return { result, record };
+}
+
+async function publishWithRollbackState(publication, rollbackState) {
   try {
-    if (next.nextContent !== null) {
-      await stageBytes(stagedPath, next.afterBuffer);
-      await assertFileMutationVersion(stagedPath, afterMeta.sha256);
-    }
-    await assertFileMutationVersion(filePath, beforeSha256);
-    if (next.nextContent === null) await unlink(filePath);
-    else await renameFileAtomic({ source: stagedPath, filePath, rename });
-    targetCommitted = true;
-    await assertFileMutationVersion(filePath, afterMeta.sha256);
-    await writeFile(temporaryRecordPath, JSON.stringify(record), "utf8");
-    await rename(temporaryRecordPath, recordPath);
-    if (isRollbackState(rollbackState)) rollbackState.committedRecord = record;
+    await publishFileMutation(publication);
   } catch (error) {
-    const cleanupErrors = await cleanupMutationFiles([temporaryRecordPath, stagedPath]);
-    let targetState;
-    try {
-      targetState = await restoreFailedCommit({ filePath, before, afterMeta, targetCommitted });
-    } catch (rollbackError) {
-      throw createFileMutationError(
-        FILE_MUTATION_ERROR_CODE.COMMIT_AND_ROLLBACK_FAILED,
-        `file mutation commit failed and the target could not be restored: ${error.message}`,
-        {
-          cause: error,
-          details: {
-            targetState:
-              rollbackError.code === FILE_MUTATION_ERROR_CODE.CONFLICT
-                ? "conflict"
-                : "restore_failed",
-            rollbackError: describeFileMutationFailure(rollbackError),
-            cleanupErrors,
-          },
-        },
-      );
-    }
-    throw createFileMutationError(
-      FILE_MUTATION_ERROR_CODE.COMMIT_FAILED,
-      `file mutation commit failed: ${error.message}`,
-      { cause: error, details: { targetState, cleanupErrors } },
-    );
+    if (error.details?.targetState === "committed" && isRollbackState(rollbackState))
+      rollbackState.committedRecord = publication.record;
+    throw error;
   }
+  if (isRollbackState(rollbackState)) rollbackState.committedRecord = publication.record;
 }
 
 async function applyFileMutationInternal({
@@ -362,52 +326,43 @@ async function applyFileMutationInternal({
   const existingMutation = existingRecord?.mutations?.[0] || null;
   assertAggregateIdentity(existingMutation, request);
   const history = buildAggregateHistory({ request, existingRecord, before, beforeSha256, next });
-  const afterMeta = buildAfterMeta(next, id);
-  const result = createFileMutationResult({
+  const { result, record } = buildMutationPublication({
     id,
-    operation: before.exists ? request.operation : "create",
-    locator: request.locator,
-    fileName: path.basename(request.locator.path),
-    before: buildBeforeMeta({ existingMutation, before, beforeSha256, id }),
-    after: afterMeta,
-    diff: history.aggregateDiff
-      ? { ...history.aggregateDiff, snapshotRef: { mutationId: id, section: "diff" } }
-      : null,
-    aggregate: buildAggregateMeta(request, history),
-    sessionScope,
-  });
-  const record = {
-    ...result,
-    snapshots: {
-      before: history.initialBeforeContent,
-      after: next.nextContent,
-      diff: history.aggregateDiff,
-      ...(request.isAggregate
-        ? { diffs: history.diffs, externalChanges: history.externalChanges }
-        : {}),
-    },
-  };
-  await commitMutationRecord({
-    root: request.root,
-    id,
-    record,
-    filePath,
+    request,
     before,
     beforeSha256,
-    afterMeta,
+    existingMutation,
+    history,
     next,
-    rollbackState,
-    stageBytes,
+    sessionScope,
   });
+  await publishWithRollbackState(
+    {
+      root: request.root,
+      id,
+      record,
+      filePath,
+      before: before.exists ? before.buffer : null,
+      after: next.nextContent === null ? null : next.afterBuffer,
+      previousRecord: existingRecord,
+      stageBytes,
+    },
+    rollbackState,
+  );
   return result;
 }
 
 export async function applyFileMutation(options = {}) {
   if (!options.filePath) return applyFileMutationInternal(options);
-  return withFileMutationLocks([options.filePath], () => applyFileMutationInternal(options));
+  return withFileMutationLocks([options.filePath], async ([filePath]) => {
+    normalizeMutationRequest(options);
+    await recoverTextFileAppend(filePath);
+    await recoverFileMutationTarget(filePath, options);
+    return applyFileMutationInternal({ ...options, filePath });
+  });
 }
 
-export async function readFileMutation({ mutationRoot, mutationId } = {}) {
+async function readStoredFileMutation({ mutationRoot, mutationId } = {}) {
   const id = text(mutationId);
   if (!/^[0-9a-f-]{36}$/i.test(id)) {
     throw createFileMutationError(FILE_MUTATION_ERROR_CODE.INVALID_ID, "invalid file mutation id");
@@ -424,6 +379,10 @@ export async function readFileMutation({ mutationRoot, mutationId } = {}) {
     );
   }
   return assertFileMutationResult(JSON.parse(serialized));
+}
+
+export async function readFileMutation(options = {}) {
+  return readStoredFileMutation(options);
 }
 
 export async function readFileMutationDownload({
@@ -454,7 +413,7 @@ async function rollbackFileMutationInternal({
     throw new TypeError("file mutation rollback requires the committed rollback state");
   }
   const root = text(mutationRoot);
-  const record = await readFileMutation({ mutationRoot: root, mutationId });
+  const record = await readStoredFileMutation({ mutationRoot: root, mutationId });
   if (JSON.stringify(record) !== JSON.stringify(restoreState.committedRecord)) {
     throw createFileMutationError(
       FILE_MUTATION_ERROR_CODE.CONFLICT,
@@ -462,33 +421,28 @@ async function rollbackFileMutationInternal({
     );
   }
   await assertFileMutationVersion(filePath, record.mutations[0].after.sha256);
-  await restoreTarget(filePath, restoreState.before);
-  const recordPath = path.join(root, `${text(mutationId)}.json`);
-  if (!restoreState.record) {
-    const cleanupErrors = await cleanupMutationFiles([recordPath]);
-    if (cleanupErrors.length) {
-      throw createFileMutationError(
-        FILE_MUTATION_ERROR_CODE.CLEANUP_FAILED,
-        "file bytes restored but mutation record cleanup failed",
-        { details: { targetState: "restored", cleanupErrors } },
-      );
-    }
-    return;
-  }
-  const temporaryRecordPath = `${recordPath}.${randomUUID()}.tmp`;
-  try {
-    await writeFile(temporaryRecordPath, JSON.stringify(restoreState.record), "utf8");
-    await rename(temporaryRecordPath, recordPath);
-  } catch (error) {
-    const cleanupErrors = await cleanupMutationFiles([temporaryRecordPath]);
-    throw createFileMutationError(
-      FILE_MUTATION_ERROR_CODE.ROLLBACK_CONFLICT,
-      `file bytes restored but mutation record restoration failed: ${error.message}`,
-      { cause: error, details: { targetState: "restored", cleanupErrors } },
-    );
-  }
+  const before = await readFile(filePath).catch((error) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  await publishFileMutation({
+    root,
+    id: text(mutationId),
+    filePath,
+    before,
+    after: restoreState.before.exists ? restoreState.before.buffer : null,
+    previousRecord: record,
+    record: restoreState.record,
+    stageBytes: stageStorageReplacementBytes,
+  });
 }
 
 export async function rollbackFileMutation(options = {}) {
-  return withFileMutationLocks([options.filePath], () => rollbackFileMutationInternal(options));
+  return withFileMutationLocks([options.filePath], async ([filePath]) => {
+    if (!options.restoreState?.committedRecord)
+      throw new TypeError("file mutation rollback requires the committed rollback state");
+    await recoverTextFileAppend(filePath);
+    await recoverFileMutationTarget(filePath, options);
+    return rollbackFileMutationInternal({ ...options, filePath });
+  });
 }

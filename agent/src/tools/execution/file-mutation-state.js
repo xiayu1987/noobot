@@ -4,13 +4,10 @@
  * SPDX-License-Identifier: MIT
  */
 import { createHash } from "node:crypto";
-import { readFile, realpath } from "node:fs/promises";
-import os from "node:os";
-import { filePath as path } from "@noobot/path-resolver";
+import { readFile } from "node:fs/promises";
 import { FILE_MUTATION_ERROR_CODE, createFileMutationError } from "@noobot/file-mutation-protocol";
-import { FileMutationCoordinator } from "../../shared/storage/file-mutation-coordinator.js";
-
-const coordinator = new FileMutationCoordinator();
+import { canonicalStorageTarget, withStorageTargetLocks } from "@noobot/storage-engine/file-lock";
+import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 
 export function fileContentSha256(value) {
   return createHash("sha256").update(value).digest("hex");
@@ -31,30 +28,19 @@ export async function assertFileMutationVersion(filePath, expectedSha256) {
   );
 }
 
-async function canonicalFilePath(filePath) {
-  const resolved = path.resolve(filePath);
-  try {
-    return await realpath(resolved);
-  } catch (error) {
-    if (error?.code !== "ENOENT") throw error;
-    const parent = path.dirname(resolved);
-    if (parent === resolved) throw error;
-    return path.join(await canonicalFilePath(parent), path.basename(resolved));
-  }
-}
+export const canonicalFilePath = canonicalStorageTarget;
 
 export async function withFileMutationLocks(filePaths, operation) {
-  const identities = await Promise.all(filePaths.map(canonicalFilePath));
-  const lockRoot = path.join(
-    os.tmpdir(),
-    `noobot-file-mutation-locks-${process.getuid?.() ?? "user"}`,
-  );
-  const locks = [...new Set(identities)].sort();
-  const run = (index) =>
-    index === locks.length
-      ? operation()
-      : coordinator.run(path.join(lockRoot, `${fileContentSha256(locks[index])}.lock`), () =>
-          run(index + 1),
-        );
-  return run(0);
+  const contract = {
+    timeoutMs: TIME_THRESHOLDS.fileMutation.lockTimeoutMs,
+    pollMs: TIME_THRESHOLDS.fileMutation.lockPollIntervalMs,
+    missingError: (cause) => cause,
+    busyError: () =>
+      Object.assign(new Error("file mutation lock timeout"), {
+        code: "FILE_MUTATION_BUSY",
+        statusCode: 409,
+      }),
+    identityError: () => new Error("file mutation lock identity changed"),
+  };
+  return withStorageTargetLocks(filePaths, contract, operation);
 }

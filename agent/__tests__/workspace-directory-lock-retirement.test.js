@@ -20,7 +20,7 @@ import {
   upgradeWorkspaceLayout,
 } from "../src/workspace-lifecycle/sections.js";
 import { ensureUserWorkspace } from "../src/workspace-lifecycle/index.js";
-import { FileMutationCoordinator } from "../src/shared/storage/file-mutation-coordinator.js";
+import { FileMutationCoordinator } from "@noobot/storage-engine/file-mutation-coordinator";
 import { withTemp } from "./helpers/temporary-directory.js";
 import { TEST_STORAGE_SERVICE as storageService } from "./helpers/storage-service.js";
 import { createTestPartitionStorageBudget } from "./helpers/partition-journal-cases.js";

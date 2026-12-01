@@ -406,16 +406,26 @@ export async function* iterateSessionExecutionEventTree(
   }
 }
 
-export function modelInvocationTraces(records) {
-  return records.filter(
-    (record) =>
-      record.event === MODEL_CONTEXT_TRACE.EVENT &&
-      record.data?.stage === MODEL_CONTEXT_TRACE.INVOKE_STAGE &&
-      record.data?.authority === MODEL_CONTEXT_TRACE.INVOKE_AUTHORITY,
+function isModelInvocationTrace(record) {
+  return (
+    record.event === MODEL_CONTEXT_TRACE.EVENT &&
+    record.data?.stage === MODEL_CONTEXT_TRACE.INVOKE_STAGE &&
+    record.data?.authority === MODEL_CONTEXT_TRACE.INVOKE_AUTHORITY
   );
 }
 
-export async function waitForSessionExecutionEventTree(
+export function modelInvocationTraces(records) {
+  return records.filter(isModelInvocationTrace);
+}
+
+export async function* iterateModelInvocationTraces(userId, sessionId) {
+  for await (const record of iterateSessionExecutionEventTree(userId, sessionId)) {
+    if (isModelInvocationTrace(record)) yield record;
+  }
+}
+
+async function waitForExecutionRecords(
+  readRecords,
   userId,
   sessionId,
   predicate,
@@ -424,12 +434,26 @@ export async function waitForSessionExecutionEventTree(
   const deadline = Date.now() + timeoutMs;
   let records = [];
   while (Date.now() < deadline) {
-    records = await readSessionExecutionEventTree(userId, sessionId);
+    records = await readRecords(userId, sessionId);
     if (await predicate(records)) return records;
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   throw new Error(
-    `execution event tree did not converge for session ${sessionId}: ${JSON.stringify(records)}`,
+    `execution events did not converge for session ${sessionId}: ${JSON.stringify(records)}`,
+  );
+}
+
+export function waitForSessionExecutionEvents(userId, sessionId, predicate, options) {
+  return waitForExecutionRecords(readSessionExecutionEvents, userId, sessionId, predicate, options);
+}
+
+export function waitForSessionExecutionEventTree(userId, sessionId, predicate, options) {
+  return waitForExecutionRecords(
+    readSessionExecutionEventTree,
+    userId,
+    sessionId,
+    predicate,
+    options,
   );
 }
 
@@ -437,25 +461,36 @@ export async function waitForModelInvocationTraces(
   userId,
   sessionId,
   predicate,
-  { timeoutMs = PROTOCOL_TIMEOUTS.model, untilSessionSettled = false } = {},
+  { timeoutMs = PROTOCOL_TIMEOUTS.model } = {},
 ) {
-  let traces = [];
-  await waitForSessionExecutionEventTree(
-    userId,
-    sessionId,
-    async (records) => {
-      traces = modelInvocationTraces(records);
-      if (await predicate(traces)) return true;
-      if (!untilSessionSettled) return false;
-      const session = await readSessionFact(userId, sessionId);
-      const turns = Object.values(session.turnLifecycle.turns);
-      if (!turns.length || !turns.every(isSettledTurn)) return false;
-      traces = modelInvocationTraces(await readSessionExecutionEventTree(userId, sessionId));
-      return true;
-    },
-    { timeoutMs },
+  const deadline = Date.now() + timeoutMs;
+  let traceCount = 0;
+  while (Date.now() < deadline) {
+    const traces = [];
+    for await (const record of iterateModelInvocationTraces(userId, sessionId)) traces.push(record);
+    if (await predicate(traces)) return traces;
+    traceCount = traces.length;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  throw new Error(
+    `model invocation traces did not converge for session ${sessionId}: ${traceCount} traces`,
   );
-  return traces;
+}
+
+export async function waitForModelObservation(
+  userId,
+  sessionId,
+  { timeoutMs = PROTOCOL_TIMEOUTS.model } = {},
+) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    for await (const record of iterateModelInvocationTraces(userId, sessionId)) return record;
+    const session = await readSessionFact(userId, sessionId);
+    const turns = Object.values(session.turnLifecycle.turns);
+    if (turns.length && turns.every(isSettledTurn)) return null;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  throw new Error(`model observation did not converge for session ${sessionId}`);
 }
 
 export async function readAttachmentRecords(userId, sessionId, attachmentSource) {

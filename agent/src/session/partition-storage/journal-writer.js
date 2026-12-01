@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 import { filePath as path } from "@noobot/path-resolver";
+import { createJournalCommitter } from "@noobot/storage-engine/journal-committer";
+import { planPartitionAppend } from "@noobot/storage-engine/partition-runtime";
+import { prepareDurableDirectory } from "@noobot/storage-engine/durable-directory";
 import {
   EMPTY_SEALED_COLLECTION,
   PARTITION_CHECKPOINT_JOURNAL_WORK,
@@ -25,24 +28,20 @@ import {
   requirePartitionEntityReference,
 } from "@noobot/session-protocol/partition-transaction";
 import { createPartitionCollectionReadBudget } from "@noobot/session-protocol/partition-collection-query";
-import { fsOpen } from "../../shared/storage/fs-adapter.js";
 import { withJournalPublicationLock } from "./journal-publication-lock.js";
-import { syncStorageDirectory, withStorageCleanup } from "../../shared/storage/durable-file.js";
+import { syncStorageDirectory } from "@noobot/storage-engine/durable-file";
 import {
-  clampJournalTail,
-  prepareJournalDirectory,
+  journalPartitionRuntime,
   journalPartitionPath,
-  openCommittedJournalFile,
   publishJournalHead,
   readJournalHead,
-  writeJournalBytes,
 } from "./journal-io.js";
 import { readJournalReceipt, recoverJournalReceiptLocations } from "./journal-reader.js";
 import { restorePublishedPartitionTail } from "./journal-recovery.js";
 import { publishPartitionDirectory } from "./journal-directory.js";
 import { writeJournalOffsets } from "./journal-offsets.js";
 import { groupPartitionWrites } from "./journal-write-groups.js";
-import { withLockedJournalSnapshot } from "./journal-snapshots.js";
+import { withLockedJournalSnapshot } from "./session-snapshot-store.js";
 import { withJournalRecordReader } from "./journal-record.js";
 import { lookupPartitionHistoricalOperation } from "./partition-entity-directory.js";
 import { withEntityDirectoryPublicationPages } from "./entity-directory-io.js";
@@ -50,26 +49,6 @@ import {
   startPartitionCommitPhase,
   finishPartitionCommitPhase,
 } from "./partition-commit-observation.js";
-
-function planAppend(head, frameBytes) {
-  const next = structuredClone(head);
-  const limits = head.limits;
-  if (
-    next.tail.offset + frameBytes > limits.partitionBytes ||
-    next.partitionRecords === limits.partitionRecords
-  ) {
-    next.tail.partition += 1;
-    next.tail.offset = 0;
-    next.partitionRecords = 0;
-  }
-  const cursor = { ...next.tail };
-  next.tail.offset += frameBytes;
-  next.tail.sequence += 1;
-  next.sequence += 1;
-  next.partitionRecords += 1;
-  next.dataBytes += frameBytes;
-  return { next, cursor };
-}
 
 function retainReceipt(plan, receipt) {
   const {
@@ -188,7 +167,7 @@ async function planItem(owner, plan, item) {
     return { item, aborted: admission.prepared.aborted };
   item = { ...item, ...admission.prepared };
   if (plan.publishedBytes + item.frame.length > plan.byteBudget) return null;
-  const appended = planAppend(plan.head, item.frame.length);
+  const appended = planPartitionAppend(plan.head, item.frame.length);
   if (plan.head.publication === "journal") requirePartitionPublicationCapacity(appended.next);
   const receipt = {
     sequence: appended.next.sequence,
@@ -260,21 +239,16 @@ async function planBatch(owner, { head, committedSnapshot, previousReceipts, bat
 async function writePartitionFrames(root, { previous, partition, writes, work }) {
   const file = journalPartitionPath(root, partition);
   const extending = partition === previous.tail.partition && previous.tail.offset > 0;
-  const handle = extending
-    ? await openCommittedJournalFile(file, "body", "r+")
-    : await fsOpen(file, "w+");
-  work.partitionOpens += 1;
-  return withStorageCleanup(
-    async () => {
-      if (extending) await clampJournalTail(handle, previous.tail.offset);
-      for (const { item, receipt } of writes) {
-        await writeJournalBytes(handle, item.frame, receipt.cursor.offset, work);
-      }
-      await handle.sync();
-      work.dataSyncs += 1;
-    },
-    () => handle.close(),
-  );
+  await journalPartitionRuntime.append(file, {
+    extending,
+    committedBytes: previous.tail.offset,
+    buffers: writes.map(({ item, receipt }) => ({
+      bytes: item.frame,
+      offset: receipt.cursor.offset,
+    })),
+    work,
+    description: "body",
+  });
 }
 
 async function publishPlan(owner, previous, plan) {
@@ -288,7 +262,7 @@ async function publishPlan(owner, previous, plan) {
   const groups = groupPartitionWrites(plan.writes);
   for (const [partition] of groups) {
     if (partition !== previous.tail.partition || previous.tail.offset === 0)
-      await prepareJournalDirectory(
+      await prepareDurableDirectory(
         owner.root,
         path.dirname(journalPartitionPath(owner.root, partition)),
       );
@@ -357,28 +331,41 @@ async function persistPublicationExtents(owner, { previous, plan, groups, public
     await publish(null, null, null);
 }
 
-function withCurrentJournalReceipts(owner, operation) {
-  return withJournalPublicationLock(owner.lockPath, async () => {
-    const previous = await readJournalHead(owner.root, owner.work);
+const commitBatch = createJournalCommitter({
+  withPublicationLock: withJournalPublicationLock,
+  readHead: readJournalHead,
+  validateHead(previous, resident) {
     if (
-      previous.sessionId !== owner.head.sessionId ||
-      previous.epoch !== owner.head.epoch ||
-      previous.publication !== owner.head.publication
+      previous.sessionId !== resident.sessionId ||
+      previous.epoch !== resident.epoch ||
+      previous.publication !== resident.publication
     )
       throw partitionJournalError("SESSION_REQUEST_EPOCH", "Journal identity changed");
-    let receipts = owner.receipts;
-    if (previous.sequence < owner.head.sequence)
+    if (previous.sequence < resident.sequence)
       throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Publication sequence regressed");
-    if (receipts === null || previous.sequence > owner.head.sequence)
-      receipts = await recoverJournalReceiptLocations(
-        owner.root,
-        previous,
-        owner.work,
-        receipts ?? [],
-      );
-    return operation(previous, receipts);
-  });
-}
+  },
+  recoverReceipts: recoverJournalReceiptLocations,
+  plan(owner, { head, previousReceipts, batch }) {
+    return withEntityDirectoryPublicationPages(owner, () =>
+      withLockedJournalSnapshot(owner, head, (committedSnapshot) =>
+        withJournalRecordReader(owner.root, committedSnapshot, () =>
+          planBatch(owner, { head, committedSnapshot, previousReceipts, batch }),
+        ),
+      ),
+    );
+  },
+  async publish(owner, head, committed) {
+    const started = startPartitionCommitPhase();
+    try {
+      await publishPlan(owner, head, committed);
+    } finally {
+      finishPartitionCommitPhase("publishDurably", started);
+    }
+  },
+  hasAcknowledgements: (plan) =>
+    plan.outcomes.some(({ receipt, historical }) => receipt || historical),
+  uncertainError: uncertainCommit,
+});
 
 function receiptOutcome(head, receipt, replayed) {
   return {
@@ -411,34 +398,10 @@ function reportBatchWork(owner, outcomes, before) {
 }
 
 export async function commitJournalBatch(owner, batch) {
-  let committed;
   const before = batch.some((item) => item.observeJournalWork !== undefined)
     ? PARTITION_CHECKPOINT_JOURNAL_WORK.map((name) => owner.work[name])
     : undefined;
-  try {
-    await withCurrentJournalReceipts(owner, async (head, previousReceipts) => {
-      committed = await withEntityDirectoryPublicationPages(owner, () =>
-        withLockedJournalSnapshot(owner, head, (committedSnapshot) =>
-          withJournalRecordReader(owner.root, committedSnapshot, () =>
-            planBatch(owner, { head, committedSnapshot, previousReceipts, batch }),
-          ),
-        ),
-      );
-      const started = startPartitionCommitPhase();
-      try {
-        await publishPlan(owner, head, committed);
-      } finally {
-        finishPartitionCommitPhase("publishDurably", started);
-      }
-    });
-  } catch (cause) {
-    if (cause === owner.failure) throw cause;
-    if (committed?.outcomes.some(({ receipt, historical }) => receipt || historical))
-      throw uncertainCommit(cause);
-    throw cause;
-  }
-  owner.head = committed.head;
-  owner.receipts = committed.receipts;
+  const committed = await commitBatch(owner, batch);
   reportBatchWork(owner, committed.outcomes, before);
   for (const outcome of committed.outcomes) {
     if (Object.hasOwn(outcome, "error")) outcome.item.reject(outcome.error);

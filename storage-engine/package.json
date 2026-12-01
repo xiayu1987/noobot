@@ -1,0 +1,43 @@
+{
+  "name": "@noobot/storage-engine",
+  "version": "4.4.8",
+  "private": true,
+  "type": "module",
+  "description": "Domain independent durable file and journal transport engine",
+  "exports": {
+    ".": "./src/index.js",
+    "./fs-adapter": "./src/fs-adapter.js",
+    "./durable-file": "./src/durable-file.js",
+    "./text-file": "./src/text-file.js",
+    "./file-consolidation": "./src/file-consolidation.js",
+    "./rotating-file": "./src/rotating-file.js",
+    "./durable-directory": "./src/durable-directory.js",
+    "./directory-sync": "./src/directory-sync.js",
+    "./recovery-cleanup": "./src/recovery-cleanup.js",
+    "./recoverable-append": "./src/recoverable-append.js",
+    "./recoverable-replacement": "./src/recoverable-replacement.js",
+    "./file-lock": "./src/file-lock.js",
+    "./retention-ownership": "./src/retention-ownership.js",
+    "./partition-runtime": "./src/partition-runtime.js",
+    "./page-runtime": "./src/page-runtime.js",
+    "./line-reader": "./src/line-reader.js",
+    "./file-mutation-coordinator": "./src/file-mutation-coordinator.js",
+    "./json-file-reader": "./src/json-file-reader.js",
+    "./parsed-text-memo": "./src/parsed-text-memo.js",
+    "./dir-entries": "./src/dir-entries.js",
+    "./file-readers": "./src/file-readers.js",
+    "./byte-cache": "./src/byte-cache.js",
+    "./journal-transport": "./src/journal-transport.js",
+    "./journal-committer": "./src/journal-committer.js",
+    "./snapshots": "./src/snapshots.js"
+  },
+  "scripts": {
+    "test": "node ../scripts/run-with-isolated-tmp.mjs node --test __tests__/*.test.js"
+  },
+  "dependencies": {
+    "@noobot/path-resolver": "file:../path-resolver",
+    "@noobot/platform-compatibility": "file:../platform-compatibility",
+    "@noobot/shared": "file:../shared",
+    "@noobot/storage-protocol": "file:../storage-protocol"
+  }
+}

@@ -34,7 +34,7 @@ import {
   samePartitionEntityOwner,
 } from "@noobot/session-protocol/partition-transaction";
 import { withJournalPublicationLock } from "./journal-publication-lock.js";
-import { syncStorageDirectory } from "../../shared/storage/durable-file.js";
+import { syncStorageDirectory } from "@noobot/storage-engine/durable-file";
 import { EntityDirectoryAppend, readEntityDirectoryNode } from "./entity-directory-io.js";
 import { withJournalRecordReader } from "./journal-record.js";
 import { publishJournalHead, readJournalHead } from "./journal-io.js";

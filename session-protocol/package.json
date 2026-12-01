@@ -5,6 +5,10 @@
   "type": "module",
   "description": "Canonical Noobot session aggregate, command, event and policy protocol",
   "imports": {
+    "#storage-text": {
+      "node": "./src/storage-text.node.js",
+      "default": "./src/storage-text.js"
+    },
     "#storage-digest": {
       "node": "./src/storage-digest.node.js",
       "default": "./src/storage-digest.js"

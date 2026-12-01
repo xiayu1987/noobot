@@ -5,10 +5,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PartitionByteCache } from "../../src/session/partition-storage/partition-byte-cache.js";
+import { ByteCache } from "@noobot/storage-engine/byte-cache";
 
 test("repeated reads survive scans without increasing the byte budget", () => {
-  const cache = new PartitionByteCache(100);
+  const cache = new ByteCache(100);
   cache.set("hot", "retained", 40);
   assert.equal(cache.get("hot"), "retained");
   for (let index = 0; index < 100; index++) {
@@ -21,7 +21,7 @@ test("repeated reads survive scans without increasing the byte budget", () => {
 });
 
 test("physical replacement preserves reuse while scans remain on probation", () => {
-  const cache = new PartitionByteCache(100);
+  const cache = new ByteCache(100);
   cache.set("page-v1", "old", 40);
   cache.get("page-v1");
   cache.replace("page-v1", "page-v2", "new", 45);
@@ -36,7 +36,7 @@ test("physical replacement preserves reuse while scans remain on probation", () 
 });
 
 test("a changing working set displaces protected entries", () => {
-  const cache = new PartitionByteCache(100);
+  const cache = new ByteCache(100);
   cache.set("old", "old", 40);
   cache.get("old");
   cache.set("new", "new", 40);
@@ -48,7 +48,7 @@ test("a changing working set displaces protected entries", () => {
 });
 
 test("replacement and invalidation account for one version of each entry", () => {
-  const cache = new PartitionByteCache(100);
+  const cache = new ByteCache(100);
   cache.set("entity", "v1", 30);
   cache.get("entity");
   cache.set("entity", "v2", 45);

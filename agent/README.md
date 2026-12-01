@@ -25,7 +25,6 @@ The authoritative list is `package.json#exports`. Main public subpaths include:
 - `noobot-agent/model`
 - `noobot-agent/event`
 - `noobot-agent/tracking`
-- `noobot-agent/store`
 - `noobot-agent/session`
 - `noobot-agent/attach`
 - `noobot-agent/semantic-transfer`
@@ -56,10 +55,12 @@ import { runAgentTurn } from "noobot-agent/agent";
 
 - Logging: `setLoggerAdapter`, `getLoggerAdapter`
 - Events: `setEventAdapter`, `getEventAdapter`
-- File storage: `setFsAdapter`, `getFsAdapter`, `resetFsAdapter`
+- File storage: `setFsAdapter`, `getFsAdapter`, `resetFsAdapter` from `@noobot/storage-engine/fs-adapter`
 - Tool construction: `setToolBuilderAdapter`, `getToolBuilderAdapter`, `resetToolBuilderAdapter`
 
 Provider configuration and request execution are not Agent adapters. `@noobot/model-protocol` owns model contracts and `@noobot/model-runtime` owns provider execution.
+
+`@noobot/storage-protocol` owns storage contracts and `@noobot/storage-engine` owns durable files, journal transport, commits and snapshots. Session repositories supply domain adapters through these contracts. See the [storage engine](../storage-engine/README.md) for its public factories and dependency boundary.
 
 ## Environment
 

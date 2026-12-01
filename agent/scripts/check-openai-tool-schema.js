@@ -20,7 +20,7 @@ initializeRuntimeParams(
 );
 const [
   { createModelRequestExecutor },
-  { MODEL_CONTEXT_SEQUENCE_POLICY },
+  { MODEL_CONTEXT_SEQUENCE_POLICY, requireUniqueToolIds },
   { buildTools },
   { sanitizeUserConfig },
   {
@@ -34,7 +34,7 @@ const [
   { createPresentationMessageId },
   { createAgentExecutionScope },
   { createMainFlowControlPort, createMainFlowControlState },
-  { resolveDefaultModelSpec, resolveModelSpecByName },
+  { resolveModelSpecOrConfiguredDefault },
   { resolveRuntimeBasePath, resolveContextIdentityInfo },
 ] = await Promise.all([
   import("@noobot/model-runtime"),
@@ -148,12 +148,6 @@ async function readOptionalJson(filePath) {
   return JSON.parse(raw);
 }
 
-function dedupeToolsByName(tools = []) {
-  return Array.from(
-    new Map((Array.isArray(tools) ? tools : []).map((tool) => [text(tool?.name), tool])).values(),
-  ).filter((tool) => text(tool?.name));
-}
-
 function createMinimalAgentContext({ userId = "", globalConfig = {}, userConfig = {} } = {}) {
   const sessionId = "11111111-1111-4111-8111-111111111111";
   const dialogProcessId = "22222222-2222-4222-8222-222222222222";
@@ -228,39 +222,16 @@ function createMinimalAgentContext({ userId = "", globalConfig = {}, userConfig 
   });
 }
 
-function resolveModelSpecAllowDisabled({
-  modelName = "",
-  globalConfig = {},
-  userConfig = {},
-} = {}) {
-  const input = text(modelName);
-  if (!input) return null;
-  const globalProviders =
-    globalConfig?.providers && typeof globalConfig.providers === "object"
-      ? globalConfig.providers
-      : {};
-  const userProviders =
-    userConfig?.providers && typeof userConfig.providers === "object" ? userConfig.providers : {};
-  const mergedProviders = { ...globalProviders };
-  for (const [alias, spec] of Object.entries(userProviders)) {
-    mergedProviders[alias] = {
-      ...(globalProviders?.[alias] && typeof globalProviders[alias] === "object"
-        ? globalProviders[alias]
-        : {}),
-      ...(spec && typeof spec === "object" ? spec : {}),
-    };
-  }
-  if (mergedProviders?.[input] && typeof mergedProviders[input] === "object") {
-    return { alias: input, ...mergedProviders[input] };
-  }
-  return null;
-}
-
 async function selectToolsInteractive(tools = [], locale) {
   const source = Array.isArray(tools) ? tools : [];
   if (!source.length) return source;
   if (!process.stdin.isTTY || !process.stdout.isTTY) return source;
   const toolNames = source.map((tool) => text(tool?.name));
+  const namesByLowerCase = new Map();
+  for (const name of toolNames) {
+    const key = name.toLowerCase();
+    if (!namesByLowerCase.has(key)) namesByLowerCase.set(key, name);
+  }
   console.log(`[tool-schema-check] ${tModelRuntime(locale, "diagnostic.availableTools")}`);
   toolNames.forEach((name, index) => {
     console.log(`${index + 1}. ${name}`);
@@ -282,7 +253,7 @@ async function selectToolsInteractive(tools = [], locale) {
         selectedNames.add(toolNames[asNumber - 1]);
         continue;
       }
-      const hit = toolNames.find((name) => name.toLowerCase() === part);
+      const hit = namesByLowerCase.get(part);
       if (hit) selectedNames.add(hit);
     }
     if (!selectedNames.size) return source;
@@ -292,7 +263,7 @@ async function selectToolsInteractive(tools = [], locale) {
   }
 }
 
-async function main() {
+async function loadDiagnosticConfig() {
   const rawGlobalConfig = await loadGlobalConfig(resolvedGlobalConfigPath);
   const rawUserConfig = await readOptionalJson(
     path.join(resolvedWorkspaceRoot, args.userId, "config.json"),
@@ -312,6 +283,43 @@ async function main() {
     workspaceRoot: resolvedWorkspaceRoot,
   };
   const userConfig = sanitizeUserConfig(resolveConfigTemplates(rawUserConfig, { lookup }));
+  return { globalConfig, userConfig };
+}
+
+function assertToolsConvert(targetTools) {
+  const convertErrors = [];
+  for (const tool of targetTools) {
+    try {
+      convertToOpenAITool(tool);
+    } catch (error) {
+      convertErrors.push(`${tool.name}: ${error?.message || String(error)}`);
+    }
+  }
+  if (convertErrors.length) {
+    throw new Error(`convert failed:\n${convertErrors.join("\n")}`);
+  }
+  process.stdout.write(`[tool-schema-check] convert pass: ${targetTools.length}\n`);
+}
+
+function requireLiveModelSpec({ globalConfig, userConfig }) {
+  const modelSpec = resolveModelSpecOrConfiguredDefault({
+    modelName: args.model,
+    globalConfig,
+    userConfig,
+  });
+  if (!modelSpec) {
+    throw new Error("live check requires an enabled model; check --model or defaultProvider");
+  }
+  if (!modelSpec.model || !text(modelSpec.api_key)) {
+    throw new Error(
+      "live check requires model+api_key; configure the provider and its config-params.json template values",
+    );
+  }
+  return modelSpec;
+}
+
+async function main() {
+  const { globalConfig, userConfig } = await loadDiagnosticConfig();
   const locale = userConfig.preferences?.language || globalConfig.preferences?.language;
   const agentContext = createMinimalAgentContext({
     userId: args.userId,
@@ -319,8 +327,8 @@ async function main() {
     userConfig,
   });
   const tools = await buildTools({ agentContext });
-  const mergedTools = dedupeToolsByName(tools);
-  const requestedTools = filterToolsByNames(mergedTools, args.toolNames);
+  requireUniqueToolIds(tools.map((tool) => tool.name));
+  const requestedTools = filterToolsByNames(tools, args.toolNames);
   const targetTools = args.toolNames.length
     ? requestedTools
     : await selectToolsInteractive(requestedTools, locale);
@@ -335,75 +343,21 @@ async function main() {
     return;
   }
 
-  const convertErrors = [];
-  let convertedCount = 0;
-  for (const tool of targetTools) {
-    try {
-      convertToOpenAITool(tool);
-      convertedCount += 1;
-    } catch (error) {
-      convertErrors.push({
-        name: String(tool?.name || ""),
-        error: error?.message || String(error),
-      });
-    }
-  }
-
-  if (convertErrors.length) {
-    console.error("[tool-schema-check] convert failed:");
-    for (const item of convertErrors) {
-      console.error(`- ${item.name}: ${item.error}`);
-    }
-    process.exitCode = 1;
-    return;
-  }
-
-  console.log(`[tool-schema-check] convert pass: ${convertedCount}`);
+  assertToolsConvert(targetTools);
 
   if (!args.live) {
     console.log("[tool-schema-check] skip live validation (use --live)");
     return;
   }
 
-  let modelSpec = args.model
-    ? resolveModelSpecByName({
-        modelName: args.model,
-        globalConfig,
-        userConfig,
-      })
-    : resolveDefaultModelSpec({ globalConfig, userConfig });
-  if (!modelSpec && args.model) {
-    modelSpec = resolveModelSpecAllowDisabled({
-      modelName: args.model,
-      globalConfig,
-      userConfig,
-    });
-    if (modelSpec) {
-      console.warn(
-        `[tool-schema-check] warning: model "${args.model}" is disabled in providers, using it anyway for live validation`,
-      );
-    }
-  }
-  const resolvedApiKey = text(modelSpec?.api_key);
-  const resolvedBaseUrl = text(modelSpec?.base_url);
-  if (!modelSpec?.model || !resolvedApiKey) {
-    console.error("[tool-schema-check] live check requires model+api_key");
-    console.error(
-      `[tool-schema-check] resolved model alias=${String(modelSpec?.alias || "")} model=${String(modelSpec?.model || "")}`,
-    );
-    console.error(
-      `[tool-schema-check] resolved apiKey length=${resolvedApiKey.length} baseUrl=${resolvedBaseUrl || "(empty)"}`,
-    );
-    console.error(
-      "[tool-schema-check] hint: set workspace/<user>/config-params.json values.OPENAI_API_KEY (or pass --apiKey)",
-    );
-    process.exitCode = 1;
-    return;
-  }
+  await validateLiveTools(targetTools, { globalConfig, userConfig, locale });
+}
 
+async function validateLiveTools(targetTools, { globalConfig, userConfig, locale }) {
+  const modelSpec = requireLiveModelSpec({ globalConfig, userConfig });
   const modelPort = createModelRequestExecutor({
     credentialPort: {
-      resolve: async () => resolvedApiKey,
+      resolve: async () => text(modelSpec.api_key),
     },
   });
   const liveErrors = [];
@@ -445,11 +399,10 @@ async function main() {
         },
       });
       const toolCalls = result.output.toolCalls;
-      const hasExpectedToolCall = toolCalls.some((call) => text(call?.name) === boundToolName);
-      if (!hasExpectedToolCall) {
+      const expectedCall = toolCalls.find((call) => text(call?.name) === boundToolName);
+      if (!expectedCall) {
         throw new Error("model did not choose expected tool");
       }
-      const expectedCall = toolCalls.find((call) => text(call?.name) === boundToolName);
       await assertToolCallMatchesSchema(item, expectedCall);
       console.log(`[tool-schema-check] live pass: ${displayName}`);
     } catch (error) {

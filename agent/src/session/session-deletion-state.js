@@ -7,8 +7,8 @@ import {
   parseWorkspaceSessionDeletionState,
   readWorkspaceSessionDeletionState,
 } from "@noobot/workspace-protocol/session-store";
-import { createParsedTextMemo } from "../shared/storage/parsed-text-memo.js";
-import { fsReadFile } from "../shared/storage/fs-adapter.js";
+import { createParsedTextMemo } from "@noobot/storage-engine/parsed-text-memo";
+import { fsReadFile } from "@noobot/storage-engine/fs-adapter";
 import { filePath as path } from "@noobot/path-resolver";
 import { WORKSPACE_LAYOUT } from "@noobot/workspace-protocol";
 import { createSessionDeletedError } from "@noobot/session-protocol";

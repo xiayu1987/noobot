@@ -11,8 +11,8 @@ import { resolveSessionNamedTitle } from "@noobot/session-protocol";
 import { SESSION_DOCUMENT_FILE } from "@noobot/session-protocol/session-reader";
 import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 import { readFilePrefix } from "@noobot/shared/read-file-prefix";
-import { fsLstat, fsOpen, fsRealpath, fsRm } from "../shared/storage/fs-adapter.js";
-import { syncStorageDirectory, writeDurableJsonFile } from "../shared/storage/durable-file.js";
+import { fsLstat, fsOpen, fsRealpath, fsRm } from "@noobot/storage-engine/fs-adapter";
+import { syncStorageDirectory, writeDurableJsonFile } from "@noobot/storage-engine/durable-file";
 import {
   readQuarantineIdentity,
   readQuarantineInventory,

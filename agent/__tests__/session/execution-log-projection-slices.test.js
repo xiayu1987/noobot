@@ -9,7 +9,7 @@ import { open, rename } from "node:fs/promises";
 import path from "node:path";
 import { EXECUTION_LOG_BATCH_MAX_RECORDS } from "@noobot/session-protocol";
 import { FileSystemExecutionRepository } from "../../src/session/repositories/file-system-execution-repository.js";
-import { setFsAdapter, resetFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter, resetFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { TEST_STORAGE_SERVICE } from "../helpers/storage-service.js";
 import {
   resolveExecutionTurnDir,
@@ -213,6 +213,7 @@ test("cursor publication failure replays stable identities without reappending t
     const failure = new Error("cursor publication failed");
     let publications = 0;
     setFsAdapter({
+      ...getFsAdapter(),
       async rename(source, destination) {
         if (destination.endsWith("projection-cursor.json") && ++publications === 2) throw failure;
         return rename(source, destination);

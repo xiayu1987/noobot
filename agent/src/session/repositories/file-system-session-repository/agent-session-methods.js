@@ -14,7 +14,7 @@ import { readSessionDirectory } from "../../../workspace-lifecycle/session-direc
 import { tSystem } from "noobot-i18n/agent/system-text";
 import { fatalSystemError } from "../../../shared/errors/index.js";
 import { ERROR_CODE } from "../../../shared/errors/constants.js";
-import { fsReaddir } from "../../../shared/storage/fs-adapter.js";
+import { fsReaddir } from "@noobot/storage-engine/fs-adapter";
 import {
   createPersistenceContext,
   ScopedSessionLocationResolver,

@@ -9,7 +9,7 @@ import { access } from "node:fs/promises";
 import path from "node:path";
 import { SESSION_CALLER } from "@noobot/shared/session-caller";
 import { partitionReaderAccess } from "../../agent/__tests__/helpers/partition-reader-fixture.js";
-import { getFsAdapter, setFsAdapter } from "../../agent/src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { openRestartProjectionSession } from "./restart-execution-log-projection.test-helpers.js";
 import {
   initializeUserRuntimeDirectories,

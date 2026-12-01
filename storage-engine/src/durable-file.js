@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { filePath as path } from "@noobot/path-resolver";
 import { renameFileAtomic } from "@noobot/platform-compatibility/atomic-file-write";
 import { createdDirectoryDepth } from "@noobot/platform-compatibility/file-system";
+import { requireStorageFileBatch } from "@noobot/storage-protocol";
 import {
   fsLink,
   fsMkdir,
@@ -42,6 +43,22 @@ export async function withStorageCleanup(operation, cleanup) {
 
 export function syncStorageDirectory(directory) {
   return fsSyncDirectory(directory);
+}
+
+export async function writeDurableFileBatch(directory, entries) {
+  requireStorageFileBatch(directory, entries);
+  if (entries.length === 0) return;
+  for (const { file, bytes } of entries) {
+    const handle = await fsOpen(file, "wx");
+    await withStorageCleanup(
+      async () => {
+        await handle.writeFile(bytes);
+        await handle.sync();
+      },
+      () => handle.close(),
+    );
+  }
+  await syncStorageDirectory(directory);
 }
 
 export async function ensureDurableStorageDirectory(directory) {
@@ -146,9 +163,8 @@ export function createDurableFilePublisher(temporaryFile, { exclusiveStage = fal
 const jsonStagePrefix = (file) => `${file}.publication-`;
 const jsonStageSuffix = ".tmp";
 const publicationId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-const jsonPublisher = createDurableFilePublisher(
-  (file, id) => `${jsonStagePrefix(file)}${id}${jsonStageSuffix}`,
-);
+const jsonTemporaryFile = (file, id) => `${jsonStagePrefix(file)}${id}${jsonStageSuffix}`;
+const jsonPublisher = createDurableFilePublisher(jsonTemporaryFile);
 
 export function durableJsonPublicationTarget(name) {
   const suffixStart = name.lastIndexOf(".publication-");
@@ -170,6 +186,8 @@ export async function recoverDurableJsonPublication(file) {
   await syncStorageDirectory(directory);
 }
 
-export function writeDurableJsonFile(file, json) {
-  return jsonPublisher.writeDurableReplacement(file, json);
+export function writeDurableJsonFile(file, json, mode) {
+  const publisher =
+    mode === undefined ? jsonPublisher : createDurableFilePublisher(jsonTemporaryFile, { mode });
+  return publisher.writeDurableReplacement(file, json);
 }

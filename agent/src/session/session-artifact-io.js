@@ -6,10 +6,10 @@
 import {
   createDurableFilePublisher,
   syncStorageDirectory as syncDirectory,
-} from "../shared/storage/durable-file.js";
+} from "@noobot/storage-engine/durable-file";
 import { recordStorageWork } from "./session-storage-observation.js";
 
-export { withStorageCleanup } from "../shared/storage/durable-file.js";
+export { withStorageCleanup } from "@noobot/storage-engine/durable-file";
 
 const publisher = createDurableFilePublisher((file, token) => `${file}.${token}.tmp`);
 

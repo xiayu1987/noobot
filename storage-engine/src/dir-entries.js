@@ -3,11 +3,11 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { readdir } from "@noobot/shared/file-system";
+import { fsReaddir } from "./fs-adapter.js";
 
 export async function readDirectoryEntriesIfPresent(dirPath) {
   try {
-    return await readdir(dirPath, { withFileTypes: true });
+    return await fsReaddir(dirPath, { withFileTypes: true });
   } catch (error) {
     if (error?.code === "ENOENT") return [];
     throw error;

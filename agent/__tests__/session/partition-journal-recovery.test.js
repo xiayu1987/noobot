@@ -28,7 +28,7 @@ import {
 } from "../../src/session/partition-storage/journal-io.js";
 import { journalDirectoryPath } from "../../src/session/partition-storage/journal-directory.js";
 import { journalOffsetsPath } from "../../src/session/partition-storage/journal-offsets.js";
-import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { createJournalCase, journalRequest } from "../helpers/partition-journal-cases.js";
 import { observeStorageIo } from "../helpers/storage-io-observation.js";
 

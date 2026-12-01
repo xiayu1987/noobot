@@ -14,7 +14,7 @@ import {
   fsRename,
   fsWriteFile,
   getFsAdapter,
-} from "../../src/shared/storage/fs-adapter.js";
+} from "@noobot/storage-engine/fs-adapter";
 import { observeStorageIo } from "../helpers/storage-io-observation.js";
 
 test("storage work includes scalar, vector and whole-file I/O exactly once", async (t) => {

@@ -5,9 +5,22 @@
  */
 import { filePath as path } from "@noobot/path-resolver";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
-import { acquireDescriptorLock } from "@noobot/platform-compatibility/descriptor-lock";
-import { fsMkdir, fsOpen } from "../shared/storage/fs-adapter.js";
-import { withStorageCleanup } from "../shared/storage/durable-file.js";
+import { createStorageFileLock } from "@noobot/storage-engine/file-lock";
+import { fsMkdir } from "@noobot/storage-engine/fs-adapter";
+import { withStorageCleanup } from "@noobot/storage-engine/durable-file";
+
+function workspaceLock() {
+  return createStorageFileLock({
+    pollMs: TIME_THRESHOLDS.fileMutation.lockPollIntervalMs,
+    timeoutMs: TIME_THRESHOLDS.fileMutation.lockTimeoutMs,
+    missingError: (cause) => new Error("Workspace lock file is missing", { cause }),
+    identityError: () => new Error("Workspace lock file identity changed"),
+    busyError: () =>
+      Object.assign(new Error("Workspace session storage is in use"), {
+        code: "WORKSPACE_SESSION_STORAGE_BUSY",
+      }),
+  });
+}
 
 function acquireWorkspaceStorageLock(workspaceRoot, { shared = true, signal } = {}) {
   return acquireWorkspaceLock(workspaceRoot, ".session-storage.lock", { shared, signal });
@@ -18,28 +31,7 @@ export { acquireWorkspaceStorageLock };
 async function acquireWorkspaceLock(workspaceRoot, name, { shared, signal }) {
   signal?.throwIfAborted();
   await fsMkdir(workspaceRoot, { recursive: true });
-  const handle = await fsOpen(path.join(workspaceRoot, name), "a+", 0o600);
-  const { lockTimeoutMs, lockPollIntervalMs } = TIME_THRESHOLDS.fileMutation;
-  try {
-    await acquireDescriptorLock(handle, {
-      deadline: performance.now() + lockTimeoutMs,
-      pollMs: lockPollIntervalMs,
-      shared,
-      signal,
-      timeoutError: () =>
-        Object.assign(new Error("Workspace session storage is in use"), {
-          code: "WORKSPACE_SESSION_STORAGE_BUSY",
-        }),
-    });
-    return handle;
-  } catch (error) {
-    return withStorageCleanup(
-      () => {
-        throw error;
-      },
-      () => handle.close(),
-    );
-  }
+  return workspaceLock().acquire(path.join(workspaceRoot, name), { create: true, shared, signal });
 }
 
 export async function withExclusiveWorkspaceStorage({ base, startupStorage, signal }, operation) {

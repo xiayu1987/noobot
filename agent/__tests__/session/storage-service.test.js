@@ -6,8 +6,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { StorageService } from "../../src/session/storage-service.js";
-import { ATOMIC_RENAME_RETRY_DELAYS_MS } from "../../src/shared/storage/atomic-file-write.js";
-import { resetFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { ATOMIC_RENAME_RETRY_DELAYS_MS } from "@noobot/platform-compatibility/atomic-file-write";
+import { getFsAdapter, resetFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 
 test.afterEach(() => {
   resetFsAdapter();
@@ -15,6 +15,7 @@ test.afterEach(() => {
 
 test("readJson rejects missing files while readOptionalJson returns null", async () => {
   setFsAdapter({
+    ...getFsAdapter(),
     readFile: async () => {
       const error = new Error("missing");
       error.code = "ENOENT";
@@ -37,7 +38,7 @@ test("readJson and readOptionalJson preserve corrupted and permission-denied fai
     atomicRenameRetryDelaysMs: ATOMIC_RENAME_RETRY_DELAYS_MS,
     platform: process.platform,
   });
-  setFsAdapter({ readFile: async () => "{broken" });
+  setFsAdapter({ ...getFsAdapter(), readFile: async () => "{broken" });
   for (const read of [storage.readJson, storage.readOptionalJson]) {
     await assert.rejects(read.call(storage, "/tmp/broken.json"), {
       code: "PERSISTED_JSON_CORRUPTED",
@@ -46,6 +47,7 @@ test("readJson and readOptionalJson preserve corrupted and permission-denied fai
   }
 
   setFsAdapter({
+    ...getFsAdapter(),
     readFile: async () => {
       const error = new Error("denied");
       error.code = "EACCES";
@@ -66,6 +68,7 @@ test("writeJsonAtomic retries transient Windows rename EPERM errors", async () =
   let renameAttempts = 0;
 
   setFsAdapter({
+    ...getFsAdapter(),
     writeFile: async (filePath, content) => {
       writes.set(filePath, content);
     },
@@ -106,6 +109,7 @@ test("writeJsonAtomic cleans up temp file when rename cannot recover", async () 
   const removed = [];
 
   setFsAdapter({
+    ...getFsAdapter(),
     writeFile: async (filePath, content) => {
       writes.set(filePath, content);
     },

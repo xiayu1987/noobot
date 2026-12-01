@@ -196,6 +196,41 @@ test("server-classified writes are blocked at the medium-risk confirmation thres
   await assert.rejects(() => fs.stat(target), /ENOENT/);
 });
 
+test("rejected writes and patches leave pending append recovery untouched", async (t) => {
+  const { STORAGE_TEXT_LAYOUT } = await import("@noobot/storage-protocol");
+  const basePath = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-risk-pending-"));
+  t.after(() => fs.rm(basePath, { recursive: true, force: true }));
+  const target = path.join(basePath, "memory.md");
+  const pending = target + STORAGE_TEXT_LAYOUT.appendIntentSuffix;
+  const intent = JSON.stringify({ version: 1, offset: 5, payload: "tail\n" });
+  await fs.writeFile(target, "base\n");
+  await fs.writeFile(pending, intent);
+  const requests = [];
+  const context = createContext(basePath, { confirmed: false, safeConfirmLevel: "high", requests });
+  const entries = await fs.readdir(basePath);
+  const invocations = [
+    () =>
+      getTool(context, "write_file").invoke({
+        filePath: "memory.md",
+        content: "denied\n",
+        riskLevel: "low",
+      }),
+    () =>
+      invokePatchFile(getTool(context, "patch_file"), basePath, {
+        format: "apply_patch",
+        riskLevel: "low",
+        patch: "*** Begin Patch\n*** Update File: memory.md\n@@\n-base\n+denied\n*** End Patch",
+      }),
+  ];
+  for (const invoke of invocations) {
+    await assert.rejects(invoke, /cancel|取消|confirm/i);
+    assert.equal(await fs.readFile(target, "utf8"), "base\n");
+    assert.equal(await fs.readFile(pending, "utf8"), intent);
+    assert.deepEqual(await fs.readdir(basePath), entries);
+  }
+  assert.equal(requests.length, 2);
+});
+
 test("server-classified search and patch confirmations omit query and patch content", async () => {
   const basePath = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-risk-content-"));
   await fs.writeFile(path.join(basePath, "a.txt"), "one\n", "utf8");

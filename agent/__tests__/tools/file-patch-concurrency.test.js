@@ -14,9 +14,13 @@ import {
   createFileTool,
 } from "./helpers/file-script-length-guards-helper.js";
 import { createPatchFileTool } from "../../src/tools/execution/file-patch-tool.js";
+import { syncBuiltinESMExports } from "node:module";
+import { fileMutationRecoveryFile } from "@noobot/file-mutation-protocol/recovery-node";
 import { invokePatchFile } from "./helpers/patch-base-versions.js";
 import { createWorkspaceIoExecutor } from "../../src/tools/core/workspace-io-executor.js";
 import { resolveToolExecutionPolicy } from "@noobot/execution-isolation-protocol";
+import { STORAGE_TEXT_LAYOUT } from "@noobot/storage-protocol";
+import { updateText } from "../../src/memory/storage/file-ops.js";
 import {
   readFileMutation,
   resolveFileMutationRoot,
@@ -36,8 +40,9 @@ async function fixture(t, overrides = () => ({})) {
     workspaceIo,
     mutationScopeId: "turn-test",
   });
-  const invoke = (body) =>
+  const invoke = (body, options = {}) =>
     invokePatchFile(tool, root, {
+      ...options,
       riskLevel: "low",
       format: "apply_patch",
       patch: `*** Begin Patch\n${body}\n*** End Patch`,
@@ -46,6 +51,75 @@ async function fixture(t, overrides = () => ({})) {
 }
 
 const update = (file, before, after) => `*** Update File: ${file}\n@@\n-${before}\n+${after}`;
+
+test("patch dry run leaves pending text append and body unchanged", async (t) => {
+  const { root, invoke } = await fixture(t);
+  const file = path.join(root, "memory.md");
+  const pending = file + STORAGE_TEXT_LAYOUT.appendIntentSuffix;
+  await fs.writeFile(file, "base\n");
+  const intent = JSON.stringify({ version: 1, offset: 5, payload: "tail\n" });
+  await fs.writeFile(pending, intent);
+  const result = await invoke(update("memory.md", "base", "preview"), { dryRun: true });
+  assert.equal(result.dryRun, true);
+  assert.equal(await fs.readFile(file, "utf8"), "base\n");
+  assert.equal(await fs.readFile(pending, "utf8"), intent);
+});
+
+test("write_file waits for memory read-modify-write on the same Markdown target", async (t) => {
+  const { root, context } = await fixture(t);
+  const file = path.join(root, "memory.md");
+  await fs.writeFile(file, "base\n");
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const editing = updateText(file, async (text) => {
+    entered.resolve();
+    await release.promise;
+    return text + "memory\n";
+  });
+  await entered.promise;
+  const write = createFileTool({ agentContext: context }).find(
+    (tool) => tool.name === "write_file",
+  );
+  const writing = write.invoke({ filePath: "memory.md", content: "tool\n", riskLevel: "low" });
+  await new Promise(setImmediate);
+  assert.equal(await fs.readFile(file, "utf8"), "base\n");
+  release.resolve();
+  await Promise.all([editing, writing]);
+  assert.equal(await fs.readFile(file, "utf8"), "tool\n");
+});
+
+test("patch compensates a committed file when its intent cleanup fails", async (t) => {
+  const { root, context, invoke } = await fixture(t);
+  for (const name of ["a.txt", "b.txt"]) await fs.writeFile(path.join(root, name), "base\n");
+  const failingIntent = fileMutationRecoveryFile(await fs.realpath(path.join(root, "b.txt")));
+  const originalRm = fs.rm;
+  let injected = false;
+  t.mock.method(fs, "rm", async (file, options) => {
+    if (file === failingIntent && !injected) {
+      injected = true;
+      throw Object.assign(new Error("injected intent cleanup failure"), { code: "EACCES" });
+    }
+    return originalRm(file, options);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  await assert.rejects(
+    invoke(["a.txt", "b.txt"].map((name) => update(name, "base", "patched")).join("\n")),
+    { code: "file_mutation_commit_failed" },
+  );
+  assert.equal(injected, true);
+  for (const name of ["a.txt", "b.txt"])
+    assert.equal(await fs.readFile(path.join(root, name), "utf8"), "base\n");
+  const mutationRoot = resolveFileMutationRoot(context.bindings.runtime.systemRuntime.sessionDir);
+  assert.deepEqual(await fs.readdir(mutationRoot), []);
+  assert.equal(
+    (await fs.readdir(root)).some((name) => name.startsWith(".noobot-mutation-")),
+    false,
+  );
+});
 
 test("patch continues after script and write_file changes, recording the gaps separately", async (t) => {
   const { root, context, invoke } = await fixture(t, () => ({}));

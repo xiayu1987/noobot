@@ -10,8 +10,8 @@ import {
   requirePreparedSessionCommitRequest,
 } from "@noobot/session-protocol/session-changes";
 import { partitionSnapshotFailure } from "@noobot/session-protocol/partition-journal";
-import { withStorageCleanup } from "../../shared/storage/durable-file.js";
-import { releaseUnclaimedJournalSnapshot } from "./journal-snapshots.js";
+import { withStorageCleanup } from "@noobot/storage-engine/durable-file";
+import { releaseUnclaimedJournalSnapshot } from "./session-snapshot-store.js";
 import { PartitionSessionMessages } from "./partition-session-messages.js";
 import { PartitionSessionStateReader } from "./partition-session-state-reader.js";
 import { PartitionMessageRange } from "./partition-message-range.js";

@@ -16,7 +16,7 @@ import {
   parseWorkspaceSessionTree,
 } from "@noobot/workspace-protocol/session-store";
 import { text } from "@noobot/shared/value";
-import { createParsedTextMemo } from "../../shared/storage/parsed-text-memo.js";
+import { createParsedTextMemo } from "@noobot/storage-engine/parsed-text-memo";
 import { SessionMutationCoordinator } from "../session-mutation-coordinator.js";
 
 const parseSessionTree = createParsedTextMemo((raw, file) =>

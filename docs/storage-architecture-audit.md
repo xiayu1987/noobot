@@ -26,7 +26,7 @@
 
 - [注册表协议](../connector-protocol/src/instance-registry.js)：格式版本、记录身份、归属、唯一性与迁移保全。
 - [仓储](../agent/src/session/repositories/file-system-connector-instance-repository.js)：位置、锁与持久发布；不再重复维护唯一性规则。
-- [持久发布工具](../agent/src/shared/storage/durable-file.js)：增加创建权限参数，保留已有发布与错误清理流程。
+- [持久发布工具](../storage-engine/src/durable-file.js)：增加创建权限参数，保留已有发布与错误清理流程；通用引擎提取见[提取验收记录](storage-engine-extraction.md)。
 - [完整性回归](../agent/__tests__/integrations/connector-registry-integrity.test.js)、[并发及中断回归](../agent/__tests__/integrations/connector-registry-publication.test.js)。
 
 有效的 v3 文件格式不变；非数组记录集、缺少身份字段、重复身份、错误归属、字符串版本等输入现在显式拒绝。首次不存在的注册表仍表示尚未创建，只有 ENOENT 允许此语义。旧 v2 只通过显式迁移入口解释。版本未知或已是 v3 但内容损坏，不能当作没有迁移任务。

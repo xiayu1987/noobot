@@ -4,14 +4,15 @@
  * SPDX-License-Identifier: MIT
  */
 import { access, readdir, readFile } from "@noobot/shared/file-system";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { filePath as path } from "@noobot/path-resolver";
-import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
-import { writeDurableJsonFile } from "../../shared/storage/durable-file.js";
+import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
+import { createTextFileStore } from "@noobot/storage-engine/text-file";
+import { writeDurableJsonFile } from "@noobot/storage-engine/durable-file";
 import {
   isMissingPersistencePathError,
   readOptionalPersistedJsonFile,
-} from "../../shared/storage/json-file-reader.js";
+} from "@noobot/storage-engine/json-file-reader";
 
 export async function fileExists(filePath = "") {
   try {
@@ -31,24 +32,23 @@ export async function writeJson(filePath, payload = {}) {
   await writeDurableJsonFile(filePath, JSON.stringify(payload, null, 2));
 }
 
-export async function readText(filePath, fallback = "") {
-  let baseText;
-  try {
-    baseText = await readFile(filePath, "utf8");
-  } catch (error) {
-    if (isMissingPersistencePathError(error)) return fallback;
-    throw error;
-  }
-  const partEntries = await listSplitPartEntries(filePath);
-  if (!partEntries.length) return baseText;
-  const chunks = [baseText];
-  for (const item of partEntries) chunks.push(await readFile(item.path, "utf8"));
-  return chunks.join("");
+function memoryTextStore() {
+  const error = (code) => (cause) => Object.assign(new Error(code, { cause }), { code });
+  return createTextFileStore({
+    timeoutMs: TIME_THRESHOLDS.fileMutation.lockTimeoutMs,
+    pollMs: TIME_THRESHOLDS.fileMutation.lockPollIntervalMs,
+    busyError: error("MEMORY_TEXT_BUSY"),
+    missingError: error("MEMORY_TEXT_PATH_MISSING"),
+    identityError: error("MEMORY_TEXT_IDENTITY_CHANGED"),
+  });
 }
 
-export async function appendText(filePath, content = "") {
-  const existing = await readText(filePath, "");
-  await writeText(filePath, `${existing}${String(content || "")}`);
+export function readText(filePath, fallback = "") {
+  return memoryTextStore().read(filePath, fallback);
+}
+
+export function appendText(filePath, content = "") {
+  return memoryTextStore().append(filePath, content);
 }
 
 export async function listTextFilesRecursive(dirPath = "", extension = ".md") {
@@ -61,62 +61,12 @@ export async function listTextFilesRecursive(dirPath = "", extension = ".md") {
   return out.sort();
 }
 
-export async function writeText(filePath, content = "") {
-  const text = String(content || "");
-  const chunks = splitTextIntoChunks(text, LENGTH_THRESHOLDS.memory.fileSplitChars);
-  const [firstChunk, ...restChunks] = chunks.length ? chunks : [""];
-  await writeFile(filePath, firstChunk, "utf8");
-
-  const stalePartEntries = await listSplitPartEntries(filePath);
-  const keepPartPaths = new Set();
-  for (let i = 0; i < restChunks.length; i += 1) {
-    const partPath = resolveSplitPartPath(filePath, i + 1);
-    keepPartPaths.add(partPath);
-    await writeFile(partPath, restChunks[i], "utf8");
-  }
-  for (const entry of stalePartEntries) {
-    if (keepPartPaths.has(entry.path)) continue;
-    await rm(entry.path, { force: true });
-  }
+export function writeText(filePath, content = "") {
+  return memoryTextStore().write(filePath, content);
 }
 
-function resolveSplitPartPath(filePath = "", index = 0) {
-  return `${String(filePath || "")}.part${Number(index)}`;
-}
-
-async function listSplitPartEntries(filePath = "") {
-  const dir = path.dirname(filePath);
-  const base = path.basename(filePath);
-  const entries = await safeReadDirEntries(dir);
-  const out = [];
-  for (const entry of entries) {
-    if (!entry.isFile()) continue;
-    const matched = new RegExp(`^${escapeRegExp(base)}\\.part(\\d+)$`).exec(
-      String(entry.name || ""),
-    );
-    if (!matched) continue;
-    const index = Number(matched[1]);
-    if (!Number.isFinite(index) || index <= 0) continue;
-    out.push({ index, path: path.join(dir, entry.name) });
-  }
-  out.sort((a, b) => a.index - b.index);
-  return out;
-}
-
-function escapeRegExp(text = "") {
-  return String(text || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-export function splitTextIntoChunks(text, maxChars) {
-  const normalizedText = String(text || "");
-  const safeMaxChars = Number(maxChars);
-  if (!Number.isFinite(safeMaxChars) || safeMaxChars <= 0) return [normalizedText];
-  if (normalizedText.length <= safeMaxChars) return [normalizedText];
-  const chunks = [];
-  for (let index = 0; index < normalizedText.length; index += safeMaxChars) {
-    chunks.push(normalizedText.slice(index, index + safeMaxChars));
-  }
-  return chunks;
+export function updateText(filePath, transform) {
+  return memoryTextStore().update(filePath, transform);
 }
 
 export async function ensureDir(dirPath = "") {

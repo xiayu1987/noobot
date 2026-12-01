@@ -127,7 +127,10 @@ export const HOOK_POINT_DESCRIPTORS = Object.freeze(
         point,
         domain: requireHookPointDomain(point),
         execution: HOOK_EXECUTION.SEQUENTIAL,
-        drainOnAbort: point === HOOK_POINT.SERVICE.AFTER_SESSION_DELETE,
+        drainOnAbort:
+          point === HOOK_POINT.SERVICE.AFTER_SESSION_DELETE ||
+          point === HOOK_POINT.BOT.BEFORE_AGENT_DISPATCH ||
+          point === HOOK_POINT.WORKFLOW.NODE_AGENT_EXECUTE,
         requiresReplayableHandlers: point === HOOK_POINT.SERVICE.AFTER_SESSION_DELETE,
         failureMode: failFlowPoints.has(point)
           ? HOOK_FAILURE_MODE.FAIL_FLOW

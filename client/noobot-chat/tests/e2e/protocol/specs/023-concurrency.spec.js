@@ -5,14 +5,18 @@
  */
 import { test, expect } from "../fixtures/noobot.fixture.js";
 import { connectThroughUi, readE2eCredentials } from "../fixtures/auth.fixture.js";
-import { editLatestUserMessage, stopActiveTurn } from "../helpers/browser-actions.js";
-import { sendAndStop, uniquePrompt } from "../helpers/turn-scenarios.js";
+import { editLatestUserMessage } from "../helpers/browser-actions.js";
+import {
+  sendAndStop,
+  stopAfterModelInvocation,
+  uniquePrompt,
+  waitForTurnModelInvocation,
+} from "../helpers/turn-scenarios.js";
 import {
   commandsForSession,
   waitForCommand,
   waitForLifecycle,
 } from "../helpers/scenario-assertions.js";
-import { waitForModelInvocationTraces } from "../helpers/persistence-audit.js";
 import { waitForReconnect } from "../helpers/reconnect-scenarios.js";
 
 test("@full PBE-023 Session version 冲突", async ({
@@ -59,11 +63,8 @@ test("@full PBE-023 Session version 冲突", async ({
       0,
       resend.identity.turnScopeId,
     );
-    await waitForModelInvocationTraces(noobot.userId, noobot.sessionId, (records) =>
-      records.some((record) => record.turnScopeId === resend.identity.turnScopeId),
-    );
     const successfulPage = replacementResponses.find(({ status }) => status === 200).page;
-    await stopActiveTurn(successfulPage);
+    await stopAfterModelInvocation(successfulPage, noobot.sessionId, resend.identity.turnScopeId);
     await waitForLifecycle(
       protocolCapture,
       noobot.sessionId,
@@ -108,9 +109,7 @@ test("@full PBE-024 停止命令幂等性", async ({
     noobot.sessionId,
   );
   await expect(secondPage.locator(".stop-float-btn")).toBeVisible();
-  await waitForModelInvocationTraces(noobot.userId, noobot.sessionId, (records) =>
-    records.some((record) => record.turnScopeId === send.identity.turnScopeId),
-  );
+  await waitForTurnModelInvocation(noobot.sessionId, send.identity.turnScopeId);
   await Promise.all([
     noobot.page.locator(".stop-float-btn").evaluate((button) => button.click()),
     secondPage.locator(".stop-float-btn").evaluate((button) => button.click()),

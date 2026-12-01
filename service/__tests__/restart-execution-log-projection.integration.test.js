@@ -9,7 +9,7 @@ import path from "node:path";
 import { mkdir, readFile, rename, rm } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { setFsAdapter, resetFsAdapter } from "noobot-agent/store";
+import { getFsAdapter, setFsAdapter, resetFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { SESSION_CALLER } from "@noobot/shared/session-caller";
 import { requireExecutionProjectionSourceId } from "@noobot/session-protocol";
 import { openRestartProjectionSession as openSession } from "./restart-execution-log-projection.test-helpers.js";
@@ -82,6 +82,7 @@ for (const failedPublication of ["runtime-output", "projection-cursor"]) {
       );
       if (failedPublication === "runtime-output") await mkdir(output, { recursive: true });
       setFsAdapter({
+        ...getFsAdapter(),
         async rename(source, destination) {
           if (
             failedPublication === "projection-cursor" &&
@@ -110,7 +111,7 @@ for (const failedPublication of ["runtime-output", "projection-cursor"]) {
             (failedPublication === "projection-cursor"
               ? error.cause === failure
               : error.cause instanceof TypeError &&
-                error.cause.message === `Runtime event target is not a file: ${output}`),
+                error.cause.message === `Storage target is not a regular file: ${output}`),
         );
       } finally {
         resetFsAdapter();

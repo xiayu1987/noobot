@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { filePath as path } from "@noobot/path-resolver";
+import { locateSequencePartition } from "@noobot/storage-engine/partition-runtime";
 import {
   EMPTY_SEALED_COLLECTION,
   PARTITION_JOURNAL_FRAME,
@@ -13,7 +14,7 @@ import {
   requirePartitionJournalDirectory,
 } from "@noobot/session-protocol/partition-journal";
 import { replaceJournalFile } from "./journal-file-publication.js";
-import { withStorageCleanup } from "../../shared/storage/durable-file.js";
+import { withStorageCleanup } from "@noobot/storage-engine/durable-file";
 import {
   CommittedJournalDamage,
   journalPartitionPath,
@@ -108,18 +109,10 @@ export async function readPartitionEntry({ root, head, partition, work, readBudg
 
 export async function findSequencePartition(root, head, sequence, work) {
   requireCapturedPartitionJournalSnapshot(head);
-  if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > head.sequence)
-    throw new RangeError("Requested sequence is outside snapshot");
-  const active = activePartitionEntry(head);
-  if (sequence >= active.firstSequence) return active;
-  let low = 0;
-  let high = head.tail.partition - 1;
-  while (low <= high) {
-    const partition = low + Math.floor((high - low) / 2);
-    const entry = await readPartitionEntry({ root, head, partition, work });
-    if (sequence < entry.firstSequence) high = partition - 1;
-    else if (sequence > entry.lastSequence) low = partition + 1;
-    else return entry;
-  }
-  throw new CommittedJournalDamage("Committed sequence has no partition");
+  return locateSequencePartition({
+    sequence,
+    active: activePartitionEntry(head),
+    readEntry: (partition) => readPartitionEntry({ root, head, partition, work }),
+    corruptionError: (message) => new CommittedJournalDamage(message),
+  });
 }

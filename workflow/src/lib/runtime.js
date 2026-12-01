@@ -102,7 +102,7 @@ function requireInstanceId(input) {
   return normalized;
 }
 
-function describeActionStepState(stepState) {
+function describeActionStepState(stepState, stepIndex) {
   const actionNodeState = stepState.getActionNodeState();
   const node = actionNodeState.getNode();
   return {
@@ -110,14 +110,17 @@ function describeActionStepState(stepState) {
     nodeName: text(node.getName()),
     actionNodeStateId: ensureActionNodeStateRuntimeId(actionNodeState),
     stepId: ensureStepStateRuntimeId(stepState),
-    stepIndex: actionNodeState.getStepStates().indexOf(stepState),
+    stepIndex,
   };
 }
 
 function describePendingSteps(bizinst) {
   return snapshotCurrentSteps(bizinst).map((stepState, index) => ({
     index,
-    ...describeActionStepState(stepState),
+    ...describeActionStepState(
+      stepState,
+      stepState.getActionNodeState().getStepStates().indexOf(stepState),
+    ),
   }));
 }
 
@@ -137,29 +140,33 @@ function requireWorkflowInstanceRecord(instanceId) {
   return record;
 }
 
-function collectIncomingStartNodeStates(nodeState) {
-  const model = nodeState.getBizinstModel();
+function incomingStateKey(nodeState) {
   const node = nodeState.getNode();
-  const equivalentEndNodeStates = new Set([nodeState]);
-  if (nodeState instanceof StateNodeState && node.getStateType() === EStateType.Merge) {
-    for (const stateNodeState of model.getStateNodeStates()) {
-      if (stateNodeState.getNode() === node) equivalentEndNodeStates.add(stateNodeState);
-    }
+  return nodeState instanceof StateNodeState && node.getStateType() === EStateType.Merge
+    ? node
+    : nodeState;
+}
+
+function indexIncomingStartNodeStates(model) {
+  const incoming = new Map();
+  for (const pathState of model.getPathStates()) {
+    const key = incomingStateKey(pathState.getEndNodeState());
+    if (!incoming.has(key)) incoming.set(key, []);
+    incoming.get(key).push(pathState.getStartNodeState());
   }
-  return model
-    .getPathStates()
-    .filter((pathState) => equivalentEndNodeStates.has(pathState.getEndNodeState()))
-    .map((pathState) => pathState.getStartNodeState());
+  return incoming;
 }
 
 function resolveUpstreamActionNodeStatesFromRuntime(nodeState) {
+  const incoming = indexIncomingStartNodeStates(nodeState.getBizinstModel());
   const collected = new Set();
   const visited = new Set();
 
   function visit(currentNodeState) {
-    if (visited.has(currentNodeState)) return;
-    visited.add(currentNodeState);
-    for (const startNodeState of collectIncomingStartNodeStates(currentNodeState)) {
+    const key = incomingStateKey(currentNodeState);
+    if (visited.has(key)) return;
+    visited.add(key);
+    for (const startNodeState of incoming.get(key) ?? []) {
       if (startNodeState instanceof ActionNodeState) {
         collected.add(startNodeState);
       } else if (startNodeState instanceof StateNodeState) {
@@ -177,7 +184,9 @@ export function resolveWorkflowUpstreamActionSteps({ instanceId, stepId }) {
   const currentActionNodeState = requireCurrentStepState(record, stepId).getActionNodeState();
   return resolveUpstreamActionNodeStatesFromRuntime(currentActionNodeState).flatMap(
     (actionNodeState) =>
-      actionNodeState.getStepStates().map((stepState) => describeActionStepState(stepState)),
+      actionNodeState
+        .getStepStates()
+        .map((stepState, stepIndex) => describeActionStepState(stepState, stepIndex)),
   );
 }
 

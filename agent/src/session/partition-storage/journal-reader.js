@@ -17,7 +17,7 @@ import {
 } from "./journal-io.js";
 import { findSequencePartition, readPartitionEntry } from "./journal-directory.js";
 import { readJournalOffset, readJournalOffsets } from "./journal-offsets.js";
-import { withStorageCleanup } from "../../shared/storage/durable-file.js";
+import { withStorageCleanup } from "@noobot/storage-engine/durable-file";
 
 function requireReadCursor(head, cursor) {
   requireCapturedPartitionJournalSnapshot(head);

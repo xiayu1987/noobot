@@ -15,6 +15,8 @@ test("desktop backend runtime follows the complete production workspace dependen
   const runtimeWorkspaces = await resolveDesktopBackendRuntimeWorkspaces({ repoRoot });
 
   for (const requiredWorkspace of [
+    "storage-protocol",
+    "storage-engine",
     "event-protocol",
     "authoritative-state",
     "context-protocol",

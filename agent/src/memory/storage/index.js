@@ -25,6 +25,7 @@ import {
   readText,
   appendText,
   writeText,
+  updateText,
   ensureDir,
   safeReadDirEntries,
   removeDir,
@@ -120,8 +121,7 @@ export class StorageManager {
   }
 
   async appendMemoryDocument(kind, filePath, block = "") {
-    const existing = await readText(filePath, "");
-    await writeText(filePath, appendMemoryDocumentBlock(kind, existing, block));
+    await updateText(filePath, (existing) => appendMemoryDocumentBlock(kind, existing, block));
   }
 
   async writeText(filePath, content = "") {

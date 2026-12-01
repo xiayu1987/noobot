@@ -19,7 +19,7 @@ import {
 import {
   readSessionRuntimeEvents,
   readSessionTurnMessages,
-  waitForSessionExecutionEventTree,
+  waitForSessionExecutionEvents,
   workspaceRoot,
 } from "../helpers/persistence-audit.js";
 import { reloadAndWaitForReconnect } from "../helpers/reconnect-scenarios.js";
@@ -52,7 +52,13 @@ test("@core PBE-052 回答显示后发送、锁失败、停止并删除的 canon
   await selectPlugins(noobot.page, []);
 
   const firstOffset = commandsForSession(protocolCapture, noobot.sessionId).length;
-  const firstDelayedCommand = `node -e "setTimeout(()=>console.log('PBE052-FIRST'),1000)"`;
+  const commandDirectory = path.join(workspaceRoot(), noobot.userId, runOpsWorkdir());
+  await fs.mkdir(commandDirectory, { recursive: true });
+  const interjectionRelease = path.join(commandDirectory, "pbe052-interjection-release");
+  const firstDelayedCommand = await nodeScriptCommand(
+    commandDirectory,
+    `import fs from 'node:fs';import {setTimeout} from 'node:timers/promises';const deadline=Date.now()+${PROTOCOL_TIMEOUTS.model};while(!fs.existsSync(${JSON.stringify(interjectionRelease)})){if(Date.now()>deadline)throw new Error('interjection barrier timed out');await setTimeout(100)}process.stdout.write('PBE052-FIRST\\n')`,
+  );
   await sendMessage(
     noobot.page,
     uniquePrompt(
@@ -74,7 +80,7 @@ test("@core PBE-052 回答显示后发送、锁失败、停止并删除的 canon
     firstSend.identity.turnScopeId,
   );
 
-  await waitForSessionExecutionEventTree(
+  await waitForSessionExecutionEvents(
     noobot.userId,
     noobot.sessionId,
     (records) =>
@@ -83,7 +89,14 @@ test("@core PBE-052 回答显示后发送、锁失败、停止并删除的 canon
       ),
     { timeoutMs: PROTOCOL_TIMEOUTS.model },
   );
-  await waitForSessionExecutionEventTree(
+  const followupOffset = commandsForSession(protocolCapture, noobot.sessionId).length;
+  try {
+    await sendMessage(noobot.page, "下一条普通消息：继续。");
+    await waitForCommand(protocolCapture, noobot.sessionId, "turn.interject", followupOffset);
+  } finally {
+    await fs.writeFile(interjectionRelease, "released");
+  }
+  await waitForSessionExecutionEvents(
     noobot.userId,
     noobot.sessionId,
     (records) =>
@@ -95,10 +108,6 @@ test("@core PBE-052 回答显示后发送、锁失败、停止并删除的 canon
       ),
     { timeoutMs: PROTOCOL_TIMEOUTS.model },
   );
-
-  const followupOffset = commandsForSession(protocolCapture, noobot.sessionId).length;
-  await sendMessage(noobot.page, "下一条普通消息：继续。");
-  await waitForCommand(protocolCapture, noobot.sessionId, "turn.interject", followupOffset);
   await waitForNaturalCompletion({
     page: noobot.page,
     capture: protocolCapture,
@@ -106,6 +115,7 @@ test("@core PBE-052 回答显示后发送、锁失败、停止并删除的 canon
     turnScopeId: firstSend.identity.turnScopeId,
     timeoutMs: PROTOCOL_TIMEOUTS.model,
   });
+  await fs.rm(interjectionRelease);
 
   const firstTurnAssistants = (
     await readSessionTurnMessages(noobot.userId, noobot.sessionId)
@@ -139,8 +149,6 @@ test("@core PBE-052 回答显示后发送、锁失败、停止并删除的 canon
     "pbe052-tool-finished",
   );
   const secondOffset = commandsForSession(protocolCapture, noobot.sessionId).length;
-  const commandDirectory = path.join(workspaceRoot(), noobot.userId, runOpsWorkdir());
-  await fs.mkdir(commandDirectory, { recursive: true });
   const delayedCommand = await nodeScriptCommand(
     commandDirectory,
     `import fs from 'node:fs';fs.writeFileSync(${JSON.stringify(toolStartedMarker)},'started');setTimeout(()=>{fs.writeFileSync(${JSON.stringify(toolFinishedMarker)},'finished');console.log('PBE052-DURABLE')},8000)`,
@@ -165,7 +173,7 @@ test("@core PBE-052 回答显示后发送、锁失败、停止并删除的 canon
     0,
     secondSend.identity.turnScopeId,
   );
-  await waitForSessionExecutionEventTree(
+  await waitForSessionExecutionEvents(
     noobot.userId,
     noobot.sessionId,
     (records) =>
@@ -208,7 +216,7 @@ test("@core PBE-052 回答显示后发送、锁失败、停止并删除的 canon
     await fs.rm(toolFinishedMarker, { force: true });
   }
 
-  await waitForSessionExecutionEventTree(
+  await waitForSessionExecutionEvents(
     noobot.userId,
     noobot.sessionId,
     (records) =>

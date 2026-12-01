@@ -5,7 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createParsedTextMemo } from "../../src/shared/storage/parsed-text-memo.js";
+import { createParsedTextMemo } from "@noobot/storage-engine/parsed-text-memo";
 
 test("parsed text memo reparses only when the stored text changes", () => {
   let parses = 0;

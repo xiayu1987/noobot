@@ -17,7 +17,7 @@ import { WORKSPACE_LAYOUT } from "@noobot/workspace-protocol";
 import {
   createDurableFilePublisher,
   ensureDurableStorageDirectory,
-} from "../../shared/storage/durable-file.js";
+} from "@noobot/storage-engine/durable-file";
 import { SessionMutationCoordinator } from "../session-mutation-coordinator.js";
 import { text } from "@noobot/shared/value";
 

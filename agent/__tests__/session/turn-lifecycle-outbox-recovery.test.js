@@ -14,7 +14,7 @@ import { createSessionFacade } from "../../src/session/index.js";
 import { createTestSessionServices } from "../helpers/session-services.js";
 import { buildHarness } from "./scoped-session-repositories.fixtures.js";
 import { event, deliveryReceiptOf } from "./turn-lifecycle-session-contract.test-helpers.js";
-import { setFsAdapter, resetFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter, resetFsAdapter } from "@noobot/storage-engine/fs-adapter";
 
 const owner = { userId: "alice", sessionId: "outbox-recovery", persistenceScope: null };
 const consumerId = "test-authority-consumer";
@@ -94,6 +94,7 @@ for (const stage of ["acceptance", "terminal"]) {
     const targetSequence = stage === "terminal" ? 4 : 1;
     let blocked = false;
     setFsAdapter({
+      ...getFsAdapter(),
       async rename(source, target) {
         await rename(source, target);
         if (target === h.currentPath) {
@@ -143,6 +144,7 @@ for (const stage of ["acceptance", "terminal"]) {
       .events;
     let injected = false;
     setFsAdapter({
+      ...getFsAdapter(),
       async rename(source, target) {
         if (target === h.currentPath) {
           injected = true;
@@ -181,7 +183,7 @@ for (const stage of ["acceptance", "terminal"]) {
         .events;
       const servicesUrl = new URL("../helpers/session-services.js", import.meta.url).href;
       const facadeUrl = new URL("../../src/session/index.js", import.meta.url).href;
-      const adapterUrl = new URL("../../src/shared/storage/fs-adapter.js", import.meta.url).href;
+      const adapterUrl = import.meta.resolve("@noobot/storage-engine/fs-adapter");
       const child = spawnSync(
         process.execPath,
         [
@@ -192,10 +194,10 @@ for (const stage of ["acceptance", "terminal"]) {
           `
     import { createTestSessionServices } from ${JSON.stringify(servicesUrl)};
     import { createSessionFacade } from ${JSON.stringify(facadeUrl)};
-    import { setFsAdapter } from ${JSON.stringify(adapterUrl)};
+    import { getFsAdapter, setFsAdapter } from ${JSON.stringify(adapterUrl)};
     import { rename } from "node:fs/promises";
     const runtime = createTestSessionServices({ workspaceRoot: process.argv[1] });
-    setFsAdapter({ rename: async (source, target) => {
+    setFsAdapter({ ...getFsAdapter(), rename: async (source, target) => {
       await rename(source, target);
       if (target === process.argv[2]) process.kill(process.pid, "SIGKILL");
     }});

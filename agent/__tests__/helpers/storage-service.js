@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { StorageService } from "../../src/session/storage-service.js";
-import { ATOMIC_RENAME_RETRY_DELAYS_MS } from "../../src/shared/storage/atomic-file-write.js";
+import { ATOMIC_RENAME_RETRY_DELAYS_MS } from "@noobot/platform-compatibility/atomic-file-write";
 
 export const TEST_STORAGE_SERVICE = new StorageService({
   atomicRenameRetryDelaysMs: ATOMIC_RENAME_RETRY_DELAYS_MS,

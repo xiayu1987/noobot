@@ -7,8 +7,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readdir, mkdir, writeFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { durableJsonPublicationTarget } from "../../src/shared/storage/durable-file.js";
-import { getFsAdapter, setFsAdapter, resetFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { durableJsonPublicationTarget } from "@noobot/storage-engine/durable-file";
+import { getFsAdapter, setFsAdapter, resetFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import {
   appendRollingJsonlArtifactLogs,
   resolveExecutionTurnDir,
@@ -23,6 +23,7 @@ async function leaveAtomicPreparation(sessionDir) {
   const cleanupFailure = new Error("temporary removal interrupted");
   const indexPath = path.join(resolveExecutionTurnDir(sessionDir, "turn-1"), "index.json");
   setFsAdapter({
+    ...getFsAdapter(),
     async rename(source, destination) {
       if (destination === indexPath) throw failure;
       return rename(source, destination);
@@ -91,6 +92,7 @@ test("temporary cleanup failure preserves its cause and remains retryable", asyn
     const { turnDir, files } = await leaveAtomicPreparation(sessionDir);
     const failure = new Error("recovery cleanup failed");
     setFsAdapter({
+      ...getFsAdapter(),
       async rm() {
         throw failure;
       },
@@ -137,6 +139,7 @@ for (let ancestor = 0; ancestor < 4; ancestor += 1) {
       const failure = new Error("preparation directory sync interrupted");
       const adapter = getFsAdapter();
       setFsAdapter({
+        ...getFsAdapter(),
         async syncDirectory(directory) {
           if (directory === directories[ancestor]) throw failure;
           return adapter.syncDirectory(directory);

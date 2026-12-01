@@ -12,7 +12,7 @@ import {
   readTurnExecutionLogs,
   resolveExecutionTurnDir,
 } from "../../src/session/session-artifact-execution-logs.js";
-import { getFsAdapter, setFsAdapter, resetFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { getFsAdapter, setFsAdapter, resetFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { ExecutionLogRepository } from "../../src/observability/execution-log/execution-log-repository.js";
 import { FileSystemExecutionRepository } from "../../src/session/repositories/file-system-execution-repository.js";
 import { TEST_STORAGE_SERVICE } from "../helpers/storage-service.js";
@@ -106,6 +106,7 @@ test("directory sync loss after a segment append marks only its attempted record
     failure.code = "EEXIST";
     const adapter = getFsAdapter();
     setFsAdapter({
+      ...getFsAdapter(),
       async syncDirectory(directory) {
         if (directory === turnDir) throw failure;
         return adapter.syncDirectory(directory);

@@ -8,8 +8,15 @@ import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import * as fs from "@noobot/shared/file-system";
 import nativeFs from "node:fs/promises";
 import path from "node:path";
-import { createdDirectoryDepth } from "@noobot/platform-compatibility/file-system";
+import { createStorageDirectoryPreparer } from "@noobot/storage-engine/durable-directory";
+import { syncBatchedStorageDirectory as syncDirectory } from "@noobot/storage-engine/directory-sync";
 import { FileMutationCoordinator } from "@noobot/shared/file-mutation-coordinator";
+import {
+  readStorageFileState as readActiveFileState,
+  rotateStorageFile,
+  listStorageArchives,
+  removeStorageArchives,
+} from "@noobot/storage-engine/rotating-file";
 import {
   executionProjectionOutputRecordBytes,
   EXECUTION_PROJECTION_OUTPUT_MAX_RECEIPTS,
@@ -20,7 +27,6 @@ import {
   recoverProjectionOutput,
   selectProjectionEntries,
   publishProjectionOutput,
-  syncOutputDirectory as syncDirectory,
 } from "./projection-output.js";
 
 const CLEANUP_INTERVAL_MS = TIME_THRESHOLDS.runtimeEvents.cleanupIntervalMs;
@@ -29,10 +35,19 @@ const MAX_CACHED_FILES = QUANTITY_THRESHOLDS.runtimeEvents.maxCachedFiles;
 const appendQueues = new Map();
 const pendingBatches = new Map();
 const flushBarriers = new Set();
-const directoryStates = new Map();
 const syncedOutputEntries = new Map();
 const cleanupTimes = new Map();
 const outputMutations = new FileMutationCoordinator();
+const ensureDirectory = createStorageDirectoryPreparer({
+  capacity: MAX_CACHED_FILES,
+  capacityError: () =>
+    Object.assign(
+      new Error(
+        "Runtime event directory preparation capacity exceeded; retry pending preparations",
+      ),
+      { code: "RUNTIME_EVENT_DIRECTORY_BACKPRESSURE_REQUIRED" },
+    ),
+});
 
 function cacheSet(cache, key, value) {
   if (!cache.has(key) && cache.size >= MAX_CACHED_FILES) cache.delete(cache.keys().next().value);
@@ -81,80 +96,13 @@ async function nextArchiveFile(file) {
 }
 
 async function rotateIfNeeded(file, line, state, options = {}) {
-  const maxFileBytes = resolveMaxFileBytes(options);
-  if (!maxFileBytes) return null;
-  if (!state.exists) return null;
-  if (state.bytes + Buffer.byteLength(line, "utf8") <= maxFileBytes) return null;
-  const archive = await nextArchiveFile(file);
-  await nativeFs.rename(file, archive);
-  state.bytes = 0;
-  return archive;
-}
-
-async function readActiveFileState(file) {
-  try {
-    const stat = await fs.stat(file);
-    if (!stat.isFile()) throw new TypeError(`Runtime event target is not a file: ${file}`);
-    return {
-      bytes: stat.size,
-      exists: true,
-      identity: `${stat.dev}:${stat.ino}:${stat.birthtimeMs}`,
-    };
-  } catch (error) {
-    if (error.code === "ENOENT") return { bytes: 0, exists: false };
-    throw error;
-  }
-}
-
-async function ensureDirectory(directory) {
-  let state = directoryStates.get(directory);
-  if (!state) {
-    trimDirectoryStates(MAX_CACHED_FILES - 1);
-    if (directoryStates.size >= MAX_CACHED_FILES)
-      throw Object.assign(
-        new Error(
-          "Runtime event directory preparation capacity exceeded; retry pending preparations",
-        ),
-        {
-          code: "RUNTIME_EVENT_DIRECTORY_BACKPRESSURE_REQUIRED",
-        },
-      );
-    state = { pending: null, syncDepth: null, ready: false };
-    directoryStates.set(directory, state);
-  }
-  if (!state.pending) {
-    state.pending = createDurableDirectory(directory, state).then(
-      () => {
-        state.ready = true;
-      },
-      (error) => {
-        state.pending = null;
-        throw error;
-      },
-    );
-  }
-  await state.pending;
-  trimDirectoryStates();
-}
-
-function trimDirectoryStates(limit = MAX_CACHED_FILES) {
-  for (const [directory, state] of directoryStates) {
-    if (directoryStates.size <= limit) break;
-    if (state.ready) directoryStates.delete(directory);
-  }
-}
-
-async function createDurableDirectory(directory, state) {
-  if (state.syncDepth === null) {
-    const firstCreated = await nativeFs.mkdir(directory, { recursive: true });
-    if (firstCreated === undefined) return;
-    state.syncDepth = createdDirectoryDepth(directory, firstCreated);
-  }
-  let current = path.resolve(directory);
-  for (let index = 0; index <= state.syncDepth; index += 1) {
-    await syncDirectory(current);
-    current = path.dirname(current);
-  }
+  return rotateStorageFile({
+    file,
+    state,
+    appendBytes: Buffer.byteLength(line, "utf8"),
+    maxBytes: resolveMaxFileBytes(options),
+    archive: nextArchiveFile,
+  });
 }
 
 function shouldCleanup(file, rotatedFile, options = {}) {
@@ -296,24 +244,7 @@ function isArchiveForActiveFile(activeFile, candidate) {
 }
 
 async function listArchiveFiles(file) {
-  let entries;
-  try {
-    entries = await fs.readdir(path.dirname(file));
-  } catch (error) {
-    if (error?.code === "ENOENT") return [];
-    throw error;
-  }
-  const archives = [];
-  await Promise.all(
-    entries.map(async (entry) => {
-      const fullPath = path.join(path.dirname(file), entry);
-      if (!isArchiveForActiveFile(file, fullPath)) return;
-      const stat = await fs.stat(fullPath);
-      if (!stat.isFile()) return;
-      archives.push({ file: fullPath, mtimeMs: stat.mtimeMs });
-    }),
-  );
-  return archives.sort((a, b) => a.mtimeMs - b.mtimeMs || a.file.localeCompare(b.file));
+  return listStorageArchives(file, (candidate) => isArchiveForActiveFile(file, candidate));
 }
 
 export async function listJsonLineFilesNewestFirst(file) {
@@ -337,21 +268,7 @@ async function cleanupArchives(file, options = {}) {
       deleteSet.add(archive.file);
     }
   }
-  const deletedFiles = [];
-  for (const archive of deleteSet) {
-    if (await removeArchiveFile(archive)) deletedFiles.push(archive);
-  }
-  return { deletedFiles };
-}
-
-async function removeArchiveFile(file) {
-  try {
-    await fs.unlink(file);
-    return true;
-  } catch (error) {
-    if (error?.code !== "ENOENT") throw error;
-    return false;
-  }
+  return removeStorageArchives(deleteSet);
 }
 
 function scheduleGroupCommitFlush(file, batch) {

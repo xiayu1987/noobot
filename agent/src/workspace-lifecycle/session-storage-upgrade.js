@@ -19,8 +19,8 @@ import {
 import {
   createDurableFilePublisher,
   syncStorageDirectory,
-} from "../shared/storage/durable-file.js";
-import { fsRename, fsRm } from "../shared/storage/fs-adapter.js";
+} from "@noobot/storage-engine/durable-file";
+import { fsRename, fsRm } from "@noobot/storage-engine/fs-adapter";
 import { readSessionDirectory } from "./session-directory-walk.js";
 import { PartitionJournalOwner } from "../session/partition-storage/partition-journal-owner.js";
 import { createPartitionSessionReaderAccess } from "../session/partition-storage/partition-reader-access.js";

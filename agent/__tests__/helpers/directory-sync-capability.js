@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { syncDirectory } from "@noobot/platform-compatibility/file-system";
-import { fsOpen, getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { fsOpen, getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 
 export function enableDirectorySyncCapability(t) {
   const adapter = getFsAdapter();

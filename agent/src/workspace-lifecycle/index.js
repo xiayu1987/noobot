@@ -14,7 +14,7 @@ import {
 import { fatalSystemError } from "../shared/errors/index.js";
 import { tSystem } from "noobot-i18n/agent/system-text";
 import { ERROR_CODE } from "../shared/errors/constants.js";
-import { FileMutationCoordinator } from "../shared/storage/file-mutation-coordinator.js";
+import { FileMutationCoordinator } from "@noobot/storage-engine/file-mutation-coordinator";
 import { applyWorkspaceAssets } from "./assets.js";
 import {
   createSectionBackup,

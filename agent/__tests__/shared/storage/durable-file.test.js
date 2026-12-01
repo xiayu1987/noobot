@@ -8,8 +8,8 @@ import { test } from "node:test";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { filePath as path } from "@noobot/path-resolver";
-import { createDurableFilePublisher } from "../../../src/shared/storage/durable-file.js";
-import { getFsAdapter, setFsAdapter } from "../../../src/shared/storage/fs-adapter.js";
+import { createDurableFilePublisher } from "@noobot/storage-engine/durable-file";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 
 for (const failClose of [false, true]) {
   for (const failRemove of [false, true]) {

@@ -21,8 +21,8 @@ import {
   readEntityDirectoryNode,
 } from "../../src/session/partition-storage/entity-directory-io.js";
 import { publishJournalHead } from "../../src/session/partition-storage/journal-io.js";
-import { withCurrentJournalSnapshot } from "../../src/session/partition-storage/journal-snapshots.js";
-import { getFsAdapter, setFsAdapter } from "../../src/shared/storage/fs-adapter.js";
+import { withCurrentJournalSnapshot } from "../../src/session/partition-storage/session-snapshot-store.js";
+import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import {
   commitFixtureTransaction,
   createTransactionCase,

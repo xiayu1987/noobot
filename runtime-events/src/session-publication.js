@@ -3,9 +3,9 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { open } from "node:fs/promises";
 import path from "node:path";
-import { withDescriptorLock } from "@noobot/platform-compatibility/descriptor-lock";
+import { createStorageFileLock } from "@noobot/storage-engine/file-lock";
+import { withStorageCleanup } from "@noobot/storage-engine/durable-file";
 import { createSessionMutationBusyError } from "@noobot/session-protocol/errors";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { WORKSPACE_LAYOUT } from "@noobot/workspace-protocol/layout";
@@ -20,32 +20,23 @@ export function resolveSessionEventWorkspace({ workspaceRoot, userId }) {
   return path.join(path.resolve(root), id);
 }
 
-async function openPublicationFence(workspacePath) {
-  const file = path.join(workspacePath, WORKSPACE_LAYOUT.SESSION_EVENT_PUBLICATION_LOCK_FILE);
-  try {
-    return await open(file, "a+", 0o600);
-  } catch (error) {
-    if (error.code === "ENOENT")
-      throw createWorkspaceNotInitializedError(
-        path.join(workspacePath, WORKSPACE_LAYOUT.SESSION_TREE_FILE),
-      );
-    throw error;
-  }
-}
-
 async function withPublication(workspacePath, shared, run) {
   const { lockTimeoutMs, lockPollIntervalMs } = TIME_THRESHOLDS.fileMutation;
-  const handle = await openPublicationFence(workspacePath);
-  return withDescriptorLock(
-    handle,
-    {
-      deadline: performance.now() + lockTimeoutMs,
-      pollMs: lockPollIntervalMs,
-      shared,
-      timeoutError: () => createSessionMutationBusyError("Session runtime events are in use"),
-    },
-    run,
+  const lock = createStorageFileLock({
+    timeoutMs: lockTimeoutMs,
+    pollMs: lockPollIntervalMs,
+    missingError: () =>
+      createWorkspaceNotInitializedError(
+        path.join(workspacePath, WORKSPACE_LAYOUT.SESSION_TREE_FILE),
+      ),
+    busyError: () => createSessionMutationBusyError("Session runtime events are in use"),
+    identityError: () => new Error("Session event publication lock identity changed"),
+  });
+  const handle = await lock.acquire(
+    path.join(workspacePath, WORKSPACE_LAYOUT.SESSION_EVENT_PUBLICATION_LOCK_FILE),
+    { create: true, shared },
   );
+  return withStorageCleanup(run, () => handle.close());
 }
 
 export function withSessionEventRetirement(workspacePath, run) {
@@ -57,7 +48,7 @@ export function withSessionEventPublications(workspaceRoot, records, run) {
     ...new Set(
       records.map(({ userId }) => resolveSessionEventWorkspace({ workspaceRoot, userId })),
     ),
-  ];
+  ].sort();
   const lockAt = (index) =>
     index === workspaces.length
       ? run()

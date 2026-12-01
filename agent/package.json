@@ -17,7 +17,6 @@
     "./utils/super-user": "./src/shared/utils/super-user.js",
     "./utils/shared-utils": "./src/shared/utils/shared-utils.js",
     "./utils/session-crypto": "./src/shared/utils/session-crypto.js",
-    "./store": "./src/shared/storage/index.js",
     "./session": "./src/session/index.js",
     "./attach": "./src/artifacts/index.js",
     "./semantic-transfer": "./src/transfer-adapter/index.js",
@@ -79,7 +78,8 @@
     "pino": "^10.4.0",
     "undici": "8.12.4",
     "uuid": "^14.0.3",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "@noobot/storage-engine": "file:../storage-engine"
   },
   "optionalDependencies": {
     "@mozilla/readability": "^0.6.0",

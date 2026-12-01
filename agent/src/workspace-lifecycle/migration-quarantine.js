@@ -12,7 +12,7 @@ import {
   normalizeMigrationQuarantinePath,
   readWorkspaceMigrationQuarantineRecord,
 } from "@noobot/workspace-protocol/migration-quarantine";
-import { fsLstat, fsRename, fsRm } from "../shared/storage/fs-adapter.js";
+import { fsLstat, fsRename, fsRm } from "@noobot/storage-engine/fs-adapter";
 import { sessionMutationCoordinator } from "../session/session-mutation-coordinator.js";
 import {
   durableJsonPublicationTarget,
@@ -20,7 +20,7 @@ import {
   syncStorageDirectory,
   withStorageCleanup,
   writeDurableJsonFile,
-} from "../shared/storage/durable-file.js";
+} from "@noobot/storage-engine/durable-file";
 
 const REASON_SUFFIX = ".reason.json";
 

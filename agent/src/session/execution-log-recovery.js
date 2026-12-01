@@ -11,7 +11,7 @@ import {
 } from "@noobot/session-protocol/execution-event-index";
 import { reconcileExecutionSegmentIndex } from "@noobot/session-repair";
 import { filePath as path } from "@noobot/path-resolver";
-import { fsRm } from "../shared/storage/fs-adapter.js";
+import { fsRm } from "@noobot/storage-engine/fs-adapter";
 import {
   readExecutionSegmentSummary,
   writeExecutionTurnIndex,
