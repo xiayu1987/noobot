@@ -238,6 +238,7 @@ async function listenChatWebSocketServer({ bot, resolveAuthByApiKey }) {
   return {
     server,
     bot,
+    serviceBotAccess,
     registered,
     replaceBot: (candidate, beforePublish) =>
       serviceBotAccess.withRetirement(async () => {
@@ -465,18 +466,17 @@ export async function closeServer(serverHandle) {
   }
   if (webSocketServer && typeof webSocketServer.close === "function") {
     await new Promise((resolve) => {
-      try {
-        webSocketServer.close(() => resolve());
-      } catch {
-        resolve();
-      }
+      webSocketServer.close(() => resolve());
     });
   }
-  if (!server?.listening) return;
-  await new Promise((resolve) => {
-    server.close(() => resolve());
-    server.closeAllConnections?.();
-  });
+  if (server?.listening) {
+    await new Promise((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections?.();
+    });
+  }
+  if (serverHandle.serviceBotAccess)
+    await serverHandle.serviceBotAccess.withRetirement(() => undefined);
 }
 
 export async function callChatWs({ port, payload = {}, frame, timeoutMs = 2000 } = {}) {

@@ -743,6 +743,7 @@ export const enUSMessages = {
       username: "Username",
       password: "Password",
       privateKey: "SSH private key",
+      serverPublicKey: "Trusted MySQL server RSA public key (optional)",
       passphrase: "Private key passphrase (optional)",
       database: "Database",
       file_path: "File path",

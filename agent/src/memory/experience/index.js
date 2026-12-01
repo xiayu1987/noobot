@@ -78,26 +78,32 @@ export class ExperienceManager {
     return fields;
   }
 
-  parseDaily(rawContent, { basePath = "", fields } = {}) {
-    return parseDailyExperienceOutput(rawContent, {
+  async parseDaily(rawContent, { basePath = "", fields } = {}) {
+    const diagnostics = [];
+    const results = parseDailyExperienceOutput(rawContent, {
       fields,
-      onParseError: (payload) => void this.appendParseErrorLog({ basePath, ...payload }),
+      onParseError: (payload) => diagnostics.push(payload),
     });
+    for (const payload of diagnostics) await this.appendParseErrorLog({ basePath, ...payload });
+    return results;
   }
 
-  normalizeDomainSummary(
+  async normalizeDomainSummary(
     schemaKey,
     rawContent,
     fallbackDomainName = "",
     { basePath = "", fields } = {},
   ) {
-    return normalizeDomainSummaryOutput({
+    const diagnostics = [];
+    const result = normalizeDomainSummaryOutput({
       schemaKey,
       rawContent,
       fallbackDomainName,
       fields,
-      onParseError: (payload) => void this.appendParseErrorLog({ basePath, ...payload }),
+      onParseError: (payload) => diagnostics.push(payload),
     });
+    for (const payload of diagnostics) await this.appendParseErrorLog({ basePath, ...payload });
+    return result;
   }
 
   async mergeStageDocuments(stage, periodDir, periodKeys) {
@@ -294,7 +300,7 @@ export class ExperienceManager {
       flow: "memory.experience.daily",
       purpose: "memory_experience_daily",
     });
-    const normalizedResults = this.parseDaily(output.text, { basePath, fields });
+    const normalizedResults = await this.parseDaily(output.text, { basePath, fields });
     const modelEntries = normalizedResults.map((item) => ({
       domain: item?.domain,
     }));

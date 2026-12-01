@@ -51,7 +51,7 @@ export async function runYearlySummaryIfNeeded({
         flow: "memory.experience.yearly",
         purpose: "memory_experience_yearly",
       });
-      const parsedSummary = normalizeYearlySummary(output.text, domainName, { basePath });
+      const parsedSummary = await normalizeYearlySummary(output.text, domainName, { basePath });
       const saved = await saveYearlySummary({
         basePath,
         yearKey,

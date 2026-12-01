@@ -45,19 +45,6 @@ function createModelPortFactory(outputs, calls = []) {
   });
 }
 
-async function waitFor(asyncGetter, { retries = 20, intervalMs = 20 } = {}) {
-  let lastError = null;
-  for (let i = 0; i < retries; i += 1) {
-    try {
-      return await asyncGetter();
-    } catch (error) {
-      lastError = error;
-      await new Promise((resolve) => setTimeout(resolve, intervalMs));
-    }
-  }
-  throw lastError || new Error("waitFor failed");
-}
-
 const MEMORY_RUN_PORTS = Object.freeze({
   sessionId: "memory-test-session",
   parentSessionId: "",
@@ -546,7 +533,7 @@ test("custom experience fields from the user protocol drive daily parsing and re
 
   const service = new MemoryManager({ workspaceRoot });
   const fields = await service.experience.readExperienceFields(userRoot);
-  const results = service.experience.parseDaily(
+  const results = await service.experience.parseDaily(
     'ADD D[1] domain="工程/调试" new=true experiences="先复现再修" tools="node --test"',
     { basePath: userRoot, fields },
   );
@@ -569,9 +556,9 @@ test("custom experience fields from the user protocol drive daily parsing and re
   assert.doesNotMatch(content, /教训：/);
 });
 
-test("parse daily experience output supports ID+PATCH protocol", () => {
+test("parse daily experience output supports ID+PATCH protocol", async () => {
   const service = new MemoryManager({ workspaceRoot: "/tmp/workspace" });
-  const items = service.experience.parseDaily(
+  const items = await service.experience.parseDaily(
     ['ADD D[1] domain="测试/域" new=true experiences="经验1 || 经验1" lessons="教训1"'].join("\n"),
   );
   assert.equal(items.length, 1);
@@ -587,11 +574,12 @@ test("logs raw model output when daily patch parse fails", async () => {
   await mkdir(path.join(userRoot, "memory"), { recursive: true });
 
   const service = new MemoryManager({ workspaceRoot });
-  const items = service.experience.parseDaily("这是不符合协议的内容", { basePath: userRoot });
+  const items = await service.experience.parseDaily("这是不符合协议的内容", { basePath: userRoot });
   assert.deepEqual(items, []);
 
-  const logContent = await waitFor(() =>
-    readFile(path.join(userRoot, "memory/experience/_parse-error.log"), "utf8"),
+  const logContent = await readFile(
+    path.join(userRoot, "memory/experience/_parse-error.log"),
+    "utf8",
   );
   assert.match(logContent, /stage=daily_experience/);
   assert.match(logContent, /error=/);

@@ -54,8 +54,7 @@ function resolveProcessCommand(command) {
   };
 }
 
-function spawnCommandProcess(command, cwd) {
-  const processCommand = resolveProcessCommand(command);
+function spawnCommandProcess(processCommand, cwd) {
   return spawn(processCommand.executable, processCommand.args, {
     cwd,
     shell: processCommand.shell,
@@ -224,21 +223,39 @@ function pickOutputLimitFields(termination) {
 }
 
 export async function run(cmd, cwd, timeoutMs, abortSignal = null, options = {}) {
-  const files = await openOutputFiles(options?.generatedDataRoot, "executeScriptForeground");
   return captureCommand({
     cmd,
     cwd,
     timeoutMs,
     abortSignal,
     options,
-    files,
+    kind: "executeScriptForeground",
     project: projectInlineOutput,
   });
 }
 
-function captureCommand({ cmd, cwd, timeoutMs, abortSignal, options, files, project }) {
+async function captureCommand({ cmd, cwd, timeoutMs, abortSignal, options, kind, project }) {
+  const processCommand = resolveProcessCommand(cmd);
+  const files = await openOutputFiles(options?.generatedDataRoot, kind);
+  let child;
+  try {
+    child = spawnCommandProcess(processCommand, cwd);
+  } catch (error) {
+    for (const stream of files.streams) stream.destroy();
+    const results = await Promise.allSettled(files.finished);
+    const errors = results
+      .filter((result) => result.status === "rejected")
+      .map(({ reason }) => reason);
+    try {
+      await rm(files.outputDir, { recursive: true, force: true });
+    } catch (cleanupError) {
+      errors.push(cleanupError);
+    }
+    if (errors.length)
+      throw new AggregateError([error, ...errors], "Script startup cleanup failed");
+    throw error;
+  }
   return new Promise((resolve, reject) => {
-    const child = spawnCommandProcess(cmd, cwd);
     let spawnError = null;
     let settled = false;
     const { termination, outputPipeOptions } = startTermination(
@@ -358,14 +375,13 @@ function pipeReadableToWritable(readable, writable, onChunk = null, options = {}
 }
 
 export async function runFileBacked(cmd, cwd, timeoutMs, abortSignal = null, options = {}) {
-  const files = await openOutputFiles(options?.generatedDataRoot, "executeScriptBackground");
   return captureCommand({
     cmd,
     cwd,
     timeoutMs,
     abortSignal,
     options,
-    files,
+    kind: "executeScriptBackground",
     project: projectFileOutput,
   });
 }

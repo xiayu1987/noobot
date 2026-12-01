@@ -34,6 +34,7 @@ function getMysqlPool(mysql, conn, channelKey) {
     user: conn.user,
     password: conn.password || undefined,
     database: conn.database || undefined,
+    serverPublicKey: conn.serverPublicKey,
     waitForConnections: true,
     connectionLimit: QUANTITY_THRESHOLDS.connectorInstances.mysqlPoolLimit,
     queueLimit: 0,
@@ -46,10 +47,11 @@ function getMysqlPool(mysql, conn, channelKey) {
 export async function executeMysqlCommand({ command, connectionInfo, channelKey, abortSignal }) {
   const sql = text(command);
   if (!sql) return connectorFailure(CONNECTOR_FAILURE_CODE.INPUT_INVALID, "mysql command required");
-  const conn = resolveDatabaseConnection({
-    source: requireConnectionSource(connectionInfo),
-    defaultPort: 3306,
-  });
+  const source = requireConnectionSource(connectionInfo);
+  const conn = {
+    ...resolveDatabaseConnection({ source, defaultPort: 3306 }),
+    serverPublicKey: text(source.serverPublicKey) || undefined,
+  };
   if (!conn.user) {
     return connectorFailure(CONNECTOR_FAILURE_CODE.CONFIG_INVALID, "mysql username is required");
   }

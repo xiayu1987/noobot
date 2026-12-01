@@ -733,6 +733,7 @@ export const zhCNMessages = {
       username: "用户名",
       password: "密码",
       privateKey: "SSH 私钥",
+      serverPublicKey: "受信任的 MySQL 服务器 RSA 公钥（可选）",
       passphrase: "私钥口令（可选）",
       database: "数据库",
       file_path: "文件路径",

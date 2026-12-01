@@ -27,6 +27,9 @@
     "workflow": "file:../../workflow",
     "@noobot/workspace-protocol": "file:../../workspace-protocol"
   },
+  "devDependencies": {
+    "@vue/test-utils": "2.5.1"
+  },
   "peerDependencies": {
     "noobot-chat": "^4.1.3"
   },

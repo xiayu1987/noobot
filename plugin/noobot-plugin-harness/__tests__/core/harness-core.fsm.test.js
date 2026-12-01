@@ -19,7 +19,13 @@ test("harness plugin rejects illegal FSM transitions and audits state commits", 
   const hookManager = createAgentHookManager();
   registerHarnessCore(
     { hookManager },
-    { planningGuidanceMode: "inject", basePath, promptPolicy: false, manifestDebounceMs: 0 },
+    {
+      planningGuidanceMode: "inject",
+      basePath,
+      promptPolicy: false,
+      manifestDebounceMs: 0,
+      jsonlFlushStrategy: { maxSize: 1, maxTime: 0 },
+    },
   );
 
   const identity = {
@@ -78,7 +84,13 @@ test("harness plugin can resume FSM from manifest checkpoint", async () => {
     const hookManager = createAgentHookManager();
     registerHarnessCore(
       { hookManager },
-      { planningGuidanceMode: "inject", basePath, promptPolicy: false, manifestDebounceMs: 0 },
+      {
+        planningGuidanceMode: "inject",
+        basePath,
+        promptPolicy: false,
+        manifestDebounceMs: 0,
+        jsonlFlushStrategy: { maxSize: 1, maxTime: 0 },
+      },
     );
     await hookManager.emit("agent.after_llm_call", {
       userId: "u-resume",

@@ -172,7 +172,8 @@ export function createMcpTool({ agentContext }) {
         if (isAbortError(error)) throw error;
         await logMcpTaskFailure({ runtime, identity, parentSessionId, input, error });
         throw recoverableToolError(error.message, {
-          code: String(error.code || ERROR_CODE.RECOVERABLE_CALL_MCP_TASK_FAILED),
+          code: error.code || ERROR_CODE.RECOVERABLE_MCP_TASK_FAILED,
+          cause: error,
         });
       } finally {
         await mcpToolset?.close();

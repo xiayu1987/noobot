@@ -45,6 +45,7 @@ export const MYSQL_DEFINITION = createConnectorInstanceDefinition({
     connectorField("port", { kind: "number", defaultValue: 3306 }),
     ...authFields().slice(1),
     connectorField("database", { required: true }),
+    connectorField("serverPublicKey", { kind: "multiline" }),
   ],
   operations: [databaseExecuteOperation()],
 });

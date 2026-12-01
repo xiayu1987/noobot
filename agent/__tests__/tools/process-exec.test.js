@@ -150,13 +150,28 @@ test("run reports spawn failures as a failed outcome without an exit code", asyn
   assert.equal(result.stderr, "");
 });
 
-test("run rejects object commands without an executable", async (t) => {
-  const root = await createRoot(t);
-  await assert.rejects(
-    run({ command: " " }, root, 5000, null, { generatedDataRoot: root }),
-    /process command executable is required/,
-  );
-});
+for (const execute of [run, runFileBacked]) {
+  test(`${execute.name} rejects missing executables before allocating output resources`, async (t) => {
+    const root = await createRoot(t);
+    await assert.rejects(
+      execute({ command: " " }, root, 5000, null, { generatedDataRoot: root }),
+      /process command executable is required/,
+    );
+    assert.deepEqual(await fs.readdir(root), []);
+  });
+  test(`${execute.name} cleans output resources when native spawn throws synchronously`, async (t) => {
+    const root = await createRoot(t);
+    await assert.rejects(
+      execute({ command: "invalid\u0000executable" }, root, 5000, null, {
+        generatedDataRoot: root,
+      }),
+      { code: "ERR_INVALID_ARG_VALUE" },
+    );
+    for (const directory of await fs.readdir(root)) {
+      assert.deepEqual(await fs.readdir(path.join(root, directory)), []);
+    }
+  });
+}
 
 test("runFileBacked keeps output files and reports their sizes", async (t) => {
   if (process.platform === "win32") return t.skip("POSIX shell syntax");

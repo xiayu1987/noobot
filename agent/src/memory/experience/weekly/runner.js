@@ -53,7 +53,7 @@ export async function runWeeklySummaryIfNeeded({
         flow: "memory.experience.weekly",
         purpose: "memory_experience_weekly",
       });
-      const parsedSummary = normalizeWeeklySummary(output.text, domainName, { basePath });
+      const parsedSummary = await normalizeWeeklySummary(output.text, domainName, { basePath });
       const saved = await saveWeeklySummary({
         basePath,
         weekLabel,

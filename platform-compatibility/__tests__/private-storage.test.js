@@ -103,3 +103,34 @@ test("private storage propagates a non-directory path failure", async (t) => {
   await assert.rejects(ensurePrivateStorageDirectory(file));
   assert.equal(await readFile(file, "utf8"), "retained");
 });
+
+test("private storage revalidates changed permissions after a completed request", async (t) => {
+  const directory = await fixture(t);
+  const file = path.join(directory, "secret.json");
+  await ensurePrivateStorageDirectory(directory);
+  await writeFile(file, "retained bytes", { mode: 0o600 });
+  await ensurePrivateStorageDirectory(directory, ["secret.json"]);
+  await grantPublicReadForTest(file);
+  await assert.rejects(assertPrivateStoragePermissions(file));
+  await ensurePrivateStorageDirectory(directory, ["secret.json"]);
+  await assertPrivateStoragePermissions(file);
+  assert.equal(await readFile(file, "utf8"), "retained bytes");
+});
+
+test("private storage concurrent requests retain their own failure or success", async (t) => {
+  const root = await fixture(t);
+  const invalid = path.join(root, "file");
+  await writeFile(invalid, "retained");
+  const directories = [path.join(root, "first 中文"), path.join(root, "second")];
+  const results = await Promise.allSettled([
+    ensurePrivateStorageDirectory(directories[0]),
+    ensurePrivateStorageDirectory(invalid),
+    ensurePrivateStorageDirectory(directories[1]),
+  ]);
+  assert.deepEqual(
+    results.map(({ status }) => status),
+    ["fulfilled", "rejected", "fulfilled"],
+  );
+  for (const directory of directories) await assertPrivateStoragePermissions(directory);
+  assert.equal(await readFile(invalid, "utf8"), "retained");
+});

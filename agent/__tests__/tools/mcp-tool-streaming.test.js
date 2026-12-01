@@ -143,6 +143,47 @@ test("call_mcp_task: 透传父 runConfig 显式 streaming=false 到子 session",
   );
 });
 
+test("call_mcp_task: uncoded transport failures retain a defined protocol code and cause", async (t) => {
+  const workspaceRoot = await useRuntimeEventsUserWorkspace(t, TEST_AGENT_IDENTITY.userId);
+  await persistSession(workspaceRoot, TEST_AGENT_IDENTITY.userId, {
+    sessionId: TEST_AGENT_IDENTITY.sessionId,
+    parentSessionId: TEST_AGENT_IDENTITY.parentSessionId,
+    caller: SESSION_CALLER.USER,
+  });
+  const transportError = new TypeError("fetch failed");
+  let childStarted = false;
+  const runtime = createTestRuntimeContext({
+    botManager: {
+      async runDetachedSubSession() {
+        childStarted = true;
+      },
+    },
+    globalConfig: {
+      mcpServers: {
+        fake: { type: "streamableHttp", baseUrl: "https://mcp.example.test/rpc", isActive: true },
+      },
+    },
+    sharedTools: {
+      fetch: async () => {
+        throw transportError;
+      },
+    },
+  });
+  const [tool] = createMcpTool({
+    agentContext: createTestAgentExecutionScope(runtime, { tools: [{ name: "call_mcp_task" }] }),
+  });
+  await assert.rejects(
+    tool.invoke({ mcpName: "fake", task: "echo" }, { signal: new AbortController().signal }),
+    (error) => {
+      assert.equal(error.code, "RECOVERABLE_MCP_TASK_FAILED");
+      assert.equal(error.message, "fetch failed");
+      assert.equal(error.cause, transportError);
+      return true;
+    },
+  );
+  assert.equal(childStarted, false);
+});
+
 test("call_mcp_task: 未配置的 mcp 服务以可恢复错误失败且不启动子 session", async (t) => {
   const workspaceRoot = await useRuntimeEventsUserWorkspace(t, TEST_AGENT_IDENTITY.userId);
   await persistSession(workspaceRoot, TEST_AGENT_IDENTITY.userId, {

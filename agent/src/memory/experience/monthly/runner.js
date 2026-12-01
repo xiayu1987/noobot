@@ -66,7 +66,7 @@ export async function runMonthlySummaryIfNeeded({
         flow: "memory.experience.monthly",
         purpose: "memory_experience_monthly",
       });
-      const parsedSummary = normalizeMonthlySummary(output.text, domainName, { basePath });
+      const parsedSummary = await normalizeMonthlySummary(output.text, domainName, { basePath });
       const saved = await saveMonthlySummary({
         basePath,
         monthKey,

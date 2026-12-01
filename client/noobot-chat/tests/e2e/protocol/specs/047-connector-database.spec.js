@@ -36,6 +36,7 @@ function requiredMysqlConfig() {
   if (!/^\d+$/.test(config.port) || !Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("NOOBOT_E2E_MYSQL_PORT must be a valid TCP port");
   }
+  config.serverPublicKey = process.env.NOOBOT_E2E_MYSQL_SERVER_PUBLIC_KEY;
   return config;
 }
 
@@ -110,6 +111,9 @@ test("@full PBE-047 添加 MySQL 连接器、选择、查询及上下文与 Sess
   await drawer.getByRole("textbox", { name: /^\*?(用户名|Username)$/i }).fill(mysql.user);
   await drawer.getByRole("textbox", { name: /^\*?(密码|Password)$/i }).fill(mysql.password);
   await drawer.getByRole("textbox", { name: /^\*?(数据库|Database)$/i }).fill(mysql.database);
+  if (mysql.serverPublicKey) {
+    await drawer.getByRole("textbox", { name: /MySQL.*RSA/ }).fill(mysql.serverPublicKey);
+  }
 
   const createdResponse = noobot.page.waitForResponse(
     (response) =>
@@ -120,6 +124,9 @@ test("@full PBE-047 添加 MySQL 连接器、选择、查询及上下文与 Sess
   const createdHttpResponse = await createdResponse;
   expect(createdHttpResponse.ok()).toBe(true);
   const createdPayload = await createdHttpResponse.json();
+  expect(createdPayload.connection?.connected, JSON.stringify(createdPayload.connection)).toBe(
+    true,
+  );
   const connectorId = String(createdPayload?.connection?.connector?.connectorId || "").trim();
   expect(connectorId).not.toBe("");
 

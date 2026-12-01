@@ -3,16 +3,14 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { execFile } from "node:child_process";
 import { chmod, lstat, mkdir } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 import { normalizePlatform, PLATFORM } from "./platform.js";
+import { WindowsPrivateStorageWorker } from "./windows-private-storage-worker.js";
 
-const execute = promisify(execFile);
 const windowsPrivateDirectory = `
 $ErrorActionPreference = 'Stop'
-$directory = $env:NOOBOT_PRIVATE_STORAGE_DIRECTORY
+$directory = $request.directory
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent().User
 $security = [Security.AccessControl.DirectorySecurity]::new()
 $security.SetAccessRuleProtection($true, $false)
@@ -52,7 +50,7 @@ if ($info.Exists) {
 } else {
   [void][IO.Directory]::CreateDirectory($directory, $security)
 }
-$names = ConvertFrom-Json -InputObject $env:NOOBOT_PRIVATE_STORAGE_FILES
+$names = @($request.files)
 if ($names.Count -gt 0) {
   foreach ($entry in $info.GetFileSystemInfos()) {
     if ($entry.Name -notin $names) { continue }
@@ -87,6 +85,8 @@ if ($names.Count -gt 0) {
 }
 `;
 
+const windowsWorker = new WindowsPrivateStorageWorker(windowsPrivateDirectory);
+
 async function restrictExistingPosixFile(file) {
   let info;
   try {
@@ -117,22 +117,5 @@ export async function ensurePrivateStorageDirectory(directory, files = []) {
     for (const name of files) await restrictExistingPosixFile(path.join(target, name));
     return;
   }
-  if (!process.env.SystemRoot) throw new Error("Private storage requires Windows SystemRoot");
-  await execute(
-    path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-    [
-      "-NoProfile",
-      "-NonInteractive",
-      "-EncodedCommand",
-      Buffer.from(windowsPrivateDirectory, "utf16le").toString("base64"),
-    ],
-    {
-      windowsHide: true,
-      env: {
-        ...process.env,
-        NOOBOT_PRIVATE_STORAGE_DIRECTORY: target,
-        NOOBOT_PRIVATE_STORAGE_FILES: JSON.stringify(files),
-      },
-    },
-  );
+  await windowsWorker.ensure(target, files);
 }
