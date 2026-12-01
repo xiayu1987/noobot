@@ -338,6 +338,12 @@ Web search is provided by the `do_search_web` tool, not by an external service.
 | System params | `workspace/config-params.json`          |
 | Environment   | process env                             |
 
+Resolution uses the first non-empty value in the order above, then the built-in model address default. An omitted or empty `*_API_ADDRESS` parameter therefore uses its official endpoint; an explicitly configured address (including a proxy or regional endpoint) takes precedence. API keys have no default. Native Gemini, native DashScope and MiniMax video have separate address parameters so they do not share incompatible URL prefixes.
+
+Built-in parameter metadata, default addresses and Chinese/English descriptions are maintained in `agent-config-protocol/src/normalization/builtin-config-params.json`; defaults are resolved at read time and are not copied into parameter values. Custom parameter descriptions remain in `config-params.json`.
+
+The desktop setup form separates **System parameters** and **Custom parameters**. System parameters are divided into model parameters, filtered by supplier, and other built-in parameters. If the default model's API key is empty, setup opens the system tab with that model's supplier selected. Parameter help follows the selected interface language; empty address inputs show their default address as a placeholder.
+
 Example:
 
 ```json

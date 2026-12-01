@@ -7,6 +7,10 @@ import { runtimeParamsZhCN } from "./runtime-params-zh-CN.js";
 import { composerMessages } from "../composer-messages.js";
 
 export const zhCNMessages = {
+  startup: {
+    loadFailed: "Noobot 加载失败，请重试。",
+    retry: "重试",
+  },
   runtimeParams: runtimeParamsZhCN,
   configDiagnostics: {
     correctionHint: "以下配置需要修正，原值已保留，仅影响依赖它的操作。修正后保存即可恢复。",

@@ -8,9 +8,12 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import {
   mkdirSync,
+  linkSync,
+  chmodSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -31,7 +34,9 @@ import {
 } from "./isolated-tmp.mjs";
 
 function createRoot(t) {
-  const root = mkdtempSync(path.join(os.tmpdir(), "noobot-isolated-tmp-spec-"));
+  const root = realpathSync.native(
+    mkdtempSync(path.join(os.tmpdir(), "noobot-isolated-tmp-spec-")),
+  );
   t.after(() => rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -53,10 +58,23 @@ test("acquireIsolatedTmpDir reuses inherited dir without creating or pruning", a
     prefix: "p-",
     keep: 1,
     tmpRoot: root,
-    env: { [ISOLATED_TMP_ENV]: "/outer/dir" },
+    env: { [ISOLATED_TMP_ENV]: root },
   });
-  assert.deepEqual(result, { dir: "/outer/dir", created: false });
+  assert.deepEqual(result, { dir: root, created: false });
   assert.deepEqual(readdirSync(root), ["p-old"]);
+});
+
+test("acquireIsolatedTmpDir resolves inherited directory aliases to one identity", async (t) => {
+  const root = createRoot(t);
+  const target = createAgedDir(root, "target", 0);
+  const alias = path.join(root, "alias");
+  symlinkSync(target, alias, "junction");
+  const result = await acquireIsolatedTmpDir({
+    prefix: "p-",
+    keep: 1,
+    env: { [ISOLATED_TMP_ENV]: alias },
+  });
+  assert.deepEqual(result, { dir: target, created: false });
 });
 
 test("acquireIsolatedTmpDir keeps recent dirs and prunes only old ones beyond keep", async (t) => {
@@ -82,14 +100,58 @@ test("pruneOldest never removes dirs younger than minAgeMs", async (t) => {
   assert.deepEqual(readdirSync(root), [".noobot-prune.lock"]);
 });
 
-test("pruneOldest excludes other owners from pruning and retention counts", async (t) => {
+test("pruneOldest rejects a lock owned by another user before pruning", async (t) => {
   const root = createRoot(t);
   const owned = createAgedDir(root, "p-owned", 5 * HOUR_MS);
+  await pruneOldest(root, () => false, 0);
   const uid = statSync(owned).uid;
   t.mock.method(os, "userInfo", () => ({ uid: uid + 1 }));
-  await pruneOldest(root, (name) => name.startsWith("p-"), 0);
+  await assert.rejects(
+    pruneOldest(root, (name) => name.startsWith("p-"), 0),
+    /Unsafe cleanup lock/,
+  );
   assert.deepEqual(readdirSync(root), [".noobot-prune.lock", "p-owned"]);
 });
+
+test("pruneOldest rejects a hard-linked lock without changing its target or pruning", async (t) => {
+  const root = createRoot(t);
+  const target = path.join(root, "target");
+  writeFileSync(target, "must survive", { mode: 0o600 });
+  linkSync(target, path.join(root, ".noobot-prune.lock"));
+  createAgedDir(root, "p-old", 5 * HOUR_MS);
+  await assert.rejects(
+    pruneOldest(root, () => true, 0),
+    /Unsafe cleanup lock/,
+  );
+  assert.equal(readFileSync(target, "utf8"), "must survive");
+  assert.equal(statSync(path.join(root, "p-old")).isDirectory(), true);
+});
+
+test("pruneOldest rejects a lock directory link before pruning", async (t) => {
+  const root = createRoot(t);
+  const target = createAgedDir(root, "target", 5 * HOUR_MS);
+  symlinkSync(target, path.join(root, ".noobot-prune.lock"), "junction");
+  createAgedDir(root, "p-old", 5 * HOUR_MS);
+  await assert.rejects(pruneOldest(root, () => true, 0));
+  assert.equal(statSync(target).isDirectory(), true);
+  assert.equal(statSync(path.join(root, "p-old")).isDirectory(), true);
+});
+
+test(
+  "pruneOldest creates a private lock and rejects widened permissions",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const root = createRoot(t);
+    await pruneOldest(root, () => false, 0);
+    const lock = path.join(root, ".noobot-prune.lock");
+    assert.equal(statSync(lock).mode & 0o777, 0o600);
+    chmodSync(lock, 0o666);
+    await assert.rejects(
+      pruneOldest(root, () => true, 0),
+      /Unsafe cleanup lock/,
+    );
+  },
+);
 
 test("pruneOldest excludes symbolic links and surfaces filesystem errors", async (t) => {
   const root = createRoot(t);
@@ -125,7 +187,7 @@ test("pruneOldest acquires ownership after a lock holder exits without closing",
   createAgedDir(root, "p-old", 5 * HOUR_MS);
   const source = `import { open } from 'node:fs/promises';
     import { tryAcquireDescriptorLock } from '@noobot/platform-compatibility/descriptor-lock';
-    const handle = await open(process.argv[1], 'a+');
+    const handle = await open(process.argv[1], 'wx+', 0o600);
     if (!await tryAcquireDescriptorLock(handle)) process.exit(2);
     process.exit(0);`;
   await promisify(execFile)(process.execPath, [

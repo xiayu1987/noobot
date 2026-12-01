@@ -7,6 +7,7 @@
 import { computed, ref } from "vue";
 import { normalizeClientModelOptions } from "@noobot/agent-config-protocol";
 import { MODEL_GENERATION_OUTPUT_TYPES, sortModelsByReleaseDate } from "@noobot/model-protocol";
+import SupplierBrand from "./SupplierBrand.vue";
 
 const props = defineProps({
   translate: { type: Function, required: true },
@@ -127,8 +128,9 @@ function select(alias) {
               :key="item"
               :aria-pressed="supplier === item"
               @click="supplier = item"
-              >{{ item || translate("composer.modelSupplierUnknown") }}</el-button
             >
+              <SupplierBrand :supplier="item || translate('composer.modelSupplierUnknown')" />
+            </el-button>
           </div>
           <div
             class="model-picker-filter"
@@ -176,9 +178,9 @@ function select(alias) {
                   <path d="m5 12 4 4L19 6" /></svg></span
             ></span>
             <span class="model-picker-option-meta">
-              <span class="model-picker-supplier">{{
-                item.supplier || translate("composer.modelSupplierUnknown")
-              }}</span>
+              <SupplierBrand
+                :supplier="item.supplier || translate('composer.modelSupplierUnknown')"
+              />
               <span v-if="item.model" class="model-picker-model">{{ item.model }}</span>
             </span>
             <span v-if="item.description" class="model-picker-description">{{
@@ -210,7 +212,10 @@ function select(alias) {
   border-radius: var(--noobot-radius-sm);
   background: var(--noobot-control-bg);
 }
-.model-picker-content :deep(.el-button:hover:not(:disabled)),
+.model-picker-content :deep(.el-button:hover:not(:disabled):not([aria-pressed="true"])) {
+  border-color: var(--noobot-text-secondary);
+  background: var(--noobot-panel-muted);
+}
 .model-picker-content :deep(.el-button[aria-pressed="true"]) {
   color: var(--noobot-text-accent);
   border-color: var(--noobot-accent);
@@ -298,9 +303,7 @@ function select(alias) {
 }
 .model-picker-list {
   min-height: var(--noobot-control-height-xl);
-  flex: 1 1 auto;
-  overflow: auto;
-  scrollbar-gutter: stable;
+  flex: 0 0 auto;
   padding: var(--noobot-space-xs);
   margin: calc(-1 * var(--noobot-space-xs));
 }
@@ -316,13 +319,25 @@ function select(alias) {
   height: auto;
   min-height: var(--noobot-control-height-sm);
   padding: var(--noobot-space-xs) var(--noobot-space-sm);
-  border-radius: var(--noobot-radius-pill);
+  border-radius: var(--noobot-radius-sm);
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-size: var(--noobot-font-size-sm);
   transition: var(--noobot-transition-colors);
 }
 .model-picker-filter :deep(.el-button:not([aria-pressed="true"]):not(:hover)) {
-  background: transparent;
-  border-color: transparent;
+  background: var(--noobot-control-bg);
+  border-color: var(--noobot-panel-border);
+}
+.model-picker-filter :deep(.supplier-brand) {
+  gap: var(--noobot-space-xs);
+}
+.model-picker-filter :deep(.supplier-brand-mark) {
+  flex-basis: 24px;
+  width: 24px;
+  height: 24px;
+  font-size: var(--noobot-font-size-sm);
 }
 .model-picker-label {
   width: 100%;
@@ -370,7 +385,7 @@ function select(alias) {
   flex-shrink: 0;
   width: var(--noobot-space-lg);
   height: var(--noobot-space-lg);
-  border: 1px solid var(--noobot-panel-border);
+  border: 1px solid var(--noobot-text-secondary);
   border-radius: var(--noobot-radius-circle);
 }
 .model-picker-option[aria-pressed="true"] .model-picker-selection {
@@ -388,15 +403,11 @@ function select(alias) {
 }
 .model-picker-option-meta {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--noobot-space-xs) var(--noobot-space-sm);
   font-size: var(--noobot-font-size-xs);
   line-height: var(--noobot-line-height-comfortable);
-}
-.model-picker-supplier {
-  color: var(--noobot-text-accent);
-  font-weight: var(--noobot-font-weight-medium);
 }
 .model-picker-model {
   font-family: var(--noobot-font-mono);
@@ -405,8 +416,12 @@ function select(alias) {
   font-size: var(--noobot-font-size-sm);
   line-height: var(--noobot-line-height-body);
 }
-.model-picker-option:hover,
-.model-picker-option:focus-visible,
+@media (hover: hover) {
+  .model-picker-option:hover:not([aria-pressed="true"]) {
+    border-color: var(--noobot-text-secondary);
+    background: var(--noobot-panel-muted);
+  }
+}
 .model-picker-option[aria-pressed="true"] {
   border-color: var(--noobot-accent);
   background: var(--noobot-surface-primary-soft);
@@ -433,16 +448,6 @@ function select(alias) {
   }
   .model-picker-filter :deep(.el-button) {
     min-height: var(--noobot-control-height-md);
-    flex-shrink: 0;
-  }
-  .model-picker-filter {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    padding-block: var(--noobot-space-xs);
-    scrollbar-width: thin;
-  }
-  .model-picker-label {
-    width: auto;
     flex-shrink: 0;
   }
 }

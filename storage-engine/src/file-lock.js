@@ -8,6 +8,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import os from "node:os";
 import { filePath as path } from "@noobot/path-resolver";
+import { resolveFilesystemPath } from "@noobot/path-resolver/filesystem";
 import { requireStorageLock, STORAGE_TARGET_LOCK_LAYOUT } from "@noobot/storage-protocol";
 import { fsLink, fsLstat, fsOpen, fsMkdir, fsRealpath } from "./fs-adapter.js";
 import { syncStorageDirectory, withStorageCleanup } from "./durable-file.js";
@@ -15,15 +16,7 @@ import { syncStorageDirectory, withStorageCleanup } from "./durable-file.js";
 const coordinateTarget = createStorageLockCoordinator();
 
 export async function canonicalStorageTarget(file) {
-  const resolved = path.resolve(file);
-  try {
-    return await fsRealpath(resolved);
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    const parent = path.dirname(resolved);
-    if (parent === resolved) throw error;
-    return path.join(await canonicalStorageTarget(parent), path.basename(resolved));
-  }
+  return resolveFilesystemPath(file, fsRealpath);
 }
 
 export async function withStorageTargetLocks(files, contract, operation) {

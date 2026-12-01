@@ -10,6 +10,26 @@ import { fileURLToPath } from "node:url";
 import { createTestViteServer } from "./helpers/vite-server.js";
 import { chromium } from "@playwright/test";
 
+async function assertBadgeAlignment(page, selector) {
+  const badges = await page.locator(selector).evaluateAll((elements) =>
+    elements.map((element) => {
+      const circle = element.getBoundingClientRect();
+      const initial = element.querySelector(".supplier-brand-initial").getBoundingClientRect();
+      return {
+        letter: element.textContent.trim(),
+        round: Math.abs(circle.width - circle.height) < 0.1,
+        centered:
+          Math.abs(initial.x + initial.width / 2 - circle.x - circle.width / 2) < 0.1 &&
+          Math.abs(initial.y + initial.height / 2 - circle.y - circle.height / 2) < 0.1,
+      };
+    }),
+  );
+  assert.ok(badges.length > 0);
+  for (const badge of badges) {
+    assert.ok(badge.round && badge.centered, `Round badge with centered capital: ${badge.letter}`);
+  }
+}
+
 test(
   "startup component styles preserve forms, select poppers and shared model drawers",
   {
@@ -40,6 +60,7 @@ test(
       ${req.url.includes("full") ? fullImports : imports}
       import { h } from 'vue';
       import ModelPicker from '@noobot/client-shared/ui/model-picker';
+      import { listBuiltinConfigParams } from '@noobot/agent-config-protocol';
       import '/src/style.css';
       const app = createApp({ render: () => h('div', [
         h(ElAlert, { title: 'Alert', type: 'error', showIcon: true }),
@@ -59,7 +80,10 @@ test(
         h(ElButton, { disabled: true }, () => 'Disabled'),
         h(ElTag, {}, () => 'Status'),
         h(ElIcon, {}, () => h('svg', { viewBox: '0 0 24 24' })),
-        h(ModelPicker, { translate: key => key, drawerSize: '80%' }),
+        h(ModelPicker, {
+          translate: key => key.split('.').at(-1), drawerSize: '100%',
+          options: [...new Set(listBuiltinConfigParams().filter(item => item.group === 'model').map(item => item.supplier))].map(supplier => ({ alias: supplier, supplier })),
+        }),
       ]) });
       ${main.slice(main.indexOf("for (const component"), main.indexOf("app.mount"))}
       app.mount('#app');
@@ -106,7 +130,7 @@ test(
           }),
         );
       }
-      for (const width of [1200, 600]) {
+      for (const width of [1200, 600, 375, 320]) {
         await page.setViewportSize({ width, height: 900 });
         for (const theme of ["light", "dark"]) {
           const samples = [];
@@ -131,6 +155,30 @@ test(
             await page.locator(".model-picker-drawer").waitFor({ state: "visible" });
             states.push(await snapshot());
             assert.equal(await page.locator(".model-picker-search .el-input__wrapper").count(), 1);
+            for (const filter of await page.locator(".model-picker-filter").all()) {
+              assert.equal(
+                await filter.evaluate((element) => getComputedStyle(element).flexWrap),
+                "wrap",
+              );
+              assert.ok(
+                await filter.evaluate((element) => element.scrollWidth <= element.clientWidth),
+                `No horizontal filter overflow at ${width}px`,
+              );
+            }
+            assert.ok(
+              await page
+                .locator(".model-picker-content")
+                .evaluate((element) => element.scrollWidth <= element.clientWidth),
+            );
+            assert.equal(await page.locator(".supplier-brand-mark").count(), 18);
+            assert.equal(await page.locator(".supplier-brand img").count(), 0);
+            await page
+              .locator(".model-picker-filter")
+              .first()
+              .getByRole("button", { name: "OpenAI", exact: true })
+              .click();
+            assert.equal(await page.locator(".model-picker-option").count(), 1);
+            assert.match(await page.locator(".model-picker-option").innerText(), /OpenAI/);
             await page.locator(".model-picker-default").click();
             await page.locator(".model-picker-drawer").waitFor({ state: "hidden" });
             samples.push(states);
@@ -142,5 +190,183 @@ test(
     } finally {
       await browser?.close();
     }
+  },
+);
+
+test(
+  "setup renders working category tabs, readable brands and responsive layouts",
+  { timeout: 60000 },
+  async (t) => {
+    const root = fileURLToPath(new URL("../../../startup", import.meta.url));
+    const main = await readFile(`${root}/src/main.js`, "utf8");
+    const server = await createTestViteServer(t, {
+      configFile: false,
+      root,
+      appType: "custom",
+      plugins: [(await import("@vitejs/plugin-vue")).default()],
+      server: { host: "127.0.0.1", port: 0 },
+    });
+    server.middlewares.use("/__setup", async (_req, res) => {
+      const html = await server.transformIndexHtml(
+        "/__setup",
+        `<!doctype html>
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      <div id="app"></div><script type="module">
+      ${main.slice(0, main.indexOf("import App from"))}
+      import { h, ref } from 'vue';
+      import ConfigSetupForm from '/src/components/ConfigSetupForm.vue';
+      import ModelPicker from '@noobot/client-shared/ui/model-picker';
+      import { listBuiltinConfigParams } from '@noobot/agent-config-protocol';
+      import { startupMessages } from '/src/locales/messages.js';
+      import '/src/style.css';
+      const values = ref({});
+      const params = listBuiltinConfigParams().map(item => ({ ...item,
+        selected: item.key === 'GEMINI_API_KEY' }));
+      params.push({ key: 'WEB_SEARCH_ENGINE_SEARCH_ADDRESS1', description: 'Custom search endpoint' });
+      const language = new URLSearchParams(location.search).get('lang') || 'zh-CN';
+      const translate = key => {
+        return key.split('.').reduce((value, part) => value[part], startupMessages[language]);
+      };
+      const app = createApp({ render: () => h('main', { class: 'startup-shell' }, [
+        h('div', { class: 'startup-card' }, [h('div', { class: 'content' }, [
+          h(ConfigSetupForm, { requiredParams: params, values: values.value,
+            'onUpdate:values': value => values.value = value, messages: startupMessages[language] }),
+          h(ModelPicker, { translate, modelValue: 'OpenAI flagship', drawerSize: innerWidth > 768 ? '600px' : '100%',
+            options: [...new Set(params.filter(item => item.group === 'model').map(item => item.supplier))].map(supplier => ({ alias: supplier + ' flagship', model: supplier + '-model', supplier })) }),
+        ])]),
+      ]) });
+      ${main.slice(main.indexOf("for (const component"), main.indexOf("app.mount"))}
+      app.mount('#app');
+      </script>`,
+      );
+      res.setHeader("Content-Type", "text/html");
+      res.end(html);
+    });
+    await server.listen();
+    const browser = await chromium.launch({ headless: true });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "warning" && message.text().includes("Failed to resolve component"))
+        errors.push(message.text());
+    });
+    for (const width of [1200, 375, 320]) {
+      await page.setViewportSize({ width, height: width <= 375 ? 640 : 1000 });
+      for (const theme of ["light", "dark"]) {
+        for (const language of ["zh-CN", "en-US"]) {
+          const messages = (await import("../../../startup/src/locales/messages.js"))
+            .startupMessages[language].config;
+          await page.goto(`${server.resolvedUrls.local[0]}__setup?lang=${language}`);
+          await page.getByRole("tab", { name: messages.builtinParams, exact: true }).waitFor();
+          await page.evaluate(
+            (value) => document.documentElement.setAttribute("data-theme", value),
+            theme,
+          );
+          await page.addStyleTag({
+            content:
+              "*, *::before, *::after { transition: none !important; animation: none !important; }",
+          });
+          assert.equal(
+            await page.locator(".supplier-option.is-selected .supplier-brand-name").innerText(),
+            "Google",
+          );
+          assert.equal(await page.locator(".supplier-options .supplier-brand-mark").count(), 9);
+          assert.equal(await page.locator(".supplier-options img").count(), 0);
+          await assertBadgeAlignment(page, ".supplier-options .supplier-brand-mark");
+          for (const icon of await page.locator(".supplier-options .supplier-brand-mark").all()) {
+            const box = await icon.boundingBox();
+            assert.ok(box.width >= 32 && box.height >= 32);
+            assert.equal(
+              await icon.evaluate((element) => getComputedStyle(element).color),
+              "rgb(255, 255, 255)",
+            );
+          }
+          assert.ok(
+            await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+            `Setup fits ${width}px`,
+          );
+          for (const help of await page.locator(".setup-form small").all()) {
+            assert.ok(await help.evaluate((element) => element.scrollWidth <= element.clientWidth));
+          }
+          assert.equal(
+            await page.getByText("WEB_SEARCH_ENGINE_SEARCH_ADDRESS1", { exact: true }).isVisible(),
+            false,
+          );
+          if (process.env.NOOBOT_VISUAL_DIR && language === "zh-CN" && width !== 320) {
+            await page.locator(".setup-form").screenshot({
+              path: `${process.env.NOOBOT_VISUAL_DIR}/setup-${width}-${theme}.png`,
+            });
+          }
+          await page.getByRole("tab", { name: messages.otherParams, exact: true }).click();
+          assert.equal(await page.locator(".supplier-options").isVisible(), false);
+          await page.getByRole("tab", { name: messages.customParams, exact: true }).click();
+          assert.equal(
+            await page.getByText("WEB_SEARCH_ENGINE_SEARCH_ADDRESS1", { exact: true }).isVisible(),
+            true,
+          );
+          await page.getByRole("tab", { name: messages.builtinParams, exact: true }).click();
+          await page.getByRole("tab", { name: messages.modelParams, exact: true }).click();
+          await page.getByRole("button", { name: "OpenAI", exact: true }).click();
+          assert.equal(await page.getByText("OPENAI_API_KEY", { exact: true }).isVisible(), true);
+          await page.locator(".model-picker-trigger").click();
+          await page.locator(".model-picker-drawer").waitFor({ state: "visible" });
+          await page.waitForFunction(() => {
+            const drawer = document.querySelector(".model-picker-drawer");
+            const bounds = drawer.getBoundingClientRect();
+            return (
+              bounds.left < innerWidth - 100 &&
+              bounds.right <= innerWidth + 1 &&
+              !document.querySelector('[class*="-enter-"], [class*="-leave-"]')
+            );
+          });
+          assert.equal(await page.locator(".model-picker-drawer .supplier-brand img").count(), 0);
+          await assertBadgeAlignment(page, ".model-picker-drawer .supplier-brand-mark");
+          const selected = page.locator('.model-picker-option[aria-pressed="true"]');
+          const unselected = page.locator('.model-picker-option[aria-pressed="false"]').first();
+          const selectedBackground = await selected.evaluate(
+            (el) => getComputedStyle(el).backgroundColor,
+          );
+          await unselected.hover();
+          assert.notEqual(
+            await unselected.evaluate((el) => getComputedStyle(el).backgroundColor),
+            selectedBackground,
+            "Hover must not impersonate selection",
+          );
+          await unselected.focus();
+          assert.notEqual(
+            await unselected.evaluate((el) => getComputedStyle(el).backgroundColor),
+            selectedBackground,
+            "Focus must not impersonate selection",
+          );
+          const last = page.locator(".model-picker-option").last();
+          await last.scrollIntoViewIfNeeded();
+          const lastBounds = await last.boundingBox();
+          assert.ok(
+            lastBounds.y >= 0 && lastBounds.y + lastBounds.height <= page.viewportSize().height + 1,
+            `Last model is reachable: ${JSON.stringify({ width, theme, language, lastBounds, viewport: page.viewportSize(), scroll: await page.locator(".model-picker-list").evaluate((el) => ({ top: el.scrollTop, height: el.clientHeight, total: el.scrollHeight })) })}`,
+          );
+          if (process.env.NOOBOT_VISUAL_DIR && language === "zh-CN" && width !== 320) {
+            await page.screenshot({
+              path: `${process.env.NOOBOT_VISUAL_DIR}/picker-end-${width}-${theme}.png`,
+            });
+          }
+          await selected.scrollIntoViewIfNeeded();
+          await page.mouse.move(0, 0);
+          await unselected.evaluate((el) => el.blur());
+          await page.locator(".model-picker-content").evaluate((el) => {
+            el.scrollTop = 0;
+          });
+          if (process.env.NOOBOT_VISUAL_DIR && language === "zh-CN" && width !== 320) {
+            await page.screenshot({
+              path: `${process.env.NOOBOT_VISUAL_DIR}/picker-${width}-${theme}.png`,
+              fullPage: true,
+            });
+          }
+        }
+      }
+    }
+    assert.deepEqual(errors, []);
   },
 );

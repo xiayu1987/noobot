@@ -501,7 +501,6 @@ export function createDesktopServiceManager({
         }),
       );
       sendStatus({ phase: "checking", message: `Checking ${healthUrl}` });
-      const serviceAlreadyHealthy = await isHealthy(healthUrl);
       if (getDesktopConfigState().superAdmin?.missing) {
         await requestSuperAdminConfig(getDesktopConfigState().superAdmin);
         setDesktopConfigState(
@@ -525,7 +524,7 @@ export function createDesktopServiceManager({
         await requestDependencySetup(dependencies);
       }
       throwIfStartupInterrupted();
-      if (serviceAlreadyHealthy) {
+      if (await isHealthy(healthUrl)) {
         sendStatus({ phase: "ready", message: "Noobot service is already running." });
       } else {
         sendStatus({ phase: "starting", message: "Starting Noobot service..." });

@@ -7,6 +7,10 @@ import { runtimeParamsEnUS } from "./runtime-params-en-US.js";
 import { composerMessages } from "../composer-messages.js";
 
 export const enUSMessages = {
+  startup: {
+    loadFailed: "Noobot could not load. Please try again.",
+    retry: "Retry",
+  },
   runtimeParams: runtimeParamsEnUS,
   configDiagnostics: {
     correctionHint:

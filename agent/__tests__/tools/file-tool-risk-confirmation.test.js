@@ -133,6 +133,40 @@ test("host file risk uses the canonical resource path behind directory symlinks"
   }
 });
 
+test("missing write targets enforce the required execution root through parent aliases", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-write-boundary-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const workspace = path.join(root, "workspace");
+  const outside = path.join(root, "outside");
+  await fs.mkdir(workspace);
+  await fs.mkdir(outside);
+  await fs.symlink(outside, path.join(workspace, "escape"), "junction");
+  const agentContext = buildAgentContext(workspace, "u-risk", {
+    runtime: {
+      globalConfig: { security: { executionIsolation: { mode: "host" } } },
+      systemRuntime: { persistenceScope: null, isSuperUser: true },
+    },
+  });
+  const input = {
+    agentContext,
+    capability: PATH_CAPABILITIES.FILE_WRITE,
+    requiredExecutionRoot: workspace,
+  };
+  const accepted = await resolveAuthorizedUserWorkspaceFilePath({
+    ...input,
+    filePath: path.join(workspace, "nested/new.txt"),
+  });
+  assert.equal(accepted.resourcePath, path.join(await fs.realpath(workspace), "nested/new.txt"));
+  await assert.rejects(
+    resolveAuthorizedUserWorkspaceFilePath({
+      ...input,
+      filePath: path.join(workspace, "escape/nested/new.txt"),
+    }),
+    (error) => error.details?.reason === "real_path_outside_required_root",
+  );
+  await assert.rejects(fs.access(path.join(outside, "nested")), { code: "ENOENT" });
+});
+
 function getTool(context, name) {
   const tool = createFileTool({ agentContext: context }).find((item) => item?.name === name);
   assert.ok(tool);

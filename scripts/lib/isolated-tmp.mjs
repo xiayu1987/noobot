@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { DEVELOPMENT_THRESHOLDS } from "./development-thresholds.mjs";
-import { lstatSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { constants, lstatSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { withDescriptorLock } from "@noobot/platform-compatibility/descriptor-lock";
 import os from "node:os";
@@ -16,8 +16,37 @@ import { text } from "@noobot/shared/value";
 export const ISOLATED_TMP_ENV = "NOOBOT_TEST_TMP_DIR";
 const DEFAULT_TMP_MIN_AGE_MS = DEVELOPMENT_THRESHOLDS.time.isolatedTmpMinAgeMs;
 
+async function openPruneLock(file) {
+  try {
+    return await open(file, "wx+", 0o600);
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+  const flags =
+    process.platform === "win32"
+      ? constants.O_RDWR
+      : constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  return open(file, flags);
+}
+
+async function assertPruneLock(handle, file) {
+  const stat = await handle.stat();
+  const entry = lstatSync(file);
+  const uid = os.userInfo().uid;
+  if (
+    !stat.isFile() ||
+    stat.nlink !== 1 ||
+    entry.isSymbolicLink() ||
+    entry.dev !== stat.dev ||
+    entry.ino !== stat.ino ||
+    (uid >= 0 && (stat.uid !== uid || (stat.mode & 0o077) !== 0))
+  )
+    throw new Error(`Unsafe cleanup lock: ${file}`);
+}
+
 export async function pruneOldest(dir, matches, keep, options = {}) {
-  const handle = await open(path.join(dir, ".noobot-prune.lock"), "a+");
+  const file = path.join(dir, ".noobot-prune.lock");
+  const handle = await openPruneLock(file);
   return withDescriptorLock(
     handle,
     {
@@ -25,7 +54,10 @@ export async function pruneOldest(dir, matches, keep, options = {}) {
       pollMs: DEVELOPMENT_THRESHOLDS.time.isolatedTmpLockPollMs,
       timeoutError: () => new Error(`Timed out acquiring cleanup ownership: ${dir}`),
     },
-    () => pruneOwnedEntries(dir, matches, keep, options),
+    async () => {
+      await assertPruneLock(handle, file);
+      return pruneOwnedEntries(dir, matches, keep, options);
+    },
   );
 }
 
@@ -54,11 +86,11 @@ export async function acquireIsolatedTmpDir({
   tmpRoot = os.tmpdir(),
 }) {
   const inherited = text(env[ISOLATED_TMP_ENV]);
-  if (inherited) return { dir: inherited, created: false };
+  if (inherited) return { dir: realpathSync.native(inherited), created: false };
   await pruneOldest(tmpRoot, (name) => name.startsWith(prefix), Math.max(0, keep - 1), {
     minAgeMs,
   });
-  return { dir: mkdtempSync(path.join(tmpRoot, prefix)), created: true };
+  return { dir: realpathSync.native(mkdtempSync(path.join(tmpRoot, prefix))), created: true };
 }
 
 export function buildIsolatedTmpEnv(dir, env = process.env) {

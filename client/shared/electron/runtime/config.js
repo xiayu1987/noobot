@@ -8,6 +8,7 @@ import { clientFilePath as path } from "../../path-resolver.js";
 import {
   applyPrimaryModelReferencesToConfigFile,
   collectConfigTemplateKeys,
+  listBuiltinConfigParams,
   createClientModelOptions,
   CONFIG_DOCUMENT_SCOPE,
   AgentConfigProtocolError,
@@ -117,7 +118,10 @@ export function createDesktopConfigManager({
         reportUserConfigError(error, userConfigPath);
       }
     }
-    const keys = collectConfigTemplateKeys(...documents);
+    const keys = [
+      ...collectConfigTemplateKeys(...documents),
+      ...listBuiltinConfigParams().map((item) => item.key),
+    ];
     const filePath = path.join(workspaceRootPath, "config-params.json");
     const synchronized = synchronizeConfigParamsDocument({
       document: readConfigDocument(filePath, { allowMissing: true }),
@@ -130,9 +134,7 @@ export function createDesktopConfigManager({
   function collectSelectedModelConfigParams(globalConfigPath) {
     const globalConfig = readConfigDocument(globalConfigPath);
     const selectedAlias = getDefaultModelAlias(globalConfig);
-    const selectedProvider = isPlainObject(globalConfig.providers?.[selectedAlias])
-      ? globalConfig.providers[selectedAlias]
-      : {};
+    const selectedProvider = ensureModelProviderInConfigFile(globalConfig, selectedAlias);
     const fields = ["api_key", "base_url"];
     const modelParams = new Map();
     fields.forEach((field, fieldOrder) => {
@@ -147,15 +149,16 @@ export function createDesktopConfigManager({
     const payload = normalizeConfigParamsDocument(readConfigDocument(configParamsPath));
     const values = payload.values;
     const modelParams = collectSelectedModelConfigParams(globalConfigPath);
-    return Object.entries(values)
-      .filter(([, value]) => text(value) === "")
-      .map(([key]) => {
+    const builtins = new Map(listBuiltinConfigParams().map((item) => [item.key, item]));
+    return [...new Set([...Object.keys(values), ...builtins.keys()])]
+      .filter((key) => text(values[key]) === "")
+      .map((key) => {
         const modelParam = modelParams.get(key);
         return {
           key,
           description: String(payload.descriptions?.[key] || ""),
-          group: modelParam ? "model" : "general",
-          modelField: modelParam?.field || "",
+          ...(builtins.get(key) || { builtin: false, group: "custom" }),
+          selected: Boolean(modelParam),
           order: modelParam?.fieldOrder ?? Number.MAX_SAFE_INTEGER,
         };
       })

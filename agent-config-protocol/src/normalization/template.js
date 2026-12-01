@@ -8,6 +8,7 @@ import { isPlainObject } from "../utils.js";
 import { normalizeConfigParamKey } from "./config-params.js";
 import { AgentConfigProtocolError, CONFIG_ERROR_CODE } from "../contract/errors.js";
 import { isFunction } from "@noobot/shared/value";
+import { getBuiltinConfigParamDefault } from "./builtin-config-params.js";
 
 export const UNRESOLVED_TEMPLATE_POLICY = Object.freeze({
   EMPTY: "empty",
@@ -45,7 +46,7 @@ export function createConfigValueLookup(...sources) {
       const value = source.get(normalizedKey);
       if (value !== undefined && value !== null && String(value) !== "") return String(value);
     }
-    return undefined;
+    return getBuiltinConfigParamDefault(normalizedKey);
   };
 }
 

@@ -414,12 +414,65 @@ test("packaged desktop setup selects library models and new users inherit them f
         { key: "GEMINI_API_ADDRESS", group: "model", modelField: "base_url" },
       ],
     );
+    const geminiKey = nextState.missingParams.find((item) => item.key === "GEMINI_API_KEY");
+    assert.equal(geminiKey.builtin, true);
+    assert.equal(geminiKey.supplier, "Google");
+    assert.equal(geminiKey.selected, true);
+    assert.ok(geminiKey.descriptions["en-US"]);
+    assert.ok(geminiKey.descriptions["zh-CN"]);
+    const openaiKey = nextState.missingParams.find((item) => item.key === "OPENAI_API_KEY");
+    assert.equal(openaiKey.group, "model");
+    assert.equal(openaiKey.selected, false);
     assert.equal(
-      nextState.missingParams
-        .slice(2)
-        .every((item) => item.group === "general" && item.modelField === ""),
-      true,
+      nextState.missingParams.find((item) => item.key === "GEMINI_API_ADDRESS").defaultValue,
+      "https://generativelanguage.googleapis.com/v1beta/openai",
     );
+    manager.saveConfigParamValues({
+      workspaceRootPath: state.workspaceRootPath,
+      values: { GEMINI_API_KEY: "configured" },
+    });
+    const configured = manager.ensureDesktopGlobalConfig({
+      isPackaged: true,
+      userDataPath: fixture.userDataPath,
+    });
+    assert.equal(
+      configured.missingParams.some((item) => item.key === "GEMINI_API_KEY"),
+      false,
+    );
+  } finally {
+    await fixture.restore();
+  }
+});
+
+test("desktop classifies only explicitly registered full parameter names as built-in", async () => {
+  const fixture = await createFixture();
+  try {
+    const manager = createDesktopConfigManager({
+      repoRoot: fixture.repoRoot,
+      packagedBackendRoot: fixture.packagedBackendRoot,
+    });
+    const state = manager.ensureDesktopGlobalConfig({
+      isPackaged: true,
+      userDataPath: fixture.userDataPath,
+    });
+    const config = JSON.parse(await readFile(state.globalConfigPath, "utf8"));
+    config.providers.selected.api_key = "${OPENAI_API_KEY1}";
+    config.providers.selected.base_url = "${WEB_SEARCH_ENGINE_SEARCH_ADDRESS1}";
+    config.default_provider = "selected";
+    await writeFile(state.globalConfigPath, JSON.stringify(config));
+    const nextState = manager.ensureDesktopGlobalConfig({
+      isPackaged: true,
+      userDataPath: fixture.userDataPath,
+    });
+    for (const key of ["OPENAI_API_KEY1", "WEB_SEARCH_ENGINE_SEARCH_ADDRESS1"]) {
+      const param = nextState.missingParams.find((item) => item.key === key);
+      assert.ok(param, key);
+      assert.equal(param.builtin, false, key);
+      assert.equal(param.group, "custom", key);
+    }
+    const other = nextState.missingParams.find((item) => item.key === "DASHSCOPE_API_KEY_MCP");
+    assert.equal(other.builtin, true);
+    assert.equal(other.group, "general");
   } finally {
     await fixture.restore();
   }

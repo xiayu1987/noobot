@@ -50,13 +50,15 @@
 </template>
 
 <script setup>
+import { defineAsyncComponent } from "vue";
 import StartupHero from "../components/StartupHero.vue";
 import SuperAdminSetupForm from "../components/SuperAdminSetupForm.vue";
-import ConfigSetupForm from "../components/ConfigSetupForm.vue";
 import DependencySetupForm from "../components/DependencySetupForm.vue";
 import StartupLogPanel from "../components/StartupLogPanel.vue";
 import RetryActions from "../components/RetryActions.vue";
 import { useStartupBridge } from "../composables/useStartupBridge.js";
+
+const ConfigSetupForm = defineAsyncComponent(() => import("../components/ConfigSetupForm.vue"));
 
 const {
   message,

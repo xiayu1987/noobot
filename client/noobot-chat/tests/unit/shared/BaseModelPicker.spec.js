@@ -27,9 +27,11 @@ const popState = () =>
   new Promise((resolve) => window.addEventListener("popstate", resolve, { once: true }));
 const rows = () => [...document.querySelectorAll(".model-picker-option")];
 const clickButton = async (text) => {
-  const button = [...document.querySelectorAll("button")].find(
-    (button) => button.textContent.trim() === text,
-  );
+  const button = [...document.querySelectorAll("button")].find((button) => {
+    const content = button.cloneNode(true);
+    content.querySelectorAll('[aria-hidden="true"]').forEach((node) => node.remove());
+    return content.textContent.trim() === text;
+  });
   expect(button).toBeTruthy();
   button.click();
   await nextTick();

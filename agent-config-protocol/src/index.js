@@ -24,6 +24,7 @@ export * from "./enums.js";
 export * from "./normalization/keys.js";
 export * from "./normalization/time.js";
 export * from "./normalization/config-params.js";
+export * from "./normalization/builtin-config-params.js";
 export * from "./normalization/template.js";
 export * from "./normalization/plugin-selection.js";
 export * from "./multimodal-config.js";

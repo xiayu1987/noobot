@@ -6,6 +6,7 @@
   "exports": {
     "./path-resolver": "./path-resolver.js",
     "./ui/model-picker": "./ui/ModelPicker.vue",
+    "./ui/supplier-brand": "./ui/SupplierBrand.vue",
     "./theme": "./theme/useTheme.js",
     "./styles/theme.css": "./styles/theme.css",
     "./styles/typography.css": "./styles/tokens/typography.css",

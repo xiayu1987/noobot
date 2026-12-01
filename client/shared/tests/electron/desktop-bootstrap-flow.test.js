@@ -217,9 +217,9 @@ test("desktop boot flow reaches system after startup setup, config params, servi
         statuses.map((status) => status.phase),
         [
           "checking",
-          "service-log",
           "super-admin-required",
           "config-optional",
+          "service-log",
           "starting",
           "dependency",
           "starting",

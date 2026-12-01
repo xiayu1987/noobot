@@ -238,6 +238,29 @@ for (const proxyAlreadyHealthy of [false, true]) {
   });
 }
 
+test("desktop starts a backend if the existing service shuts down during setup", async () => {
+  let existingServiceHealthy = true;
+  const fixture = await createFixture({
+    managerOptions: {
+      inspectDependencies: async () => {
+        existingServiceHealthy = false;
+        return [];
+      },
+      fetchImpl: async () =>
+        Response.json({ ok: existingServiceHealthy || fixture.calls.length > 0 }),
+    },
+  });
+  try {
+    await fixture.manager.ensureServiceStarted();
+    assert.equal(fixture.calls.length, 1);
+    assert.match(fixture.calls[0].args[0], /service[/\\]app\.js$/);
+    assert.equal(fixture.statuses.at(-1).message, "Noobot service is ready.");
+  } finally {
+    await fixture.manager.stopManagedService();
+    await fixture.restore();
+  }
+});
+
 test("proxy timeout fails startup and retry waits for the existing process", async () => {
   let recovering = false;
   let recoveryChecks = 0;

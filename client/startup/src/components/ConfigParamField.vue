@@ -7,6 +7,16 @@
   <el-form-item class="field-full" :label="item.key">
     <el-input
       :model-value="value"
+      :placeholder="item.defaultValue || ''"
+      :type="
+        item.modelField === 'api_key'
+          ? 'password'
+          : item.modelField === 'base_url'
+            ? 'textarea'
+            : 'text'
+      "
+      :autosize="item.modelField === 'base_url' ? { minRows: 1 } : false"
+      :show-password="item.modelField === 'api_key'"
       autocomplete="off"
       @update:model-value="$emit('update:value', $event)"
     />

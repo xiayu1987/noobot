@@ -1,0 +1,77 @@
+{
+  "model": {
+    "suppliers": {
+      "OPENAI": {
+        "supplier": "OpenAI",
+        "apiKey": "OPENAI_API_KEY",
+        "addresses": { "OPENAI_API_ADDRESS": "https://api.openai.com/v1" }
+      },
+      "ANTHROPIC": {
+        "supplier": "Anthropic",
+        "apiKey": "ANTHROPIC_API_KEY",
+        "addresses": { "ANTHROPIC_API_ADDRESS": "https://api.anthropic.com" }
+      },
+      "GEMINI": {
+        "supplier": "Google",
+        "apiKey": "GEMINI_API_KEY",
+        "addresses": {
+          "GEMINI_API_ADDRESS": "https://generativelanguage.googleapis.com/v1beta/openai",
+          "GEMINI_NATIVE_API_ADDRESS": "https://generativelanguage.googleapis.com/v1beta"
+        }
+      },
+      "DEEPSEEK": {
+        "supplier": "DeepSeek",
+        "apiKey": "DEEPSEEK_API_KEY",
+        "addresses": { "DEEPSEEK_API_ADDRESS": "https://api.deepseek.com" }
+      },
+      "XAI": {
+        "supplier": "xAI",
+        "apiKey": "XAI_API_KEY",
+        "addresses": { "XAI_API_ADDRESS": "https://api.x.ai/v1" }
+      },
+      "DASHSCOPE": {
+        "supplier": "Alibaba",
+        "apiKey": "DASHSCOPE_API_KEY",
+        "addresses": {
+          "DASHSCOPE_API_ADDRESS": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+          "DASHSCOPE_NATIVE_API_ADDRESS": "https://dashscope.aliyuncs.com/api/v1"
+        }
+      },
+      "ZAI": {
+        "supplier": "Zhipu",
+        "apiKey": "ZAI_API_KEY",
+        "addresses": { "ZAI_API_ADDRESS": "https://api.z.ai/api/paas/v4" }
+      },
+      "MOONSHOT": {
+        "supplier": "Moonshot",
+        "apiKey": "MOONSHOT_API_KEY",
+        "addresses": { "MOONSHOT_API_ADDRESS": "https://api.moonshot.ai/v1" }
+      },
+      "MINIMAX": {
+        "supplier": "MiniMax",
+        "apiKey": "MINIMAX_API_KEY",
+        "addresses": {
+          "MINIMAX_API_ADDRESS": "https://api.minimax.io/v1",
+          "MINIMAX_VIDEO_API_ADDRESS": "https://api.minimax.io/v2"
+        }
+      }
+    },
+    "descriptions": {
+      "api_key": { "zh-CN": "{supplier} API 密钥。", "en-US": "{supplier} API key." },
+      "base_url": {
+        "zh-CN": "{supplier} API 地址，留空使用默认地址：{defaultValue}。地域需与密钥匹配。",
+        "en-US": "{supplier} API base URL. Leave empty to use {defaultValue}. The region must match your API key."
+      }
+    }
+  },
+  "general": {
+    "WEB_SEARCH_ENGINE_SEARCH_ADDRESS": {
+      "zh-CN": "网页搜索服务地址。",
+      "en-US": "Web search service URL."
+    },
+    "DASHSCOPE_API_KEY_MCP": {
+      "zh-CN": "百炼 MCP 服务专用 API 密钥。",
+      "en-US": "Dedicated API key for the DashScope MCP service."
+    }
+  }
+}

@@ -5,6 +5,10 @@
  */
 import { lstat, realpath, stat } from "@noobot/shared/file-system";
 import {
+  authorizeFilesystemPathRef,
+  resolveFilesystemPath,
+} from "@noobot/path-resolver/filesystem";
+import {
   authorizePathRef,
   PATH_CAPABILITIES,
   PATH_ENTRY_KIND,
@@ -86,15 +90,6 @@ function resolveEntryKind(stats) {
   if (stats.isFile()) return PATH_ENTRY_KIND.FILE;
   if (stats.isDirectory()) return PATH_ENTRY_KIND.DIRECTORY;
   return PATH_ENTRY_KIND.OTHER;
-}
-
-async function resolveExistingParent(targetPath = "") {
-  let candidate = path.dirname(path.resolve(targetPath));
-  while (candidate && candidate !== path.dirname(candidate)) {
-    if (await lstatExisting(candidate)) return realpath(candidate);
-    candidate = path.dirname(candidate);
-  }
-  return realpath(candidate || path.parse(path.resolve(targetPath)).root);
 }
 
 function resolveRuntimeBasePath(agentContext = {}) {
@@ -270,8 +265,8 @@ export async function resolveAuthorizedUserWorkspaceFilePath({
   };
 
   const mounts = resolveConfiguredSandboxMounts(runtime);
-  const authorizeExecutionPath = (executionPath) =>
-    authorizePathRef({
+  const authorizeExecutionPath = (executionPath, authorize = authorizePathRef) =>
+    authorize({
       pathRef: logicalPathRef,
       principal,
       capability,
@@ -347,7 +342,7 @@ export async function resolveAuthorizedUserWorkspaceFilePath({
         },
       });
     }
-    const realAuthorization = authorizeExecutionPath(realTarget);
+    const realAuthorization = await authorizeExecutionPath(realTarget, authorizeFilesystemPathRef);
     if (!realAuthorization.allowed)
       throw recoverableToolError(tCheckInput(agentContext, "pathOutOfScope"), {
         code: ERROR_CODE.RECOVERABLE_PATH_OUT_OF_SCOPE,
@@ -364,10 +359,28 @@ export async function resolveAuthorizedUserWorkspaceFilePath({
     capability !== PATH_CAPABILITIES.FILE_READ &&
     capability !== PATH_CAPABILITIES.FILE_SEARCH
   ) {
-    const realParent = await resolveExistingParent(resolvedTargetPath);
-    const projectedTarget = path.join(realParent, path.basename(resolvedTargetPath));
+    const projectedTarget = await resolveFilesystemPath(resolvedTargetPath);
     resourcePath = projectedTarget;
-    const parentAuthorization = authorizeExecutionPath(projectedTarget);
+    if (
+      normalizedRequiredExecutionRoot &&
+      !isPathWithinRoot(
+        await resolveFilesystemPath(normalizedRequiredExecutionRoot),
+        projectedTarget,
+      )
+    ) {
+      throw recoverableToolError(tCheckInput(agentContext, "pathOutOfScope"), {
+        code: ERROR_CODE.RECOVERABLE_PATH_OUT_OF_SCOPE,
+        details: {
+          field: fieldName,
+          scope: "required_execution_root",
+          reason: "real_path_outside_required_root",
+        },
+      });
+    }
+    const parentAuthorization = await authorizeExecutionPath(
+      projectedTarget,
+      authorizeFilesystemPathRef,
+    );
     if (!parentAuthorization.allowed)
       throw recoverableToolError(tCheckInput(agentContext, "pathOutOfScope"), {
         code: ERROR_CODE.RECOVERABLE_PATH_OUT_OF_SCOPE,
