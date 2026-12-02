@@ -5,6 +5,7 @@
 -->
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { useViewportDismiss } from "../../../shared/composables/useViewportDismiss.js";
 import {
   isOverlayDismissal,
   overlayMessageBox,
@@ -34,6 +35,13 @@ const listWrapEl = shallowRef(null);
 const expandedDateGroups = ref([]);
 const sessionPanelRef = ref(null);
 const expandedActionSessionId = ref("");
+const sessionPopovers = ref([]);
+useViewportDismiss(() => {
+  cancelLongPress();
+  suppressedClickSessionId = "";
+  expandedActionSessionId.value = "";
+  for (const popover of sessionPopovers.value) popover.hide();
+});
 const LONG_PRESS_MOVE_TOLERANCE_PX = 10;
 let pendingPress = null;
 let suppressedClickSessionId = "";
@@ -348,6 +356,7 @@ watch(
           </template>
           <div class="session-list-inner">
             <el-popover
+              ref="sessionPopovers"
               v-for="sessionItem in dateGroup.items"
               :key="sessionItem.sessionId"
               trigger="hover"

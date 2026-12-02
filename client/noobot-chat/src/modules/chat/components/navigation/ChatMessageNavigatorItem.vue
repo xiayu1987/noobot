@@ -4,6 +4,8 @@
   SPDX-License-Identifier: MIT
 -->
 <script setup>
+import { ref } from "vue";
+import { useViewportDismiss } from "../../../../shared/composables/useViewportDismiss.js";
 import { useLocale } from "../../../../shared/i18n/useLocale.js";
 
 defineProps({
@@ -17,6 +19,8 @@ defineProps({
 });
 const emit = defineEmits(["select"]);
 const { translate } = useLocale();
+const detailPopover = ref(null);
+useViewportDismiss(() => detailPopover.value?.hide());
 </script>
 
 <template>
@@ -27,6 +31,7 @@ const { translate } = useLocale();
     @click="emit('select')"
   >
     <el-popover
+      ref="detailPopover"
       trigger="hover"
       :disabled="isMobile"
       placement="left"

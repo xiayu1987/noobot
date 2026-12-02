@@ -7,9 +7,8 @@
   <el-card class="log-panel" shadow="never">
     <template #header
       ><div class="log-header">
-        <span>{{ messages.hero.logTitle }}</span><span class="log-dots"
-          ><i></i><i></i><i></i
-        ></span></div
+        <span>{{ messages.hero.logTitle }}</span
+        ><span class="log-dots"><i></i><i></i><i></i></span></div
     ></template>
     <pre ref="logRef">{{ text }}</pre>
   </el-card>

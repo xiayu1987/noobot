@@ -119,6 +119,10 @@ function mergeActivityFact(next, envelope, isDelta) {
   const activityId = text(envelope.payload.activityId);
   const activityIndex = activityId ? next.findIndex((item) => item.activityId === activityId) : -1;
   const previous = activityIndex >= 0 ? next[activityIndex] : null;
+  if (isDelta && envelope.payload.reset === true) {
+    if (previous?.authorityPosition === null) next.splice(activityIndex, 1);
+    return next;
+  }
   const tail = next.length ? next[next.length - 1].sequence : 0;
   const fact = projectCanonicalActivityTimelineEvent(envelope, {
     position: previous ? previous.sequence : tail,

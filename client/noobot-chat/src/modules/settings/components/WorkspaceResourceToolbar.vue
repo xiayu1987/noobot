@@ -4,6 +4,8 @@
   SPDX-License-Identifier: MIT
 -->
 <script setup>
+import { ref } from "vue";
+import { useViewportDismiss } from "../../../shared/composables/useViewportDismiss.js";
 import { MoreFilled, Refresh } from "@element-plus/icons-vue";
 
 defineProps({
@@ -16,6 +18,8 @@ defineProps({
 });
 
 const emit = defineEmits(["refresh"]);
+const actionsDropdown = ref(null);
+useViewportDismiss(() => actionsDropdown.value?.handleClose());
 
 function handleToolbarAction(command = "") {
   if (command === "refresh") emit("refresh");
@@ -37,6 +41,7 @@ function handleToolbarAction(command = "") {
       />
     </div>
     <el-dropdown
+      ref="actionsDropdown"
       class="mobile-actions"
       trigger="click"
       popper-class="noobot-dropdown-popper"

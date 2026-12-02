@@ -6,8 +6,10 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
+import { request } from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { json } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -30,6 +32,14 @@ import { committedAt, firstSend } from "./partition-bot-assembly.test-helpers.js
 
 const cwd = fileURLToPath(new URL("..", import.meta.url));
 const prefix = "service.startup.";
+
+function requestHttp(url, { body, ...options } = {}) {
+  return new Promise((resolve, reject) => {
+    const outgoing = request(url, options, resolve);
+    outgoing.once("error", reject);
+    outgoing.end(body);
+  });
+}
 
 async function waitForStartup({ child, eventFile, signal }) {
   while (!signal.aborted) {
@@ -118,30 +128,33 @@ test("startup with a relative workspace root permits a healthy user's login", as
     );
     assert.equal(await fs.readFile(layout, "utf8"), invalidLayout);
     const origin = `http://127.0.0.1:${port}`;
-    assert.deepEqual(await (await fetch(`${origin}/health`, { signal })).json(), { ok: true });
-    const login = await fetch(`${origin}/internal/connect`, {
+    assert.deepEqual(await json(await requestHttp(`${origin}/health`, { signal })), { ok: true });
+    const login = await requestHttp(`${origin}/internal/connect`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ userId: "healthy", connectCode }),
       signal,
     });
-    assert.equal(login.status, 200);
-    const { apiKey } = await login.json();
+    assert.equal(login.statusCode, 200);
+    const { apiKey } = await json(login);
     assert.ok(apiKey);
     const headers = { "x-api-key": apiKey };
     const assertWorkspaceBlocked = async () => {
-      const blocked = await fetch(`${origin}/internal/session/broken/session`, { headers, signal });
-      assert.equal(blocked.status, 503);
-      assert.equal((await blocked.json()).errorCode, "WORKSPACE_MAINTENANCE");
+      const blocked = await requestHttp(`${origin}/internal/session/broken/session`, {
+        headers,
+        signal,
+      });
+      assert.equal(blocked.statusCode, 503);
+      assert.equal((await json(blocked)).errorCode, "WORKSPACE_MAINTENANCE");
     };
     await assertWorkspaceBlocked();
-    const rebuilt = await fetch(`${origin}/internal/admin/config-params`, {
+    const rebuilt = await requestHttp(`${origin}/internal/admin/config-params`, {
       method: "PUT",
       headers: { ...headers, "content-type": "application/json" },
       body: JSON.stringify({ values: {}, descriptions: {} }),
       signal,
     });
-    assert.equal(rebuilt.status, 200, JSON.stringify(await rebuilt.json()));
+    assert.equal(rebuilt.statusCode, 200, JSON.stringify(await json(rebuilt)));
     await assertWorkspaceBlocked();
   } finally {
     child?.kill("SIGTERM");
@@ -270,22 +283,22 @@ test("startup isolates old session storage and keeps the healthy journal readabl
         );
       }
       const origin = `http://127.0.0.1:${port}`;
-      const login = await fetch(`${origin}/internal/connect`, {
+      const login = await requestHttp(`${origin}/internal/connect`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ userId, connectCode }),
         signal,
       });
-      assert.equal(login.status, 200);
+      assert.equal(login.statusCode, 200);
       const headers = {
         "content-type": "application/json",
-        "x-api-key": (await login.json()).apiKey,
+        "x-api-key": (await json(login)).apiKey,
       };
       const quarantineUrl = `${origin}/internal/sessions/${userId}/quarantine`;
       const listQuarantine = async () => {
-        const response = await fetch(quarantineUrl, { headers, signal });
-        const body = await response.json();
-        assert.equal(response.status, 200, body.error);
+        const response = await requestHttp(quarantineUrl, { headers, signal });
+        const body = await json(response);
+        assert.equal(response.statusCode, 200, body.error);
         return body.sessions;
       };
       const [quarantined] = await listQuarantine();
@@ -294,11 +307,13 @@ test("startup isolates old session storage and keeps the healthy journal readabl
       assert.equal(quarantined.status, "unsupported-format");
       if (restarting) {
         const deleteUrl = `${quarantineUrl}/${quarantined.id}`;
-        const unauthorized = await fetch(deleteUrl, { method: "DELETE", signal });
-        assert.equal(unauthorized.status, 401);
+        const unauthorized = await requestHttp(deleteUrl, { method: "DELETE", signal });
+        assert.equal(unauthorized.statusCode, 401);
+        await json(unauthorized);
         for (const attempt of [0, 1]) {
-          const deleted = await fetch(deleteUrl, { method: "DELETE", headers, signal });
-          assert.equal(deleted.status, 200, `delete attempt ${attempt}`);
+          const deleted = await requestHttp(deleteUrl, { method: "DELETE", headers, signal });
+          assert.equal(deleted.statusCode, 200, `delete attempt ${attempt}`);
+          await json(deleted);
         }
         assert.deepEqual(await listQuarantine(), []);
         await assert.rejects(fs.stat(path.join(userWorkspace, record.quarantinePath)), {
@@ -306,7 +321,7 @@ test("startup isolates old session storage and keeps the healthy journal readabl
         });
         assert.deepEqual(await listQuarantinedUnits({ base: userWorkspace }), []);
       }
-      const response = await fetch(
+      const response = await requestHttp(
         `${origin}/internal/session/${userId}/${sessionId}/detail-start`,
         {
           method: "POST",
@@ -322,8 +337,8 @@ test("startup isolates old session storage and keeps the healthy journal readabl
           signal,
         },
       );
-      const detail = await response.json();
-      assert.equal(response.status, 200, detail.error);
+      const detail = await json(response);
+      assert.equal(response.statusCode, 200, detail.error);
       assert.equal(detail.page.sessionId, sessionId);
       const row = detail.page.messages.find(({ role }) => role === "user");
       assert.ok(row);
@@ -334,12 +349,12 @@ test("startup isolates old session storage and keeps the healthy journal readabl
         byteOffset: 0,
         maxBytes: row.contentBytes,
       };
-      const bodyResponse = await fetch(
+      const bodyResponse = await requestHttp(
         `${origin}/internal/session/${userId}/${sessionId}/message-content-page`,
         { method: "POST", headers, body: JSON.stringify(selection), signal },
       );
-      const body = await bodyResponse.json();
-      assert.equal(bodyResponse.status, 200, body.error);
+      const body = await json(bodyResponse);
+      assert.equal(bodyResponse.statusCode, 200, body.error);
       const { bytes } = decodeMessageContentPage(body.page, selection, row.contentBytes);
       assert.equal(JSON.parse(new TextDecoder().decode(bytes)), "分区 Bot input");
       await assert.rejects(

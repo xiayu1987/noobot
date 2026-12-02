@@ -138,6 +138,12 @@ export function appendAssistantDraftContent(runtime, visibleText) {
   draft.content += visibleText;
 }
 
+export function resetAssistantDraftContent(runtime) {
+  const draft = runtimeState(runtime).messageEventStream.activeAssistantDraft;
+  if (!draft || draft.committed) throw new Error("assistant draft reset requires an active draft");
+  draft.content = "";
+}
+
 export function currentAssistantDraft(runtime) {
   const draft = runtimeState(runtime).messageEventStream.activeAssistantDraft;
   return draft ? Object.freeze({ ...draft }) : null;

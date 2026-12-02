@@ -27,7 +27,7 @@ function executorWithResponse(model, respond) {
     requests,
     events,
     sleeps,
-    invoke: (operation) =>
+    invoke: (operation, options = {}) =>
       executor.invoke({
         invocation,
         operation,
@@ -38,7 +38,7 @@ function executorWithResponse(model, respond) {
           reasoning_effort_parameter: "reasoning_effort",
         },
         messages: [{ role: "user", content: "hello" }],
-        options: { streaming: false },
+        options: { streaming: false, ...options },
         policies: { retry: { maxTotalAttempts: 3, transport: { maxAttempts: 2, baseDelayMs: 0 } } },
       }),
   };
@@ -117,6 +117,119 @@ for (const contentType of ["application/json", "text/plain"]) {
     );
     assert.deepEqual(ctx.sleeps, [0]);
     assert.equal(ctx.events.at(-1).kind, "protocol");
+  });
+}
+
+function responsesStream({ content, validAnnotations, providerTool }) {
+  const item = { type: "message", id: "msg-1", role: "assistant", status: "completed" };
+  const part = { type: "output_text", text: "", annotations: [] };
+  const frames = [
+    {
+      type: "response.output_item.added",
+      output_index: 0,
+      item: { ...item, content: [] },
+    },
+    {
+      type: "response.content_part.added",
+      output_index: 0,
+      content_index: 0,
+      item_id: item.id,
+      part,
+    },
+    {
+      type: "response.output_text.delta",
+      output_index: 0,
+      content_index: 0,
+      item_id: item.id,
+      delta: content,
+    },
+    {
+      type: "response.completed",
+      response: {
+        id: "resp-1",
+        status: "completed",
+        output: [
+          {
+            ...item,
+            content: [
+              { type: part.type, text: content, ...(validAnnotations ? { annotations: [] } : {}) },
+            ],
+          },
+          ...(providerTool
+            ? [{ type: "web_search_call", id: "search-1", status: "completed" }]
+            : []),
+        ],
+      },
+    },
+  ];
+  const encoder = new TextEncoder();
+  return new Response(
+    new ReadableStream({
+      pull(controller) {
+        const frame = frames.shift();
+        if (frame)
+          controller.enqueue(
+            encoder.encode(`event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`),
+          );
+        else controller.close();
+      },
+    }),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+
+for (const scenario of ["recover", "exhaust", "provider tool", "no reset callback"]) {
+  test(`malformed Responses terminal after a text delta: ${scenario}`, async () => {
+    const seen = [];
+    const resets = [];
+    const ctx = executorWithResponse(openai, (attempt) =>
+      responsesStream({
+        content: attempt === 1 ? "partial" : "second",
+        validAnnotations: scenario === "recover" && attempt === 2,
+        providerTool: scenario === "provider tool",
+      }),
+    );
+    const pending = ctx.invoke(undefined, {
+      streaming: true,
+      callbacks: [
+        {
+          awaitHandlers: true,
+          handleLLMNewToken: (token) => {
+            if (token) seen.push(token);
+          },
+          ...(scenario === "no reset callback"
+            ? {}
+            : { handleStreamRetry: () => resets.push([...seen]) }),
+        },
+      ],
+    });
+    if (scenario === "recover") assert.equal((await pending).output.text, "second");
+    else
+      await assert.rejects(pending, {
+        kind: "protocol",
+        message: "Responses output[0].content[0].annotations requires an array",
+      });
+    const retried = scenario === "recover" || scenario === "exhaust";
+    assert.deepEqual(
+      ctx.requests.map(({ stream }) => stream),
+      retried ? [true, true] : [true],
+    );
+    if (retried) assert.deepEqual(ctx.requests[1], ctx.requests[0]);
+    assert.deepEqual(resets, retried ? [["partial"]] : []);
+    assert.equal(
+      ctx.events.filter(({ event }) => event === "model.invocation.retry_scheduled").length,
+      retried ? 1 : 0,
+    );
+    assert.deepEqual(
+      ctx.events
+        .filter(({ event }) => event === "model.request.finished")
+        .map(({ status }) => status),
+      scenario === "recover"
+        ? ["failed", "completed"]
+        : retried
+          ? ["failed", "failed"]
+          : ["failed"],
+    );
   });
 }
 

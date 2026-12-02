@@ -19,6 +19,7 @@ import {
   MODEL_ERROR_KIND,
   MODEL_RESPONSE_SOURCE,
   ModelProtocolError,
+  ResponsesOutputFormatError,
   normalizeRetryPolicy,
   mayReplayModelRequest,
   MODEL_REQUEST_REVISION,
@@ -171,8 +172,9 @@ export function createModelRequestExecutor({
         operationKind: requestBase.operation.kind,
         attempt: () => totalAttempts,
         observe,
-        onOutput: () => {
+        onOutput: ({ providerToolObserved = false }) => {
           attemptState.outputObserved = true;
+          attemptState.providerToolObserved ||= providerToolObserved;
         },
       });
       const isCancelled = (error) =>
@@ -298,7 +300,7 @@ export function createModelRequestExecutor({
         executeTransportRetry({
           recoveryContext: { operationKind: requestBase.operation.kind },
           policy: retry.transport,
-          canRetry: () => canReplay(),
+          canRetry: canReplayAfterFailure,
           clock,
           classify,
           observe,
@@ -377,13 +379,35 @@ export function createModelRequestExecutor({
       };
       let attemptState = { outputObserved: false };
       const triedStreamingModes = new Set();
-      const canReplay = () =>
+      const canReplay = (outputObserved = attemptState.outputObserved) =>
         mayReplayModelRequest({
-          outputObserved: attemptState.outputObserved,
+          outputObserved,
           attempts: totalAttempts,
           maxAttempts: retry.maxTotalAttempts,
           signal: requestBase.options.signal,
         });
+      const { callbacks } = requestBase.options;
+      const canResetStream =
+        !callbacks ||
+        (Array.isArray(callbacks) &&
+          callbacks.every(
+            (callback) =>
+              callback?.awaitHandlers === true && isFunction(callback.handleStreamRetry),
+          ));
+      const canReplayAfterFailure = (error) => {
+        if (canReplay()) return true;
+        return (
+          error instanceof ResponsesOutputFormatError &&
+          !attemptState.providerToolObserved &&
+          (requestBase.operation.kind === MODEL_OPERATION_KIND.MULTIMODAL_PARSE ||
+            (requestBase.operation.kind === MODEL_OPERATION_KIND.CHAT && canResetStream)) &&
+          canReplay(false)
+        );
+      };
+      const resetStreamForRetry = async () => {
+        if (!attemptState.outputObserved || !Array.isArray(callbacks)) return;
+        for (const callback of callbacks) await callback.handleStreamRetry();
+      };
       const emitContextTrace = (request) => {
         modelObservationState.sequence += 1;
         return observationPort.emit(MODEL_CONTEXT_TRACE.EVENT, {
@@ -426,7 +450,8 @@ export function createModelRequestExecutor({
       const invokeChatAttempt = (request, client, responseSource) =>
         executeTransportRetry({
           policy: retry.transport,
-          canRetry: () => canReplay(),
+          canRetry: canReplayAfterFailure,
+          beforeRetry: resetStreamForRetry,
           clock,
           classify,
           observe,

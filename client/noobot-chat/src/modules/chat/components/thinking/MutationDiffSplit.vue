@@ -30,9 +30,8 @@ const rows = computed(() =>
         class="mutation-diff-line"
         :class="row.old ? `is-${row.old.type}` : 'is-empty'"
       >
-        <span class="mutation-line-number">{{ row.old?.oldLine || "" }}</span><span
-          class="mutation-line-sign"
-          >{{ row.old?.type === "removed" ? "-" : "" }}</span
+        <span class="mutation-line-number">{{ row.old?.oldLine || "" }}</span
+        ><span class="mutation-line-sign">{{ row.old?.type === "removed" ? "-" : "" }}</span
         ><code>{{ row.old?.text || "" }}</code>
       </div>
     </div>
@@ -44,9 +43,8 @@ const rows = computed(() =>
         class="mutation-diff-line"
         :class="row.next ? `is-${row.next.type}` : 'is-empty'"
       >
-        <span class="mutation-line-number">{{ row.next?.newLine || "" }}</span><span
-          class="mutation-line-sign"
-          >{{ row.next?.type === "added" ? "+" : "" }}</span
+        <span class="mutation-line-number">{{ row.next?.newLine || "" }}</span
+        ><span class="mutation-line-sign">{{ row.next?.type === "added" ? "+" : "" }}</span
         ><code>{{ row.next?.text || "" }}</code>
       </div>
     </div>

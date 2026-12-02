@@ -36,6 +36,22 @@ const RESPONSE_TOOL_TYPES = new Set([
 ]);
 const ANTHROPIC_OUTPUT_BLOCKS = new Set(["tool_use", "server_tool_use", "redacted_thinking"]);
 
+function isResponsesProviderTool(item) {
+  const type = item?.type;
+  return RESPONSE_TOOL_TYPES.has(type) && type !== "function_call" && type !== "custom_tool_call";
+}
+
+export function hasResponsesProviderToolOutput(event) {
+  if (event.type === "response.output_item.added" || event.type === "response.output_item.done")
+    return isResponsesProviderTool(event.item);
+  const output = event.response?.output;
+  return (
+    event.type === "response.completed" &&
+    Array.isArray(output) &&
+    output.some(isResponsesProviderTool)
+  );
+}
+
 function hasResponsesOutput(event) {
   if (event.type === "response.shell_call_output_content.delta")
     return hasText(event.delta?.stdout) || hasText(event.delta?.stderr);

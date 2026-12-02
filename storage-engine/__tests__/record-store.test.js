@@ -189,10 +189,14 @@ test("a killed writer releases its descriptor lock and recovery completes the mu
       `
     import { withRecordStore, storageRecordPath } from ${JSON.stringify(new URL("../src/record-store.js", import.meta.url).href)};
     import { getFsAdapter, setFsAdapter } from ${JSON.stringify(new URL("../src/fs-adapter.js", import.meta.url).href)};
+    import { writeSync } from "node:fs";
     const root = process.argv[1];
     const adapter = getFsAdapter();
     setFsAdapter({ ...adapter, open: async (file, ...args) => {
-      if (file === storageRecordPath(root, "index", "client")) process.kill(process.pid, "SIGKILL");
+      if (file === storageRecordPath(root, "index", "client")) {
+        writeSync(1, "commit-interrupted");
+        process.kill(process.pid, "SIGKILL");
+      }
       return adapter.open(file, ...args);
     }});
     const lock = { pollMs: 5, timeoutMs: 5000, missingError: (cause) => new Error("missing", {cause}),
@@ -207,7 +211,14 @@ test("a killed writer releases its descriptor lock and recovery completes the mu
     { encoding: "utf8", timeout: 10000 },
   );
   assert.ifError(child.error);
-  assert.equal(child.signal, "SIGKILL", child.stderr);
+  assert.equal(child.stdout, "commit-interrupted", child.stderr);
+  assert.deepEqual(
+    { status: child.status, signal: child.signal },
+    process.platform === "win32"
+      ? { status: 1, signal: null }
+      : { status: null, signal: "SIGKILL" },
+    child.stderr,
+  );
   await use(async (store) => {
     assert.deepEqual(await store.get("records", "a"), { ok: true });
     assert.equal(await store.get("index", "client"), "a");

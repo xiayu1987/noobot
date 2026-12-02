@@ -25,7 +25,7 @@ operation 初始化失败时，若尚未开始 provider attempt，发出 attempt
 成功响应的传输模式与请求不符（仅在请求流式时应为 SSE）时，抛出 kind 为
 `response_mode_mismatch`、code 为 `MODEL_RESPONSE_MODE_MISMATCH` 的 `ModelProtocolError`，
 由 `resolveModelFailureRecovery` 决策恢复：模式不匹配时切换到本次调用尚未尝试的声明模式，
-全部尝试后停止；明确限流、超时、临时不可用及未知／未登记供应商错误在传输预算内保持参数重试；
+全部尝试后停止；明确限流、超时、临时不可用、协议错误及未知／未登记供应商错误在传输预算内保持参数重试；
 其他失败停止。
 传输、模式切换和空响应重试统一通过 `resolveModelRetryDelay` 指数退避；有效的
 `Retry-After` 作为最小等待时间，不另设重试预算。
@@ -41,7 +41,10 @@ operation 初始化失败时，若尚未开始 provider attempt，发出 attempt
 结果共享给计量与适配器校验。协议校验先于 SDK 输出投影和规范化，畸形正文不进入转换重试。
 所有重试共享 `maxTotalAttempts`（包含首次请求），传输重试还受每种模式的预算限制。非法重试配置
 （非整数、负数、总次数小于 1）直接报错，不做纠正。
-已有输出或取消后禁止重放；operation 只切换至声明可用的模式，媒体提交禁止自动重放。
+取消后禁止重放。聊天和多模态解析的 Responses 若在部分输出后收到格式错误的完成响应，
+可以在原模式下重试。已观察到供应商内置工具输出时停止重放。聊天的流式回调须全部设置
+`awaitHandlers: true` 并提供 `handleStreamRetry`，以便重试前清除本次尝试的临时输出。
+operation 只切换至声明可用的模式，媒体提交禁止自动重放。
 诊断总预算固定为一次。重试事件携带 `retryCount/maxRetries`；宿主用 invocation 范围内固定
 activityId 覆盖同一条 `model_retry` 活动，计数增长不追加展示消息。
 供应商 SDK 重试关闭，执行器是唯一重试权威。
@@ -98,14 +101,13 @@ custom_tool_call 的 input 投影为 `{ input }`，computer_call 的 action 投�
 （`requireOperationStreamingModes`）。执行器优先使用已声明的偏好模式，否则取首个声明模式，
 只切换到已声明的模式。
 
-`ModelProtocolError` 默认分类为 `protocol` 且不可重试；畸形响应或缺失终止帧不得隐式
-重放，也不触发流模式切换。显式声明的其他错误类别继续遵循各自策略。
+`ModelProtocolError` 默认分类为 `protocol`，遵循原模式重试策略及重放门控。
 
 输出进度仅来自传输事件，并由 `hasModelStreamOutput` 统一判定：非空文本、推理、拒绝及
-工具调用计为输出；角色、空增量和生命周期元数据不计。业务回调只负责通知，不决定重放安全性。
+工具调用计为输出；角色、空增量和生命周期元数据不计。
 成功的供应商正文必须通过严格 UTF-8 和 JSON 解码（流式逐 SSE 数据帧校验）。解码失败以
 保留原始 cause 的 `ModelProtocolError` 中断正文消费、取消上游读取，并记录唯一失败请求终态。
-SDK 不得消费替换字符，也不得将解码失败改写为缺失终态；调用失败且不重试、不切换模式。
+SDK 不得消费替换字符，也不得将解码失败改写为缺失终态。执行器可在尚无输出时按原模式重试解码失败。
 正文取消仅在 signal 已中止时记为 `cancelled`；消费者拒绝而无中止信号时记为 `failed`，
 已记录供应商终态的请求不再改写终态。
 计量与适配器复用同一解码响应或流事件对象的终态校验结果；这些对象在 SDK 投影前不得修改，

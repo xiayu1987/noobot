@@ -12,8 +12,8 @@ import {
   path,
   registerHarnessCore,
   test,
-  waitForFile,
 } from "../helpers/harness-planning-helper.js";
+import { flushAllJsonlBuffers, flushAllManifests } from "../../src/store/store.js";
 
 test("harness writes capability model traces to dedicated jsonl artifact", async () => {
   const basePath = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-harness-"));
@@ -47,7 +47,8 @@ test("harness writes capability model traces to dedicated jsonl artifact", async
 
   const runDir = path.join(basePath, "runtime", "plugin-data", "harness", "runs", "dp7");
   const traceFile = path.join(runDir, "capability-traces.jsonl");
-  assert.equal(await waitForFile(traceFile), true);
+  await flushAllJsonlBuffers();
+  await flushAllManifests();
   const [line] = (await fs.readFile(traceFile, "utf8")).trim().split("\n");
   const record = JSON.parse(line);
   assert.equal(record.event, "capability_model_trace");

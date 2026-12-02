@@ -55,6 +55,54 @@ function patchResult(path) {
 const READ_RESULT = fileResult("docs/readme.md");
 
 describe("reduceMessageEvent", () => {
+  it("clears retried stream drafts and preserves final content and completed activity", () => {
+    const target = message({ pending: true });
+    const answer = (eventId, text, reset) =>
+      event({ eventId, eventType: "llm_delta", text, reset });
+    const activity = (eventId, text, reset) =>
+      event({
+        eventId,
+        eventType: "activity_delta",
+        activityEventType: "model_analysis_delta",
+        activityId: "analysis",
+        text,
+        reset,
+      });
+    reduce(target, answer("answer-partial", "first"));
+    reduce(target, activity("activity-partial", "first"));
+    reduce(target, answer("answer-reset", "", true));
+    reduce(target, activity("activity-reset", "", true));
+    expect(target.content).toBe("");
+    expect(target.activityTimeline).toEqual([]);
+
+    reduce(target, answer("answer-retry", "second"));
+    reduce(target, activity("activity-retry", "second"));
+    expect(target.content).toBe("second");
+    expect(target.activityTimeline[0].text).toBe("second");
+    reduce(
+      target,
+      event({
+        eventId: "activity-final",
+        eventType: "model_analysis_delta",
+        activityId: "analysis",
+        text: "completed",
+      }),
+    );
+    reduce(
+      target,
+      event({
+        eventId: "answer-final",
+        eventType: "authoritative_final_content",
+        sequence: 2,
+        text: "completed",
+      }),
+    );
+    reduce(target, answer("answer-late-reset", "", true));
+    reduce(target, activity("activity-late-reset", "", true));
+    expect(target.content).toBe("completed");
+    expect(target.activityTimeline[0].text).toBe("completed");
+  });
+
   it("preserves the last successful task check when its tool result is superseded", () => {
     const payload = {
       eventType: "tool_call_end",

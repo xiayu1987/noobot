@@ -4,6 +4,8 @@
   SPDX-License-Identifier: MIT
 -->
 <script setup>
+import { ref } from "vue";
+import { useViewportDismiss } from "../../shared/composables/useViewportDismiss.js";
 import { Menu, MoreFilled, Refresh, Setting } from "@element-plus/icons-vue";
 import { useLocale } from "../../shared/i18n/useLocale.js";
 import { useTheme } from "@noobot/client-shared/theme";
@@ -24,6 +26,12 @@ const emit = defineEmits([
 ]);
 const { translate, locale, setLocale } = useLocale();
 const { theme, applyTheme } = useTheme();
+const settingsDropdown = ref(null);
+const mobileDropdown = ref(null);
+useViewportDismiss(() => {
+  settingsDropdown.value?.handleClose();
+  mobileDropdown.value?.handleClose();
+});
 
 function reloadPage() {
   const desktopReload = window.noobotDesktop?.reload;
@@ -98,6 +106,7 @@ function handleHeaderAction(command = "") {
           @click="reloadPage"
         />
         <el-dropdown
+          ref="settingsDropdown"
           class="settings-dropdown"
           trigger="click"
           popper-class="noobot-dropdown-popper noobot-settings-dropdown"
@@ -149,6 +158,7 @@ function handleHeaderAction(command = "") {
         </el-dropdown>
       </div>
       <el-dropdown
+        ref="mobileDropdown"
         class="mobile-header-actions"
         trigger="click"
         popper-class="noobot-dropdown-popper noobot-settings-dropdown"

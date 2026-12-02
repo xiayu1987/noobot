@@ -12,6 +12,7 @@ import {
   createUnavailableModelUsage,
   requireModelRequestMeasurement,
   hasModelStreamOutput,
+  hasResponsesProviderToolOutput,
   normalizeProviderUsage,
   resolveModelResponseFormat,
   unavailableMeasurement,
@@ -51,10 +52,12 @@ function createUsageCollector(format, finish, onOutput) {
   const anthropicTerminal = format === "anthropic" ? createAnthropicStreamTerminalTracker() : null;
   const streamTerminal = chatTerminal ?? anthropicTerminal;
   const accept = (event) => {
+    const providerToolObserved = format === "responses" && hasResponsesProviderToolOutput(event);
+    if (providerToolObserved) onOutput?.({ providerToolObserved });
     terminal = streamTerminal
       ? streamTerminal.accept(event)
       : validatedModelStreamTerminal(format, event);
-    if (hasModelStreamOutput(format, event)) onOutput?.();
+    if (!providerToolObserved && hasModelStreamOutput(format, event)) onOutput?.({});
     rawUsage = accumulateStreamUsage(format, rawUsage, event, terminal);
   };
   const result = (reason) => {

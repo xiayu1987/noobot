@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: MIT
  */
 import { isPlainObject } from "@noobot/shared/value";
-import { ModelProtocolError } from "./error.js";
+import { ResponsesOutputFormatError } from "./error.js";
 
 function requireStructure(valid, path, expected, responseId) {
   if (!valid)
-    throw new ModelProtocolError(`Responses ${path} requires ${expected}`, {
+    throw new ResponsesOutputFormatError(`Responses ${path} requires ${expected}`, {
       details: { responseId, path },
     });
 }

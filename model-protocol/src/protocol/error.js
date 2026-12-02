@@ -21,3 +21,5 @@ export class ModelProtocolError extends Error {
     this.details = Object.freeze({ ...details });
   }
 }
+
+export class ResponsesOutputFormatError extends ModelProtocolError {}

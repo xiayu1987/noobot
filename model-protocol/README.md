@@ -60,8 +60,8 @@ transfer mode differs from the requested one (SSE exactly when streaming was req
 is a `ModelProtocolError` with kind `response_mode_mismatch` and code
 `MODEL_RESPONSE_MODE_MISMATCH`. Recovery actions are defined by `resolveModelFailureRecovery`:
 mode mismatches change the streaming parameter to a declared mode not yet tried in the invocation
-and stop once every declared mode has been tried; rate limits, timeouts, temporary failures and
-unknown/unregistered provider errors retry unchanged within the transport budget for chat. Other kinds stop.
+and stop once every declared mode has been tried. Rate limits, timeouts, temporary failures, protocol
+errors, and unknown/unregistered provider errors use same-mode retries within the transport budget for chat.
 For `multimodal_parse` and model `web_search`, documented mode errors and unrecognized upstream
 errors change mode once before same-mode transport recovery. Documented unrelated errors retain
 their existing stop or same-mode retry action. Local errors never imply a mode change.
@@ -76,7 +76,7 @@ the timer and listener. All recovery waits use the invocation signal.
 `options.invoke` must not contain `signal`, `callbacks`, `stream` or `streaming`.
 Output progress (`outputObserved`) comes only from transport events classified by `hasModelStreamOutput`:
 non-empty text, reasoning, refusals and tool calls count; roles, empty deltas and lifecycle
-metadata do not. Caller callbacks only deliver notifications; `mayReplayModelRequest` is the only replay gate.
+metadata do not. `mayReplayModelRequest` checks output progress, cancellation, and the attempt budget.
 Only chat caches a preferred mode after response validation succeeds. Parsing and model search
 always start with the current invocation's `options.streaming`, supplied by the host from the turn
 configuration; a recovery never changes that configuration. Native generation modes are declared
@@ -91,21 +91,24 @@ output projection and normalization, so malformed bodies never enter SDK convers
 Successful provider bodies require strict UTF-8 and valid JSON (per SSE data frame when streaming).
 Decode failures are `ModelProtocolError`s with their original cause: they fail body consumption,
 cancel the upstream reader and record one failed request terminal. SDK consumers must not receive
-replacement text or reinterpret a decoding failure as a missing terminal. The invocation fails
-without retry or mode switching. Cancelling a body is `cancelled` only when its signal is aborted;
+replacement text or reinterpret a decoding failure as a missing terminal. The executor can retry
+decoding failures in the same mode before output. Cancelling a body is `cancelled` only when its signal is aborted;
 consumer rejection without an abort is `failed` unless a provider terminal was already recorded.
 Measurement and adapters reuse terminal validation for the same decoded response or stream event;
 those objects must remain unchanged until SDK projection. Validation entries use weak references.
 The final ordinary or structured result receives the non-enumerable `_request_id` after projection.
 All retries share `maxTotalAttempts` (including the initial request); transport retries also
 respect their per-mode budget. Invalid retry settings (non-integer, negative, or a total below one)
-are rejected with an error, never normalized. No retries follow output or cancellation. Operations only
-change to declared modes; media submissions are never automatically replayed. Diagnostics
+are rejected with an error, never normalized. Cancellation stops replay. A malformed completed Responses
+output can receive a same-mode retry after partial output for chat and multimodal parsing, with provider
+tool output blocking replay. For chat with streaming callbacks, every callback must set
+`awaitHandlers: true` and provide `handleStreamRetry` to clear its provisional output before replay.
+Operations only change to declared modes; media submissions are never automatically replayed. Diagnostics
 set the total budget to one. Retry events carry `retryCount` and `maxRetries`; the host
 updates a single `model_retry` activity per invocation using a stable activity ID.
 Provider SDK retries are disabled; the executor is
-the only retry authority. A `ModelProtocolError` defaults to kind `protocol` and is
-not retryable: malformed or unterminated responses must not be replayed implicitly.
+the only retry authority. A `ModelProtocolError` defaults to kind `protocol` and follows the
+same-mode retry policy and replay gate.
 
 Provider rules live only in `src/policy/provider-failure-policy.js`, scoped by operator,
 not SDK class or model family. `google` and `gemini` reference the same Google rules.

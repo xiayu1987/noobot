@@ -8,6 +8,7 @@ import { emitEvent, hasEventListener } from "../../events/index.js";
 import {
   appendAssistantDraftContent,
   emitMessageEvent,
+  resetAssistantDraftContent,
 } from "../../events/message-event-stream.js";
 import { createLlmDeltaVisibilityFilter } from "../../events/llm-filter.js";
 import { MESSAGE_EVENT_TYPE } from "@noobot/event-protocol/message-event";
@@ -48,20 +49,46 @@ export function resolveLlmForTurn(modelState) {
   });
 }
 
-export function createStreamingCallbacks(eventListener, runtime) {
-  if (!hasEventListener(eventListener)) return undefined;
-  const visibilityFilter = createLlmDeltaVisibilityFilter();
+function createVisibleStreamCallbacks(emitDelta, resetDelta) {
+  let visibilityFilter = createLlmDeltaVisibilityFilter();
+  let emitted = false;
   const emitVisibleDelta = (visibleText) => {
     if (!visibleText) return null;
-    appendAssistantDraftContent(runtime, visibleText);
-    return emitMessageEvent(eventListener, runtime, "llm_delta", { text: visibleText });
+    emitted = true;
+    return emitDelta(visibleText);
   };
   return [
     {
+      awaitHandlers: true,
       handleLLMNewToken: (token) => emitVisibleDelta(visibilityFilter.push(token)),
       handleLLMEnd: () => emitVisibleDelta(visibilityFilter.flush()),
+      handleStreamRetry() {
+        visibilityFilter = createLlmDeltaVisibilityFilter();
+        if (!emitted) return null;
+        emitted = false;
+        return resetDelta();
+      },
     },
   ];
+}
+
+export function createStreamingCallbacks(eventListener, runtime) {
+  if (!hasEventListener(eventListener)) return undefined;
+  return createVisibleStreamCallbacks(
+    (visibleText) => {
+      appendAssistantDraftContent(runtime, visibleText);
+      return emitMessageEvent(eventListener, runtime, MESSAGE_EVENT_TYPE.LLM_DELTA, {
+        text: visibleText,
+      });
+    },
+    () => {
+      resetAssistantDraftContent(runtime);
+      return emitMessageEvent(eventListener, runtime, MESSAGE_EVENT_TYPE.LLM_DELTA, {
+        text: "",
+        reset: true,
+      });
+    },
+  );
 }
 
 export function createModelActivity(
@@ -89,23 +116,18 @@ export function createModelActivity(
   if (!hasEventListener(eventListener)) {
     return { callbacks: undefined, complete: async () => null };
   }
-  const visibilityFilter = createLlmDeltaVisibilityFilter();
-  const emitVisibleDelta = (inputText) => {
-    if (!inputText) return null;
-    return emitMessageEvent(eventListener, runtime, MESSAGE_EVENT_TYPE.ACTIVITY_DELTA, {
+  const emitDelta = (delta) =>
+    emitMessageEvent(eventListener, runtime, MESSAGE_EVENT_TYPE.ACTIVITY_DELTA, {
       ...activity,
       activityEventType,
-      text: inputText,
+      ...delta,
     });
-  };
   return {
     callbacks: streaming
-      ? [
-          {
-            handleLLMNewToken: (token) => emitVisibleDelta(visibilityFilter.push(token)),
-            handleLLMEnd: () => emitVisibleDelta(visibilityFilter.flush()),
-          },
-        ]
+      ? createVisibleStreamCallbacks(
+          (visibleText) => emitDelta({ text: visibleText }),
+          () => emitDelta({ text: "", reset: true }),
+        )
       : undefined,
     async complete(finalText = "") {
       const normalizedText = text(finalText);

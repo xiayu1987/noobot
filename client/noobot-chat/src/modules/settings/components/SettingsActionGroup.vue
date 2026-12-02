@@ -4,7 +4,8 @@
   SPDX-License-Identifier: MIT
 -->
 <script setup>
-import { computed } from "vue";
+import { computed, ref } from "vue";
+import { useViewportDismiss } from "../../../shared/composables/useViewportDismiss.js";
 import { MoreFilled } from "@element-plus/icons-vue";
 import { text } from "@noobot/shared/value";
 
@@ -13,6 +14,8 @@ const props = defineProps({
 });
 
 const emit = defineEmits(["command"]);
+const actionsDropdown = ref(null);
+useViewportDismiss(() => actionsDropdown.value?.handleClose());
 
 const normalizedActions = computed(() =>
   (Array.isArray(props.actions) ? props.actions : [])
@@ -49,6 +52,7 @@ function handleCommand(command = "") {
       </el-button>
     </div>
     <el-dropdown
+      ref="actionsDropdown"
       class="mobile-actions"
       trigger="click"
       popper-class="noobot-dropdown-popper"

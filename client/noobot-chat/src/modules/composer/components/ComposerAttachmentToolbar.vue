@@ -5,6 +5,7 @@
 -->
 <script setup>
 import { computed, ref } from "vue";
+import { useViewportDismiss } from "../../../shared/composables/useViewportDismiss.js";
 import { Close, Paperclip } from "@element-plus/icons-vue";
 import { useLocale } from "../../../shared/i18n/useLocale.js";
 
@@ -16,6 +17,8 @@ const props = defineProps({
 const emit = defineEmits(["append-uploads", "clear-uploads", "remove-upload"]);
 
 const fileInputRef = ref();
+const attachmentPopover = ref(null);
+useViewportDismiss(() => attachmentPopover.value?.hide());
 const { translate } = useLocale();
 const attachmentCount = computed(() => (props.uploadFiles || []).length);
 
@@ -60,7 +63,13 @@ defineExpose({
       multiple
       @change="onFileSelected"
     />
-    <el-popover placement="top" trigger="click" :width="320" :disabled="disabled">
+    <el-popover
+      ref="attachmentPopover"
+      placement="top"
+      trigger="click"
+      :width="320"
+      :disabled="disabled"
+    >
       <template #reference>
         <el-button
           class="attachment-trigger noobot-icon-button"

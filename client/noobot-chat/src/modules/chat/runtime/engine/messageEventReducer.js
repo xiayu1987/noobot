@@ -126,7 +126,8 @@ export function reduceMessageEvent({ targetMessage, state, event }) {
 
   const contentProjection = projectMessageEventContent(event.payload);
   if (
-    contentProjection.effect === MESSAGE_CONTENT_EFFECT.APPEND &&
+    transient &&
+    contentProjection.effect !== MESSAGE_CONTENT_EFFECT.NONE &&
     state.finalContentSequence > 0
   ) {
     return { result: MESSAGE_EVENT_REDUCE_RESULT.FINAL_CONTENT_LOCKED };

@@ -297,6 +297,12 @@ function validateEventTypeFields(value, eventType) {
   }
   if (eventType === MESSAGE_EVENT_TYPE.LLM_DELTA) errors.push(...requireEventText(value));
   if (eventType === MESSAGE_EVENT_TYPE.ACTIVITY_DELTA) errors.push(...validateActivityDelta(value));
+  if (
+    value.reset !== undefined &&
+    (!isTransientMessageEventType(eventType) || value.reset !== true || value.text !== "")
+  ) {
+    errors.push("invalid_delta_reset");
+  }
   if (REPLACE_MESSAGE_CONTENT_EVENT_TYPES.has(eventType) && typeof value.text !== "string") {
     errors.push("missing_content");
   }
@@ -350,7 +356,9 @@ export function assertMessageEventPayload(value) {
 export function projectMessageEventContent(event) {
   const { eventType } = event;
   if (eventType === MESSAGE_EVENT_TYPE.LLM_DELTA) {
-    return Object.freeze({ effect: MESSAGE_CONTENT_EFFECT.APPEND, content: event.text });
+    const effect =
+      event.reset === true ? MESSAGE_CONTENT_EFFECT.REPLACE : MESSAGE_CONTENT_EFFECT.APPEND;
+    return Object.freeze({ effect, content: event.text });
   }
   if (REPLACE_MESSAGE_CONTENT_EVENT_TYPES.has(eventType)) {
     return Object.freeze({ effect: MESSAGE_CONTENT_EFFECT.REPLACE, content: event.text });

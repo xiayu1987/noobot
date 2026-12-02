@@ -149,6 +149,7 @@ for (const boundary of ["backup", "publication", "retirement"]) {
         "--eval",
         `
       import { DatabaseSync } from "node:sqlite";
+      import { writeSync } from "node:fs";
       const [file, raw, pending, protocol] = process.argv.slice(1);
       const legacy = JSON.parse(protocol);
       const db = new DatabaseSync(file);
@@ -161,6 +162,7 @@ for (const boundary of ["backup", "publication", "retirement"]) {
       for (const record of JSON.parse(raw)) db.prepare('INSERT INTO records (attachmentId,clientAttachmentId,storageRef,json) VALUES (?,?,?,?)')
         .run(record.identity.attachmentId,record.descriptor.clientAttachmentId,record.storageRef.ref,JSON.stringify(record));
       for (const entry of JSON.parse(pending)) db.prepare('INSERT INTO pending_bodies VALUES (?,?)').run(entry.storageRef,entry.attachmentId);
+      writeSync(1, "wal-written");
       process.kill(process.pid, 'SIGKILL');
     `,
         file,
@@ -171,7 +173,14 @@ for (const boundary of ["backup", "publication", "retirement"]) {
       { encoding: "utf8", timeout: 10000 },
     );
     assert.ifError(child.error);
-    assert.equal(child.signal, "SIGKILL", child.stderr);
+    assert.equal(child.stdout, "wal-written", child.stderr);
+    assert.deepEqual(
+      { status: child.status, signal: child.signal },
+      process.platform === "win32"
+        ? { status: 1, signal: null }
+        : { status: null, signal: "SIGKILL" },
+      child.stderr,
+    );
     assert.ok((await stat(`${file}-wal`)).size > 0);
     const snapshot = readAttachmentSqliteSource(file, scope);
     const adapter = getFsAdapter();

@@ -14,6 +14,7 @@ export async function executeTransportRetry({
   classify,
   policy,
   canRetry,
+  beforeRetry,
   clock,
   observe,
   recoveryContext,
@@ -29,7 +30,7 @@ export async function executeTransportRetry({
   }
 
   async function waitForRetry(error, attempt) {
-    if (signal?.aborted || !canRetry()) throw error;
+    if (signal?.aborted || !canRetry(error)) throw error;
     const classification = classify(error);
     if (
       !shouldRetryTransport({
@@ -46,6 +47,7 @@ export async function executeTransportRetry({
       retryAfterMs: classification.retryAfterMs,
     });
     if (delayMs === null) throw error;
+    await beforeRetry?.();
     await observe(MODEL_INVOCATION_EVENT.RETRY_SCHEDULED, {
       attempt,
       nextAttempt: attempt + 1,

@@ -104,6 +104,32 @@ test("streaming callbacks require an active model message stream", () => {
   assert.throws(() => callback.handleLLMNewToken("hello"), /active model message stream/);
 });
 
+test("a stream retry clears the assistant draft and its visibility filter", async () => {
+  const events = [];
+  const runtime = createBoundModelRuntime("model-stream-retry");
+  beginAssistantMessageEventStream(runtime, { turn: 0 });
+  const [callback] = createStreamingCallbacks({ onEvent: (event) => events.push(event) }, runtime);
+  await callback.handleLLMNewToken("first<think>hidden");
+  await callback.handleStreamRetry();
+  assert.equal(currentAssistantDraft(runtime).content, "");
+  await callback.handleLLMNewToken("second");
+  assert.equal(currentAssistantDraft(runtime).content, "second");
+  assert.deepEqual(
+    events.map(
+      ({
+        data: {
+          envelope: { payload },
+        },
+      }) => [payload.text, payload.reset],
+    ),
+    [
+      ["first", undefined],
+      ["", true],
+      ["second", undefined],
+    ],
+  );
+});
+
 test("model activity commits a JSON payload with only the supplied metadata", async () => {
   const runtime = createBoundModelRuntime("model-activity");
   beginAssistantMessageEventStream(runtime, { turn: 0 });
