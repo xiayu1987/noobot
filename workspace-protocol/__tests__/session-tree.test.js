@@ -213,6 +213,33 @@ test("collectSessionTreeBranches visits each descendant once across overlapping 
   );
 });
 
+test("branch collection preserves per-root breadth-first order with duplicate edges and cycles", () => {
+  const forest = treeOf(
+    node("root", ""),
+    node("left", "root"),
+    node("right", "root"),
+    node("leaf", "left"),
+    node("other", ""),
+  );
+  assert.deepEqual(
+    collectSessionTreeBranches(
+      forest,
+      ["root", "other", "root", "left"],
+      [
+        { sessionId: "left", parentSessionId: "root" },
+        { sessionId: "scoped", parentSessionId: "left" },
+        { sessionId: "root", parentSessionId: "scoped" },
+      ],
+    ),
+    ["root", "left", "right", "leaf", "scoped", "other"],
+  );
+  assert.deepEqual(collectSessionTreeBranches(forest, []), []);
+  assert.deepEqual(collectSessionTreeBranches(forest, ["unregistered"]), ["unregistered"]);
+  assert.throws(() => collectSessionTreeBranches(forest, ["root", "../bad"]), {
+    code: SESSION_TREE_ERROR.INVALID_SESSION_ID,
+  });
+});
+
 test("placeSessionTreeChain requires the exact parent for registered and new sessions", () => {
   const place = (sessionId, parentSessionId) =>
     placeSessionTreeChain(tree, { sessionId, parentSessionId });

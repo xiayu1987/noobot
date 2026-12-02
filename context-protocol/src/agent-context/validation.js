@@ -52,22 +52,22 @@ function validateShape(value, shape, path) {
   return errors;
 }
 
-function findSerializationError(value, path = "context", seen = new Set()) {
-  if (value == null || ["string", "number", "boolean"].includes(typeof value)) return "";
-  if (typeof value === "function" || typeof value === "symbol" || typeof value === "bigint") {
-    return `${path} is not JSON-serializable`;
-  }
-  if (typeof value !== "object") return `${path} is not JSON-serializable`;
-  if (seen.has(value)) return `${path} contains a circular reference`;
+function findSerializationError(value, path = ["context"], seen = new Set()) {
+  const type = typeof value;
+  if (value == null || type === "string" || type === "number" || type === "boolean") return "";
+  if (type !== "object") return `${path.join(".")} is not JSON-serializable`;
+  if (seen.has(value)) return `${path.join(".")} contains a circular reference`;
   seen.add(value);
   if (!Array.isArray(value)) {
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null) {
-      return `${path} must be a plain object`;
+      return `${path.join(".")} must be a plain object`;
     }
   }
-  for (const [key, child] of Object.entries(value)) {
-    const error = findSerializationError(child, `${path}.${key}`, seen);
+  for (const key of Object.keys(value)) {
+    path.push(key);
+    const error = findSerializationError(value[key], path, seen);
+    path.pop();
     if (error) return error;
   }
   seen.delete(value);

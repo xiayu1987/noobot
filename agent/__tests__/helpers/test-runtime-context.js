@@ -12,6 +12,7 @@ import { HOOK_RUNTIME_IDENTITY_FIELDS } from "@noobot/hook-protocol/runtime-iden
 import { SESSION_CALLER } from "@noobot/shared/session-caller";
 import { TEST_RUN_PREFERENCES } from "./run-preferences.js";
 import { TEST_MODEL_GLOBAL_CONFIG } from "./test-model-config.js";
+import { createConfigSnapshot, mergeConfig } from "@noobot/agent-config-protocol";
 
 export const TEST_RUNTIME_IDENTITY = Object.freeze({
   userId: "u-test",
@@ -100,5 +101,13 @@ export function createTestRuntimeContext(options = {}) {
   }
   Object.assign(input.systemRuntime, { ...TEST_RUNTIME_IDENTITY, ...identityOverrides });
   input.systemRuntime.config = { ...TEST_RUN_PREFERENCES, ...input.systemRuntime.config };
+  if (!Object.hasOwn(fields, "configSnapshot")) refreshTestConfigSnapshot(input);
   return Object.assign(createRuntimeContext(input), mounted);
+}
+
+export function refreshTestConfigSnapshot(runtime) {
+  runtime.configSnapshot = createConfigSnapshot({
+    config: mergeConfig(runtime.globalConfig, runtime.userConfig),
+  });
+  return runtime;
 }

@@ -13,6 +13,7 @@ import { createAgentContextEnvelopeInput } from "../agent-context-envelope-input
 import { createAgentExecutionScope } from "../agent-execution-scope.js";
 
 export async function buildAgentExecutionContext({
+  configSnapshot,
   identity,
   globalConfig,
   userConfig,
@@ -36,6 +37,7 @@ export async function buildAgentExecutionContext({
   attachments,
 }) {
   const runtime = createRuntimeContext({
+    configSnapshot,
     basePath: runtimeBasePath,
     workspaceRootDirectory: staticInfo.basePath,
     globalConfig,

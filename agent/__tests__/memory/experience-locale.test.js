@@ -99,3 +99,66 @@ test("periodic summaries localize metadata labels while retaining custom field t
   assert.match(storage.documents[1].body, /Methodologies：\n- \(None\)/);
   assert.match(storage.documents[2].body, /Source months：2026-11/);
 });
+
+test("subcategory summaries preserve complete document formatting across categories", async () => {
+  const storage = createStorage();
+  const { fields } = await readExperienceFields(storage, "/memory", "en-US");
+  assert.equal(
+    await saveMonthlyDomainSummary({
+      storage,
+      fields,
+      locale: "en-US",
+      monthKey: "2026-11",
+      domainName: "engineering",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      sourceWeeks: ["2026-W44", "2026-W45"],
+      categories: [
+        {
+          category: "quality",
+          subcategories: [
+            { subcategory: "review", patterns: ["first", "first"], methodologies: ["check"] },
+            { subcategory: "release", patterns: ["second"] },
+          ],
+        },
+        { category: "design", subcategories: [{ subcategory: "contracts", patterns: ["third"] }] },
+      ],
+    }),
+    true,
+  );
+  assert.equal(storage.documents.length, 3);
+  assert.deepEqual(
+    storage.documents.map(({ body }) => body),
+    [
+      "Time：2026-12-01T00:00:00.000Z\nSource weeks：2026-W44, 2026-W45\n\nPatterns：\n- first\n\nMethodologies：\n- check\n",
+      "Time：2026-12-01T00:00:00.000Z\nSource weeks：2026-W44, 2026-W45\n\nPatterns：\n- second\n\nMethodologies：\n- (None)\n",
+      "Time：2026-12-01T00:00:00.000Z\nSource weeks：2026-W44, 2026-W45\n\nPatterns：\n- third\n\nMethodologies：\n- (None)\n",
+    ],
+  );
+});
+
+test("subcategory summary persistence failures propagate and stop subsequent writes", async () => {
+  const storage = createStorage();
+  const failure = new Error("document append failed");
+  storage.appendMemoryDocument = async (kind, path, body) => {
+    storage.documents.push({ kind, path, body });
+    throw failure;
+  };
+  await assert.rejects(
+    saveYearlyDomainSummary({
+      storage,
+      locale: "en-US",
+      domainName: "engineering",
+      categories: [
+        {
+          category: "quality",
+          subcategories: [
+            { subcategory: "first", principles: ["check"] },
+            { subcategory: "second", principles: ["stop"] },
+          ],
+        },
+      ],
+    }),
+    (error) => error === failure,
+  );
+  assert.equal(storage.documents.length, 1);
+});

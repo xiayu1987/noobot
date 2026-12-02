@@ -6,7 +6,6 @@
 import { structuredTool } from "../core/structured-tool.js";
 import { z } from "zod";
 import { MODEL_CONTEXT_SEQUENCE_POLICY, MODEL_OPERATION_KIND } from "@noobot/model-protocol";
-import { mergeConfig } from "../../config/index.js";
 import { resolveModelSpecByName } from "../../models/index.js";
 import { NoobotError, recoverableToolError } from "../../shared/errors/index.js";
 import { isAbortError, resolveErrorMessage } from "../../shared/utils/error-utils.js";
@@ -50,7 +49,7 @@ function normalizeWebSearchMode(mode = "") {
 }
 
 function resolveWebSearchToolConfig(runtime = {}) {
-  const effectiveConfig = mergeConfig(runtime?.globalConfig || {}, runtime?.userConfig || {});
+  const effectiveConfig = runtime.configSnapshot.config;
   return effectiveConfig?.tools?.[TOOL_NAME.DO_SEARCH_WEB] || {};
 }
 

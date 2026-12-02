@@ -117,8 +117,8 @@ export function appendPhaseAcceptanceReport(bucket, content) {
     planText: text(bucket.planText),
     content: text(content),
   };
-  bucket.phaseAcceptanceReports.push(report);
   applyPhaseAcceptanceReportToPlanStatus(bucket, report);
+  bucket.phaseAcceptanceReports.push(report);
   if (bucket.phaseAcceptanceReports.length > 50) {
     bucket.phaseAcceptanceReports.splice(0, bucket.phaseAcceptanceReports.length - 50);
   }

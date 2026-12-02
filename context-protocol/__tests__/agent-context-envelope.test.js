@@ -136,3 +136,25 @@ test("agent context envelope rejects incomplete or extra environment and executi
   assert.match(errors, /environment\.staticInfo is not part of the protocol/);
   assert.match(errors, /execution\.flags\.safeConfirm must be boolean/);
 });
+
+test("serialization validation preserves nested paths and distinguishes sharing from cycles", () => {
+  const envelope = createEnvelope();
+  const shared = { nested: [null, undefined, true, 1, "text"] };
+  envelope.modelContext.messageBlocks.history = [shared, shared];
+  assert.equal(validateAgentContextEnvelope(envelope).success, true);
+  for (const invalid of [() => {}, Symbol("invalid"), 1n]) {
+    shared.nested.push(invalid);
+    assert.deepEqual(validateAgentContextEnvelope(envelope).errors, [
+      "context.modelContext.messageBlocks.history.0.nested.5 is not JSON-serializable",
+    ]);
+    shared.nested.pop();
+  }
+  shared.nested.push(shared);
+  assert.deepEqual(validateAgentContextEnvelope(envelope).errors, [
+    "context.modelContext.messageBlocks.history.0.nested.5 contains a circular reference",
+  ]);
+  shared.nested[5] = new Date();
+  assert.deepEqual(validateAgentContextEnvelope(envelope).errors, [
+    "context.modelContext.messageBlocks.history.0.nested.5 must be a plain object",
+  ]);
+});

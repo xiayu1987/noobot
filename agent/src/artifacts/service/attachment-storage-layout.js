@@ -43,6 +43,10 @@ export function legacyAttachmentScopeIndexPath(basePath, scope) {
   return path.join(attachScopeRoot(basePath, scope), ATTACHMENT_CATALOG.legacyFile);
 }
 
+export function sqliteAttachmentScopeIndexPath(basePath, scope) {
+  return path.join(attachScopeRoot(basePath, scope), ATTACHMENT_CATALOG.legacySqlite.file);
+}
+
 export function decodeAttachmentStorageSegment(name, fieldName) {
   const value = decodeURIComponent(name);
   if (encodeAttachmentScopeSegment(value, fieldName) !== name)

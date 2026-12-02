@@ -40,7 +40,7 @@ export async function handleBeforeAgentDispatch({ hookManager, options, ctx, sig
   if (skipped) return createBotDispatchPass({ owner: "workflow" });
 
   const { workflowRunId } = resolveWorkflowRunIdentity(ctx);
-  ctx.claimAgentDispatch({ owner: "workflow", source: "workflow_before_agent_dispatch" });
+  await ctx.claimAgentDispatch({ owner: "workflow", source: "workflow_before_agent_dispatch" });
 
   try {
     const { semanticText } = await runSemanticResolutionStage({

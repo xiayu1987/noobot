@@ -205,6 +205,7 @@ test("layout upgrade plans exclude retired storage handlers", () => {
     "session-thinking-tool-index-v52",
     "session-thinking-preview-index-v53",
     "memory-single-text-v54",
+    "attachment-record-store-v55",
   ];
   for (const [installedVersion, expected] of [
     [WORKSPACE_LAYOUT_UNMARKED_VERSION, activeIds],
@@ -217,6 +218,7 @@ test("layout upgrade plans exclude retired storage handlers", () => {
     [51, activeIds.slice(7)],
     [52, activeIds.slice(8)],
     [53, activeIds.slice(9)],
+    [54, activeIds.slice(10)],
   ]) {
     assert.deepEqual(
       planWorkspaceLayoutUpgrades({ installedVersion }).map(({ id }) => id),

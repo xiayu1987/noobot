@@ -50,33 +50,27 @@ export function writeWorkflowDrawerQuery(route = {}) {
   history.replaceState(history.state, "", nextUrl);
 }
 
-export function useWorkflowDrawerHistory({ flowNodes }) {
-  function collectWorkflowSessionTargets() {
-    const targets = [];
-    for (const nodeItem of Array.isArray(flowNodes.value) ? flowNodes.value : []) {
-      if (resolveWorkflowDialogProcessId(nodeItem)) targets.push(nodeItem);
-      for (const stateBox of Array.isArray(nodeItem?.actionNodeStates)
-        ? nodeItem.actionNodeStates
-        : []) {
-        for (const stepItem of Array.isArray(stateBox?.steps) ? stateBox.steps : []) {
-          if (resolveWorkflowDialogProcessId(stepItem)) targets.push(stepItem);
-        }
-      }
-    }
-    return targets;
+function* workflowSessionTargets(nodes) {
+  for (const nodeItem of Array.isArray(nodes) ? nodes : []) {
+    yield nodeItem;
+    const states = Array.isArray(nodeItem?.actionNodeStates) ? nodeItem.actionNodeStates : [];
+    for (const stateBox of states) yield* Array.isArray(stateBox?.steps) ? stateBox.steps : [];
   }
+}
 
+export function useWorkflowDrawerHistory({ flowNodes }) {
   function findWorkflowSessionTarget(route = {}) {
     const dialogProcessId = text(route?.dialogProcessId);
     const rootSessionId = text(route?.rootSessionId);
     if (!dialogProcessId || !rootSessionId) return null;
-    return (
-      collectWorkflowSessionTargets().find((target = {}) => {
-        const targetDialogProcessId = resolveWorkflowDialogProcessId(target);
-        const targetRootSessionId = text(target.rootSessionId);
-        return targetDialogProcessId === dialogProcessId && targetRootSessionId === rootSessionId;
-      }) || null
-    );
+    for (const target of workflowSessionTargets(flowNodes.value)) {
+      if (
+        resolveWorkflowDialogProcessId(target) === dialogProcessId &&
+        text(target.rootSessionId) === rootSessionId
+      )
+        return target;
+    }
+    return null;
   }
 
   return {

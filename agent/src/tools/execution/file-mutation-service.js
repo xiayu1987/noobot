@@ -185,7 +185,9 @@ function buildAggregateHistory({ request, existingRecord, before, beforeSha256, 
   const externalChanges = collectExternalChanges(existingRecord, before, beforeSha256);
   const initialBeforeContent = existingRecord ? existingRecord.snapshots?.before : before.content;
   const aggregateDiff =
-    request.isAggregate && typeof initialBeforeContent === "string"
+    request.isAggregate &&
+    typeof initialBeforeContent === "string" &&
+    initialBeforeContent !== before.content
       ? createFileDiff(initialBeforeContent, next.diffTarget)
       : next.incrementalDiff;
   const previousDiffs = Array.isArray(existingRecord?.snapshots?.diffs)

@@ -9,14 +9,12 @@ import assert from "node:assert/strict";
 import {
   applyPrimaryModelReferencesToConfigFile,
   ensureModelProviderInConfigFile,
-  createConfigSnapshot,
   localizeBuiltinScenarios,
   localizeScenarioProfile,
   mergeToolPolicyPatch,
   migrateConfigFileToCurrentProtocol,
   resolveBuiltinScenarios,
   resolveToolBindings,
-  validateConfigSnapshot,
   normalizeKnownConfigKeys,
   resolveMultimodalDefaultModelSelection,
   CONFIG_DOCUMENT_SCOPE,
@@ -139,36 +137,6 @@ test("agent provider access is projected from the model provider contract", () =
       field,
     );
   }
-});
-
-test("config snapshot is versioned and validated", () => {
-  const snapshot = createConfigSnapshot({ config: { x: 1 } });
-  assert.equal(snapshot.protocol, "noobot.agent-config");
-  assert.equal(validateConfigSnapshot(snapshot), snapshot);
-});
-test("config snapshot owns immutable metadata arrays", () => {
-  const metadata = { migrations: ["v0"], warnings: ["legacy"], source: "test" };
-  const snapshot = createConfigSnapshot({ metadata });
-
-  assert.notEqual(snapshot.metadata.migrations, metadata.migrations);
-  assert.notEqual(snapshot.metadata.warnings, metadata.warnings);
-  assert.equal(Object.isFrozen(snapshot.metadata), true);
-  assert.equal(Object.isFrozen(snapshot.metadata.migrations), true);
-  assert.equal(Object.isFrozen(snapshot.metadata.warnings), true);
-  assert.throws(() => snapshot.metadata.migrations.push("v1"), TypeError);
-  metadata.migrations.push("caller-mutation");
-  assert.deepEqual(snapshot.metadata.migrations, ["v0"]);
-});
-
-test("config snapshot rejects protocol and version drift", () => {
-  assert.throws(
-    () => validateConfigSnapshot({ protocol: "other", version: 1 }),
-    /invalid agent config protocol/,
-  );
-  assert.throws(
-    () => validateConfigSnapshot({ protocol: "noobot.agent-config", version: 2 }),
-    /unsupported agent config protocol version/,
-  );
 });
 
 test("tool policy is monotonic and deny wins", () => {

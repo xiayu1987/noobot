@@ -105,7 +105,10 @@ test("before-dispatch takeover can claim root processing before the hook complet
   });
   let claimedInsideHook = false;
   botHookManager.on(HOOK_POINT.BOT.BEFORE_AGENT_DISPATCH, async (ctx = {}) => {
-    claimedInsideHook = ctx.claimAgentDispatch({ owner: "test_takeover", source: "test_takeover" });
+    claimedInsideHook = await ctx.claimAgentDispatch({
+      owner: "test_takeover",
+      source: "test_takeover",
+    });
     await hookGate;
     return createBotDispatchHandled({
       owner: "test_takeover",
@@ -139,9 +142,15 @@ test("before-dispatch takeover publishes immutable execution ownership metadata 
   const botHookManager = createTestBotHookManager();
   const lifecycleStates = [];
   botHookManager.on(HOOK_POINT.BOT.BEFORE_AGENT_DISPATCH, async (ctx = {}) => {
-    assert.equal(ctx.claimAgentDispatch({ owner: "workflow", source: "workflow_takeover" }), true);
     assert.equal(
-      ctx.claimAgentDispatch({ owner: BOT_DISPATCH_ROOT_OWNER, source: "conflicting_takeover" }),
+      await ctx.claimAgentDispatch({ owner: "workflow", source: "workflow_takeover" }),
+      true,
+    );
+    assert.equal(
+      await ctx.claimAgentDispatch({
+        owner: BOT_DISPATCH_ROOT_OWNER,
+        source: "conflicting_takeover",
+      }),
       false,
     );
     return createBotDispatchHandled({
@@ -178,8 +187,8 @@ test("structured dispatch outcome routes exclusively to the workflow owner", asy
   const botHookManager = createTestBotHookManager();
   const events = [];
   let rootAgentCalls = 0;
-  botHookManager.on(HOOK_POINT.BOT.BEFORE_AGENT_DISPATCH, (ctx = {}) => {
-    ctx.claimAgentDispatch({ owner: "workflow", source: "workflow_router" });
+  botHookManager.on(HOOK_POINT.BOT.BEFORE_AGENT_DISPATCH, async (ctx = {}) => {
+    await ctx.claimAgentDispatch({ owner: "workflow", source: "workflow_router" });
     return createBotDispatchHandled({
       owner: "workflow",
       result: createCanonicalHandledResult("workflow result"),
@@ -215,8 +224,8 @@ test("structured dispatch outcome routes exclusively to the workflow owner", asy
 test("a handled workflow failure terminates the root Turn without Agent fallback", async () => {
   const botHookManager = createTestBotHookManager();
   let rootAgentCalls = 0;
-  botHookManager.on(HOOK_POINT.BOT.BEFORE_AGENT_DISPATCH, (ctx = {}) => {
-    ctx.claimAgentDispatch({ owner: "workflow", source: "workflow_router" });
+  botHookManager.on(HOOK_POINT.BOT.BEFORE_AGENT_DISPATCH, async (ctx = {}) => {
+    await ctx.claimAgentDispatch({ owner: "workflow", source: "workflow_router" });
     return createBotDispatchHandled({
       owner: "workflow",
       failure: { code: "WORKFLOW_NODE_FAILED", message: "node failed" },
@@ -247,8 +256,8 @@ test("a handled workflow failure terminates the root Turn without Agent fallback
 test("a claimed dispatch hook failure cannot fall back to the root Agent", async () => {
   const botHookManager = createTestBotHookManager();
   let rootAgentCalls = 0;
-  botHookManager.on(HOOK_POINT.BOT.BEFORE_AGENT_DISPATCH, (ctx = {}) => {
-    ctx.claimAgentDispatch({ owner: "workflow", source: "workflow_router" });
+  botHookManager.on(HOOK_POINT.BOT.BEFORE_AGENT_DISPATCH, async (ctx = {}) => {
+    await ctx.claimAgentDispatch({ owner: "workflow", source: "workflow_router" });
     throw new Error("workflow owner failed");
   });
   const runner = createRunner({
@@ -276,8 +285,8 @@ test("a claimed dispatch hook failure cannot fall back to the root Agent", async
 test("a claimed dispatch cannot pass the same task back to the root Agent", async () => {
   const botHookManager = createTestBotHookManager();
   let rootAgentCalls = 0;
-  botHookManager.on(HOOK_POINT.BOT.BEFORE_AGENT_DISPATCH, (ctx = {}) => {
-    ctx.claimAgentDispatch({ owner: "workflow", source: "workflow_router" });
+  botHookManager.on(HOOK_POINT.BOT.BEFORE_AGENT_DISPATCH, async (ctx = {}) => {
+    await ctx.claimAgentDispatch({ owner: "workflow", source: "workflow_router" });
     return undefined;
   });
   const runner = createRunner({

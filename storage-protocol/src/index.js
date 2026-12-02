@@ -478,3 +478,4 @@ export function requireStorageKeyRanges(ranges) {
     throw new TypeError("Ordered tree requires half-open string key ranges");
   return ranges;
 }
+export * from "./record-store.js";

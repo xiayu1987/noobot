@@ -9,7 +9,6 @@ import {
   normalizeSelectedConnectorIds,
 } from "@noobot/connector-protocol";
 import { z } from "zod";
-import { mergeConfig } from "../../config/index.js";
 import { mapAttachmentRecordsToMetas } from "../../artifacts/meta-ops.js";
 import {
   getRuntimeFromAgentContext,
@@ -62,7 +61,7 @@ function createArtifactSink(runtime = {}) {
 
 export function createConnectorAccessTool({ agentContext }) {
   const runtime = getRuntimeFromAgentContext(agentContext);
-  const effectiveConfig = mergeConfig(runtime?.globalConfig || {}, runtime?.userConfig || {});
+  const effectiveConfig = runtime.configSnapshot.config;
   if (effectiveConfig?.tools?.[TOOL_NAME.ACCESS_CONNECTOR]?.enabled === false) return [];
   const userId = resolveRuntimeUserId(runtime);
   const selectedConnectorIds = normalizeSelectedConnectorIds(

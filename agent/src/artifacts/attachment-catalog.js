@@ -3,186 +3,204 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { DatabaseSync } from "node:sqlite";
 import {
   ATTACHMENT_CATALOG,
   ATTACHMENT_CATALOG_ERROR,
   AttachmentProtocolError,
   requireAttachmentCatalogRecord,
+  requireAttachmentCatalogOwner,
+  attachmentCatalogRecordKeys,
 } from "@noobot/attachment-protocol";
 import { fromPersistedAttachmentRecord } from "./service/persisted-record-adapter.js";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
-import { withStorageCleanup } from "@noobot/storage-engine/durable-file";
-
-const recordFields = "attachmentId, clientAttachmentId, storageRef, json";
-const insertRecord =
-  "INSERT INTO records (attachmentId, clientAttachmentId, storageRef, json) VALUES (?, ?, ?, ?)";
-
-const initializeSchema = `
-  PRAGMA application_id = ${ATTACHMENT_CATALOG.applicationId};
-  PRAGMA user_version = ${ATTACHMENT_CATALOG.version};
-  CREATE TABLE catalog (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    sessionId TEXT NOT NULL,
-    attachmentSource TEXT NOT NULL,
-    migrationDigest TEXT
-  ) STRICT;
-  CREATE TABLE records (
-    ordinal INTEGER PRIMARY KEY,
-    attachmentId TEXT UNIQUE NOT NULL,
-    clientAttachmentId TEXT UNIQUE,
-    storageRef TEXT UNIQUE NOT NULL,
-    json TEXT NOT NULL
-  ) STRICT;
-  CREATE TABLE pending_bodies (
-    storageRef TEXT PRIMARY KEY,
-    attachmentId TEXT UNIQUE NOT NULL
-  ) STRICT, WITHOUT ROWID;
-`;
+import { withRecordStore } from "@noobot/storage-engine/record-store";
 
 function invalidCatalog(file) {
   return new AttachmentProtocolError(ATTACHMENT_CATALOG_ERROR.INVALID, { file });
 }
 
-function transaction(database, run) {
-  database.exec("BEGIN IMMEDIATE");
-  try {
-    const result = run();
-    database.exec("COMMIT");
-    return result;
-  } catch (cause) {
-    try {
-      database.exec("ROLLBACK");
-    } catch (rollbackError) {
-      throw new AggregateError([cause, rollbackError], "Attachment catalog write failed", {
-        cause,
-      });
-    }
-    throw cause;
+function insertRecord(record) {
+  const id = record.identity.attachmentId;
+  return [
+    { type: "insert", collection: "records", key: id, value: record },
+    ...attachmentCatalogRecordKeys(record).map(([collection, key]) => ({
+      type: "insert",
+      collection,
+      key,
+      value: id,
+    })),
+  ];
+}
+
+async function initializeCatalog(store, scope, initialize) {
+  const owner = requireAttachmentCatalogOwner(
+    {
+      version: ATTACHMENT_CATALOG.version,
+      sessionId: scope.sessionId,
+      attachmentSource: scope.attachmentSource,
+      migrationDigest: initialize.migrationDigest,
+    },
+    scope,
+  );
+  await store.commit([
+    { type: "insert", collection: "owner", key: "catalog", value: owner },
+    ...initialize.records.flatMap((raw) =>
+      insertRecord(requireAttachmentCatalogRecord(raw, scope)),
+    ),
+    ...initialize.pendingBodies.map(({ storageRef, attachmentId }) => ({
+      type: "insert",
+      collection: "pending",
+      key: storageRef,
+      value: attachmentId,
+    })),
+  ]);
+}
+
+async function verifyRecordIndexes(store, record, file) {
+  for (const [collection, key] of attachmentCatalogRecordKeys(record)) {
+    if ((await store.get(collection, key)) !== record.identity.attachmentId)
+      throw invalidCatalog(file);
   }
 }
 
-function bindRecord(statement, record) {
-  return statement.run(
-    record.identity.attachmentId,
-    record.descriptor.clientAttachmentId ?? null,
-    record.storageRef.ref,
-    JSON.stringify(record),
-  );
-}
-
 export async function withAttachmentCatalog(file, { basePath, scope, writable, initialize }, run) {
-  const database = new DatabaseSync(file, {
-    readOnly: !writable,
-    timeout: TIME_THRESHOLDS.fileMutation.lockTimeoutMs,
-  });
-  return withStorageCleanup(
-    async () => {
-      const { application_id: applicationId } = database.prepare("PRAGMA application_id").get();
-      if (initialize !== undefined && applicationId === 0) {
-        database.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL");
-        transaction(database, () => {
-          database.exec(initializeSchema);
-          database
-            .prepare("INSERT INTO catalog VALUES (1, ?, ?, ?)")
-            .run(scope.sessionId, scope.attachmentSource, initialize.migrationDigest);
-          const insert = database.prepare(insertRecord);
-          for (const record of initialize.records) bindRecord(insert, record);
-        });
-      }
-      const { application_id: storedApplicationId } = database
-        .prepare("PRAGMA application_id")
-        .get();
-      const { user_version: version } = database.prepare("PRAGMA user_version").get();
-      if (
-        storedApplicationId !== ATTACHMENT_CATALOG.applicationId ||
-        version !== ATTACHMENT_CATALOG.version
-      )
-        throw invalidCatalog(file);
-      const owner = database
-        .prepare("SELECT sessionId, attachmentSource, migrationDigest FROM catalog WHERE id = 1")
-        .get();
-      if (
-        !owner ||
-        owner.sessionId !== scope.sessionId ||
-        owner.attachmentSource !== scope.attachmentSource
-      )
-        throw invalidCatalog(file);
-      if (writable) database.exec("PRAGMA synchronous=FULL");
-      else database.exec("BEGIN");
-      const decode = (row) =>
-        row === undefined
-          ? null
-          : fromPersistedAttachmentRecord(basePath, requireAttachmentCatalogRecord(row, scope));
-      const byAttachmentId = database.prepare(
-        `SELECT ${recordFields} FROM records WHERE attachmentId = ?`,
-      );
-      const byClientId = database.prepare(
-        `SELECT ${recordFields} FROM records WHERE clientAttachmentId = ?`,
-      );
-      const bodyOwner = database.prepare("SELECT 1 FROM records WHERE storageRef = ?");
-      const result = await run({
-        read: (attachmentId) => decode(byAttachmentId.get(attachmentId)),
-        readClient: (clientAttachmentId) => decode(byClientId.get(clientAttachmentId)),
-        list: () =>
-          database
-            .prepare(`SELECT ${recordFields} FROM records ORDER BY ordinal`)
-            .all()
-            .map(decode),
+  const lock = {
+    timeoutMs: TIME_THRESHOLDS.fileMutation.lockTimeoutMs,
+    pollMs: TIME_THRESHOLDS.fileMutation.lockPollIntervalMs,
+    missingError: (cause) =>
+      new AttachmentProtocolError(ATTACHMENT_CATALOG_ERROR.INVALID, { file }, { cause }),
+    identityError: () => invalidCatalog(file),
+    busyError: () =>
+      Object.assign(new Error("Attachment catalog is busy"), { code: "ATTACHMENT_CATALOG_BUSY" }),
+  };
+  return withRecordStore(
+    file,
+    {
+      lock,
+      writable,
+      initialize: initialize === undefined ? undefined : ATTACHMENT_CATALOG.collections,
+    },
+    async (store) => {
+      if (initialize !== undefined) await initializeCatalog(store, scope, initialize);
+      const owner = requireAttachmentCatalogOwner(await store.get("owner", "catalog"), scope);
+      const rawRecord = async (id) => {
+        try {
+          const raw = await store.get("records", id);
+          if (raw === null) return null;
+          const record = requireAttachmentCatalogRecord(raw, scope);
+          if (record.identity.attachmentId !== id) throw invalidCatalog(file);
+          return record;
+        } catch (cause) {
+          throw new AttachmentProtocolError(
+            ATTACHMENT_CATALOG_ERROR.INVALID,
+            { file, attachmentId: id },
+            { cause },
+          );
+        }
+      };
+      const read = async (id) => {
+        const record = await rawRecord(id);
+        return record === null ? null : fromPersistedAttachmentRecord(basePath, record);
+      };
+      return run({
+        read,
+        async readClient(key) {
+          const id = await store.get("clients", key);
+          if (id === null) return null;
+          const record = await rawRecord(id);
+          if (record === null || record.descriptor.clientAttachmentId !== key)
+            throw invalidCatalog(file);
+          return fromPersistedAttachmentRecord(basePath, record);
+        },
+        async list() {
+          const entries = await store.entries("records");
+          const records = [];
+          for (const [id, raw] of entries) {
+            const record = requireAttachmentCatalogRecord(raw, scope);
+            if (record.identity.attachmentId !== id) throw invalidCatalog(file);
+            await verifyRecordIndexes(store, record, file);
+            records.push(fromPersistedAttachmentRecord(basePath, record));
+          }
+          return records;
+        },
         migrationDigest: owner.migrationDigest,
-        pendingBodies: () =>
-          database
-            .prepare("SELECT storageRef, attachmentId FROM pending_bodies")
-            .all()
-            .map(({ storageRef, attachmentId }) => {
-              if (bodyOwner.get(storageRef)) throw invalidCatalog(file);
+        async pendingBodies() {
+          const pending = await store.entries("pending");
+          return Promise.all(
+            pending.map(async ([storageRef, attachmentId]) => {
+              if (
+                typeof attachmentId !== "string" ||
+                (await store.get("storage", storageRef)) !== null
+              )
+                throw invalidCatalog(file);
               return { storageRef, attachmentId };
             }),
-        stageBodies(records) {
-          const insert = database.prepare("INSERT INTO pending_bodies VALUES (?, ?)");
-          transaction(database, () => {
-            for (const { identity, storageRef } of records) {
-              if (bodyOwner.get(storageRef.ref)) throw invalidCatalog(file);
-              insert.run(storageRef.ref, identity.attachmentId);
-            }
-          });
-        },
-        publish(records) {
-          const insert = database.prepare(insertRecord);
-          const retire = database.prepare(
-            "DELETE FROM pending_bodies WHERE storageRef = ? AND attachmentId = ?",
           );
-          transaction(database, () => {
-            for (const record of records) {
-              bindRecord(insert, record);
-              if (retire.run(record.storageRef.ref, record.identity.attachmentId).changes !== 1)
-                throw invalidCatalog(file);
-            }
-          });
         },
-        clearStagedBodies() {
-          database.exec("DELETE FROM pending_bodies");
-        },
-        replace(record) {
-          const { changes } = database
-            .prepare(
-              "UPDATE records SET json = ? WHERE attachmentId = ? AND storageRef = ? AND clientAttachmentId IS ?",
+        async stageBodies(records) {
+          const mutations = [];
+          const ids = new Set();
+          for (const raw of records) {
+            const record = requireAttachmentCatalogRecord(raw, scope);
+            const id = record.identity.attachmentId;
+            if (
+              ids.has(id) ||
+              (await store.get("storage", record.storageRef.ref)) !== null ||
+              (await store.get("records", id)) !== null
             )
-            .run(
-              JSON.stringify(record),
-              record.identity.attachmentId,
-              record.storageRef.ref,
-              record.descriptor.clientAttachmentId ?? null,
+              throw invalidCatalog(file);
+            ids.add(id);
+            mutations.push({
+              type: "insert",
+              collection: "pending",
+              key: record.storageRef.ref,
+              value: id,
+            });
+          }
+          if (mutations.length) await store.commit(mutations);
+        },
+        async publish(records) {
+          const mutations = [];
+          for (const raw of records) {
+            const record = requireAttachmentCatalogRecord(raw, scope);
+            if (
+              (await store.get("pending", record.storageRef.ref)) !== record.identity.attachmentId
+            )
+              throw invalidCatalog(file);
+            mutations.push(...insertRecord(record), {
+              type: "delete",
+              collection: "pending",
+              key: record.storageRef.ref,
+            });
+          }
+          if (mutations.length) await store.commit(mutations);
+        },
+        async clearStagedBodies() {
+          const entries = await store.entries("pending");
+          if (entries.length)
+            await store.commit(
+              entries.map(([key]) => ({ type: "delete", collection: "pending", key })),
             );
-          if (changes !== 1) throw invalidCatalog(file);
+        },
+        async replace(raw) {
+          const record = requireAttachmentCatalogRecord(raw, scope);
+          const before = await rawRecord(record.identity.attachmentId);
+          if (
+            before === null ||
+            JSON.stringify(attachmentCatalogRecordKeys(before)) !==
+              JSON.stringify(attachmentCatalogRecordKeys(record))
+          )
+            throw invalidCatalog(file);
+          await store.commit([
+            {
+              type: "replace",
+              collection: "records",
+              key: record.identity.attachmentId,
+              value: record,
+            },
+          ]);
         },
       });
-      if (initialize !== undefined) {
-        const { busy } = database.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get();
-        if (busy !== 0) throw invalidCatalog(file);
-      }
-      return result;
     },
-    () => database.close(),
   );
 }

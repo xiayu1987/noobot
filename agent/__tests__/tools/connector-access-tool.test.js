@@ -5,6 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createConfigSnapshot } from "@noobot/agent-config-protocol";
 import { createConnectorAccessTool } from "../../src/tools/connectors/connector-access-tool.js";
 
 const accesses = [];
@@ -31,6 +32,7 @@ function createScope(selectedConnectorIds = ["con_selected"]) {
       runtime: {
         globalConfig: {},
         userConfig: {},
+        configSnapshot: createConfigSnapshot(),
         sharedTools: { connectorAccess },
         systemRuntime: { userId: "u1", sessionId: "s1", config: { selectedConnectorIds } },
       },

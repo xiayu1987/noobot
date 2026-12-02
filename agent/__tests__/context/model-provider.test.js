@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { mergeConfig } from "../../src/config/index.js";
 import { resolveModelSection } from "../../src/context/providers/model-provider.js";
 import { buildModelsSection } from "../../src/tools/collaboration/help-sections.js";
+import { createTestRuntimeContext } from "../helpers/test-runtime-context.js";
 
 function provider(alias, model) {
   return {
@@ -56,11 +57,11 @@ test("resolveModelSection current falls back to scenario model when nothing sele
 test("help --models section resolves current model from runtime.runConfig", () => {
   const section = buildModelsSection({
     bindings: {
-      runtime: {
+      runtime: createTestRuntimeContext({
         globalConfig,
         userConfig: {},
-        runConfig: { selectedModel: "selected_alias", scenario: "programming" },
-      },
+        runConfig: { hookManager: null, selectedModel: "selected_alias", scenario: "programming" },
+      }),
     },
   });
   assert.equal(section.current.alias, "selected_alias");
@@ -84,7 +85,11 @@ test("current and available models share the effective user configuration", () =
   assert.deepEqual(
     buildModelsSection({
       bindings: {
-        runtime: { globalConfig, userConfig, runConfig: { selectedModel: "selected_alias" } },
+        runtime: createTestRuntimeContext({
+          globalConfig,
+          userConfig,
+          runConfig: { hookManager: null, selectedModel: "selected_alias" },
+        }),
       },
     }),
     section,

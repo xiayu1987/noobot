@@ -3,9 +3,33 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+class RecencyQueue {
+  first = null;
+  last = null;
+
+  append(entry) {
+    entry.queue = this;
+    entry.previous = this.last;
+    entry.next = null;
+    if (this.last) this.last.next = entry;
+    else this.first = entry;
+    this.last = entry;
+  }
+
+  remove(entry) {
+    if (entry.previous) entry.previous.next = entry.next;
+    else this.first = entry.next;
+    if (entry.next) entry.next.previous = entry.previous;
+    else this.last = entry.previous;
+    entry.previous = null;
+    entry.next = null;
+  }
+}
+
 export class ByteCache {
-  #probation = new Map();
-  #protected = new Map();
+  #entries = new Map();
+  #probation = new RecencyQueue();
+  #protected = new RecencyQueue();
   #protectedBytes = 0;
   #bytes = 0;
   #limit;
@@ -21,28 +45,25 @@ export class ByteCache {
   }
 
   has(key) {
-    return this.#protected.has(key) || this.#probation.has(key);
+    return this.#entries.has(key);
   }
 
   get(key) {
-    const entry = this.#protected.get(key) ?? this.#probation.get(key);
+    const entry = this.#entries.get(key);
     if (entry === undefined) return undefined;
-    this.delete(key);
-    this.#protected.set(key, entry);
-    this.#protectedBytes += entry.bytes;
-    this.#bytes += entry.bytes;
+    if (entry.queue !== this.#protected) this.#protectedBytes += entry.bytes;
+    entry.queue.remove(entry);
+    this.#protected.append(entry);
     this.#balance();
     return entry.value;
   }
 
   delete(key) {
-    const protectedEntry = this.#protected.get(key);
-    const entry = protectedEntry ?? this.#probation.get(key);
+    const entry = this.#entries.get(key);
     if (entry === undefined) return false;
-    if (protectedEntry) {
-      this.#protected.delete(key);
-      this.#protectedBytes -= entry.bytes;
-    } else this.#probation.delete(key);
+    if (entry.queue === this.#protected) this.#protectedBytes -= entry.bytes;
+    entry.queue.remove(entry);
+    this.#entries.delete(key);
     this.#bytes -= entry.bytes;
     return true;
   }
@@ -54,27 +75,29 @@ export class ByteCache {
   replace(previousKey, key, value, bytes) {
     if (!Number.isSafeInteger(bytes) || bytes < 0)
       throw new TypeError("Cache entry bytes must be a nonnegative integer");
-    const retained = this.#protected.has(previousKey) || this.#protected.has(key);
+    const retained =
+      this.#entries.get(previousKey)?.queue === this.#protected ||
+      this.#entries.get(key)?.queue === this.#protected;
     this.delete(previousKey);
     this.delete(key);
     if (bytes > this.#limit) return;
-    const entry = { value, bytes };
+    const entry = { key, value, bytes };
+    this.#entries.set(key, entry);
     if (retained) {
-      this.#protected.set(key, entry);
+      this.#protected.append(entry);
       this.#protectedBytes += bytes;
-    } else this.#probation.set(key, entry);
+    } else this.#probation.append(entry);
     this.#bytes += bytes;
     this.#balance();
-    while (this.#bytes > this.#limit) this.delete(this.#probation.keys().next().value);
+    while (this.#bytes > this.#limit) this.delete(this.#probation.first.key);
   }
 
   #balance() {
     while (this.#protectedBytes > Math.floor(this.#limit / 2)) {
-      const key = this.#protected.keys().next().value;
-      const entry = this.#protected.get(key);
-      this.#protected.delete(key);
+      const entry = this.#protected.first;
+      this.#protected.remove(entry);
       this.#protectedBytes -= entry.bytes;
-      this.#probation.set(key, entry);
+      this.#probation.append(entry);
     }
   }
 }

@@ -486,8 +486,29 @@ function cloneConfigValue(value) {
   }
 }
 
+function projectConfigCollection(node, value, options) {
+  if (!isPlainObject(value)) return undefined;
+  const entries = [];
+  for (const key of Object.keys(value)) {
+    const child = projectConfigNode(node.entry, value[key], options);
+    if (child !== undefined) entries.push([key, child]);
+  }
+  return Object.fromEntries(entries);
+}
+
+function projectConfigFields(node, value, options) {
+  if (!isPlainObject(value)) return undefined;
+  const entries = [];
+  for (const key of Object.keys(node.fields)) {
+    const representedKey = configKeyForRepresentation(key, options.representation);
+    const child = projectConfigNode(node.fields[key], value[representedKey], options);
+    if (child !== undefined) entries.push([representedKey, child]);
+  }
+  return Object.fromEntries(entries);
+}
+
 function projectConfigNode(node, value, options) {
-  const { scope, access, representation } = options;
+  const { scope, access } = options;
   if (value === undefined) return undefined;
   const semantics = resolveConfigNodeSemantics(node, scope);
   if (!semantics.allowedInScope || (access && semantics.access !== access)) return undefined;
@@ -496,23 +517,10 @@ function projectConfigNode(node, value, options) {
     return projectDelegatedContract(node.delegatedContract, value, options);
   }
   if (node.kind === CONFIG_STRUCTURE_KIND.COLLECTION) {
-    if (!isPlainObject(value)) return undefined;
-    return Object.fromEntries(
-      Object.entries(value)
-        .map(([key, child]) => [key, projectConfigNode(node.entry, child, options)])
-        .filter(([, child]) => child !== undefined),
-    );
+    return projectConfigCollection(node, value, options);
   }
   if (node.kind === CONFIG_STRUCTURE_KIND.OBJECT && node.fields && !node.open) {
-    if (!isPlainObject(value)) return undefined;
-    return Object.fromEntries(
-      Object.entries(node.fields)
-        .map(([key, child]) => {
-          const representedKey = configKeyForRepresentation(key, representation);
-          return [representedKey, projectConfigNode(child, value[representedKey], options)];
-        })
-        .filter(([, child]) => child !== undefined),
-    );
+    return projectConfigFields(node, value, options);
   }
   return cloneConfigValue(value);
 }
@@ -521,11 +529,12 @@ function projectDelegatedContract(contract, value, options) {
   if (!isPlainObject(value)) return undefined;
   const properties =
     contract?.properties && typeof contract.properties === "object" ? contract.properties : {};
-  return Object.fromEntries(
-    Object.entries(properties)
-      .map(([key, child]) => [key, projectConfigNode(child, value[key], options)])
-      .filter(([, child]) => child !== undefined),
-  );
+  const entries = [];
+  for (const key of Object.keys(properties)) {
+    const child = projectConfigNode(properties[key], value[key], options);
+    if (child !== undefined) entries.push([key, child]);
+  }
+  return Object.fromEntries(entries);
 }
 
 export function projectConfigDocumentForAccess(

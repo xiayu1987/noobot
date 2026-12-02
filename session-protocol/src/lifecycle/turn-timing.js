@@ -23,8 +23,6 @@ function readTimingInstant(value, field) {
   return instant;
 }
 
-// Thinking is bounded by both recorded events: processing ends or the turn terminates.
-// Neither endpoint is synthesized from transport state, message metadata or the client clock.
 export function resolveTurnThinkingDurationMs({
   startedAt,
   thinkingFinishedAt,

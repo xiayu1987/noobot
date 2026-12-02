@@ -13,7 +13,6 @@ import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { diagnoseModelReference } from "@noobot/agent-config-protocol";
 import {
   MULTIMODAL_CONFIG_OPERATION,
-  mergeConfig,
   resolveMultimodalDefaultModelSelection,
 } from "../../config/index.js";
 import { resolveModelSpecOrConfiguredDefault } from "../../models/index.js";
@@ -415,7 +414,7 @@ function generationSchema(runtime) {
 
 export function createMultimodalGenerateTool({ agentContext }) {
   const runtime = agentContext?.bindings?.runtime || {};
-  const effectiveConfig = mergeConfig(runtime?.globalConfig || {}, runtime?.userConfig || {});
+  const effectiveConfig = runtime.configSnapshot.config;
   const toolEnabled = effectiveConfig?.tools?.[TOOL_NAME.MULTIMODAL_GENERATE]?.enabled !== false;
   if (!toolEnabled) return [];
 

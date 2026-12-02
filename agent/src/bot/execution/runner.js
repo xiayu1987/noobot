@@ -288,7 +288,7 @@ export class SessionExecutionRunner {
         eventListener: runtimeEventListener,
       });
       await runtimeEventListener.flush();
-      lifecycle.complete();
+      await lifecycle.complete();
       await runtimeEventListener.flush();
       syncLifecycleRuntimeState(lifecycleRuntime, lifecycle);
       return { ...finalizedResult, lifecycle: lifecycle.snapshot };

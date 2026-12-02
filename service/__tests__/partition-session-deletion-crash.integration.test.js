@@ -12,6 +12,7 @@ import {
   ATTACHMENT_METADATA_ERROR_CODE,
   projectAttachmentIdentity,
 } from "@noobot/attachment-protocol";
+import { STORAGE_RECORD_STORE } from "@noobot/storage-protocol";
 import {
   PARTITION_JOURNAL_HEAD_FILE,
   PARTITION_JOURNAL_PUBLICATION_LOCK,
@@ -248,7 +249,7 @@ for (const [crashStage, window] of windows) {
           sessionId,
           attachmentSource: "model",
         });
-        await writeFile(catalog, "unreadable catalog");
+        await writeFile(join(catalog, STORAGE_RECORD_STORE.head), "unreadable catalog");
         await recoverWorkspaceAttachmentCatalogs(basePath);
         await stat(catalog);
         assert.equal((await readOperation()).nextStage, PLUGINS);

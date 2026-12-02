@@ -41,14 +41,6 @@ function normalizeEpochMs(value = 0) {
   return numberValue > 1e11 ? numberValue : numberValue * 1000;
 }
 
-export function resolveTimeMs(...values) {
-  for (const value of values) {
-    const ms = parseTimeMs(value);
-    if (ms > 0) return ms;
-  }
-  return 0;
-}
-
 export function formatLocalTime(value, options = {}) {
   const ms = parseTimeMs(value);
   if (ms <= 0) return "";

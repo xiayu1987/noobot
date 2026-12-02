@@ -25,6 +25,8 @@ const [
   { sanitizeUserConfig },
   {
     createConfigValueLookup,
+    createConfigSnapshot,
+    mergeConfig,
     mergeConfigParamLayers,
     normalizeConfigParamsDocument,
     resolveConfigTemplates,
@@ -159,6 +161,7 @@ function createMinimalAgentContext({ userId = "", globalConfig = {}, userConfig 
     basePath,
     globalConfig,
     userConfig,
+    configSnapshot: createConfigSnapshot({ config: mergeConfig(globalConfig, userConfig) }),
     sharedTools: {},
     mainFlowControlState: createMainFlowControlState(),
     systemRuntime: {

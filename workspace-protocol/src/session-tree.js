@@ -165,24 +165,32 @@ export function resolveSessionTreeDepth(tree, sessionId) {
   return resolveSessionTreeChain(tree, sessionId).length;
 }
 
-export function collectSessionTreeBranches(tree, rootSessionIds, scopedSessions = []) {
-  const childrenByParent = new Map();
-  for (const { sessionId, parentSessionId } of [...Object.values(tree.nodes), ...scopedSessions]) {
+function indexSessionTreeChildren(childrenByParent, nodes) {
+  for (const { sessionId, parentSessionId } of nodes) {
     const siblings = childrenByParent.get(parentSessionId);
     if (siblings) siblings.push(sessionId);
     else childrenByParent.set(parentSessionId, [sessionId]);
   }
-  const visited = new Set();
-  for (const sessionId of rootSessionIds) {
-    const queue = [requireSessionId(sessionId)];
-    for (let index = 0; index < queue.length; index++) {
-      const id = queue[index];
-      if (visited.has(id)) continue;
-      visited.add(id);
-      const children = childrenByParent.get(id);
-      if (children) for (const childId of children) queue.push(childId);
-    }
+}
+
+function collectSessionTreeBranch(childrenByParent, rootId, visited) {
+  const queue = new Set([rootId]);
+  for (const id of queue) {
+    if (visited.has(id)) continue;
+    visited.add(id);
+    const children = childrenByParent.get(id);
+    if (!children) continue;
+    for (const childId of children) queue.add(childId);
   }
+}
+
+export function collectSessionTreeBranches(tree, rootSessionIds, scopedSessions = []) {
+  const childrenByParent = new Map();
+  indexSessionTreeChildren(childrenByParent, Object.values(tree.nodes));
+  indexSessionTreeChildren(childrenByParent, scopedSessions);
+  const visited = new Set();
+  for (const sessionId of rootSessionIds)
+    collectSessionTreeBranch(childrenByParent, requireSessionId(sessionId), visited);
   return [...visited];
 }
 

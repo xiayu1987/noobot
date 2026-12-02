@@ -5,6 +5,7 @@
  */
 
 import { isPlainObject } from "@noobot/shared/value";
+import { deepFreeze } from "@noobot/shared/deep-freeze";
 
 export const AGENT_CONFIG_PROTOCOL_NAME = "noobot.agent-config";
 export const AGENT_CONFIG_PROTOCOL_VERSION = 1;
@@ -29,7 +30,7 @@ export function createConfigSnapshot({
     protocol: AGENT_CONFIG_PROTOCOL_NAME,
     version: AGENT_CONFIG_PROTOCOL_VERSION,
     scope: Object.freeze({ ...scope }),
-    config: Object.freeze({ ...config }),
+    config: deepFreeze(structuredClone(config)),
     policies: Object.freeze({ ...policies }),
     metadata: Object.freeze(normalizedMetadata),
   });

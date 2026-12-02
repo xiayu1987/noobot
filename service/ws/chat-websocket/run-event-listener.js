@@ -121,7 +121,7 @@ function syncRunState({
       eventTurnScopeId === getCurrentRunMeta()?.turnScopeId &&
       isFunction(onRootRunning)
     ) {
-      onRootRunning(eventData);
+      return onRootRunning(eventData);
     }
   }
 }
@@ -182,7 +182,7 @@ export function createRunEventListener({
       const childRunEvent = isChildRunEventData(eventData, {
         rootSessionId: sessionId,
       });
-      syncRunState({
+      return syncRunState({
         eventName,
         eventData,
         childRunEvent,
@@ -190,8 +190,6 @@ export function createRunEventListener({
         getCurrentRunMeta,
         onRootRunning,
       });
-
-      return;
     },
   };
 }

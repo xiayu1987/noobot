@@ -47,18 +47,20 @@ export const SNAKE_TO_CANONICAL_KEY_MAP = {
 };
 
 export function normalizeKnownConfigKeys(input, path = []) {
+  return normalizeConfigKeys(input, Array.isArray(path) ? [...path] : []);
+}
+
+function normalizeConfigKeys(input, path) {
   if (Array.isArray(input)) {
-    return input.map((item) => normalizeKnownConfigKeys(item, path));
+    return input.map((item) => normalizeConfigKeys(item, path));
   }
   if (!isPlainObject(input)) return input;
 
-  const currentPath = Array.isArray(path) ? path : [];
-  const inMcpServersSubtree = currentPath[0] === "mcpServers";
-  const isToolIdentityMap =
-    currentPath.length === 2 && currentPath[0] === "tools" && currentPath[1] === "bindings";
+  const inMcpServersSubtree = path[0] === "mcpServers";
+  const isToolIdentityMap = path.length === 2 && path[0] === "tools" && path[1] === "bindings";
 
   const out = {};
-  for (const [rawKey, value] of Object.entries(input)) {
+  for (const rawKey of Object.keys(input)) {
     let normalizedKey = rawKey;
     if (
       !inMcpServersSubtree &&
@@ -67,11 +69,10 @@ export function normalizeKnownConfigKeys(input, path = []) {
     ) {
       normalizedKey = SNAKE_TO_CANONICAL_KEY_MAP[rawKey];
     }
-    setConfigOwnProperty(
-      out,
-      normalizedKey,
-      normalizeKnownConfigKeys(value, [...currentPath, normalizedKey]),
-    );
+    path.push(normalizedKey);
+    const value = normalizeConfigKeys(input[rawKey], path);
+    path.pop();
+    setConfigOwnProperty(out, normalizedKey, value);
   }
   return out;
 }

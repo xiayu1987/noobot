@@ -76,6 +76,61 @@ test("session tree placements reject only the sessions whose chain is invalid", 
   ]);
 });
 
+test("placement rejection follows ancestors regardless of input order and reuses shared chains", () => {
+  const { placements, rejected } = listSessionTreePlacements({
+    nodes: {
+      leaf: { parentSessionId: "child" },
+      sibling: { parentSessionId: "child" },
+      child: { parentSessionId: "lost" },
+      lost: { parentSessionId: "gone" },
+      invalidChild: { parentSessionId: "bad" },
+      bad: { parentSessionId: 1 },
+      validLeaf: { parentSessionId: "branch" },
+      validSibling: { parentSessionId: "branch" },
+      branch: { parentSessionId: "root" },
+      root: { parentSessionId: "" },
+    },
+  });
+  assert.deepEqual(
+    placements.map(({ sessionId }) => sessionId),
+    ["validLeaf", "validSibling", "branch", "root"],
+  );
+  assert.deepEqual(
+    new Map(rejected.map(({ sessionId, reason }) => [sessionId, reason])),
+    new Map([
+      ["bad", R.PLACEMENT_INVALID],
+      ["leaf", R.PARENT_REJECTED],
+      ["sibling", R.PARENT_REJECTED],
+      ["child", R.PARENT_REJECTED],
+      ["lost", R.PARENT_MISSING],
+      ["invalidChild", R.PARENT_REJECTED],
+    ]),
+  );
+});
+
+test("placement rejection identifies cycles and every dependent chain without rejecting valid roots", () => {
+  const { placements, rejected } = listSessionTreePlacements({
+    nodes: {
+      tail: { parentSessionId: "c1" },
+      c1: { parentSessionId: "c2" },
+      c2: { parentSessionId: "c1" },
+      otherTail: { parentSessionId: "tail" },
+      self: { parentSessionId: "self" },
+      root: { parentSessionId: "" },
+    },
+  });
+  assert.deepEqual(placements, [
+    { sessionId: "root", parentSessionId: "", segments: ["runtime/session", "root"] },
+  ]);
+  assert.deepEqual(
+    rejected,
+    ["tail", "c1", "c2", "otherTail", "self"].map((sessionId) => ({
+      sessionId,
+      reason: R.CYCLE,
+    })),
+  );
+});
+
 test("session tree build takes caller from session documents and repairs it explicitly", () => {
   assert.deepEqual(
     buildSessionTree([
@@ -140,5 +195,18 @@ test("session tree rebuild rejects each unplaceable session and keeps the rest",
     { sessionId: "lost", reason: R.PARENT_MISSING, segments: ["lost"] },
     { sessionId: "child", reason: R.PARENT_REJECTED, segments: ["lost", "child"] },
     { sessionId: "flat", reason: R.DIRECTORY_MISMATCH, segments: ["flat"] },
+  ]);
+});
+
+test("directory rejection propagates to descendants after placement validation", () => {
+  const { tree, rejected } = rebuildSessionTree([
+    sessionDocument(["root"], ""),
+    sessionDocument(["root", "branch", "leaf"], "branch"),
+    sessionDocument(["branch"], "root"),
+  ]);
+  assert.deepEqual(Object.keys(tree.nodes), ["root"]);
+  assert.deepEqual(rejected, [
+    { sessionId: "branch", reason: R.DIRECTORY_MISMATCH, segments: ["branch"] },
+    { sessionId: "leaf", reason: R.PARENT_REJECTED, segments: ["root", "branch", "leaf"] },
   ]);
 });

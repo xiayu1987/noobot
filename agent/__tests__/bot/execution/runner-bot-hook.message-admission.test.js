@@ -30,8 +30,8 @@ test("dispatch admits changed UIDs without repeatedly scanning a retained prefix
   const botHookManager = createTestBotHookManager();
   const indexedUpdates = [];
   let accepted;
-  botHookManager.on(HOOK_POINT.BOT.BEFORE_AGENT_DISPATCH, (ctx) => {
-    ctx.claimAgentDispatch({ owner: "test", source: "message-admission" });
+  botHookManager.on(HOOK_POINT.BOT.BEFORE_AGENT_DISPATCH, async (ctx) => {
+    await ctx.claimAgentDispatch({ owner: "test", source: "message-admission" });
     return createBotDispatchHandled({ owner: "test", result });
   });
   botHookManager.on(HOOK_POINT.BOT.AFTER_AGENT_DISPATCH, () => {

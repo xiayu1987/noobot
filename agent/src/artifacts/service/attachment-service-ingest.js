@@ -181,7 +181,7 @@ export async function ingestAttachments(
       const clientAttachmentId = safeStr(item?.clientAttachmentId);
       const contentSha256 = createHash("sha256").update(bytes).digest("hex");
       const existing = clientAttachmentId
-        ? (byClientId.get(clientAttachmentId) ?? catalog.readClient(clientAttachmentId))
+        ? (byClientId.get(clientAttachmentId) ?? (await catalog.readClient(clientAttachmentId)))
         : null;
       if (existing) {
         assertReusableContent(existing, contentSha256);

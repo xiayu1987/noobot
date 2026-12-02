@@ -10,7 +10,6 @@ import { structuredTool } from "../core/structured-tool.js";
 import { z } from "zod";
 import {
   MULTIMODAL_CONFIG_OPERATION,
-  mergeConfig,
   resolveMultimodalDefaultModelSelection,
 } from "../../config/index.js";
 import {
@@ -106,7 +105,7 @@ function resolveConfiguredParseModel({
   const explicitModel = text(modelName);
   const selection = explicitModel
     ? null
-    : resolveMultimodalDefaultModelSelection(mergeConfig(globalConfig, userConfig), {
+    : resolveMultimodalDefaultModelSelection(runtime.configSnapshot.config, {
         operation: MULTIMODAL_CONFIG_OPERATION.PARSING,
         modalities: requiredModalities,
       });

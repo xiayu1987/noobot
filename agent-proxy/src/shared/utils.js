@@ -10,29 +10,41 @@ import { MESSAGE_EVENT_WIRE_EVENT } from "@noobot/event-protocol/message-event";
 import { text } from "@noobot/shared/value";
 import { readWebSocketApiKey } from "@noobot/shared/websocket-auth";
 
+const NON_MESSAGE_TRACE = Object.freeze({
+  protocolKind: TRANSPORT_TRACE_PROTOCOL_KIND.NON_MESSAGE_EVENT,
+  eventId: "",
+  eventType: "",
+  presentationMessageId: "",
+  authoritativeSequence: 0,
+  sessionId: "",
+  turnScopeId: "",
+  dialogProcessId: "",
+});
+
+function messageEventTraceFields(eventName, data) {
+  if (eventName !== MESSAGE_EVENT_WIRE_EVENT) return NON_MESSAGE_TRACE;
+  const validation = validateProtocolEvent(data);
+  if (!validation.valid || validation.descriptor.family !== EVENT_FAMILY.MESSAGE_TIMELINE)
+    return NON_MESSAGE_TRACE;
+  const { identity, ordering, payload } = data;
+  return {
+    protocolKind: TRANSPORT_TRACE_PROTOCOL_KIND.MESSAGE_EVENT,
+    eventId: identity.eventId,
+    eventType: identity.eventType,
+    presentationMessageId: text(payload.presentationMessageId),
+    authoritativeSequence: ordering.sequence,
+    sessionId: identity.sessionId,
+    turnScopeId: text(identity.turnScopeId),
+    dialogProcessId: text(payload.dialogProcessId),
+  };
+}
+
 export function resolveMessageEventTrace(eventName = "", data = {}, transportSequence = 0) {
   const normalizedEventName = text(eventName);
-  const validation =
-    normalizedEventName === MESSAGE_EVENT_WIRE_EVENT
-      ? validateProtocolEvent(data)
-      : { valid: false };
-  const authoritative =
-    validation.valid && validation.descriptor?.family === EVENT_FAMILY.MESSAGE_TIMELINE
-      ? data
-      : null;
   return {
-    protocolKind: authoritative
-      ? TRANSPORT_TRACE_PROTOCOL_KIND.MESSAGE_EVENT
-      : TRANSPORT_TRACE_PROTOCOL_KIND.NON_MESSAGE_EVENT,
     transportEvent: normalizedEventName,
     transportSequence: Number(transportSequence || 0),
-    eventId: text(authoritative?.identity?.eventId),
-    eventType: text(authoritative?.identity?.eventType),
-    presentationMessageId: text(authoritative?.payload?.presentationMessageId),
-    authoritativeSequence: Number(authoritative?.ordering?.sequence || 0),
-    sessionId: text(authoritative?.identity?.sessionId),
-    turnScopeId: text(authoritative?.identity?.turnScopeId),
-    dialogProcessId: text(authoritative?.payload?.dialogProcessId),
+    ...messageEventTraceFields(normalizedEventName, data),
   };
 }
 

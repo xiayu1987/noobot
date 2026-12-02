@@ -15,6 +15,8 @@ export {
   ATTACHMENT_CATALOG,
   ATTACHMENT_CATALOG_ERROR,
   requireAttachmentCatalogRecord,
+  requireAttachmentCatalogOwner,
+  attachmentCatalogRecordKeys,
 } from "./persistence/catalog.js";
 export * from "./lifecycle/index.js";
 export * from "./collections/identity-set.js";

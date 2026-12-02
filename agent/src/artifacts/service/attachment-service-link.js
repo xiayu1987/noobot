@@ -29,7 +29,7 @@ export function linkParsedResultToAttachment(service, request) {
           identities: [sourceIdentity, targetIdentity],
         }),
     },
-    (catalog, [source, target]) => {
+    async (catalog, [source, target]) => {
       const relation = parseAttachmentRelation({
         relationType: ATTACHMENT_RELATION_TYPE.PARSED_RESULT,
         sourceIdentity,
@@ -41,7 +41,7 @@ export function linkParsedResultToAttachment(service, request) {
         createdAt: new Date().toISOString(),
       });
       const updated = { ...source, relations: [relation], updatedAt: relation.createdAt };
-      catalog.replace(updated);
+      await catalog.replace(updated);
       return buildPublicRecord(basePath, updated);
     },
   );

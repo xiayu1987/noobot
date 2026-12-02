@@ -13,6 +13,7 @@ import {
   resolvePlanAcceptanceForChecklistItem,
 } from "../../src/capabilities/handlers/shared/plan/acceptance-status.js";
 import { createChecklistItem } from "../../src/capabilities/handlers/shared/checklist-utils.js";
+import { appendPhaseAcceptanceReport } from "../../src/capabilities/handlers/acceptance/validation-runner-prompts.js";
 
 test("acceptance report checklist includes first-level sub plans from planText", () => {
   const report = buildAcceptanceReport({
@@ -138,4 +139,82 @@ test("plan checklist reads the current task goal only from the bucket", () => {
   });
   assert.equal(content.includes("调用方传入的目标"), false);
   assert.throws(() => buildPlanChecklistSystemContent({ planText: "1. 第一步" }), TypeError);
+});
+
+test("phase status projection uses the report snapshot and preserves distinct sub-plan IDs", () => {
+  const bucket = {
+    planText: "1. Changed plan",
+    planAcceptanceStatusByPlanId: {
+      1.1: { planContent: "Old content", status: "fail" },
+    },
+  };
+  const report = {
+    acceptedAt: "2026-01-01T00:00:00.000Z",
+    planText: "1. Snapshot plan\n1.1 First child\n1.10 Tenth child\n2. Second plan",
+    content: [
+      "UPDATE A1 plan=1.1 status=pass risk=low evidence=first [Done]",
+      "UPDATE A2 plan=1.10 status=warn risk=medium evidence=tenth [Review]",
+      "UPDATE A3 plan=2 status=fail risk=high evidence=second [Pending]",
+    ].join("\n"),
+  };
+  assert.deepEqual(applyPhaseAcceptanceReportToPlanStatus(bucket, report), {
+    applied: true,
+    count: 3,
+  });
+  const map = bucket.planAcceptanceStatusByPlanId;
+  assert.equal(map["1.1"].planContent, "First child");
+  assert.equal(map["1.1"].taskStatus, "completed");
+  assert.equal(map["1.10"].planContent, "Tenth child");
+  assert.equal(map["1.10"].taskStatus, "in_progress");
+  assert.equal(map["2"].planContent, "Second plan");
+  assert.equal(map["2"].taskStatus, "pending");
+  assert.equal(map["1.1"].acceptedAt, report.acceptedAt);
+});
+
+test("phase status projection rejects missing report facts without reading current plan or old status", () => {
+  const bucket = {
+    planText: "1. Current plan",
+    planAcceptanceStatusByPlanId: { 1: { status: "fail", planContent: "Old plan" } },
+  };
+  const before = structuredClone(bucket);
+  const report = {
+    acceptedAt: "2026-01-01T00:00:00.000Z",
+    planText: "1. Snapshot plan",
+    content: "UPDATE A1 plan=1 status=pass risk=low evidence=done [Done]",
+  };
+  assert.throws(
+    () => applyPhaseAcceptanceReportToPlanStatus(bucket, { ...report, planText: undefined }),
+    /report planText must be a string/,
+  );
+  assert.throws(
+    () => applyPhaseAcceptanceReportToPlanStatus(bucket, { ...report, acceptedAt: "" }),
+    /report acceptedAt must be a non-empty string/,
+  );
+  assert.throws(
+    () => applyPhaseAcceptanceReportToPlanStatus(bucket, { ...report, planText: "" }),
+    /references unknown plan 1/,
+  );
+  assert.deepEqual(bucket, before);
+});
+
+test("unknown phase plan IDs fail before any status or report is written", () => {
+  const bucket = {
+    planText: "1. Current plan",
+    planAcceptanceStatusByPlanId: { 1: { status: "fail" } },
+    phaseAcceptanceReports: [],
+    lastPhaseAcceptanceReport: null,
+  };
+  const before = structuredClone(bucket);
+  assert.throws(
+    () =>
+      appendPhaseAcceptanceReport(
+        bucket,
+        [
+          "UPDATE A1 plan=1 status=pass risk=low evidence=done [Done]",
+          "UPDATE A2 plan=2 status=pass risk=low evidence=unknown [Done]",
+        ].join("\n"),
+      ),
+    /references unknown plan 2/,
+  );
+  assert.deepEqual(bucket, before);
 });

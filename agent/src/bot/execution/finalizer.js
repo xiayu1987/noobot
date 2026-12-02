@@ -55,7 +55,7 @@ export class SessionExecutionFinalizer {
       turnScopeId,
     });
     const thinkingFinishedAt = this.now();
-    lifecycle.enterPersisting();
+    await lifecycle.enterPersisting();
     await turnPersistence.flush();
     await this.session.upsertTurnTiming({
       userId,
@@ -68,7 +68,7 @@ export class SessionExecutionFinalizer {
     });
 
     const transferEnvelopes = await turnPersistence.readResultTransfers();
-    lifecycle.enterMemory();
+    await lifecycle.enterMemory();
     const memoryPostProcessAsyncEnabled =
       this.memoryPostProcessService.resolveMemoryPostProcessAsyncEnabled(userConfig);
     const memoryPostProcessInput = {

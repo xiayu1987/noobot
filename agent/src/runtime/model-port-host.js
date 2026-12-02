@@ -33,8 +33,6 @@ import { tEngine } from "./i18n-adapter.js";
 import { resolveEffectiveModelSpec } from "./run-config/index.js";
 import { applyActiveModelSpec } from "../models/runtime/model-manager.js";
 import { projectToolsForModel } from "../models/tool/model-tool-definition.js";
-import { mergeConfig } from "../config/index.js";
-import { resolveEffectiveToolBindings } from "@noobot/agent-config-protocol";
 import { text, isObjectLike, isPlainObject } from "@noobot/shared/value";
 import { decodeToolResultText } from "@noobot/event-protocol/tool-result";
 import { projectToolResultObjectForModel } from "../tools/core/tool-json-result.js";
@@ -142,10 +140,7 @@ function createModelPort({ resolveTurnModelSpec, modelState, observationPort }) 
       const binding = createToolNameBinding({
         tools,
         historyToolIds: collectToolMessageIds(messages),
-        bindings: resolveEffectiveToolBindings(
-          modelState.runtime.globalConfig,
-          modelState.runtime.userConfig,
-        ),
+        bindings: modelState.runtime.configSnapshot.config.tools?.bindings,
       });
       const mapName = (name) => binding.toBindingName(name);
       const resolveResultIdentity = createToolResultIdentityResolver(messages);
@@ -252,7 +247,7 @@ export function initializeAgentModelHost({ runtime, invocationIdentity }) {
     throw new TypeError("agent model host already initialized");
   }
 
-  const { globalConfig, userConfig, runConfig } = runtime;
+  const { configSnapshot, runConfig } = runtime;
   const modelState = {
     defaultModelSpec: null,
     runtime,
@@ -261,7 +256,7 @@ export function initializeAgentModelHost({ runtime, invocationIdentity }) {
   const modelSpec = applyActiveModelSpec(
     modelState,
     resolveEffectiveModelSpec({
-      effectiveConfig: mergeConfig(globalConfig, userConfig),
+      effectiveConfig: configSnapshot.config,
       selectedModel: runConfig.selectedModel,
       scenario: runConfig.scenario,
     }),

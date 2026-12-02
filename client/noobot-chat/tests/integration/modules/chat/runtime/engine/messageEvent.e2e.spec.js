@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { reactive } from "vue";
 import { createPinia, setActivePinia } from "pinia";
+import { createConfigSnapshot, mergeConfig } from "@noobot/agent-config-protocol";
 import {
   bindAssistantMessageEventStream,
   beginAssistantMessageEventStream,
@@ -142,11 +143,14 @@ const NODE_SCOPE = Object.freeze({
 function createNodeStream() {
   const frames = [];
   const produced = [];
+  const globalConfig = {};
+  const userConfig = {};
   const runtime = createRuntimeContext({
     basePath: "",
     workspaceRootDirectory: "/noobot-test/workspace/u-test",
-    globalConfig: {},
-    userConfig: {},
+    globalConfig,
+    userConfig,
+    configSnapshot: createConfigSnapshot({ config: mergeConfig(globalConfig, userConfig) }),
     eventListener: null,
     attachmentService: createTestAttachmentService(),
     botManager: null,

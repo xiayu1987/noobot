@@ -36,7 +36,9 @@ node scripts/migrate-attachment-record-v1.mjs \
 
 运行测试：`npm run -w @noobot/attachment-protocol test`
 
-工作区布局 v45 以每个会话、来源下的 `attachments.sqlite` 保存当前记录和待发布正文。工作区升级读取已转换的协议记录，原子发布并核对目录，备份源索引后才移除原文件。旧索引仍存在时，在线读写返回 `ATTACHMENT_CATALOG_UPGRADE_REQUIRED`。升级使用正式工作区准备流程。
+工作区布局 v55 以每个会话、来源下的 `attachments.catalog` 目录保存附件目录协议 v2，通过通用存储引擎的事务记录存储读写。`owner` 保存目录归属和迁移摘要，`records` 保存当前记录，`clients`、`storage` 保存唯一索引，`pending` 保存待发布正文。记录及索引在同一提交中更新；索引点查不枚举全部记录。锁、提交意图和中断恢复遵循 [Storage Protocol](../storage-protocol/README.md) 的事务记录存储契约。
+
+正式工作区升级读取历史 `attachments.sqlite`（含 WAL 中已提交的记录及待发布正文）或已转换的 `attachments.json`，先备份并校验源数据，再发布、核对新目录，最后退役旧索引并推进布局版本。中断后按同一升级流程恢复；两种旧索引同时存在时明确报错。在线流程仅使用通用存储，旧索引仍存在时返回 `ATTACHMENT_CATALOG_UPGRADE_REQUIRED`，不双读、双写或降级解析。
 
 解析结果关联请求携带源、目标附件身份。附件仓储检查双方的删除标记，读取已发布记录，并将当时的目标展示字段记录为关联快照。已发布记录的正文缺失或大小不符时，正文接口报告 `ATTACHMENT_BODY_UNAVAILABLE`。
 

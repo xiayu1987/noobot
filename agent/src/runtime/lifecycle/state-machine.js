@@ -140,8 +140,12 @@ export function createAgentLifecycleMachine({ eventListener = null, now, basePay
       sequence,
     };
     latestSnapshot = { ...payload };
-    emitEvent(eventListener, AGENT_RUN_EVENT.LIFECYCLE_STATE_CHANGED, payload);
-    return payload;
+    return Promise.resolve(
+      emitEvent(eventListener, AGENT_RUN_EVENT.LIFECYCLE_STATE_CHANGED, payload),
+    ).then((delivered) => {
+      if (delivered === false) throw new Error("agent lifecycle event delivery was rejected");
+      return payload;
+    });
   };
 
   return {

@@ -7,7 +7,7 @@ import { resolveDefaultModelSpec, resolveModelSpecByName } from "../models/index
 import { createAgentAuxiliaryModelPort } from "../runtime/model-port-host.js";
 import { initializeRuntimeEnvironment } from "../runtime/capabilities/runtime-capability-initializer.js";
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
-import { mergeConfig } from "../config/index.js";
+import { createConfigSnapshot, mergeConfig } from "@noobot/agent-config-protocol";
 import { normalizeLocale } from "noobot-i18n/shared";
 import { SYSTEM_PROMPT_FORMATTER_I18N as zhSystemPromptI18n } from "noobot-i18n/agent/locales/zh-CN/system-prompt";
 import { SYSTEM_PROMPT_FORMATTER_I18N as enSystemPromptI18n } from "noobot-i18n/agent/locales/en-US/system-prompt";
@@ -160,7 +160,10 @@ export class MemoryManager {
     if (!isFunction(onStageError))
       throw new TypeError("memory summary stage requires onStageError");
     const basePath = this.storage.resolveBasePath(userId);
-    const effectiveConfig = mergeConfig(this.globalConfig, userConfig);
+    const configSnapshot = createConfigSnapshot({
+      config: mergeConfig(this.globalConfig, userConfig),
+    });
+    const effectiveConfig = configSnapshot.config;
     const locale = normalizeLocale(effectiveConfig?.locale || this.globalConfig?.locale);
     const promptI18n = resolveMemoryPromptI18n(locale);
 
@@ -184,6 +187,7 @@ export class MemoryManager {
       globalConfig: this.globalConfig,
       userConfig,
       runConfig,
+      configSnapshot,
       eventListener,
       systemRuntime: { userId, sessionId },
       sharedTools: {},

@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createTestModelHost } from "../helpers/test-model-host.js";
+import { refreshTestConfigSnapshot } from "../helpers/test-runtime-context.js";
 
 import {
   buildSearchEngineRequest,
@@ -52,6 +53,7 @@ test("do_search_web: model_web_search 模式只通过 canonical ModelPort 发起
       modelSpec: null,
     }),
   };
+  refreshTestConfigSnapshot(runtime);
   const [tool] = createWebSearchTool({
     agentContext: { bindings: { tools: [{ name: "do_search_web" }], runtime } },
   });
@@ -103,6 +105,7 @@ test("do_search_web: Claude 家族透传 Anthropic Messages 执行协议身份",
       modelSpec: null,
     }),
   };
+  refreshTestConfigSnapshot(runtime);
   const [tool] = createWebSearchTool({
     agentContext: { bindings: { tools: [{ name: "do_search_web" }], runtime } },
   });
@@ -226,6 +229,7 @@ test("do_search_web: model_web_search 未显式声明模型时失败，不回退
       modelSpec: null,
     }),
   };
+  refreshTestConfigSnapshot(runtime);
   const [tool] = createWebSearchTool({
     agentContext: { bindings: { tools: [{ name: "do_search_web" }], runtime } },
   });

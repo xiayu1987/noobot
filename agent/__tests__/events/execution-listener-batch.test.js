@@ -99,7 +99,7 @@ test("listener coalesces asynchronous admissions and persists a lone record with
   assert.deepEqual(batches, [[0, 1, 2], ["lone"]]);
 });
 
-test("listener byte admission includes the resolved parent through source append and projection", async () => {
+test("listener byte admission includes the resolved parent through source append and projection", async (t) => {
   await withExecutionSession(async (sessionDir) => {
     let admitted;
     const probe = listenerFor(
@@ -124,6 +124,12 @@ test("listener byte admission includes the resolved parent through source append
       },
     });
     const service = new ExecutionLogService({ executionRepo: repository });
+    const stringify = JSON.stringify;
+    let encodings = 0;
+    t.mock.method(JSON, "stringify", (value, ...options) => {
+      if (value?.event === "batch_test" && value?.data?.text === text) encodings += 1;
+      return stringify(value, ...options);
+    });
     const listener = listenerFor(
       {
         appendExecutionLogs: (payload) => service.appendExecutionLogs(payload),
@@ -132,6 +138,7 @@ test("listener byte admission includes the resolved parent through source append
     );
     listener.onEvent({ event: "batch_test", data: { text } });
     await listener.flush();
+    assert.equal(encodings, 1, "queue admission must be reused through the actual source append");
     const [persisted] = await executionRepository.getTurnLogs("u1", "s1", "d1");
     assert.equal(encodeExecutionSegmentRecord(persisted).bytes, bytes);
     assert.equal(persisted.parentSessionId, "parent");

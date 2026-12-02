@@ -34,6 +34,7 @@ function resolveBroadcastContext(envelope) {
     envelope,
     eventData,
     lifecycle,
+    messageEventTrace: null,
     terminalLifecycle:
       envelope?.event === TURN_LIFECYCLE_WIRE_EVENT && isTerminalTurnEvent(lifecycle?.eventType),
   };
@@ -123,6 +124,12 @@ function logTerminalDelivery(manager, channel, delivery, context) {
 
 function logBroadcastDrop(manager, channel, delivery, context) {
   const { envelope, eventData } = context;
+  if (context.messageEventTrace === null)
+    context.messageEventTrace = resolveMessageEventTrace(
+      envelope.event,
+      eventData,
+      envelope.sequence,
+    );
   manager.logChannelEvent(channel, {
     category: "transport",
     level: "warn",
@@ -132,7 +139,7 @@ function logBroadcastDrop(manager, channel, delivery, context) {
       connectionId: delivery.connectionId,
       result: delivery.sendResult.result,
       dropReason: delivery.sendResult.reason,
-      ...resolveMessageEventTrace(envelope.event, eventData, envelope.sequence),
+      ...context.messageEventTrace,
     },
   });
 }

@@ -101,38 +101,17 @@ export function parsePlanAcceptanceItemsFromText(inputText = "") {
   return parseAcceptanceItemsFromText(inputText);
 }
 
-function flattenPlanDocument(planDocument = {}) {
-  const doc = planDocument && typeof planDocument === "object" ? planDocument : {};
-  const mainPlans = Array.isArray(doc?.mainPlans) ? doc.mainPlans : [];
-  const subPlansByMainId =
-    doc?.subPlansByMainId && typeof doc.subPlansByMainId === "object" ? doc.subPlansByMainId : {};
-  const rows = [];
+function buildPlanContentMapFromText(planText) {
+  const { mainPlans, subPlansByMainId } = parsePlanDocumentFromText(planText);
+  const contentById = new Map();
   for (const main of mainPlans) {
-    const mainId = normalizePlanId(main?.id);
-    const mainContent = text(main?.content);
-    if (!mainId || !mainContent) continue;
-    rows.push({ planId: mainId, mainId, isMainStep: true, content: mainContent });
-    const subPlans = Array.isArray(subPlansByMainId[String(mainId)])
-      ? subPlansByMainId[String(mainId)]
-      : [];
-    for (const sub of subPlans) {
-      const subIndex = Number(sub?.subIndex);
-      const subId = normalizePlanId(sub?.id || `${mainId}.${subIndex}`);
-      const subContent = text(sub?.content);
-      if (!subId || !subContent) continue;
-      rows.push({ planId: subId, mainId, isMainStep: false, content: subContent });
-    }
+    const mainId = String(main.id);
+    contentById.set(mainId, main.content);
+    const subPlans = subPlansByMainId[mainId];
+    if (!subPlans) continue;
+    for (const sub of subPlans) contentById.set(sub.id, sub.content);
   }
-  return rows;
-}
-
-function buildPlanContentMapFromText(planText = "") {
-  return new Map(
-    flattenPlanDocument(parsePlanDocumentFromText(planText)).map((item = {}) => [
-      item.planId,
-      item.content,
-    ]),
-  );
+  return contentById;
 }
 
 export function getPlanAcceptanceStatusMap(bucket) {
@@ -143,36 +122,41 @@ export function getPlanAcceptanceStatusMap(bucket) {
   return map;
 }
 
-export function applyPhaseAcceptanceReportToPlanStatus(bucket = {}, report = null) {
-  if (!isObjectLike(bucket) || !report) return { applied: false, count: 0 };
-  const items = parsePlanAcceptanceItemsFromText(report?.content);
-  if (!items.length) return { applied: false, count: 0 };
+export function applyPhaseAcceptanceReportToPlanStatus(bucket, report) {
+  if (typeof report.planText !== "string") {
+    throw new TypeError("phase acceptance report planText must be a string");
+  }
+  if (typeof report.acceptedAt !== "string" || !report.acceptedAt.trim()) {
+    throw new TypeError("phase acceptance report acceptedAt must be a non-empty string");
+  }
   const map = getPlanAcceptanceStatusMap(bucket);
-  const planContentById = buildPlanContentMapFromText(report?.planText || bucket?.planText || "");
-  const acceptedAt = text(report?.acceptedAt) || nowIsoTimestamp();
-  let count = 0;
+  const items = parsePlanAcceptanceItemsFromText(report.content);
+  if (!items.length) return { applied: false, count: 0 };
+  const planContentById = buildPlanContentMapFromText(report.planText);
   for (const item of items) {
-    const planId = normalizePlanId(item?.planId);
-    if (!planId) continue;
+    if (!planContentById.has(item.planId)) {
+      throw new TypeError(`phase acceptance report references unknown plan ${item.planId}`);
+    }
+  }
+  for (const item of items) {
+    const { planId } = item;
     map[planId] = {
       ...map[planId],
       planId,
       status: item.status,
-      taskStatus:
-        mapPlanAcceptanceStatusToTaskStatus(item.status) || TASK_ACCEPTANCE_STATUS.PENDING,
-      risk: item.risk || "",
-      evidence: item.evidence || "",
-      conclusion: item.conclusion || "",
-      acceptanceId: item.acceptanceId || "",
+      taskStatus: mapPlanAcceptanceStatusToTaskStatus(item.status),
+      risk: item.risk,
+      evidence: item.evidence,
+      conclusion: item.conclusion,
+      acceptanceId: item.acceptanceId,
       source: "phase_acceptance",
-      acceptedAt,
+      acceptedAt: report.acceptedAt,
       resetAt: "",
       resetReason: "",
-      planContent: planContentById.get(planId) || text(map[planId]?.planContent),
+      planContent: planContentById.get(planId),
     };
-    count += 1;
   }
-  return { applied: count > 0, count };
+  return { applied: true, count: items.length };
 }
 
 export function resetPlanAcceptanceStatusForPlanChange(

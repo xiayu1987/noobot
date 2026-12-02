@@ -5,6 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createConfigSnapshot } from "@noobot/agent-config-protocol";
 
 import { createUserInteractionTool } from "../../src/tools/collaboration/user-interaction-tool.js";
 
@@ -13,6 +14,7 @@ function parseToolJson(raw = "") {
 }
 
 function toolAgentContext(runtime, identity = {}) {
+  runtime.configSnapshot = createConfigSnapshot();
   return {
     context: {
       identity: {

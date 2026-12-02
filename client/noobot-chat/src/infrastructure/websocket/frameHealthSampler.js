@@ -24,6 +24,18 @@ function summarizeScript(script = {}) {
   };
 }
 
+function retainTopScript(scripts, script, limit) {
+  if (limit === 0) return;
+  const duration = Number(script?.duration || 0);
+  const index = scripts.findIndex((entry) => Number(entry?.duration || 0) < duration);
+  if (index === -1) {
+    if (scripts.length < limit) scripts.push(script);
+    return;
+  }
+  scripts.splice(index, 0, script);
+  if (scripts.length > limit) scripts.pop();
+}
+
 export function createFrameHealthSampler() {
   let kind = "";
   let entries = [];
@@ -58,6 +70,7 @@ export function createFrameHealthSampler() {
     let renderMs = 0;
     let styleLayoutMs = 0;
     const scripts = [];
+    const scriptLimit = QUANTITY_THRESHOLDS.client.frameHealthTopScriptLimit;
     for (const entry of drained) {
       const duration = Number(entry?.duration) || 0;
       const end = (Number(entry?.startTime) || 0) + duration;
@@ -70,10 +83,9 @@ export function createFrameHealthSampler() {
       }
       for (const script of Array.isArray(entry?.scripts) ? entry.scripts : []) {
         scriptMs += Number(script?.duration) || 0;
-        scripts.push(script);
+        retainTopScript(scripts, script, scriptLimit);
       }
     }
-    scripts.sort((left, right) => Number(right?.duration || 0) - Number(left?.duration || 0));
     return {
       kind,
       longFrameCount: drained.length,
@@ -83,9 +95,7 @@ export function createFrameHealthSampler() {
       scriptMs: roundMs(scriptMs),
       renderMs: roundMs(renderMs),
       styleLayoutMs: roundMs(styleLayoutMs),
-      topScripts: scripts
-        .slice(0, QUANTITY_THRESHOLDS.client.frameHealthTopScriptLimit)
-        .map(summarizeScript),
+      topScripts: scripts.map(summarizeScript),
     };
   }
 

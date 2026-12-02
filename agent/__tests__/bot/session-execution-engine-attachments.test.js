@@ -114,6 +114,7 @@ test("turn input reads stored metadata without reading attachment content", asyn
   const identity = { ...scope, attachmentId: "att-rich" };
   await publishAttachmentCatalog(userWorkspace, scope, {
     migrationDigest: null,
+    pendingBodies: [],
     records: [
       {
         schema: "noobot.attachment-record",

@@ -74,6 +74,14 @@ handlers settle, including after cancellation or timeout (`drainOnAbort`). Handl
 propagate the invocation signal and await child execution and terminal event delivery.
 This keeps the enclosing operation alive through execution cleanup.
 
+`bot.before_agent_dispatch` exposes `claimAgentDispatch({ owner, source }): Promise<boolean>`.
+The owner must await a successful claim before starting model, tool, or child execution.
+The first claim waits for the running lifecycle event to be delivered, including the
+host's processing-start commit and publication; a failed delivery rejects the claim.
+Subsequent claims return `false` and cannot replace the owner. Root Agent dispatch uses
+the same claim contract. Lifecycle transitions return delivery promises and their
+callers must await them; emitting a state change is not an acknowledgement of delivery.
+
 ### Session deletion hooks
 
 `service.after_session_delete` receives the authoritative `deletedSessionIds`

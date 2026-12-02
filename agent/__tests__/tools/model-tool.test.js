@@ -5,6 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createConfigSnapshot } from "@noobot/agent-config-protocol";
 
 import { createModelTool } from "../../src/tools/ai-models/model-tool.js";
 
@@ -13,6 +14,7 @@ function parseToolJson(raw = "") {
 }
 
 function getSwitchModelTool({ runtime = {}, sessionId = "session-1" } = {}) {
+  runtime.configSnapshot = createConfigSnapshot();
   const tools = createModelTool({
     agentContext: { bindings: { tools: [{ name: "switch_model" }], runtime } },
     sessionId,

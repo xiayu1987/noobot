@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { createFrameHealthSampler } from "../../../../src/infrastructure/websocket/frameHealthSampler.js";
 
 function stubObserver(supportedEntryTypes) {
@@ -70,6 +71,27 @@ describe("frameHealthSampler", () => {
       expect.objectContaining({ durationMs: 90, invoker: "WebSocket.onmessage" }),
     );
     expect(sampler.drain().longFrameCount).toBe(0);
+  });
+
+  it("retains the longest scripts across frames, preserves ties and totals discarded scripts", () => {
+    const observers = stubObserver(["long-animation-frame"]);
+    const sampler = createFrameHealthSampler();
+    sampler.start();
+    const count = QUANTITY_THRESHOLDS.client.frameHealthTopScriptLimit + 2;
+    const scripts = Array.from({ length: count }, (_, index) => ({
+      duration: index % 2 === 0 ? 10 : 20,
+      invoker: `script-${index}`,
+    }));
+    observers[0].emit(scripts.map((script) => ({ duration: 30, scripts: [script] })));
+    const result = sampler.drain();
+    expect(result.scriptMs).toBe(scripts.reduce((sum, script) => sum + script.duration, 0));
+    expect(result.topScripts.map((script) => script.invoker)).toEqual(
+      [...scripts]
+        .sort((left, right) => right.duration - left.duration)
+        .slice(0, QUANTITY_THRESHOLDS.client.frameHealthTopScriptLimit)
+        .map((script) => script.invoker),
+    );
+    expect(sampler.drain().topScripts).toEqual([]);
   });
 
   it("falls back to longtask and reports unsupported without an observer", () => {

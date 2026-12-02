@@ -6,7 +6,6 @@
 import { structuredTool } from "../core/structured-tool.js";
 import { normalizeServiceHandlerResult } from "@noobot/agent-config-protocol/service-handler";
 import { z } from "zod";
-import { mergeConfig } from "../../config/index.js";
 import {
   getRuntimeFromAgentContext,
   resolveRuntimeUserId,
@@ -21,9 +20,7 @@ import { text } from "@noobot/shared/value";
 
 function getServices(agentContext) {
   const runtime = getRuntimeFromAgentContext(agentContext);
-  const globalConfig = runtime?.globalConfig || {};
-  const userConfig = runtime?.userConfig || {};
-  const effectiveConfig = mergeConfig(globalConfig, userConfig);
+  const effectiveConfig = runtime.configSnapshot.config;
   return effectiveConfig?.services || {};
 }
 

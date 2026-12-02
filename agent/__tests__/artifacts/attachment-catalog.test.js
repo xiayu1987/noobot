@@ -7,10 +7,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 
 import { AttachmentService } from "../../src/artifacts/service/attachment-service.js";
-import { DatabaseSync } from "node:sqlite";
+import { storageRecordPath } from "@noobot/storage-engine/record-store";
 import {
   listAttachmentRecords,
   publishAttachmentCatalog,
@@ -22,7 +22,11 @@ async function writeFixtureRecords(basePath, { attachments }, scope) {
   const records = Object.values(attachments).map((record) =>
     toPersistedAttachmentRecord(basePath, record),
   );
-  await publishAttachmentCatalog(basePath, scope, { records, migrationDigest: null });
+  await publishAttachmentCatalog(basePath, scope, {
+    records,
+    pendingBodies: [],
+    migrationDigest: null,
+  });
 }
 
 async function readFixtureRecords(basePath, scope) {
@@ -138,17 +142,13 @@ test("index-manager persists only versioned protocol records and isolates every 
     assert.equal(isolated.attachments.a2?.attachmentSource, "user");
     assert.equal(isolated.attachments.a2?.name, "other.txt");
 
-    const database = new DatabaseSync(attachmentScopeIndexPath(basePath, scope), {
-      readOnly: true,
-    });
-    try {
-      const payload = JSON.parse(
-        database.prepare("SELECT json FROM records WHERE attachmentId = ?").get("a2").json,
-      );
-      assert.deepEqual(payload.identity, { ...scope, attachmentId: "a2" });
-    } finally {
-      database.close();
-    }
+    const payload = JSON.parse(
+      await readFile(
+        storageRecordPath(attachmentScopeIndexPath(basePath, scope), "records", "a2"),
+        "utf8",
+      ),
+    );
+    assert.deepEqual(payload.value.identity, { ...scope, attachmentId: "a2" });
   });
 });
 
@@ -167,18 +167,7 @@ test("attachment catalog reads selected metadata without decoding unrelated reco
     });
     const [first, second] = records;
     const file = attachmentScopeIndexPath(path.join(workspaceRoot, userId), scope);
-    const database = new DatabaseSync(file);
-    try {
-      const query = database.prepare(
-        "EXPLAIN QUERY PLAN SELECT json FROM records WHERE attachmentId = ?",
-      );
-      assert.match(query.get(first.attachmentId).detail, /SEARCH records USING INDEX/);
-      database
-        .prepare("UPDATE records SET json = ? WHERE attachmentId = ?")
-        .run("invalid record", second.attachmentId);
-    } finally {
-      database.close();
-    }
+    await writeFile(storageRecordPath(file, "records", second.attachmentId), "invalid record");
     const identities = [
       { ...scope, attachmentId: first.attachmentId },
       { ...scope, attachmentId: "absent" },

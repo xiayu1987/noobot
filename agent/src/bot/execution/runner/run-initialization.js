@@ -126,7 +126,7 @@ export async function initializeSessionRun({
       stage: text(resolvedRunConfig.stage),
     },
   });
-  lifecycle.transition(resolveInitialLifecycleState(resolvedRunConfig));
+  await lifecycle.transition(resolveInitialLifecycleState(resolvedRunConfig));
   if (
     !text(resolvedRunConfig.runtimeModel) &&
     !text(resolvedRunConfig.selectedModel) &&

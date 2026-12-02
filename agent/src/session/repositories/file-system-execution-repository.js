@@ -7,6 +7,7 @@ import { isFunction } from "@noobot/shared/value";
 import {
   requireDialogProcessKey,
   requireExecutionLogBatch,
+  bindExecutionLogIdentity,
   executionLogProjectionFailure,
   EXECUTION_LOG_BATCH_MAX_RECORDS,
 } from "@noobot/session-protocol";
@@ -206,12 +207,13 @@ export class FileSystemExecutionRepository {
         sessionId,
         persistenceContext,
         async (sessionDir, scope) => {
-          persistedLogs = executionLogs.map((record) => ({
-            ...record,
-            userId,
-            sessionId,
-            parentSessionId: scope.resolvedParentSessionId,
-          }));
+          persistedLogs = executionLogs.map((record) =>
+            bindExecutionLogIdentity(record, {
+              userId,
+              sessionId,
+              parentSessionId: scope.resolvedParentSessionId,
+            }),
+          );
           indexes = await appendRollingJsonlArtifactLogs({
             storageService: this.storageService,
             sessionDir,

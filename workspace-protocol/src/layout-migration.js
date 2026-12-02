@@ -317,6 +317,11 @@ export const WORKSPACE_LAYOUT_UPGRADES = Object.freeze([
     toVersion: 54,
     owner: WORKSPACE_LAYOUT_UPGRADE_OWNER.MEMORY_TEXT,
   }),
+  Object.freeze({
+    id: "attachment-record-store-v55",
+    toVersion: 55,
+    owner: WORKSPACE_LAYOUT_UPGRADE_OWNER.ATTACHMENT_CATALOG,
+  }),
 ]);
 
 function layoutStateError(message) {

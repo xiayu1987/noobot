@@ -49,7 +49,6 @@ import {
   classifyToolExecutionRisk,
 } from "@noobot/security-assessment-protocol";
 import { confirmToolOperation, createRiskLevelSchema } from "./tool-risk.js";
-import { mergeConfig } from "../../config/index.js";
 import { persistTransferArtifacts } from "../../transfer-adapter/index.js";
 import { resolveMimeTypeFromFileName } from "@noobot/attachment-protocol/mime";
 import { parse } from "acorn";
@@ -496,7 +495,7 @@ export function createNativeScriptTool({ agentContext }) {
     globalConfig: runtime?.globalConfig || {},
   });
   const execution = projectToolExecutionMeta({ policy: executionPolicy });
-  const effectiveConfig = mergeConfig(runtime?.globalConfig || {}, runtime?.userConfig || {});
+  const effectiveConfig = runtime.configSnapshot.config;
   const config = effectiveConfig?.tools?.[TOOL_NAME.EXECUTE_NATIVE_SCRIPT];
   if (config?.enabled !== true || !text(runtime?.basePath)) return [];
   const tool = structuredTool(

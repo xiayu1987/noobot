@@ -20,7 +20,6 @@ import {
   getSessionIdsFromAgentContext,
 } from "../../context/agent-context-accessor.js";
 import { getAgentContextEnvelope } from "../../context/agent-execution-scope.js";
-import { mergeConfig } from "../../config/index.js";
 import { resolveModelSection } from "../../context/providers/model-provider.js";
 import { AGENT_CONTEXT_IDENTITY_SHAPE } from "@noobot/context-protocol/agent-context/schema";
 
@@ -143,11 +142,9 @@ export function buildIsolationSection(availableToolNames = []) {
 
 export function buildModelsSection(agentContext) {
   const runtime = getRuntimeFromAgentContext(agentContext);
-  const globalConfig = runtime?.globalConfig || {};
-  const userConfig = runtime?.userConfig || {};
-  const runConfig = runtime?.runConfig || {};
+  const { configSnapshot, runConfig } = runtime;
   return resolveModelSection({
-    effectiveConfig: mergeConfig(globalConfig, userConfig),
+    effectiveConfig: configSnapshot.config,
     selectedModel: runConfig.selectedModel,
     scenario: runConfig.scenario,
   });

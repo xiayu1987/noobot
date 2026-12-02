@@ -3,7 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { mergeConfig } from "../config/index.js";
+import { createConfigSnapshot, mergeConfig } from "@noobot/agent-config-protocol";
 import { normalizeContextPolicy } from "@noobot/agent-config-protocol/enums";
 import {
   resolveRuntimeBasePath,
@@ -143,15 +143,13 @@ export class ContextBuilder {
       );
     }
     this.persistenceScope = persistenceScopeValidation.scope;
-    this._effectiveConfigCache = null;
+    this.configSnapshot = createConfigSnapshot({ config: mergeConfig(globalConfig, userConfig) });
     this._runtimeBasePathCache = "";
     this._workspaceDirectoriesPromise = null;
   }
 
   _getEffectiveConfig() {
-    if (this._effectiveConfigCache) return this._effectiveConfigCache;
-    this._effectiveConfigCache = mergeConfig(this.globalConfig, this.userConfig);
-    return this._effectiveConfigCache;
+    return this.configSnapshot.config;
   }
 
   _resolveRuntimeBasePath() {
@@ -208,6 +206,7 @@ export class ContextBuilder {
       persistenceScope: this.persistenceScope,
     };
     return buildAgentExecutionContext({
+      configSnapshot: this.configSnapshot,
       identity: { ...this.runtimeIdentity, rootSessionId: resolvedRootSessionId },
       globalConfig: this.globalConfig,
       userConfig: this.userConfig,

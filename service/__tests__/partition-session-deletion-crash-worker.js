@@ -110,7 +110,7 @@ test("terminate while processing a session deletion", async (t) => {
       ...fs,
       async rm(target, options) {
         if (target === directory && options?.recursive) {
-          await rm(catalog);
+          await rm(catalog, { recursive: true });
           terminate();
         }
         return fs.rm(target, options);

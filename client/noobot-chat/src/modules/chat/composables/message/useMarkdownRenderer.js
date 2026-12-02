@@ -112,6 +112,30 @@ function shouldHideCollapse({ attrs = {} } = {}) {
   return kind === "latest_complete_summary" || kind === "acceptance";
 }
 
+function indexCollapseBlocks(lines, startRe, endRe) {
+  const blocks = new Map();
+  const endsByKind = new Map();
+  let nextEnd = Infinity;
+  let nextUntypedEnd = Infinity;
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const endMatch = lines[index].match(endRe);
+    if (endMatch) {
+      const kind = text(parseMarkerAttributes(endMatch[1] || "").kind);
+      endsByKind.set(kind, index);
+      nextEnd = index;
+      if (!kind) nextUntypedEnd = index;
+      continue;
+    }
+    const startMatch = lines[index].match(startRe);
+    if (!startMatch) continue;
+    const attrs = parseMarkerAttributes(startMatch[1] || "");
+    const kind = text(attrs.kind);
+    const endIndex = kind ? Math.min(endsByKind.get(kind) ?? Infinity, nextUntypedEnd) : nextEnd;
+    if (Number.isFinite(endIndex)) blocks.set(index, { attrs, endIndex });
+  }
+  return blocks;
+}
+
 function renderCollapsibleMarkdown(rawText = "", renderEnv = {}) {
   const source = String(rawText || "");
   const markerNames = collapseMarkerNames();
@@ -122,6 +146,7 @@ function renderCollapsibleMarkdown(rawText = "", renderEnv = {}) {
   const collapseStartRe = new RegExp(`^\\s*<<<(?:${markerPattern}):start\\s+([\\s\\S]*?)>>>\\s*$`);
   const collapseEndRe = new RegExp(`^\\s*<<<(?:${markerPattern}):end(?:\\s+([\\s\\S]*?))?>>>\\s*$`);
   const lines = source.split(/\r?\n/);
+  const blocks = indexCollapseBlocks(lines, collapseStartRe, collapseEndRe);
   const renderedParts = [];
   let plainBuffer = [];
 
@@ -133,43 +158,20 @@ function renderCollapsibleMarkdown(rawText = "", renderEnv = {}) {
 
   for (let index = 0; index < lines.length; index += 1) {
     const currentLine = lines[index] || "";
-    const startMatch = currentLine.match(collapseStartRe);
-    if (!startMatch) {
+    const block = blocks.get(index);
+    if (!block) {
       plainBuffer.push(currentLine);
       continue;
     }
 
-    const attrs = parseMarkerAttributes(startMatch[1] || "");
-    const expectedKind = text(attrs.kind);
-    const innerLines = [];
-    let endIndex = -1;
-    for (let cursor = index + 1; cursor < lines.length; cursor += 1) {
-      const endMatch = String(lines[cursor] || "").match(collapseEndRe);
-      if (!endMatch) {
-        innerLines.push(lines[cursor]);
-        continue;
-      }
-      const endAttrs = parseMarkerAttributes(endMatch[1] || "");
-      const endKind = text(endAttrs.kind);
-      if (expectedKind && endKind && endKind !== expectedKind) {
-        innerLines.push(lines[cursor]);
-        continue;
-      }
-      endIndex = cursor;
-      break;
-    }
-
-    if (endIndex < 0) {
-      plainBuffer.push(currentLine);
-      continue;
-    }
+    const { attrs, endIndex } = block;
 
     flushPlain();
     if (!shouldHideCollapse({ attrs })) {
       renderedParts.push(
         buildCollapseHtml({
           attrs,
-          innerMarkdown: innerLines.join("\n"),
+          innerMarkdown: lines.slice(index + 1, endIndex).join("\n"),
           renderEnv,
         }),
       );

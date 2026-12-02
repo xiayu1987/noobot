@@ -220,6 +220,33 @@ test("message event tracing only accepts the shared authoritative envelope", () 
   );
 });
 
+test("message event tracing rejects malformed protocol sections without partial identities", () => {
+  const authoritative = messageEnvelope({ sequence: 0, eventType: MESSAGE_EVENT_TYPE.LLM_DELTA });
+  assert.equal(
+    resolveMessageEventTrace(MESSAGE_EVENT_WIRE_EVENT, authoritative, 2).authoritativeSequence,
+    0,
+  );
+  for (const section of ["identity", "ordering", "payload"]) {
+    const trace = resolveMessageEventTrace(
+      MESSAGE_EVENT_WIRE_EVENT,
+      { ...authoritative, [section]: null },
+      3,
+    );
+    assert.deepEqual(trace, {
+      protocolKind: TRANSPORT_TRACE_PROTOCOL_KIND.NON_MESSAGE_EVENT,
+      transportEvent: MESSAGE_EVENT_WIRE_EVENT,
+      transportSequence: 3,
+      eventId: "",
+      eventType: "",
+      presentationMessageId: "",
+      authoritativeSequence: 0,
+      sessionId: "",
+      turnScopeId: "",
+      dialogProcessId: "",
+    });
+  }
+});
+
 test("broadcast only records unsuccessful delivery results", () => {
   const records = [];
   const manager = new ChannelManager(
@@ -256,6 +283,51 @@ test("broadcast only records unsuccessful delivery results", () => {
   assert.ok(deliveries.every((item) => item.data.connectionId));
   assert.equal(openSocket.__agentProxyLastSequenceByChannel[channelKey], 1);
   assert.equal(closedSocket.__agentProxyLastSequenceByChannel?.[channelKey], undefined);
+});
+
+test("failed subscriber logs share event identities within each broadcast and refresh on the next", () => {
+  const records = [];
+  const manager = new ChannelManager(
+    { OPEN: 1 },
+    { sessionLogClient: { log: (_apiKey, event) => records.push(event) } },
+  );
+  const channel = manager.ensureChannel(
+    createChannelKey({ userId: "user-1", sessionId: "session-1" }),
+    { userId: "user-1", sessionId: "session-1" },
+  );
+  const first = createMockSocket();
+  const second = createMockSocket();
+  first.readyState = 3;
+  second.readyState = 3;
+  channel.subscribers.add(first);
+  channel.subscribers.add(second);
+  for (const sequence of [1, 2]) {
+    const envelope = manager.pushChannelEvent(
+      channel,
+      MESSAGE_EVENT_WIRE_EVENT,
+      messageEnvelope({ sequence }),
+    );
+    manager.broadcastChannelEvent(channel, envelope);
+  }
+  const deliveries = records
+    .filter((item) => item.event === "agentProxy.channel.broadcast.delivery")
+    .map((item) => item.data);
+  assert.deepEqual(
+    deliveries.map(({ eventId, authoritativeSequence, transportSequence, connectionId }) => ({
+      eventId,
+      authoritativeSequence,
+      transportSequence,
+      connectionId,
+    })),
+    [1, 2].flatMap((sequence) =>
+      [first, second].map((socket) => ({
+        eventId: `event-${sequence}`,
+        authoritativeSequence: sequence,
+        transportSequence: sequence,
+        connectionId: socket.__agentProxySocketId,
+      })),
+    ),
+  );
 });
 
 test("transport-only deltas broadcast live without entering the journal or moving cursors", () => {

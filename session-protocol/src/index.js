@@ -103,6 +103,7 @@ export * from "./aggregate/session-manifest-layout.js";
 export * from "./aggregate/session-storage-journal.js";
 export * from "./aggregate/session-artifact-journal.js";
 export * from "./aggregate/execution-event-index.js";
+export * from "./aggregate/execution-log-entity.js";
 export * from "./aggregate/sessions-summary.js";
 export * from "./aggregate/session-detail.js";
 export * from "./aggregate/server-clock.js";

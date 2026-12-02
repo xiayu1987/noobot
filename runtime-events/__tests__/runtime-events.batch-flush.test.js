@@ -120,27 +120,34 @@ test("concurrent flush barriers report failed writes after draining healthy writ
   await flushJsonLineBatches();
 });
 
-test("sequentially awaited appends persist every record in order", async (t) => {
+test("sequentially awaited appends persist every record in order", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-jsonl-sequential-"));
   const file = path.join(root, "sequential.jsonl");
   const count = 40;
   try {
-    const startedAt = performance.now();
     for (let sequence = 0; sequence < count; sequence += 1) {
       await appendJsonLine(file, { sequence });
     }
-    const elapsedMs = performance.now() - startedAt;
     const lines = (await fs.readFile(file, "utf8")).trim().split("\n");
     assert.deepEqual(
       lines.map((line) => JSON.parse(line).sequence),
       Array.from({ length: count }, (_, sequence) => sequence),
     );
-    await t.test("@performance sequential append elapsed time", () => {
-      assert.ok(elapsedMs < 1000, `sequential appends took ${elapsedMs.toFixed(0)}ms`);
-    });
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
+});
+
+test("@performance sequential append elapsed time", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-jsonl-sequential-time-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const file = path.join(root, "sequential.jsonl");
+  const startedAt = performance.now();
+  for (let sequence = 0; sequence < 40; sequence += 1) {
+    await appendJsonLine(file, { sequence });
+  }
+  const elapsedMs = performance.now() - startedAt;
+  assert.ok(elapsedMs < 1000, `sequential appends took ${elapsedMs.toFixed(0)}ms`);
 });
 
 test("records appended during an in-flight write are committed as one ordered batch", async () => {

@@ -12,6 +12,7 @@ import {
   executionLogQueueWaitBudget,
   executionLogQueueWaitFailure,
   prepareExecutionLogRecord,
+  normalizeExecutionLogEntity,
 } from "@noobot/session-protocol";
 import { omitExecutionRouteIdentity } from "./transport-payload.js";
 
@@ -101,11 +102,13 @@ export function createExecutionLogQueue({ sessionManager, route, persistenceScop
       error.code = "EXECUTION_LOG_BACKPRESSURE_REQUIRED";
       throw error;
     }
-    const prepared = prepareExecutionLogRecord({
-      ...record,
-      ...route,
-      data: omitExecutionRouteIdentity(record?.data),
-    });
+    const prepared = prepareExecutionLogRecord(
+      normalizeExecutionLogEntity({
+        ...record,
+        ...route,
+        data: omitExecutionRouteIdentity(record?.data),
+      }),
+    );
     if (pendingBytes + prepared.bytes > byteBudget.pendingBytes)
       throw Object.assign(
         new Error("execution log pending byte limit exceeded; await event delivery"),

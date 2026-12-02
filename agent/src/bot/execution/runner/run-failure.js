@@ -102,7 +102,7 @@ async function recordSessionRunFailure({
       });
       if (lifecycleRuntime) await lifecycleRuntime.persistCurrentTurnMessages();
     } else {
-      lifecycle?.interrupt({
+      await lifecycle?.interrupt({
         reason: abortReason.reason,
         stopType: abortReason.type,
         stoppedSnapshotPersistence: {
@@ -117,7 +117,7 @@ async function recordSessionRunFailure({
       });
     }
   } else {
-    lifecycle?.fail({ error });
+    await lifecycle?.fail({ error });
   }
   syncLifecycleRuntimeState(lifecycleRuntime, lifecycle);
   const executionFailure = createExecutionFailure(error, lifecycle?.snapshot || null);

@@ -13,7 +13,6 @@ import {
   syncStorageDirectory,
   writeDurableFileBatch,
 } from "@noobot/storage-engine/durable-file";
-import { renameFileAtomic } from "@noobot/platform-compatibility/atomic-file-write";
 import { SessionMutationCoordinator } from "../session/session-mutation-coordinator.js";
 import {
   assertSessionsWritable,
@@ -23,6 +22,7 @@ import { withAttachmentCatalog } from "./attachment-catalog.js";
 import {
   attachmentScopeIndexPath,
   legacyAttachmentScopeIndexPath,
+  sqliteAttachmentScopeIndexPath,
 } from "./service/attachment-storage-layout.js";
 import {
   resolvePersistedStorageRef,
@@ -30,9 +30,12 @@ import {
 } from "./service/persisted-record-adapter.js";
 
 const attachmentMutations = new SessionMutationCoordinator();
-const EMPTY_CATALOG = Object.freeze({ migrationDigest: null, records: Object.freeze([]) });
-const catalogStagingFiles = (file) =>
-  ["", "-wal", "-shm"].map((suffix) => `${file}.stage${suffix}`);
+const EMPTY_CATALOG = Object.freeze({
+  migrationDigest: null,
+  records: Object.freeze([]),
+  pendingBodies: Object.freeze([]),
+});
+const catalogStagingFiles = (file) => [`${file}.stage`];
 
 export function withAttachmentSessionStorage(basePath, sessionId, operation) {
   const key = hash("sha256", sessionId);
@@ -53,10 +56,10 @@ function withAttachmentSessionsStorage(basePath, sessionIds, operation) {
   return lockAt(0);
 }
 
-async function optionalFile(file) {
+async function optionalEntry(file, kind) {
   try {
     const entry = await fsLstat(file);
-    if (!entry.isFile())
+    if (!(kind === "directory" ? entry.isDirectory() : entry.isFile()))
       throw new AttachmentProtocolError(ATTACHMENT_CATALOG_ERROR.INVALID, { file });
     return file;
   } catch (error) {
@@ -66,24 +69,29 @@ async function optionalFile(file) {
 }
 
 async function currentCatalogPath(basePath, scope) {
-  const legacyFile = await optionalFile(legacyAttachmentScopeIndexPath(basePath, scope));
-  if (legacyFile !== null) {
-    throw new AttachmentProtocolError(ATTACHMENT_CATALOG_ERROR.UPGRADE_REQUIRED, {
-      file: legacyFile,
-      sessionId: scope.sessionId,
-    });
+  for (const legacy of [
+    legacyAttachmentScopeIndexPath(basePath, scope),
+    sqliteAttachmentScopeIndexPath(basePath, scope),
+  ]) {
+    const legacyFile = await optionalEntry(legacy, "file");
+    if (legacyFile !== null) {
+      throw new AttachmentProtocolError(ATTACHMENT_CATALOG_ERROR.UPGRADE_REQUIRED, {
+        file: legacyFile,
+        sessionId: scope.sessionId,
+      });
+    }
   }
-  return optionalFile(attachmentScopeIndexPath(basePath, scope));
+  return optionalEntry(attachmentScopeIndexPath(basePath, scope), "directory");
 }
 
 export async function publishAttachmentCatalog(basePath, scope, initialize) {
   const file = attachmentScopeIndexPath(basePath, scope);
   const directory = path.dirname(file);
   await ensureDurableStorageDirectory(directory);
-  const [staging, ...sidecars] = catalogStagingFiles(file);
-  for (const candidate of [staging, ...sidecars]) await fsRm(candidate, { force: true });
+  const [staging] = catalogStagingFiles(file);
+  await fsRm(staging, { recursive: true, force: true });
   await withAttachmentCatalog(staging, { basePath, scope, writable: true, initialize }, () => {});
-  await renameFileAtomic({ source: staging, filePath: file, rename: fsRename });
+  await fsRename(staging, file);
   await syncStorageDirectory(directory);
   return file;
 }
@@ -102,7 +110,7 @@ async function initializeAttachmentScope(basePath, scope) {
 }
 
 async function recoverAttachmentBodies(basePath, scope, catalog, directory) {
-  const pending = catalog.pendingBodies();
+  const pending = await catalog.pendingBodies();
   if (pending.length === 0) return;
   for (const { storageRef, attachmentId } of pending) {
     const file = resolvePersistedStorageRef(basePath, scope, storageRef);
@@ -116,18 +124,18 @@ async function recoverAttachmentBodies(basePath, scope, catalog, directory) {
     await fsRm(file, { force: true });
   }
   await syncStorageDirectory(directory);
-  catalog.clearStagedBodies();
+  await catalog.clearStagedBodies();
 }
 
 async function publishAttachmentBodies(basePath, catalog, directory, entries) {
   if (entries.length === 0) return;
   const records = entries.map(({ record }) => toPersistedAttachmentRecord(basePath, record));
-  catalog.stageBodies(records);
+  await catalog.stageBodies(records);
   await writeDurableFileBatch(
     directory,
     entries.map(({ record, contentBytes }) => ({ file: record.path, bytes: contentBytes })),
   );
-  catalog.publish(records);
+  await catalog.publish(records);
 }
 
 export function recoverAttachmentScope(basePath, scope) {
@@ -172,7 +180,7 @@ export async function readAttachmentRecords(basePath, scope, attachmentIds) {
   const file = await currentCatalogPath(basePath, scope);
   if (file === null) return attachmentIds.map(() => null);
   return withAttachmentCatalog(file, { basePath, scope, writable: false }, ({ read }) =>
-    attachmentIds.map(read),
+    Promise.all(attachmentIds.map(read)),
   );
 }
 

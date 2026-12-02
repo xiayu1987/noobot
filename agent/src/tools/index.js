@@ -17,7 +17,6 @@ import { createMultimodalGenerateTool } from "./ai-models/multimodal-generate-to
 import { createMultimodalParseTool } from "./ai-models/multimodal-parse-tool.js";
 import { createTaskCheckTool } from "./collaboration/task-check-tool.js";
 import { createHelpTool } from "./collaboration/help-tool.js";
-import { mergeConfig } from "../config/index.js";
 import { CONTROL_TOOL_NAMES } from "./constants/index.js";
 export { BUILTIN_TOOL_IDS } from "./constants/index.js";
 import { runBuildToolsAdapter } from "./adapter.js";
@@ -75,7 +74,7 @@ function hasEnabledMultimodalParsingProvider(effectiveConfig = {}) {
 
 async function buildToolsDefault(ctx) {
   const runtime = getRuntimeFromAgentContext(ctx.agentContext);
-  const effectiveConfig = mergeConfig(runtime?.globalConfig || {}, runtime?.userConfig || {});
+  const effectiveConfig = runtime.configSnapshot.config;
   const { allowUserInteraction } = runtime.systemRuntime.config;
   const enableMultimodalGenerateTool = hasEnabledMultimodalGenerationProvider(effectiveConfig);
   const enableMultimodalParseTool = hasEnabledMultimodalParsingProvider(effectiveConfig);

@@ -70,7 +70,7 @@ function buildDispatchModelContext({ context, dispatchRuntime, runtimeEventListe
 
 function createDispatchClaim({ lifecycle, dispatchRuntime, syncLifecycleRuntimeState }) {
   const state = { claimed: false, owner: null };
-  const claim = ({ owner, source, ...unexpected }) => {
+  const claim = async ({ owner, source, ...unexpected }) => {
     const unexpectedFields = Object.keys(unexpected);
     if (unexpectedFields.length > 0) {
       throw new TypeError(
@@ -82,7 +82,7 @@ function createDispatchClaim({ lifecycle, dispatchRuntime, syncLifecycleRuntimeS
     if (state.claimed) return false;
     state.claimed = true;
     state.owner = { owner: text(owner), source: text(source) };
-    lifecycle.enterRunning({
+    await lifecycle.enterRunning({
       executionOwner: state.owner.owner,
       source: state.owner.source,
     });
@@ -159,7 +159,7 @@ async function runRootAgent({
   hookArgs,
 }) {
   try {
-    claim({ owner: BOT_DISPATCH_ROOT_OWNER, source: "agent_dispatch" });
+    await claim({ owner: BOT_DISPATCH_ROOT_OWNER, source: "agent_dispatch" });
     return await agentRunner({
       errorLogger,
       agentContext: runtimeAgentContext,

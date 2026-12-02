@@ -49,9 +49,10 @@ test("task_check returns only a receipt and creates no flow-control state", asyn
 });
 
 test("task_check rejects non-protocol input without resetting its counter", async () => {
-  const systemRuntime = { taskCheckLoopCount: 9 };
+  const runtime = createTestRuntimeContext({ systemRuntime: { taskCheckLoopCount: 9 } });
+  const { systemRuntime } = runtime;
   const [tool] = createTaskCheckTool({
-    agentContext: { bindings: { tools: [{ name: "task_check" }], runtime: { systemRuntime } } },
+    agentContext: { bindings: { tools: [{ name: "task_check" }], runtime } },
   });
   await assert.rejects(
     tool.invoke({ checkContent: "普通检查文本" }),

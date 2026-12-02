@@ -11,6 +11,21 @@ import {
 } from "@noobot/memory-protocol/experience/schema";
 import { renderSectionLines } from "../utils/format.js";
 
+function createSummaryRenderer({ schema, createdAt, sourceKeys }) {
+  const sourceLine = `${schema.sourceLabel}：${(Array.isArray(sourceKeys) ? sourceKeys : []).join(", ")}`;
+  const sectionSchemas = schema.sections.map((section) => ({ ...schema, sections: [section] }));
+  return (subcategory) =>
+    [
+      `${schema.timeLabel}：${createdAt || new Date().toISOString()}`,
+      sourceLine,
+      "",
+      ...sectionSchemas.flatMap((sectionSchema) => [
+        ...renderSectionLines(subcategory, sectionSchema),
+        "",
+      ]),
+    ].join("\n");
+}
+
 export async function saveSubcategoryDomainSummary({
   schemaKey = "",
   storage,
@@ -27,6 +42,7 @@ export async function saveSubcategoryDomainSummary({
   const safeDomainName = sanitizeFileName(domainName, "");
   if (!safeDomainName || !Array.isArray(categories) || !categories.length) return false;
 
+  const renderSummary = createSummaryRenderer({ schema, createdAt, sourceKeys });
   let writtenCount = 0;
   for (const category of categories) {
     const safeCategoryName = sanitizeFileName(category?.category, "");
@@ -45,15 +61,7 @@ export async function saveSubcategoryDomainSummary({
         }),
       );
       await storage.ensureDir(path.dirname(filePath));
-      const block = [
-        `${schema.timeLabel}：${createdAt || new Date().toISOString()}`,
-        `${schema.sourceLabel}：${(Array.isArray(sourceKeys) ? sourceKeys : []).join(", ")}`,
-        "",
-        ...schema.sections.flatMap((section) => [
-          ...renderSectionLines(subcategory, { ...schema, sections: [section] }),
-          "",
-        ]),
-      ].join("\n");
+      const block = renderSummary(subcategory);
       await storage.appendMemoryDocument(schema.documentKind, filePath, block);
       writtenCount += 1;
     }

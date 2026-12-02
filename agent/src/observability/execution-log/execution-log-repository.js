@@ -3,7 +3,6 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { normalizeExecutionLogEntity } from "./execution-log-entities.js";
 import { fatalSystemError } from "../../shared/errors/index.js";
 import { tSystem } from "noobot-i18n/agent/system-text";
 import { ERROR_CODE } from "../../shared/errors/constants.js";
@@ -14,7 +13,11 @@ import {
 } from "@noobot/runtime-events";
 import { resolveExecutionCategoryDebugType } from "@noobot/shared/runtime-events-config";
 import { text } from "@noobot/shared/value";
-import { executionLogProjectionFailure, requireExecutionLogBatch } from "@noobot/session-protocol";
+import {
+  executionLogProjectionFailure,
+  requireExecutionLogBatch,
+  normalizeExecutionLogEntity,
+} from "@noobot/session-protocol";
 
 function mapExecutionLogToSessionChannel(normalizedLog = {}) {
   const category = text(normalizedLog?.category).toLowerCase();

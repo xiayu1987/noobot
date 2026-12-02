@@ -59,35 +59,45 @@ function createRejections() {
   };
 }
 
-function rejectBrokenChains(placements, rejections, detailsOf) {
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const [sessionId, placement] of placements) {
-      const { parentSessionId } = placement;
-      if (!parentSessionId || placements.has(parentSessionId)) continue;
-      const reason = rejections.has(parentSessionId)
-        ? SESSION_TREE_REJECTION.PARENT_REJECTED
-        : SESSION_TREE_REJECTION.PARENT_MISSING;
-      rejections.add(sessionId, reason, detailsOf(sessionId));
-      placements.delete(sessionId);
-      changed = true;
-    }
+function inheritedRejection(reason) {
+  return reason === SESSION_TREE_REJECTION.PARENT_MISSING
+    ? SESSION_TREE_REJECTION.PARENT_REJECTED
+    : reason;
+}
+
+function resolvePlacementChain(start, placements, rejections, resolved) {
+  const path = new Set();
+  let current = start;
+  while (current && placements.has(current) && !resolved.has(current)) {
+    if (path.has(current)) break;
+    path.add(current);
+    current = placements.get(current).parentSessionId;
   }
-  const tree = { nodes: Object.fromEntries(placements) };
-  const cyclic = [...placements.keys()].filter((sessionId) => {
-    try {
-      resolveSessionTreeChain(tree, sessionId);
-      return false;
-    } catch {
-      return true;
-    }
-  });
-  for (const sessionId of cyclic) {
-    rejections.add(sessionId, SESSION_TREE_REJECTION.CYCLE, detailsOf(sessionId));
+  let reason;
+  if (resolved.has(current)) reason = inheritedRejection(resolved.get(current));
+  else if (path.has(current)) reason = SESSION_TREE_REJECTION.CYCLE;
+  else if (current)
+    reason = rejections.has(current)
+      ? SESSION_TREE_REJECTION.PARENT_REJECTED
+      : SESSION_TREE_REJECTION.PARENT_MISSING;
+  for (const sessionId of [...path].reverse()) {
+    resolved.set(sessionId, reason);
+    reason = inheritedRejection(reason);
+  }
+}
+
+function rejectBrokenChains(placements, rejections, detailsOf) {
+  const resolved = new Map();
+  for (const sessionId of placements.keys()) {
+    if (!resolved.has(sessionId))
+      resolvePlacementChain(sessionId, placements, rejections, resolved);
+  }
+  for (const sessionId of placements.keys()) {
+    const reason = resolved.get(sessionId);
+    if (reason === undefined) continue;
+    rejections.add(sessionId, reason, detailsOf(sessionId));
     placements.delete(sessionId);
   }
-  if (cyclic.length) rejectBrokenChains(placements, rejections, detailsOf);
 }
 
 function acceptPlacement(placements, rejections, candidate, details = {}) {

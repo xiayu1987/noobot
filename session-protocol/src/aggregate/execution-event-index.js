@@ -21,6 +21,16 @@ export const EXECUTION_LOG_BATCH_MAX_RECORDS = 100;
 
 export const EXECUTION_LOG_MAX_PENDING_RECORDS = 1000;
 
+const executionLogAdmissions = new WeakMap();
+
+function freezeExecutionLogRecord(value) {
+  if (value !== null && typeof value === "object") {
+    for (const key of Object.keys(value)) freezeExecutionLogRecord(value[key]);
+    Object.freeze(value);
+  }
+  return value;
+}
+
 export function executionLogByteBudget() {
   const batchBytes = LENGTH_THRESHOLDS.artifact.executionLogBatchBytes;
   const pendingBytes = LENGTH_THRESHOLDS.artifact.executionLogPendingBytes;
@@ -32,19 +42,23 @@ export function executionLogByteBudget() {
 
 function encodeBoundedExecutionLogRecord(record, maxBytes) {
   const dialogProcessId = requireDialogProcessKey(record?.dialogProcessId);
-  const encoded = encodeExecutionSegmentRecord(record);
+  const admission = executionLogAdmissions.get(record);
+  const encoded = admission ?? encodeExecutionSegmentRecord(record);
   if (encoded.bytes > maxBytes) {
     throw Object.assign(new RangeError("execution log record exceeds batch byte budget"), {
       code: "EXECUTION_LOG_RECORD_TOO_LARGE",
     });
   }
 
+  if (admission) return admission;
   const canonical = decodeExecutionSegmentRecord(
     encoded.line,
     "execution log admission",
     dialogProcessId,
   );
-  return { ...encoded, record: canonical };
+  const captured = Object.freeze({ ...encoded, record: freezeExecutionLogRecord(canonical) });
+  executionLogAdmissions.set(canonical, captured);
+  return captured;
 }
 
 export function encodeExecutionLogBatch(records) {

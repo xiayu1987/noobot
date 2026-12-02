@@ -27,7 +27,10 @@ import { normalizeMessageEntity } from "../../src/session/entities/normalizers.j
 import { createPersistedCurrentUserMessage } from "./core/message-builder-current-user-fixture.js";
 import { formatToolCallsForStorage } from "../../src/runtime/turn/tool-call-message.js";
 import { initializeAgentModelHost } from "../../src/runtime/model-port-host.js";
-import { createTestRuntimeContext } from "../helpers/test-runtime-context.js";
+import {
+  createTestRuntimeContext,
+  refreshTestConfigSnapshot,
+} from "../helpers/test-runtime-context.js";
 import { TEST_MODEL_GLOBAL_CONFIG } from "../helpers/test-model-config.js";
 import { tToolTemplate } from "../../src/tools/core/tool-i18n.js";
 import { composeSystemInfoSections } from "../../src/context/formatters/system-prompt-formatter.js";
@@ -188,6 +191,7 @@ for (const strict of [false, true]) {
     );
     assert.equal(response.execution.attempts[0].output.toolCalls[0].name, "read_file");
     fixture.runtime.globalConfig.tools.bindings.read_file.bindingName = "renamed_read";
+    refreshTestConfigSnapshot(fixture.runtime);
     fixture.setResponder(() => ({ name: "renamed_read" }));
     await host.modelPort.invoke({ messages, tools: [readTool], options, invocation });
     assert.equal(requests[1].messages[2].tool_calls[0].function.name, "renamed_read");
@@ -404,6 +408,7 @@ test("system context projects only explicit references and preserves business da
   assert.equal(data.description, "Use nb_read");
   assert.deepEqual(data.tools, ["nb_read", "*"]);
   fixture.runtime.globalConfig.tools.bindings.read_file.bindingName = "next_read";
+  refreshTestConfigSnapshot(fixture.runtime);
   fixture.setResponder(() => ({ name: "next_read" }));
   await invoke();
   assert.deepEqual(fixture.requests[1].messages[0].content, [
@@ -418,6 +423,7 @@ for (const strict of [false, true]) {
       fixture.runtime.globalConfig.tools.bindings = Object.fromEntries([
         [toolId, { bindingName: "safe_read" }],
       ]);
+      refreshTestConfigSnapshot(fixture.runtime);
       fixture.setResponder(() => ({ name: "safe_read" }));
       const literal = "{{tool:bad.name}} {{tool:read_file}}.txt";
       const tool = externalTool(async () => "done", {
@@ -461,6 +467,7 @@ test("in-flight rename retains help execution, manuals and available tools from 
   const fixture = await createFixture(t);
   fixture.runtime.runConfig.scenario = "";
   fixture.runtime.globalConfig.tools.bindings.help = { bindingName: "old_help" };
+  refreshTestConfigSnapshot(fixture.runtime);
   const agentContext = createTestAgentExecutionScope(fixture.runtime, {
     tools: [fixture.readTool],
   });
@@ -503,6 +510,9 @@ test("in-flight rename retains help execution, manuals and available tools from 
   assert.doesNotMatch(usage, /new_help|new_read/);
   const listed = await run({ ...call, id: "list", args: { command: "--tools" } });
   assert.deepEqual(JSON.parse(listed.toolResultText).toolNames, ["nb_read", "old_help"]);
+  const current = JSON.parse(await help.invoke({ command: "--tools" }));
+  assert.deepEqual(current.toolNames, ["nb_read", "old_help"]);
+  refreshTestConfigSnapshot(fixture.runtime);
   const direct = JSON.parse(await help.invoke({ command: "--tools" }));
   assert.deepEqual(direct.toolNames, ["new_help", "new_read"]);
 });

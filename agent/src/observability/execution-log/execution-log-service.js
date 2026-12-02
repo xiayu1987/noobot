@@ -5,7 +5,7 @@
  */
 
 import { shouldRecordRuntimeExecutionLog } from "@noobot/shared/runtime-events-config";
-import { requireExecutionLogBatchSize } from "@noobot/session-protocol";
+import { bindExecutionLogIdentity, requireExecutionLogBatchSize } from "@noobot/session-protocol";
 
 export class ExecutionLogService {
   constructor({ executionRepo } = {}) {
@@ -46,7 +46,7 @@ export class ExecutionLogService {
       if (!shouldRecordRuntimeExecutionLog(record)) {
         return { appended: false, skipped: true, reason: "runtime_event_policy" };
       }
-      selected.push({ ...record, userId, sessionId });
+      selected.push(bindExecutionLogIdentity(record, { userId, sessionId }));
       return { appended: true, skipped: false };
     });
     if (selected.length > 0) {

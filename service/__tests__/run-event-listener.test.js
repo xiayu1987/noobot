@@ -146,6 +146,20 @@ test("run-event-listener rejects malformed authority commits", () => {
   assert.deepEqual(frames, []);
 });
 
+test("run-event-listener preserves async root processing delivery and its failure", async () => {
+  const delivery = Promise.withResolvers();
+  const { listener, frames } = createListener({ onRootRunning: () => delivery.promise });
+  const result = listener.onEvent({
+    event: "agent_lifecycle_state_changed",
+    data: { state: "running", sessionId: "root-session", turnScopeId: "turn-1" },
+  });
+  assert.equal(result, delivery.promise);
+  const failure = new Error("processing-start commit failed");
+  delivery.reject(failure);
+  await assert.rejects(result, (error) => error === failure);
+  assert.deepEqual(frames, []);
+});
+
 test("run-event-listener uses Agent lifecycle only for local run coordination", () => {
   const running = [];
   const { listener, frames } = createListener({ onRootRunning: (data) => running.push(data) });

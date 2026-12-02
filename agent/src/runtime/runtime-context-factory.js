@@ -14,12 +14,14 @@ import { AGENT_CONTEXT_IDENTITY_SHAPE } from "@noobot/context-protocol/agent-con
 import { isCanonicalText, isFunction, isPlainObject } from "@noobot/shared/value";
 import { createMainFlowControlState } from "./main-flow-control.js";
 import { createMessageEventStreamState } from "../events/message-event-stream.js";
+import { validateConfigSnapshot } from "@noobot/agent-config-protocol";
 
 export const RUNTIME_CONTEXT_INPUT_FIELDS = Object.freeze([
   "basePath",
   "workspaceRootDirectory",
   "globalConfig",
   "userConfig",
+  "configSnapshot",
   "eventListener",
   "sessionManager",
   "attachmentService",
@@ -108,6 +110,7 @@ function assertRuntimeContextInput(input) {
 
 export function createRuntimeContext(input) {
   assertRuntimeContextInput(input);
+  validateConfigSnapshot(input.configSnapshot);
   const { abortSignal, runConfig } = input;
   input.systemRuntime.messageEventStream = createMessageEventStreamState();
   return {
@@ -115,6 +118,7 @@ export function createRuntimeContext(input) {
     workspaceRootDirectory: input.workspaceRootDirectory,
     globalConfig: input.globalConfig,
     userConfig: input.userConfig,
+    configSnapshot: input.configSnapshot,
     eventListener: input.eventListener,
     sessionManager: input.sessionManager,
     attachmentService: input.attachmentService,

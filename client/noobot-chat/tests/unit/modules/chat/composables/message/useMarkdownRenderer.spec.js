@@ -10,6 +10,49 @@ import {
 } from "../../../../../../src/modules/chat/composables/message/useMarkdownRenderer.js";
 
 describe("useMarkdownRenderer", () => {
+  it("keeps unmatched starts visible while rendering later matching blocks", () => {
+    const { renderMarkdown } = useMarkdownRenderer();
+    const html = renderMarkdown(
+      [
+        '<<<NOOBOT_COLLAPSE:start kind="unclosed-a">>>',
+        '<<<NOOBOT_COLLAPSE:start kind="unclosed-b">>>',
+        '<<<NOOBOT_COLLAPSE:start kind="visible" title="details">>>',
+        "inside block",
+        '<<<NOOBOT_COLLAPSE:end kind="other">>>',
+        '<<<NOOBOT_COLLAPSE:end kind="visible">>>',
+        "after block",
+      ].join("\n"),
+      outOfSessionRenderContext((key) => key),
+    );
+    expect(html.match(/<details /g)).toHaveLength(1);
+    expect(html).toContain("unclosed-a");
+    expect(html).toContain("unclosed-b");
+    expect(html).toContain("inside block");
+    expect(html).toContain("other");
+    expect(html).toContain("after block");
+  });
+
+  it.each([
+    ['kind="visible"', ""],
+    ["", 'kind="visible"'],
+    ['kind="visible"', 'kind="visible"'],
+  ])("closes at the nearest eligible end: %s / %s", (startAttrs, endAttrs) => {
+    const { renderMarkdown } = useMarkdownRenderer();
+    const html = renderMarkdown(
+      [
+        `<<<NOOBOT_COLLAPSE:start title="details" ${startAttrs}>>>`,
+        "inside block",
+        `<<<NOOBOT_COLLAPSE:end ${endAttrs}>>>`,
+        "outside block",
+        '<<<NOOBOT_COLLAPSE:end kind="visible">>>',
+      ].join("\n"),
+      outOfSessionRenderContext((key) => key),
+    );
+    expect(html.match(/<details /g)).toHaveLength(1);
+    expect(html.indexOf("inside block")).toBeLessThan(html.indexOf("</details>"));
+    expect(html.indexOf("outside block")).toBeGreaterThan(html.indexOf("</details>"));
+  });
+
   it("renders HTML comments as visible text", () => {
     const { renderMarkdown } = useMarkdownRenderer();
 

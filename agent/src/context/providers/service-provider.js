@@ -13,9 +13,9 @@ function resolveServiceFilter(includeRefs = []) {
   const normalizedRefs = normalizeStringArray(includeRefs);
   const hasWildcard = normalizedRefs.includes("*");
   const serviceNameSet = new Set();
-  const endpointRefSet = new Set();
+  const endpointsByService = new Map();
   if (hasWildcard) {
-    return { serviceNameSet, endpointRefSet, hasWildcard };
+    return { serviceNameSet, endpointsByService, hasWildcard };
   }
   for (const refItem of normalizedRefs) {
     const [serviceName, endpointName] = String(refItem || "").split(".");
@@ -27,37 +27,31 @@ function resolveServiceFilter(includeRefs = []) {
       continue;
     }
     if (normalizedEndpointName) {
-      endpointRefSet.add(`${normalizedServiceName}.${normalizedEndpointName}`);
+      if (!endpointsByService.has(normalizedServiceName))
+        endpointsByService.set(normalizedServiceName, new Set());
+      endpointsByService.get(normalizedServiceName).add(normalizedEndpointName);
       continue;
     }
     serviceNameSet.add(normalizedServiceName);
   }
-  return { serviceNameSet, endpointRefSet };
+  return { serviceNameSet, endpointsByService };
 }
 
 export function resolveServices(effectiveConfig = {}, { includeRefs = [] } = {}) {
   const services = effectiveConfig?.services || {};
-  const { serviceNameSet, endpointRefSet, hasWildcard } = resolveServiceFilter(includeRefs);
-  if (!hasWildcard && serviceNameSet.size === 0 && endpointRefSet.size === 0) {
+  const { serviceNameSet, endpointsByService, hasWildcard } = resolveServiceFilter(includeRefs);
+  if (!hasWildcard && serviceNameSet.size === 0 && endpointsByService.size === 0) {
     return [];
   }
   const hasFilter = !hasWildcard;
   const serviceEndpointList = [];
   for (const [serviceName, serviceConfig] of Object.entries(services)) {
     if (serviceConfig?.enabled === false) continue;
-    if (hasFilter && !serviceNameSet.has(serviceName)) {
-      const hasMatchedEndpointInService = [...endpointRefSet].some((endpointRef) =>
-        endpointRef.startsWith(`${serviceName}.`),
-      );
-      if (!hasMatchedEndpointInService) continue;
-    }
+    const selectedEndpoints = endpointsByService.get(serviceName);
+    if (hasFilter && !serviceNameSet.has(serviceName) && !selectedEndpoints) continue;
     const endpoints = serviceConfig?.endpoints || {};
     for (const [endpointName, endpointCfg] of Object.entries(endpoints)) {
-      if (
-        hasFilter &&
-        !serviceNameSet.has(serviceName) &&
-        !endpointRefSet.has(`${serviceName}.${endpointName}`)
-      ) {
+      if (hasFilter && !serviceNameSet.has(serviceName) && !selectedEndpoints.has(endpointName)) {
         continue;
       }
       serviceEndpointList.push({

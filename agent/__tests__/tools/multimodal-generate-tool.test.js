@@ -11,6 +11,7 @@ import { MODEL_CONTEXT_SEQUENCE_POLICY } from "@noobot/model-protocol";
 
 import { createMultimodalGenerateTool } from "../../src/tools/ai-models/multimodal-generate-tool.js";
 import { createTestModelHost } from "../helpers/test-model-host.js";
+import { refreshTestConfigSnapshot } from "../helpers/test-runtime-context.js";
 
 const IMAGE_PROVIDER_BASE_URL = "https://image-provider.example.test";
 
@@ -55,6 +56,7 @@ function withExecutorModelHost(runtime) {
 }
 
 function getMultimodalGenerateTool(runtime) {
+  refreshTestConfigSnapshot(runtime);
   const tools = createMultimodalGenerateTool({
     agentContext: { bindings: { tools: [{ name: "multimodal_generate" }], runtime } },
   });

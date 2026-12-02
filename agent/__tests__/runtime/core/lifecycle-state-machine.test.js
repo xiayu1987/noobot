@@ -15,7 +15,7 @@ import {
 } from "../../../src/runtime/lifecycle/state-machine.js";
 import { AGENT_RUN_EVENT } from "../../../src/events/run-event.js";
 
-test("resume identity is immutable and owned by lifecycle base payload", () => {
+test("resume identity is immutable and owned by lifecycle base payload", async () => {
   const events = [];
   const machine = createAgentLifecycleMachine({
     now: () => "2026-01-01T00:00:00.000Z",
@@ -29,11 +29,11 @@ test("resume identity is immutable and owned by lifecycle base payload", () => {
     );
   }
   assert.equal(events.length, 0);
-  assert.equal(machine.enterRunning().resumeFromStoppedSnapshot, true);
+  assert.equal((await machine.enterRunning()).resumeFromStoppedSnapshot, true);
   assert.equal(events[0].data.sequence, 1);
 });
 
-test("agent lifecycle machine emits normalized state change payload", () => {
+test("agent lifecycle machine emits normalized state change payload", async () => {
   const events = [];
   const machine = createAgentLifecycleMachine({
     eventListener: { onEvent: (event) => events.push(event) },
@@ -46,9 +46,9 @@ test("agent lifecycle machine emits normalized state change payload", () => {
     },
   });
 
-  machine.transition(AGENT_LIFECYCLE_STATE.RESUME_INITIALIZING);
-  machine.transition(AGENT_LIFECYCLE_STATE.RUNNING);
-  machine.transition(AGENT_LIFECYCLE_BRANCH_STATE.FAILED, { error: "boom" });
+  await machine.transition(AGENT_LIFECYCLE_STATE.RESUME_INITIALIZING);
+  await machine.transition(AGENT_LIFECYCLE_STATE.RUNNING);
+  await machine.transition(AGENT_LIFECYCLE_BRANCH_STATE.FAILED, { error: "boom" });
 
   assert.deepEqual(
     events.map((item) => item.event),
@@ -69,7 +69,7 @@ test("agent lifecycle machine emits normalized state change payload", () => {
   assert.equal(machine.branchState, "failed");
 });
 
-test("agent lifecycle helpers resolve initial state and sync runtime fields", () => {
+test("agent lifecycle helpers resolve initial state and sync runtime fields", async () => {
   assert.equal(resolveInitialLifecycleState({}), AGENT_LIFECYCLE_STATE.INITIALIZING);
   assert.equal(
     resolveInitialLifecycleState({ resumeFromStoppedSnapshot: true }),
@@ -80,20 +80,20 @@ test("agent lifecycle helpers resolve initial state and sync runtime fields", ()
     now: () => "2026-01-01T00:00:00.000Z",
     basePayload: { resumeFromStoppedSnapshot: true },
   });
-  machine.transition(resolveInitialLifecycleState({ resumeFromStoppedSnapshot: true }));
+  await machine.transition(resolveInitialLifecycleState({ resumeFromStoppedSnapshot: true }));
   const runtime = {};
 
   syncLifecycleRuntimeState(runtime, machine);
   assert.equal(runtime.agentLifecycle, machine);
   assert.equal(runtime.agentLifecycle.state, AGENT_LIFECYCLE_STATE.RESUME_INITIALIZING);
 
-  machine.enterRunning();
+  await machine.enterRunning();
   syncLifecycleRuntimeState(runtime, machine);
   assert.equal(runtime.agentLifecycle.state, AGENT_LIFECYCLE_STATE.RUNNING);
   assert.equal(Object.hasOwn(runtime, "agentLifecycleState"), false);
 });
 
-test("agent lifecycle phase methods and terminal branch payloads are standardized", () => {
+test("agent lifecycle phase methods and terminal branch payloads are standardized", async () => {
   const events = [];
   const machine = createAgentLifecycleMachine({
     eventListener: { onEvent: (event) => events.push(event) },
@@ -101,11 +101,11 @@ test("agent lifecycle phase methods and terminal branch payloads are standardize
     basePayload: { resumeFromStoppedSnapshot: false },
   });
 
-  machine.transition(resolveInitialLifecycleState({ resumeFromStoppedSnapshot: false }));
-  machine.enterRunning();
-  machine.enterPersisting();
-  machine.enterMemory();
-  machine.complete();
+  await machine.transition(resolveInitialLifecycleState({ resumeFromStoppedSnapshot: false }));
+  await machine.enterRunning();
+  await machine.enterPersisting();
+  await machine.enterMemory();
+  await machine.complete();
 
   assert.deepEqual(
     events.map((item) => item.data.state),
@@ -129,7 +129,10 @@ test("agent lifecycle phase methods and terminal branch payloads are standardize
     historyCount: 0,
     incrementalCount: 0,
   };
-  machine.userStop({ reason: "user stopped", stoppedSnapshotPersistence: skippedPersistence });
+  await machine.userStop({
+    reason: "user stopped",
+    stoppedSnapshotPersistence: skippedPersistence,
+  });
   assert.equal(events.at(-1).data.state, AGENT_LIFECYCLE_BRANCH_STATE.USER_STOPPED);
   assert.equal(events.at(-1).data.branchState, AGENT_LIFECYCLE_BRANCH_STATE.USER_STOPPED);
   assert.equal(events.at(-1).data.stopType, "user_stop");
@@ -137,7 +140,7 @@ test("agent lifecycle phase methods and terminal branch payloads are standardize
   assert.equal(events.at(-1).data.error, "user stopped");
   assert.deepEqual(events.at(-1).data.stoppedSnapshotPersistence, skippedPersistence);
 
-  machine.userStop({
+  await machine.userStop({
     reason: "user stopped",
     stoppedSnapshotPersistence: {
       status: "saved",
@@ -180,7 +183,7 @@ test("agent lifecycle phase methods and terminal branch payloads are standardize
   );
   assert.equal(events.length, eventCount);
 
-  machine.interrupt({
+  await machine.interrupt({
     reason: "run timeout",
     stopType: "run_timeout",
     stoppedSnapshotPersistence: skippedPersistence,
@@ -191,7 +194,7 @@ test("agent lifecycle phase methods and terminal branch payloads are standardize
   assert.equal(events.at(-1).data.error, "run timeout");
   assert.equal(events.at(-1).data.canResume, false);
 
-  machine.fail({ error: new Error("boom") });
+  await machine.fail({ error: new Error("boom") });
   assert.equal(events.at(-1).data.state, AGENT_LIFECYCLE_BRANCH_STATE.FAILED);
   assert.equal(events.at(-1).data.branchState, AGENT_LIFECYCLE_BRANCH_STATE.FAILED);
   assert.equal(events.at(-1).data.error, "boom");

@@ -4,7 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { QUALITY_STEPS } from "./quality-steps.mjs";
 import { readRepositoryJson, repositoryPathExists } from "./repository-files.mjs";
@@ -34,6 +38,50 @@ async function checkScriptFiles() {
 test("check:quality delegates to the quality runner", async () => {
   const scripts = await rootScripts();
   assert.equal(scripts[QUALITY_ENTRY], QUALITY_RUNNER);
+});
+
+test("quality runner skips only formatting when explicitly requested by CI", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "quality-runner-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const npmCli = join(directory, "npm.mjs");
+  await writeFile(
+    npmCli,
+    "const step = process.argv[4]; process.stdout.write(step + '\\n'); if (step === process.env.FAIL_STEP) process.exitCode = 1;\n",
+  );
+  for (const skipFormat of [false, true]) {
+    for (const failStep of ["", "lint"]) {
+      const result = spawnSync(
+        process.execPath,
+        [
+          fileURLToPath(new URL("../run-quality-checks.mjs", import.meta.url)),
+          ...(skipFormat ? ["--skip-format"] : []),
+        ],
+        { encoding: "utf8", env: { ...process.env, npm_execpath: npmCli, FAIL_STEP: failStep } },
+      );
+      assert.ifError(result.error);
+      assert.equal(result.status, failStep ? 1 : 0, result.stderr);
+      const expected = QUALITY_STEPS.filter((step) => !skipFormat || step !== "format:check");
+      const output = result.stdout.trim().split("\n");
+      assert.deepEqual(
+        output.filter((line) => !line.startsWith("[quality]")),
+        expected,
+      );
+      if (failStep) {
+        assert.match(result.stderr, new RegExp(`failed 1/${expected.length}`));
+        assert.match(result.stderr, /failed step lint exit=1/);
+      } else {
+        assert.equal(output.at(-1), `[quality] passed ${expected.length}/${expected.length}`);
+      }
+    }
+  }
+});
+
+test("GitHub quality workflow explicitly excludes formatting", async () => {
+  const source = await readFile(
+    new URL("../../.github/workflows/quality-checks.yml", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /run: npm run check:quality -- --skip-format\s/);
 });
 
 test("every check script runs from check:quality exactly once", async () => {

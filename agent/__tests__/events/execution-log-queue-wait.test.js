@@ -11,6 +11,7 @@ import {
   executionLogBatchWaitBudget,
   executionLogByteBudget,
   prepareExecutionLogRecord,
+  normalizeExecutionLogEntity,
 } from "@noobot/session-protocol";
 import { createExecutionLogQueue } from "../../src/events/execution-log-queue.js";
 
@@ -21,7 +22,11 @@ const route = {
   dialogProcessId: "dialog",
   turnScopeId: "turn",
 };
-const record = (sequence) => ({ event: "queue_test", data: { sequence } });
+const record = (sequence) => ({
+  event: "queue_test",
+  data: { sequence },
+  ts: "2026-11-15T00:00:00.000Z",
+});
 const queueFor = (appendExecutionLogs) =>
   createExecutionLogQueue({
     sessionManager: { appendExecutionLogs },
@@ -104,8 +109,10 @@ test("encoded byte saturation wakes a partial batch and preserves ordered splitt
   const batches = [];
   const queue = queueFor(async ({ records }) => batches.push(records));
   const half = Math.floor(executionLogByteBudget().batchBytes / 2) + 1;
-  const empty = { event: "queue_test", data: { text: "" } };
-  const baseBytes = prepareExecutionLogRecord({ ...empty, ...route }).bytes;
+  const empty = { ...record(0), data: { text: "" } };
+  const baseBytes = prepareExecutionLogRecord(
+    normalizeExecutionLogEntity({ ...empty, ...route }),
+  ).bytes;
   const large = { ...empty, data: { text: "x".repeat(half - baseBytes) } };
   queue.append(large);
   await nextTurn();

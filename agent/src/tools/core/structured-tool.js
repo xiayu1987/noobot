@@ -14,7 +14,7 @@ import {
   getToolNameBinding,
   runWithToolNameBinding,
 } from "@noobot/model-protocol/tool-binding-scope-node";
-import { mergeConfig, resolveToolBindings } from "@noobot/agent-config-protocol";
+import { resolveToolBindings } from "@noobot/agent-config-protocol";
 
 const DIRECT_TOOL_CONTEXT = Symbol("directToolContext");
 
@@ -31,7 +31,7 @@ export function resolveDirectToolNameBinding(runtime, tool, agentContext) {
 }
 
 export function createDirectToolNameBinding(runtime, tools) {
-  const config = mergeConfig(runtime.globalConfig, runtime.userConfig);
+  const config = runtime.configSnapshot.config;
   return createToolNameBinding({
     tools,
     bindings: config.tools?.bindings,

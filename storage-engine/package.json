@@ -31,6 +31,7 @@
     "./byte-cache": "./src/byte-cache.js",
     "./journal-transport": "./src/journal-transport.js",
     "./journal-committer": "./src/journal-committer.js",
+    "./record-store": "./src/record-store.js",
     "./snapshots": "./src/snapshots.js"
   },
   "scripts": {

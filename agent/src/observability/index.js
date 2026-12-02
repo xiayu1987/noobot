@@ -8,7 +8,7 @@ export { getSystemErrorLogFilePath, appendSystemErrorLog } from "./error-log/sys
 export { getMcpErrorLogFilePath, appendMcpErrorLog } from "./error-log/mcp-error-log.js";
 export { SystemErrorLogger } from "./error-log/system-error-logger.js";
 
-export { normalizeExecutionLogEntity } from "./execution-log/execution-log-entities.js";
+export { normalizeExecutionLogEntity } from "@noobot/session-protocol";
 export { ExecutionLogRepository } from "./execution-log/execution-log-repository.js";
 export { ExecutionLogService } from "./execution-log/execution-log-service.js";
 export { summarizeExecutionLogs } from "./execution-log/execution-log-summary.js";
