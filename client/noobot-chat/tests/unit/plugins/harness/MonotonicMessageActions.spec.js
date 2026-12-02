@@ -95,6 +95,63 @@ describe("MonotonicMessageActions", () => {
     expect(onResend).not.toHaveBeenCalled();
   });
 
+  it.each(["cancel", "close"])(
+    "does not delete or report an error on confirmation %s and allows retry",
+    async (reason) => {
+      ElMessageBox.confirm.mockRejectedValueOnce(reason);
+      const onDelete = vi.fn(async () => true);
+      const wrapper = mountActions({ onDelete });
+
+      await wrapper.find("button.danger-text").trigger("click");
+      await flushPromises();
+
+      expect(onDelete).not.toHaveBeenCalled();
+      expect(ElMessage.error).not.toHaveBeenCalled();
+      expect(wrapper.find("button.danger-text").attributes("disabled")).toBeUndefined();
+
+      await wrapper.find("button.danger-text").trigger("click");
+      await flushPromises();
+
+      expect(ElMessageBox.confirm).toHaveBeenCalledTimes(2);
+      expect(onDelete).toHaveBeenCalledTimes(1);
+      expect(ElMessage.error).not.toHaveBeenCalled();
+      wrapper.unmount();
+    },
+  );
+
+  it("reports confirmation failures without deleting the message", async () => {
+    const error = new Error("confirmation failed");
+    ElMessageBox.confirm.mockRejectedValueOnce(error);
+    const onDelete = vi.fn();
+    const wrapper = mountActions({ onDelete });
+
+    await wrapper.find("button.danger-text").trigger("click");
+    await flushPromises();
+
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(ElMessage.error).toHaveBeenCalledWith(error.message);
+    expect(wrapper.find("button.danger-text").attributes("disabled")).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it.each([new Error("delete failed"), "cancel", "close"])(
+    "reports deletion failures even when the rejection resembles a dismissal: %s",
+    async (error) => {
+      const onDelete = vi.fn().mockRejectedValueOnce(error);
+      const wrapper = mountActions({ onDelete });
+
+      await wrapper.find("button.danger-text").trigger("click");
+      await flushPromises();
+
+      expect(onDelete).toHaveBeenCalledTimes(1);
+      expect(ElMessage.error).toHaveBeenCalledWith(
+        error.message || translateMessageKey("zh-CN", "message.monotonicActionFailed"),
+      );
+      expect(wrapper.find("button.danger-text").attributes("disabled")).toBeUndefined();
+      wrapper.unmount();
+    },
+  );
+
   it("turns the original user message into inline edit mode and sends edited content", async () => {
     const messageItem = { id: "m1", content: "old content" };
     const onResend = vi.fn(async () => true);

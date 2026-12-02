@@ -6,7 +6,10 @@
 <script setup>
 import { nextTick, ref } from "vue";
 import { ElMessage } from "element-plus";
-import { overlayMessageBox } from "../../../../../shared/composables/overlayMessageBox.js";
+import {
+  isOverlayDismissal,
+  overlayMessageBox,
+} from "../../../../../shared/composables/overlayMessageBox.js";
 import { useMonotonicEditAttachments } from "../../../model/message-actions/useMonotonicEditAttachments.js";
 import MonotonicActionBar from "./MonotonicActionBar.vue";
 import MonotonicEditCard from "./MonotonicEditCard.vue";
@@ -95,15 +98,20 @@ async function handleSendEdited() {
 
 async function handleDelete() {
   await runAction(async () => {
-    await overlayMessageBox.confirm(
-      t("message.monotonicDeleteConfirm"),
-      t("message.monotonicDeleteTitle"),
-      {
-        type: "warning",
-        confirmButtonText: t("common.confirm"),
-        cancelButtonText: t("common.cancel"),
-      },
-    );
+    try {
+      await overlayMessageBox.confirm(
+        t("message.monotonicDeleteConfirm"),
+        t("message.monotonicDeleteTitle"),
+        {
+          type: "warning",
+          confirmButtonText: t("common.confirm"),
+          cancelButtonText: t("common.cancel"),
+        },
+      );
+    } catch (error) {
+      if (isOverlayDismissal(error)) return;
+      throw error;
+    }
     await props.onDelete(props.messageItem);
   });
 }
