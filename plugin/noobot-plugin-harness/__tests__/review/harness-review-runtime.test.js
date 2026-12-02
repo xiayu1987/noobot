@@ -15,7 +15,8 @@ import {
 } from "../helpers/public-runtime-fixtures.js";
 import { registerHarnessCore } from "../../src/index.js";
 import { createAcceptanceHandler } from "../helpers/context-aware-handler-fixtures.js";
-import { waitForFile } from "../test-helpers.js";
+import { flushAllJsonlBuffers, flushAllManifests } from "../../src/store/store.js";
+import { readJsonl } from "../test-helpers.js";
 import { attachmentTransfer } from "@noobot/semantic-transfer-protocol";
 
 test("harness review keeps its report internal by default", async () => {
@@ -317,8 +318,13 @@ test("harness finalResponseGuard false skips final policy injection but keeps re
   );
 });
 
-test("harness promptPolicy false still traces before_llm_call", async () => {
+test("harness promptPolicy false still traces before_llm_call", async (t) => {
   const basePath = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-harness-"));
+  t.after(async () => {
+    await flushAllJsonlBuffers();
+    await flushAllManifests();
+    await fs.rm(basePath, { recursive: true, force: true });
+  });
   const hookManager = createAgentHookManager();
   registerHarnessCore(
     { hookManager },
@@ -353,11 +359,8 @@ test("harness promptPolicy false still traces before_llm_call", async () => {
     "dp15",
     "events.jsonl",
   );
-  assert.equal(await waitForFile(eventsFile), true);
-  const events = (await fs.readFile(eventsFile, "utf8"))
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line));
+  await flushAllJsonlBuffers();
+  const events = await readJsonl(eventsFile);
   assert.equal(
     events.some((event) => event.point === "agent.before_llm_call"),
     true,
