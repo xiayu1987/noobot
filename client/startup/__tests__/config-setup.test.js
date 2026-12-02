@@ -102,7 +102,7 @@ test("setup selects the missing default-model supplier, filters models and local
   }
 });
 
-test("setup uses category and built-in tabs and shared supplier monograms instead of a select", async () => {
+test("setup uses category and built-in tabs and shared supplier names instead of a select", async () => {
   const source = await readFile(
     new URL("../src/components/ConfigSetupForm.vue", import.meta.url),
     "utf8",
@@ -117,8 +117,6 @@ test("setup uses category and built-in tabs and shared supplier monograms instea
     new URL("../../shared/ui/SupplierBrand.vue", import.meta.url),
     "utf8",
   );
-  assert.match(brand, /aria-hidden="true"/);
-  assert.match(brand, /\{\{ initial \}\}/);
   assert.match(brand, /\{\{ supplier \}\}/);
-  assert.doesNotMatch(brand, /<img|\.svg|supplierIcons/);
+  assert.doesNotMatch(brand, /<img|\.svg|supplierIcons|supplier-brand-mark|supplier-brand-initial/);
 });

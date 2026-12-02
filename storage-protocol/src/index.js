@@ -438,3 +438,43 @@ export function requireStorageRotation({ file, archive, currentBytes, appendByte
   )
     throw new TypeError("Invalid file rotation contract");
 }
+
+export function requireStorageOrderedTree(contract) {
+  return requireStorageOperations(contract, [
+    "readNode",
+    "validateNode",
+    "describeChild",
+    "shouldDescend",
+    "readConcurrency",
+    "error",
+  ]);
+}
+
+export function requireStorageReadConcurrency(concurrency) {
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1)
+    throw new TypeError("Storage reads require positive concurrency");
+  return concurrency;
+}
+
+export function requireStorageReadBatches(contract) {
+  requireStorageOperations(contract, ["read", "accept"]);
+  requireStorageReadConcurrency(contract.concurrency);
+  if (!Array.isArray(contract.entries))
+    throw new TypeError("Storage read batches require an entry array");
+  return contract;
+}
+
+export function requireStorageKeyRanges(ranges) {
+  if (
+    !Array.isArray(ranges) ||
+    ranges.some(
+      (range) =>
+        !range ||
+        typeof range.start !== "string" ||
+        typeof range.end !== "string" ||
+        range.start >= range.end,
+    )
+  )
+    throw new TypeError("Ordered tree requires half-open string key ranges");
+  return ranges;
+}

@@ -32,6 +32,7 @@ import {
 } from "@noobot/session-protocol/partition-collection-query";
 import { attachPartitionCollectionPublication } from "./partition-collection-index.js";
 import { ByteCache } from "@noobot/storage-engine/byte-cache";
+import { readStorageBatches } from "@noobot/storage-engine/read-batches";
 import {
   finishPartitionCommitPhase,
   observePartitionCommitPhase,
@@ -85,7 +86,7 @@ function createCollectionReadState(snapshot) {
   return {
     budget,
     readWindow: budget.readWindow,
-    references: new Map(),
+    references: new ByteCache(snapshot.limits.pageBytes),
   };
 }
 
@@ -128,16 +129,13 @@ function requireResolvedOwners(owners, staged, entries, cached) {
   }
 }
 
-function cacheCollectionRead(cache, key, entry, limit) {
+function cacheCollectionRead(cache, key, entry) {
   if (!cache) return;
-  cache.set(key, entry);
-  if (cache.size > limit) cache.delete(cache.keys().next().value);
+  cache.set(key, entry, Buffer.byteLength(JSON.stringify([key, entry])));
 }
 
 function selectRecordBatch(batch, { cache, snapshot, latest, collection, select }) {
-  for (const result of batch) {
-    if (result.status === "rejected") throw result.reason;
-    const { record, entries, slots } = result.value;
+  for (const { record, entries, slots } of batch) {
     for (const [key, slot, owner] of entries) {
       const entry = slots.get(slot);
       validateMutation({
@@ -389,8 +387,7 @@ export class PartitionTransactions {
     if (started !== undefined)
       finishPartitionCommitPhase(`resolveEntityDirectory:${query.collection}`, started);
     requireResolvedOwners(query.owners, staged, entries, cached);
-    for (const [key, entry] of entries)
-      cacheCollectionRead(references, selectors.get(key), entry, query.snapshot.limits.pageRecords);
+    for (const [key, entry] of entries) cacheCollectionRead(references, selectors.get(key), entry);
     for (const [key, entry] of cached) entries.set(key, entry);
     return { entries, staged };
   }
@@ -488,20 +485,18 @@ export class PartitionTransactions {
       if (!transactions.has(identity)) transactions.set(identity, { record, entries: [] });
       transactions.get(identity).entries.push([key, slot, owner]);
     }
-    const groups = [...transactions];
-    const concurrency = QUANTITY_THRESHOLDS.partitionStorage.recordReadConcurrency;
-    for (let start = 0; start < groups.length; start += concurrency) {
-      const batch = await Promise.allSettled(
-        groups.slice(start, start + concurrency).map(async ([identity, group]) => {
-          const slots = await this.#loadRecordSlots(
-            { snapshot, collection, identity, ...group, readBudget },
-            cache,
-          );
-          return { identity, ...group, slots };
-        }),
-      );
-      selectRecordBatch(batch, { cache, snapshot, latest, collection, select });
-    }
+    await readStorageBatches({
+      entries: [...transactions],
+      concurrency: QUANTITY_THRESHOLDS.partitionStorage.recordReadConcurrency,
+      read: async ([identity, group]) => {
+        const slots = await this.#loadRecordSlots(
+          { snapshot, collection, identity, ...group, readBudget },
+          cache,
+        );
+        return { identity, ...group, slots };
+      },
+      accept: (batch) => selectRecordBatch(batch, { cache, snapshot, latest, collection, select }),
+    });
     return new Map(query.keys.map((key) => [key, values.get(key)]));
   }
 

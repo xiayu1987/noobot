@@ -10,26 +10,6 @@ import { fileURLToPath } from "node:url";
 import { createTestViteServer } from "./helpers/vite-server.js";
 import { chromium } from "@playwright/test";
 
-async function assertBadgeAlignment(page, selector) {
-  const badges = await page.locator(selector).evaluateAll((elements) =>
-    elements.map((element) => {
-      const circle = element.getBoundingClientRect();
-      const initial = element.querySelector(".supplier-brand-initial").getBoundingClientRect();
-      return {
-        letter: element.textContent.trim(),
-        round: Math.abs(circle.width - circle.height) < 0.1,
-        centered:
-          Math.abs(initial.x + initial.width / 2 - circle.x - circle.width / 2) < 0.1 &&
-          Math.abs(initial.y + initial.height / 2 - circle.y - circle.height / 2) < 0.1,
-      };
-    }),
-  );
-  assert.ok(badges.length > 0);
-  for (const badge of badges) {
-    assert.ok(badge.round && badge.centered, `Round badge with centered capital: ${badge.letter}`);
-  }
-}
-
 test(
   "startup component styles preserve forms, select poppers and shared model drawers",
   {
@@ -53,6 +33,13 @@ test(
       server: { host: "127.0.0.1", port: 0 },
     });
     server.middlewares.use("/__styles", async (req, res) => {
+      const styleEntry = req.url.includes("chat")
+        ? "/@fs/" +
+          fileURLToPath(new URL("../../src/shared/styles/style.css", import.meta.url)).replaceAll(
+            "\\",
+            "/",
+          )
+        : "/src/style.css";
       const html = await server.transformIndexHtml(
         "/__styles",
         `<!doctype html>
@@ -61,7 +48,7 @@ test(
       import { h } from 'vue';
       import ModelPicker from '@noobot/client-shared/ui/model-picker';
       import { listBuiltinConfigParams } from '@noobot/agent-config-protocol';
-      import '/src/style.css';
+      import '${styleEntry}';
       const app = createApp({ render: () => h('div', [
         h(ElAlert, { title: 'Alert', type: 'error', showIcon: true }),
         h(ElCard, {}, () => 'Log'),
@@ -134,7 +121,7 @@ test(
         await page.setViewportSize({ width, height: 900 });
         for (const theme of ["light", "dark"]) {
           const samples = [];
-          for (const mode of ["full", "components"]) {
+          for (const mode of ["full", "components", "chat"]) {
             await page.goto(`${server.resolvedUrls.local[0]}__styles?${mode}`);
             await page.locator(".model-picker-trigger").waitFor();
             await page.evaluate(
@@ -170,8 +157,17 @@ test(
                 .locator(".model-picker-content")
                 .evaluate((element) => element.scrollWidth <= element.clientWidth),
             );
-            assert.equal(await page.locator(".supplier-brand-mark").count(), 18);
+            assert.equal(await page.locator(".supplier-brand-name").count(), 18);
+            assert.equal(
+              await page.locator(".supplier-brand-mark, .supplier-brand-initial").count(),
+              0,
+            );
             assert.equal(await page.locator(".supplier-brand img").count(), 0);
+            if (process.env.NOOBOT_VISUAL_DIR && mode === "chat" && [1200, 375].includes(width)) {
+              await page.screenshot({
+                path: `${process.env.NOOBOT_VISUAL_DIR}/picker-chat-${width}-${theme}.png`,
+              });
+            }
             await page
               .locator(".model-picker-filter")
               .first()
@@ -272,17 +268,12 @@ test(
             await page.locator(".supplier-option.is-selected .supplier-brand-name").innerText(),
             "Google",
           );
-          assert.equal(await page.locator(".supplier-options .supplier-brand-mark").count(), 9);
+          assert.equal(await page.locator(".supplier-options .supplier-brand-name").count(), 9);
+          assert.equal(
+            await page.locator(".supplier-brand-mark, .supplier-brand-initial").count(),
+            0,
+          );
           assert.equal(await page.locator(".supplier-options img").count(), 0);
-          await assertBadgeAlignment(page, ".supplier-options .supplier-brand-mark");
-          for (const icon of await page.locator(".supplier-options .supplier-brand-mark").all()) {
-            const box = await icon.boundingBox();
-            assert.ok(box.width >= 32 && box.height >= 32);
-            assert.equal(
-              await icon.evaluate((element) => getComputedStyle(element).color),
-              "rgb(255, 255, 255)",
-            );
-          }
           assert.ok(
             await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
             `Setup fits ${width}px`,
@@ -322,7 +313,11 @@ test(
             );
           });
           assert.equal(await page.locator(".model-picker-drawer .supplier-brand img").count(), 0);
-          await assertBadgeAlignment(page, ".model-picker-drawer .supplier-brand-mark");
+          assert.equal(await page.locator(".model-picker-drawer .supplier-brand-name").count(), 18);
+          assert.equal(
+            await page.locator(".supplier-brand-mark, .supplier-brand-initial").count(),
+            0,
+          );
           const selected = page.locator('.model-picker-option[aria-pressed="true"]');
           const unselected = page.locator('.model-picker-option[aria-pressed="false"]').first();
           const selectedBackground = await selected.evaluate(

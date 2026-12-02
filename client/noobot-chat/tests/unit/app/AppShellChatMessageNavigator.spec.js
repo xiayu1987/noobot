@@ -114,6 +114,7 @@ describe("AppShell chat message navigator", () => {
               sessions: [],
               activeSessionId: "",
               activeSession: null,
+              sessionReady: false,
               turnRuntimeRegistry: createTurnRuntimeRegistryState(),
               chatMessageNavItems: [{ id: "message-1", title: "Message 1" }],
               shouldRenderMessageInChat: () => true,

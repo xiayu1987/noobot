@@ -158,16 +158,16 @@ export function createReconnectCoordinator({
         }));
 
         const currentSession = activeSession.value;
-        if (currentSession?.sessionId !== reconnectSessionId) return;
+        if (currentSession?.sessionId !== reconnectSessionId) return false;
         requestSessionNavigation(reconnectSessionId);
         const currentTurn = resolveActiveTurn();
-        if (currentTurn === null) return;
+        if (currentTurn === null) return true;
         const execution = selectTurnExecution(
           turnRuntimeRegistry.value,
           reconnectSessionId,
           currentTurn.turnScopeId,
         );
-        if (!execution) return;
+        if (!execution) return true;
         const { executionId, rootExecutionId } = execution;
         const requestExecution = async (action, payload, expectedEvent) => {
           if (activeSession.value?.sessionId !== reconnectSessionId) return;
@@ -253,7 +253,9 @@ export function createReconnectCoordinator({
             type: "warning",
             message: translate("infra.reconnectExecutionRestoreFailed"),
           });
+          return false;
         }
+        return true;
       })
       .catch((error) => {
         logThinkingReplayDebug("frontend.thinkingReplay.reconnectFailed", () => ({
@@ -264,6 +266,7 @@ export function createReconnectCoordinator({
           error: String(error?.message || error || ""),
         });
         notify({ type: "warning", message: translate("infra.reconnectFailed") });
+        return false;
       });
   }
 

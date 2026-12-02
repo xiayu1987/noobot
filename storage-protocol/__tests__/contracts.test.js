@@ -12,6 +12,7 @@ import {
   requireStorageFilesystem,
   requireStorageCounter,
   requireStorageRetentionLimit,
+  requireStorageOrderedTree,
   STORAGE_FILESYSTEM_METHODS,
 } from "../src/index.js";
 
@@ -56,5 +57,22 @@ test("journal transport rejects ambiguous framing", () => {
       () => requireJournalTransport({ ...valid, frame: { ...valid.frame, trailer } }),
       TypeError,
     );
+  }
+});
+
+test("ordered trees reject missing operations instead of inferring domain behavior", () => {
+  const contract = {
+    readNode() {},
+    validateNode() {},
+    describeChild() {},
+    shouldDescend() {},
+    readConcurrency() {},
+    error() {},
+  };
+  assert.ok(Object.isFrozen(requireStorageOrderedTree(contract)));
+  for (const method of Object.keys(contract)) {
+    const partial = { ...contract };
+    delete partial[method];
+    assert.throws(() => requireStorageOrderedTree(partial), TypeError);
   }
 });

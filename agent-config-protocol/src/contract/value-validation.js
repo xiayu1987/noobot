@@ -12,6 +12,7 @@ import {
 } from "./config-structure.js";
 import { CONFIG_DOCUMENT_SCOPE } from "./repair.js";
 import { AgentConfigProtocolError, CONFIG_ERROR_CODE } from "./errors.js";
+import { resolveToolBindingSettings } from "./tool-binding-settings.js";
 import { collectConfigTemplateKeys } from "../normalization/template.js";
 
 function validatesType(value, type) {
@@ -101,6 +102,12 @@ export function validatesStructureLeaf(value, node) {
 
 export function requireConfigEditDocument(document, { scope = CONFIG_DOCUMENT_SCOPE.USER } = {}) {
   return requireConfigStructureValues(document, { scope, allowTemplates: true });
+}
+
+export function requireConfigSaveDocument(document, { scope, toolBindings } = {}) {
+  requireConfigEditDocument(document, { scope });
+  resolveToolBindingSettings(toolBindings, document.tools?.bindings);
+  return document;
 }
 
 export function requireConfigStructureValues(

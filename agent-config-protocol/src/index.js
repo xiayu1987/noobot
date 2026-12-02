@@ -16,6 +16,7 @@ export * from "./contract/config-values.js";
 export {
   requireConfigStructureValues,
   requireConfigEditDocument,
+  requireConfigSaveDocument,
 } from "./contract/value-validation.js";
 export * from "./contract/model-reference.js";
 export * from "./contract/tool-binding-settings.js";

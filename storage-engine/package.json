@@ -20,6 +20,8 @@
     "./retention-ownership": "./src/retention-ownership.js",
     "./partition-runtime": "./src/partition-runtime.js",
     "./page-runtime": "./src/page-runtime.js",
+    "./ordered-tree": "./src/ordered-tree.js",
+    "./read-batches": "./src/read-batches.js",
     "./line-reader": "./src/line-reader.js",
     "./file-mutation-coordinator": "./src/file-mutation-coordinator.js",
     "./json-file-reader": "./src/json-file-reader.js",

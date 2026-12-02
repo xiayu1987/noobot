@@ -21,6 +21,7 @@ import {
 import { waitForCommand, waitForLifecycle } from "../helpers/scenario-assertions.js";
 import { stopAfterModelInvocation, uniquePrompt } from "../helpers/turn-scenarios.js";
 import { PROTOCOL_TIMEOUTS } from "../helpers/protocol-timeouts.js";
+import { decodeWebSocketPayload } from "../helpers/websocket-capture.js";
 
 test("@core PBE-013 运行中刷新后执行记录可展开并收敛到终态", async ({
   noobot,
@@ -164,15 +165,37 @@ test("@core PBE-014 reconnect 与新 Continue 并发", async ({
     send.identity.turnScopeId,
   );
   const receivedAtStart = protocolCapture.websocketReceived.length;
+  const reconnectStarted = Promise.withResolvers();
+  const bufferedFrames = [];
+  let replayHeld = true;
+  let reconnectSocket;
+  await noobot.page.routeWebSocket("**/api/agent-proxy/ws", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const packet = decodeWebSocketPayload(message);
+      if (packet?.action === "reconnect") {
+        reconnectSocket = socket;
+        reconnectStarted.resolve();
+      }
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      if (socket === reconnectSocket && replayHeld) bufferedFrames.push(message);
+      else socket.send(message);
+    });
+  });
   await beginReload(noobot.page);
+  await reconnectStarted.promise;
   await noobot.page
     .locator(".chat-input textarea")
     .fill(uniquePrompt(testInfo, "continue during reconnect"));
   const continueButton = noobot.page.locator(".send-btn");
   await expect(continueButton).toBeDisabled();
+  replayHeld = false;
+  for (const message of bufferedFrames) reconnectSocket.send(message);
+  await waitForReconnect(protocolCapture, receivedAtStart);
   await expect(continueButton).toBeEnabled();
   await continueButton.click();
-  await waitForReconnect(protocolCapture, receivedAtStart);
   const continued = await waitForCommand(protocolCapture, noobot.sessionId, "turn.continue");
   expect(continued.continuation.turnScopeId).toBe(send.identity.turnScopeId);
   await waitForLifecycle(

@@ -3,14 +3,15 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { requireFunctionDependencies } from "@noobot/shared/value";
 import { frontendConfig } from "../../../../infrastructure/config/frontendConfig.js";
 import { nowMs } from "../../model/timeFields.js";
 
-export function useReconnect({ connected, hasActiveSession, handleReconnect }) {
+export function useReconnect({ connected, activeSession, hasActiveSession, handleReconnect }) {
   requireFunctionDependencies("useReconnect", { hasActiveSession, handleReconnect });
   const reconnectPromise = ref(null);
+  const failedSessions = ref(new WeakSet());
   const lastReconnectAttemptAt = ref(0);
   const cooldownMs = frontendConfig.reconnect.signalCooldownMs;
 
@@ -21,9 +22,16 @@ export function useReconnect({ connected, hasActiveSession, handleReconnect }) {
     const now = nowMs();
     if (!force && now - lastReconnectAttemptAt.value < cooldownMs) return;
     lastReconnectAttemptAt.value = now;
-    reconnectPromise.value = handleReconnect();
+    const session = activeSession.value;
     try {
-      return await reconnectPromise.value;
+      reconnectPromise.value = handleReconnect();
+      const result = await reconnectPromise.value;
+      if (result === false) failedSessions.value.add(session);
+      else failedSessions.value.delete(session);
+      return result;
+    } catch (error) {
+      failedSessions.value.add(session);
+      throw error;
     } finally {
       reconnectPromise.value = null;
     }
@@ -66,6 +74,8 @@ export function useReconnect({ connected, hasActiveSession, handleReconnect }) {
     removeListeners();
   });
   return {
+    reconnecting: computed(() => reconnectPromise.value !== null),
+    reconnectFailed: computed(() => failedSessions.value.has(activeSession.value)),
     reconnectActiveSession,
     handleBrowserReconnectSignal,
   };

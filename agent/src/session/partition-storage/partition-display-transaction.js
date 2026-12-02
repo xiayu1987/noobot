@@ -129,6 +129,9 @@ export async function preparePartitionDisplayTransaction({
   const read = plan.readOriginal;
   const turns = await affectedTurns(plan, read, transitions);
   if (!turns.size) return;
+  const turnKeys = [...turns];
+  await read({ collection: collections.turns, keys: turnKeys });
+  await read({ collection: "lifecycle", keys: turnKeys });
   const stats = await readPartitionDisplayStatistics(read);
   const sourceStatistics = await calculatePartitionDisplaySourceCounts(
     plan.readStaged,

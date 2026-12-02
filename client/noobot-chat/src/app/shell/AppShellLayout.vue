@@ -33,6 +33,7 @@ const props = defineProps({
   isSuperAdmin: { type: Boolean, default: false },
   canUseIDE: { type: Boolean, default: false },
   loadingSessionDetail: { type: Boolean, default: false },
+  sessionReady: { type: Boolean, required: true },
   shouldRenderMessageInChat: { type: Function, required: true },
   renderMarkdown: { type: Function, required: true },
   formatTime: { type: Function, required: true },
@@ -484,9 +485,7 @@ defineExpose({
           :composer-action-state="composerActionState"
           :can-stop="canStop"
           :connected="connected"
-          :session-ready="
-            activeSession !== null && activeSession.loaded === true && !loadingSessionDetail
-          "
+          :session-ready="sessionReady"
           :allow-user-interaction="allowUserInteraction"
           :safe-confirm="safeConfirm"
           :safe-confirm-level="safeConfirmLevel"

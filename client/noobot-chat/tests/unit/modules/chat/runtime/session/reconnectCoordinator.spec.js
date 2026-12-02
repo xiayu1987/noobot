@@ -141,7 +141,7 @@ describe("createReconnectCoordinator", () => {
       translate: (key) => key,
     });
 
-    await coordinator.handleReconnect();
+    await expect(coordinator.handleReconnect()).resolves.toBe(false);
 
     expect(replayOrder).toEqual(["channel_state", "snapshot"]);
     expect(logSessionSystemEvent).toHaveBeenCalledWith("reconnect.failed", {
@@ -274,7 +274,7 @@ describe("createReconnectCoordinator", () => {
       translate: (key) => key,
     });
 
-    await coordinator.handleReconnect();
+    await expect(coordinator.handleReconnect()).resolves.toBe(false);
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(logSessionSystemEvent).toHaveBeenCalledWith("reconnect.execution_restore_failed", {

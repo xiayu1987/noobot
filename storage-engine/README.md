@@ -16,6 +16,8 @@
 - `planPartitionAppend` / `locateSequencePartition` / `createPartitionRuntime`：分区滚动、序号二分定位、分区追加、64 位偏移索引和有界未发布分段清理。偏移范围在引擎调用文件作用域前校验一次。
 - `createPageRuntime` / `createPageCachePool` / `collectReachablePages`：完整向量写入、分段同步、按 owner 隔离的字节缓存、按快照去重的并发读和可达页遍历。节点编解码、依赖关系和根由领域端口提供。
 - `createBoundedLineReader`：按字节和记录数量限定的分行批量读取，复用身份及修订匹配的缓冲窗口，短读继续读取，截断及撕裂行明确拒绝。记录解码和游标身份由调用方提供。
+- `createOrderedTreeReader`：有序页树的二分点查、子页查询合并、有界并发及错误排空、半开范围分支裁剪和顺序叶页访问。节点验证、子页描述及领域裁剪由 [Storage Protocol 端口](../storage-protocol/README.md) 注入；复用调用方页面读取和预算，不另建根、缓存或文件作用域。
+- `readStorageBatches`：统一树页、正文和事务槽位的限并发分批读取；已启动批次全部结束后按输入顺序传播读取错误，成功批次按顺序交给调用方处理，等待处理完成才启动下一批。同步抛错、异步拒绝和处理失败均停止后续批次，契约由 Storage Protocol 验证。
 - `FileReaders` / `ByteCache`：有界文件句柄与字节缓存。
 - `fs-adapter`：所有文件系统操作共用完整、冻结的适配器。测试通过 `getFsAdapter` / `setFsAdapter` 替换完整适配器并在 `finally` 恢复，禁止改写其方法。
 

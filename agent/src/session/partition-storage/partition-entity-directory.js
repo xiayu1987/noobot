@@ -35,6 +35,11 @@ import {
 } from "@noobot/session-protocol/partition-transaction";
 import { withJournalPublicationLock } from "./journal-publication-lock.js";
 import { syncStorageDirectory } from "@noobot/storage-engine/durable-file";
+import {
+  createOrderedTreeReader,
+  lowerBound,
+  selectOrderedLeafEntries,
+} from "@noobot/storage-engine/ordered-tree";
 import { EntityDirectoryAppend, readEntityDirectoryNode } from "./entity-directory-io.js";
 import { withJournalRecordReader } from "./journal-record.js";
 import { publishJournalHead, readJournalHead } from "./journal-io.js";
@@ -44,16 +49,21 @@ import {
   finishPartitionCommitPhase,
 } from "./partition-commit-observation.js";
 
-function lowerBound(entries, key) {
-  let low = 0;
-  let high = entries.length;
-  while (low < high) {
-    const middle = low + Math.floor((high - low) / 2);
-    if (entries[middle][0] < key) low = middle + 1;
-    else high = middle;
-  }
-  return low;
-}
+const entityTreeReader = createOrderedTreeReader({
+  readConcurrency: () => QUANTITY_THRESHOLDS.partitionStorage.recordReadConcurrency,
+  readNode: (context, position) => context.readNode(position),
+  validateNode: (node, { level, bound, updateSequence }) =>
+    checkPageBoundary(node, level, bound, updateSequence),
+  describeChild: (node, [bound, position, updateSequence]) => ({
+    position,
+    level: node.level - 1,
+    bound,
+    updateSequence,
+  }),
+  shouldDescend: ({ updateOwners }, node, slot, query) =>
+    !updateOwners || node.entries[slot][2] > updateOwners.get(query[1]).sequence,
+  error: (message) => partitionJournalError("SESSION_STORAGE_CORRUPT", message),
+});
 
 function checkPageBoundary(node, level, bound, updateSequence) {
   if (
@@ -69,65 +79,15 @@ function checkPageBoundary(node, level, bound, updateSequence) {
     );
 }
 
-function selectLeafEntries(node, queries, results) {
-  for (const [identity, key] of queries) {
-    const entry = node.entries[lowerBound(node.entries, identity)];
-    if (entry?.[0] === identity) results.set(key, entry[1]);
-  }
-}
-
-function groupEntityQueries(node, queries, updateOwners) {
-  const children = new Map();
-  for (const query of queries) {
-    const slot = lowerBound(node.entries, query[0]);
-    if (slot === node.entries.length) continue;
-    if (updateOwners && node.entries[slot][2] <= updateOwners.get(query[1]).sequence) continue;
-    if (!children.has(slot)) children.set(slot, []);
-    children.get(slot).push(query);
-  }
-  return children;
-}
-
-function appendEntityPaths(context, node, queries, next) {
-  if (!node.level) {
-    selectLeafEntries(node, queries, context.results);
-    return;
-  }
-  for (const [slot, selected] of groupEntityQueries(node, queries, context.updateOwners)) {
-    const [bound, position, updateSequence] = node.entries[slot];
-    next.push({ position, level: node.level - 1, bound, updateSequence, queries: selected });
-  }
-}
-
-async function readEntityPathBatch(context, entries, next) {
-  const batch = await Promise.allSettled(
-    entries.map(async (entry) => {
-      const node = await context.readNode(entry.position);
-      checkPageBoundary(node, entry.level, entry.bound, entry.updateSequence);
-      return { node, queries: entry.queries };
-    }),
-  );
-  for (const result of batch) {
-    if (result.status === "rejected") throw result.reason;
-    appendEntityPaths(context, result.value.node, result.value.queries, next);
-  }
-}
-
-async function readEntityPaths(context, root, queries) {
-  const concurrency = QUANTITY_THRESHOLDS.partitionStorage.recordReadConcurrency;
-  let pending = [{ ...root, queries }];
-  while (pending.length) {
-    const next = [];
-    for (let start = 0; start < pending.length; start += concurrency)
-      await readEntityPathBatch(context, pending.slice(start, start + concurrency), next);
-    pending = next;
-  }
-}
-
 async function readLocalEntityPaths(context, extent, queries) {
   const { collectionRoot } = extent;
   if (collectionRoot === null) return;
-  await readEntityPaths(context, { ...collectionRoot, bound: null }, queries);
+  await entityTreeReader.lookup(
+    context,
+    { ...collectionRoot, bound: null },
+    queries,
+    context.results,
+  );
   for (const [, key] of queries) {
     const entry = context.results.get(key);
     if (entry) requireLocalPartitionReference(entry.reference.record, extent);
@@ -141,28 +101,7 @@ export async function visitPartitionCollectionKeys(journal, snapshot, collection
     return partitionEntityCollectionRange(collection);
   });
   if (ranges.length === 0) return;
-  async function visitBranch(extent, node, lower, selected) {
-    for (const [bound, position, updateSequence] of node.entries) {
-      const matching = selected.filter(
-        ({ start, end }) => bound >= start && (lower === null || lower < end),
-      );
-      const previousBound = lower;
-      lower = bound;
-      if (matching.length === 0) continue;
-      await visit(
-        extent,
-        { position, level: node.level - 1, bound, updateSequence },
-        previousBound,
-        matching,
-      );
-    }
-  }
-  async function visit(extent, { position, level, bound, updateSequence }, lower, selected) {
-    const node = await readEntityDirectoryNode(journal, snapshot, position);
-    checkPageBoundary(node, level, bound, updateSequence);
-    if (lower !== null && node.entries[0][0] <= lower)
-      throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Overlapping entity directory pages");
-    if (level) return visitBranch(extent, node, lower, selected);
+  async function acceptLeaf(extent, node) {
     for (const [identity, entry] of node.entries) {
       requireLocalPartitionReference(entry.reference.record, extent);
       const [storedCollection, key] = JSON.parse(identity);
@@ -177,7 +116,12 @@ export async function visitPartitionCollectionKeys(journal, snapshot, collection
       work: journal.work,
     });
     if (extent.collectionRoot !== null)
-      await visit(extent, { ...extent.collectionRoot, bound: null }, null, ranges);
+      await entityTreeReader.visitRanges(
+        { readNode: (position) => readEntityDirectoryNode(journal, snapshot, position) },
+        { ...extent.collectionRoot, bound: null },
+        ranges,
+        (node) => acceptLeaf(extent, node),
+      );
   }
 }
 
@@ -215,13 +159,14 @@ export async function lookupPartitionCreationEntries(
   const results = new Map(keys.map((key) => [key, null]));
   const root = snapshot.entityDirectory.identities;
   if (root === null || !keys.length) return results;
-  await readEntityPaths(
+  await entityTreeReader.lookup(
     {
       readNode: (position) => readEntityDirectoryNode(journal, snapshot, position, readBudget),
       results,
     },
     { ...root, bound: null },
     keys.map((key) => [partitionEntityKey(collection, key), key]),
+    results,
   );
   return results;
 }
@@ -239,7 +184,7 @@ async function lookupHistoricalOperations(journal, snapshot, keys, readBudget) {
     checkHistoricalPath(node, prefix);
     if (!prefix.length && node.level !== root.level)
       throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Historical root kind mismatch");
-    if (!node.level) return selectLeafEntries(node, queries, results);
+    if (!node.level) return selectOrderedLeafEntries(node, queries, results);
     const branchPrefix = node.sharedPrefix;
     const matching = queries.filter(([key]) =>
       partitionHistoricalDirectoryMatches(key, branchPrefix),
@@ -307,10 +252,11 @@ export async function lookupPartitionEntities(
     results,
   };
   if (latestUpdates !== null && pending.length)
-    await readEntityPaths(
+    await entityTreeReader.lookup(
       { ...context, updateOwners: owners },
       { ...latestUpdates, bound: null },
       pending,
+      results,
     );
   const unresolved = pending.filter(([, key]) => results.get(key) === null);
   if (owners) {
@@ -321,7 +267,7 @@ export async function lookupPartitionEntities(
     );
     for (const [key, entry] of entries) results.set(key, entry);
   } else if (identities !== null && unresolved.length)
-    await readEntityPaths(context, { ...identities, bound: null }, unresolved);
+    await entityTreeReader.lookup(context, { ...identities, bound: null }, unresolved, results);
   return results;
 }
 

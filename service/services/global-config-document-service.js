@@ -5,10 +5,10 @@
  */
 import { createHash } from "node:crypto";
 import {
+  CONFIG_DOCUMENT_SCOPE,
   requireConfigDocument,
+  requireConfigSaveDocument,
   toPersistedConfigDocument,
-  CONFIG_PATH_REPRESENTATION,
-  diagnoseConfigDocument,
   resolveToolBindingSettings,
 } from "@noobot/agent-config-protocol";
 import { BUILTIN_TOOL_IDS } from "noobot-agent/tools";
@@ -53,17 +53,14 @@ export function createGlobalConfigDocumentService({ source, builder, readWorkspa
     }
     const { values } = await readWorkspaceConfigParams({ createIfMissing: false });
     try {
-      resolveToolBindingSettings(current.declarations.toolBindings, document.tools?.bindings);
-      const built = await builder.build({
+      const { toolBindings } = current.declarations;
+      requireConfigSaveDocument(document, { scope: CONFIG_DOCUMENT_SCOPE.GLOBAL, toolBindings });
+      const { resolvedConfig } = await builder.build({
         document,
         configParams: values,
         requirePartitionStorage: true,
       });
-      const issues = diagnoseConfigDocument(built.resolvedConfig, {
-        representation: CONFIG_PATH_REPRESENTATION.RUNTIME,
-      });
-      if (issues.length)
-        throw invalidInput(issues.map((issue) => `${issue.path}: ${issue.code}`).join("; "));
+      resolveToolBindingSettings(toolBindings, resolvedConfig.tools?.bindings);
     } catch (error) {
       if (error.statusCode) throw error;
       throw invalidInput(error.message);

@@ -330,15 +330,6 @@ function select(alias) {
   background: var(--noobot-control-bg);
   border-color: var(--noobot-panel-border);
 }
-.model-picker-filter :deep(.supplier-brand) {
-  gap: var(--noobot-space-xs);
-}
-.model-picker-filter :deep(.supplier-brand-mark) {
-  flex-basis: 24px;
-  width: 24px;
-  height: 24px;
-  font-size: var(--noobot-font-size-sm);
-}
 .model-picker-label {
   width: 100%;
   color: var(--noobot-text-secondary);

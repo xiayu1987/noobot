@@ -27,11 +27,17 @@ test(
     const directory = await mkdtemp(path.join(tmpdir(), "noobot-system-config-browser-"));
     t.after(() => rm(directory, { recursive: true, force: true }));
     const filePath = path.join(directory, "global.config.json");
+    const multimodal = {
+      parsing: { default_models: { audio: "gpt_6_2_sol", video: "gpt_6_2_sol" } },
+      generation: { default_models: { image: "gpt_6_2_sol", video: "missing_model" } },
+    };
     await writeFile(
       filePath,
       JSON.stringify({
         workspaceRoot: "/initial",
         partitionSessionStorage: createTestPartitionStorageBudget(),
+        providers: { gpt_6_2_sol: { model: "gpt-6.2-sol" } },
+        multimodal,
         security: {
           execution_isolation: { sandbox: { image: "noobot:initial" } },
           path_policy: { resolution: { follow_symbolic_links: true } },
@@ -156,13 +162,20 @@ test(
         await field("connect_code").locator(".el-input__password").click();
         await expect(code).toHaveAttribute("type", "password");
         await code.fill(password);
+        const diagnostics = page.getByRole("alert").filter({ hasText: "gpt_6_2_sol" });
+        const capabilityMismatch =
+          locale === "zh-CN" ? "模型能力不匹配" : "Model capability mismatch";
+        await expect(diagnostics.getByText(capabilityMismatch)).toHaveCount(3);
+        await expect(diagnostics).toContainText("missing_model");
         const saved = page.waitForResponse((response) => response.request().method() === "PUT");
         await page.getByRole("button", { name: saveLabel, exact: true }).click();
         const response = await saved;
-        assert.equal(response.status(), 200);
-        assert.equal((await response.json()).restartRequired, true);
+        const result = await response.json();
+        assert.equal(response.status(), 200, result.error);
+        assert.equal(result.restartRequired, true);
         const document = JSON.parse(await readFile(filePath, "utf8"));
         assert.equal(document.workspace_root, nextPath);
+        assert.deepEqual(document.multimodal, multimodal);
         assert.equal(Object.hasOwn(document, "workspaceRoot"), false);
         assert.equal(document.extension.preserved, "${UNSET_TEST_KEY}");
         assert.equal(document.security.execution_isolation.sandbox.image, image);
@@ -189,6 +202,7 @@ test(
         await page.reload();
         await selectSection("workspace_root");
         await expect(input).toHaveValue(nextPath);
+        await expect(diagnostics.getByText(capabilityMismatch)).toHaveCount(3);
         await selectSection("security/execution_isolation/sandbox");
         await expect(field("image").locator("input")).toHaveValue(image);
         await selectSection("partitionSessionStorage/journalLimits");

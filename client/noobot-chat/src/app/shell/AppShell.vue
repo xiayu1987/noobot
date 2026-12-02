@@ -278,11 +278,21 @@ function hasActiveSessionForReconnect() {
   });
 }
 
-const { reconnectActiveSession } = useReconnect({
+const { reconnectActiveSession, reconnecting, reconnectFailed } = useReconnect({
   connected,
+  activeSession,
   hasActiveSession: hasActiveSessionForReconnect,
   handleReconnect,
 });
+
+const sessionReady = computed(
+  () =>
+    activeSession.value !== null &&
+    activeSession.value.loaded === true &&
+    !loadingSessionDetail.value &&
+    !reconnecting.value &&
+    !reconnectFailed.value,
+);
 
 const unsubscribeTransportClosed = chatWebSocketClient.subscribeTransportClosed(() => {
   reconnectActiveSession();
@@ -550,6 +560,7 @@ const drawerPanels = computed(() =>
       :is-super-admin="isSuperAdmin"
       :can-use-ide="canUseIDE"
       :loading-session-detail="loadingSessionDetail"
+      :session-ready="sessionReady"
       :should-render-message-in-chat="shouldRenderMessageInChat"
       :render-markdown="renderMarkdown"
       :format-time="formatTime"

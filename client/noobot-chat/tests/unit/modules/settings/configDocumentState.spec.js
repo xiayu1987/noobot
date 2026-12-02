@@ -12,7 +12,6 @@ import {
 } from "@noobot/agent-config-protocol";
 import { MODEL_LIBRARY_VERSION } from "@noobot/model-protocol";
 import {
-  assertConfigDocument,
   buildConfigDocumentForSave,
   parseConfigDocument,
   pruneConfigDocument,
@@ -142,7 +141,7 @@ describe("configDocumentState", () => {
   it("rejects invalid collection entry keys", () => {
     let error;
     try {
-      assertConfigDocument({ providers: { "bad key": { model: "m" } } });
+      buildConfigDocumentForSave({ providers: { "bad key": { model: "m" } } });
     } catch (caught) {
       error = caught;
     }
@@ -152,7 +151,8 @@ describe("configDocumentState", () => {
   it("rejects empty values on non-empty string fields", () => {
     let error;
     try {
-      assertConfigDocument({ scenarios: { default: "  " } });
+      const document = { scenarios: { default: "  " } };
+      buildConfigDocumentForSave(document, document);
     } catch (caught) {
       error = caught;
     }

@@ -12,8 +12,7 @@ import {
 import {
   CONFIG_DOCUMENT_SCOPE,
   projectConfigDocumentForScope,
-  resolveToolBindingSettings,
-  requireConfigEditDocument,
+  requireConfigSaveDocument,
 } from "@noobot/agent-config-protocol";
 
 export const CONFIG_DOCUMENT_PATH = "config.json";
@@ -53,11 +52,6 @@ function isEmptyNodeValue(node, value) {
   }
   if (typeof value === "string") return !value.trim();
   return false;
-}
-
-export function assertConfigDocument(document = {}, scope) {
-  requireConfigEditDocument(document, { scope });
-  return true;
 }
 
 function hasBaselineKey(baselineContainer, key) {
@@ -112,7 +106,8 @@ export function buildConfigDocumentForSave(
     scope === CONFIG_DOCUMENT_SCOPE.GLOBAL
       ? pruned
       : projectConfigDocumentForScope(pruned, { scope });
-  assertConfigDocument(scopedDocument, scope);
-  resolveToolBindingSettings(declarations.toolBindings, scopedDocument.tools?.bindings);
-  return scopedDocument;
+  return requireConfigSaveDocument(scopedDocument, {
+    scope,
+    toolBindings: declarations.toolBindings,
+  });
 }
