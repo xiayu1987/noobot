@@ -14,6 +14,47 @@ const TURN_TIMING_RECORD_FIELDS = Object.freeze([
   ...TURN_TIMING_FACT_FIELDS,
 ]);
 
+function readTimingInstant(value, field) {
+  if (value === undefined || value === null || value === "") return null;
+  const instant = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  if (!Number.isFinite(instant)) {
+    throw timingError(SESSION_ERROR_CODE.TURN_TIMING_INVALID, `turn timing ${field} invalid`);
+  }
+  return instant;
+}
+
+// Thinking is bounded by both recorded events: processing ends or the turn terminates.
+// Neither endpoint is synthesized from transport state, message metadata or the client clock.
+export function resolveTurnThinkingDurationMs({
+  startedAt,
+  thinkingFinishedAt,
+  finishedAt,
+  running = false,
+  nowMs = null,
+} = {}) {
+  const startMs = readTimingInstant(startedAt, "startedAt");
+  const thinkingEndMs = readTimingInstant(thinkingFinishedAt, "thinkingFinishedAt");
+  const turnEndMs = readTimingInstant(finishedAt, "finishedAt");
+  if (startMs === null) return null;
+  let endMs = null;
+  for (const boundary of [thinkingEndMs, turnEndMs]) {
+    if (boundary === null) continue;
+    if (boundary < startMs) {
+      throw timingError(
+        SESSION_ERROR_CODE.TURN_TIMING_INVALID,
+        "turn timing ends before startedAt",
+      );
+    }
+    endMs = endMs === null ? boundary : Math.min(endMs, boundary);
+  }
+  if (endMs !== null) return endMs - startMs;
+  if (!running || nowMs === null || nowMs < startMs) return null;
+  if (!Number.isFinite(nowMs)) {
+    throw timingError(SESSION_ERROR_CODE.TURN_TIMING_INVALID, "turn timing nowMs invalid");
+  }
+  return nowMs - startMs;
+}
+
 function timingError(code, message) {
   return Object.assign(new TypeError(message), { code });
 }

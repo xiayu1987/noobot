@@ -75,21 +75,3 @@ export function formatDurationMs(ms = 0) {
   }
   return `${String(minuteValue).padStart(2, "0")}:${String(secondValue).padStart(2, "0")}`;
 }
-
-export function resolveThinkingDurationMs({
-  messageStartedAt = 0,
-  messageFinishedAt = 0,
-  now = null,
-  running = false,
-} = {}) {
-  const startMs = resolveTimeMs(messageStartedAt);
-  if (startMs <= 0) return null;
-  const finishedMs = resolveTimeMs(messageFinishedAt);
-  if (finishedMs > 0) {
-    return finishedMs >= startMs ? finishedMs - startMs : null;
-  }
-  if (!running) return null;
-  const currentMs = parseTimeMs(now);
-  if (currentMs <= 0 || currentMs < startMs) return null;
-  return currentMs - startMs;
-}

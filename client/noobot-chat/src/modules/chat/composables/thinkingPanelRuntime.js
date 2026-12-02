@@ -5,7 +5,8 @@
  */
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { onBeforeUnmount, ref, watch } from "vue";
-import { formatDurationMs, resolveThinkingDurationMs, resolveTimeMs } from "../model/timeFields.js";
+import { formatDurationMs } from "../model/timeFields.js";
+import { resolveTurnThinkingDurationMs } from "@noobot/session-protocol";
 import { readServerNowMs } from "../model/serverClock.js";
 import {
   getMessageDialogProcessId,
@@ -25,19 +26,14 @@ export function useThinkingRuntime(props, getRuntimeView) {
     const durationMs = getThinkingDurationMs(props.messageItem);
     return durationMs === null ? "--:--" : formatDurationMs(durationMs);
   }
-  function parseAnyTimeMs(...values) {
-    return resolveTimeMs(...values);
-  }
-
   function getThinkingDurationMs(messageItem = {}) {
     const turnScopeId = getMessageTurnScopeId(messageItem);
     const runtimeView = getRuntimeView(messageItem);
-    const startedAt = parseAnyTimeMs(runtimeView.startedAt);
-    const finishedAt = parseAnyTimeMs(runtimeView.thinkingFinishedAt);
-    const durationMs = resolveThinkingDurationMs({
-      messageStartedAt: startedAt,
-      messageFinishedAt: finishedAt,
-      now: nowTick.value,
+    const durationMs = resolveTurnThinkingDurationMs({
+      startedAt: runtimeView.startedAt,
+      thinkingFinishedAt: runtimeView.thinkingFinishedAt,
+      finishedAt: runtimeView.finishedAt,
+      nowMs: nowTick.value,
       running: runtimeView.running,
     });
     logReconnectTimingDebug("frontend.reconnectTiming.durationResolved", () => ({
@@ -48,11 +44,9 @@ export function useThinkingRuntime(props, getRuntimeView) {
       messagePending: messageItem?.pending === true,
       runtimeState: runtimeView.state,
       running: runtimeView.running,
-      timingFound: Boolean(runtimeView.thinkingFinishedAt),
       startedAt: runtimeView.startedAt,
       thinkingFinishedAt: runtimeView.thinkingFinishedAt,
-      startedAtMs: startedAt,
-      finishedAtMs: finishedAt,
+      finishedAt: runtimeView.finishedAt,
       nowMs: nowTick.value,
       durationMs,
     }));
