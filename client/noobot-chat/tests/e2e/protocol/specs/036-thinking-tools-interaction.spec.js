@@ -244,9 +244,12 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
     await secondClient.close();
   }
 
-  const realtimeObservation = observeRealtimeThinkingChanges(noobot.page);
   const interaction = noobot.page.locator(".interaction-card");
-  await expect(interaction).toBeVisible({ timeout: 360000 });
+  const timeout = 360000;
+  const [shell] = await Promise.all([
+    observeRealtimeThinkingChanges(noobot.page, { timeout }),
+    expect(interaction).toBeVisible({ timeout }),
+  ]);
   await expect(interaction.locator(".interaction-title")).toContainText("CASE036-INTERACTION");
   await assertGeneratedFilesConverged({
     page: noobot.page,
@@ -255,7 +258,6 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
     turnScopeId: command.identity.turnScopeId,
     filePath: generatedFilePath,
   });
-  const shell = await realtimeObservation;
   const pendingEvents = toolEventsForTurn(
     await readSessionExecutionEvents(noobot.userId, noobot.sessionId),
     command.identity.turnScopeId,

@@ -23,6 +23,7 @@ import {
   normalizeRetryPolicy,
   mayReplayModelRequest,
   MODEL_REQUEST_REVISION,
+  MODEL_RECOVERY_ACTION,
   resolveModelFailureRecovery,
   resolveUntriedStreamingMode,
   resolveModelRetryDelay,
@@ -379,9 +380,10 @@ export function createModelRequestExecutor({
       };
       let attemptState = { outputObserved: false };
       const triedStreamingModes = new Set();
-      const canReplay = (outputObserved = attemptState.outputObserved) =>
+      const canReplay = (outputResettable = false) =>
         mayReplayModelRequest({
-          outputObserved,
+          outputObserved: attemptState.outputObserved,
+          outputResettable,
           attempts: totalAttempts,
           maxAttempts: retry.maxTotalAttempts,
           signal: requestBase.options.signal,
@@ -396,12 +398,20 @@ export function createModelRequestExecutor({
           ));
       const canReplayAfterFailure = (error) => {
         if (canReplay()) return true;
+        const resettableChatStream =
+          streaming &&
+          requestBase.operation.kind === MODEL_OPERATION_KIND.CHAT &&
+          adapter.resolveResponseSource({ modelSpec: requestBase.model }) ===
+            MODEL_RESPONSE_SOURCE.RESPONSES &&
+          canResetStream &&
+          resolveModelFailureRecovery(classify(error)).action === MODEL_RECOVERY_ACTION.RETRY_SAME;
         return (
-          error instanceof ResponsesOutputFormatError &&
           !attemptState.providerToolObserved &&
-          (requestBase.operation.kind === MODEL_OPERATION_KIND.MULTIMODAL_PARSE ||
-            (requestBase.operation.kind === MODEL_OPERATION_KIND.CHAT && canResetStream)) &&
-          canReplay(false)
+          (resettableChatStream ||
+            (error instanceof ResponsesOutputFormatError &&
+              (requestBase.operation.kind === MODEL_OPERATION_KIND.MULTIMODAL_PARSE ||
+                (requestBase.operation.kind === MODEL_OPERATION_KIND.CHAT && canResetStream)))) &&
+          canReplay(true)
         );
       };
       const resetStreamForRetry = async () => {

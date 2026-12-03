@@ -28,21 +28,25 @@ async function listStageDocumentPaths(storage, dirPath, depth) {
   return out;
 }
 
+async function collectDomainChunks({ storage, documentKind, documents, domainChunks }) {
+  for (const { filePath, domainName } of documents) {
+    const content = readMemoryDocumentBody(documentKind, await storage.readText(filePath));
+    if (!content) continue;
+    if (!domainChunks.has(domainName)) domainChunks.set(domainName, []);
+    domainChunks.get(domainName).push(content);
+  }
+}
+
 export async function mergeStageDocumentsByDomain({ storage, stage, periodDir, periodKeys }) {
   const { documentKind, documentPathFields } = EXPERIENCE_PATCH_SCHEMA[stage];
-  const domainTexts = new Map();
+  const domainChunks = new Map();
   for (const periodKey of periodKeys) {
     const documents = await listStageDocumentPaths(
       storage,
       path.join(periodDir, periodKey),
       documentPathFields.length,
     );
-    for (const { filePath, domainName } of documents) {
-      const content = readMemoryDocumentBody(documentKind, await storage.readText(filePath));
-      if (!content) continue;
-      const previous = domainTexts.get(domainName);
-      domainTexts.set(domainName, previous ? `${previous}\n\n${content}` : content);
-    }
+    await collectDomainChunks({ storage, documentKind, documents, domainChunks });
   }
-  return domainTexts;
+  return new Map([...domainChunks].map(([domain, chunks]) => [domain, chunks.join("\n\n")]));
 }

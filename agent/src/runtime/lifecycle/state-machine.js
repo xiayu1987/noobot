@@ -87,6 +87,14 @@ function assertExecutionIdentityUnchanged(executionIdentity, origin, extra) {
   }
 }
 
+function resolveLifecycleScope(basePayload, extra) {
+  return {
+    sessionId: normalizeText(extra.sessionId ?? basePayload.sessionId),
+    dialogProcessId: normalizeText(extra.dialogProcessId ?? basePayload.dialogProcessId),
+    turnScopeId: normalizeText(extra.turnScopeId ?? basePayload.turnScopeId),
+  };
+}
+
 export function createAgentLifecycleMachine({ eventListener = null, now, basePayload = {} } = {}) {
   if (!isFunction(now)) throw new TypeError("agent lifecycle requires now function");
   if (typeof basePayload.resumeFromStoppedSnapshot !== "boolean") {
@@ -113,32 +121,29 @@ export function createAgentLifecycleMachine({ eventListener = null, now, basePay
     const branchState = isBranchState(nextState) ? nextState : "";
     const state = branchState || nextState;
     if (!state) return null;
-    const previousState = currentBranchState || currentState || "";
+    assertExecutionIdentityUnchanged(executionIdentity, executionOrigin, extra);
+    const payload = {
+      ...basePayload,
+      ...extra,
+      state,
+      branchState,
+      previousState: currentBranchState || currentState,
+      timestamp: now(),
+      ...resolveLifecycleScope(basePayload, extra),
+      resumeFromStoppedSnapshot: basePayload.resumeFromStoppedSnapshot,
+      ...executionIdentity,
+      origin: { ...executionOrigin },
+      revision: revision + 1,
+      sequence: sequence + 1,
+    };
     if (branchState) {
       currentBranchState = branchState;
     } else {
       currentState = state;
       currentBranchState = "";
     }
-    assertExecutionIdentityUnchanged(executionIdentity, executionOrigin, extra);
-    revision += 1;
-    sequence += 1;
-    const payload = {
-      ...(basePayload && typeof basePayload === "object" ? basePayload : {}),
-      ...(extra && typeof extra === "object" ? extra : {}),
-      state,
-      branchState,
-      previousState,
-      timestamp: now(),
-      sessionId: normalizeText(extra?.sessionId ?? basePayload?.sessionId),
-      dialogProcessId: normalizeText(extra?.dialogProcessId ?? basePayload?.dialogProcessId),
-      turnScopeId: normalizeText(extra?.turnScopeId ?? basePayload?.turnScopeId),
-      resumeFromStoppedSnapshot: basePayload.resumeFromStoppedSnapshot,
-      ...executionIdentity,
-      origin: { ...executionOrigin },
-      revision,
-      sequence,
-    };
+    revision = payload.revision;
+    sequence = payload.sequence;
     latestSnapshot = { ...payload };
     return Promise.resolve(
       emitEvent(eventListener, AGENT_RUN_EVENT.LIFECYCLE_STATE_CHANGED, payload),

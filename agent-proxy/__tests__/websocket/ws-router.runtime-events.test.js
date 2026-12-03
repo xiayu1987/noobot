@@ -524,6 +524,41 @@ test("ws router rejects legacy agent actions instead of using a compatibility ro
   assert.deepEqual(channelManager.calls.errors[0].params, { action: "continue" });
 });
 
+for (const action of ["constructor", "__proto__", "hasOwnProperty", "toString"]) {
+  test(`ws router rejects undeclared control action ${action}`, () => {
+    const channelManager = createForwardingChannelManager();
+    const socket = createMockSocket();
+    new WsRouter(channelManager).handle(socket);
+
+    socket.emit(WEBSOCKET_MESSAGE_EVENT, JSON.stringify({ action }));
+
+    assert.equal(channelManager.calls.forward.length, 0);
+    assert.equal(channelManager.calls.lifecycleReceipts.length, 0);
+    assert.equal(channelManager.calls.errors.length, 1);
+    assert.equal(
+      channelManager.calls.errors[0].code,
+      AGENT_TRANSPORT_ERROR_CODE.UNSUPPORTED_ACTION,
+    );
+    assert.deepEqual(channelManager.calls.errors[0].params, { action: action.toLowerCase() });
+    assert.deepEqual(socket.closeCalls, []);
+  });
+}
+
+test("ws router rejects an empty frame as invalid JSON", () => {
+  const channelManager = createForwardingChannelManager();
+  const socket = createMockSocket();
+  new WsRouter(channelManager).handle(socket);
+
+  socket.emit(WEBSOCKET_MESSAGE_EVENT, Buffer.alloc(0));
+
+  assert.equal(channelManager.calls.errors.length, 1);
+  assert.equal(
+    channelManager.calls.errors[0].code,
+    AGENT_TRANSPORT_ERROR_CODE.INVALID_JSON_PAYLOAD,
+  );
+  assert.deepEqual(socket.closeCalls, []);
+});
+
 test("ws router reports strict protocol validation errors without a generic route failure", () => {
   const channelManager = createForwardingChannelManager();
   const socket = createMockSocket();

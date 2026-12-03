@@ -38,6 +38,7 @@ function resolveSystemPromptFormatterI18n(locale = "zh-CN") {
 function resolveWorkspaceDescription(
   dirPath = "",
   workspaceDirectoryDescriptions = {},
+  descriptionEntries = [],
   defaultWorkspaceDescription = "",
 ) {
   const normalizedPath = text(dirPath).replaceAll("\\", "/");
@@ -45,7 +46,7 @@ function resolveWorkspaceDescription(
   if (workspaceDirectoryDescriptions[normalizedPath]) {
     return workspaceDirectoryDescriptions[normalizedPath];
   }
-  const suffixHit = Object.entries(workspaceDirectoryDescriptions).find(
+  const suffixHit = descriptionEntries.find(
     ([key]) =>
       normalizedPath === key ||
       normalizedPath.endsWith(`/${key}`) ||
@@ -59,11 +60,13 @@ function buildWorkspaceDirectorySection({
   workspaceDirectoryDescriptions = {},
   defaultWorkspaceDescription = "",
 } = {}) {
+  const descriptionEntries = Object.entries(workspaceDirectoryDescriptions);
   const directoryItems = (workspaceDirectories || []).map((dirPath) => ({
     path: dirPath,
     description: resolveWorkspaceDescription(
       dirPath,
       workspaceDirectoryDescriptions,
+      descriptionEntries,
       defaultWorkspaceDescription,
     ),
   }));
@@ -94,12 +97,14 @@ function buildPathGuidanceSection(staticInfo = {}, contextPromptI18n = {}) {
   return lines.join("\n");
 }
 
-function toJsonSection(title, value, { allowEmpty = false, emptyValueText = "(none)" } = {}) {
-  if (!allowEmpty && !hasValue(value)) return "";
-  return toSystemSection(
-    title,
-    hasValue(value) ? JSON.stringify(value, null, 2) : String(emptyValueText || "(none)"),
-  );
+function toJsonSection(title, value) {
+  if (!hasValue(value)) return "";
+  return toSystemSection(title, JSON.stringify(value, null, 2));
+}
+
+function toJsonArraySection(title, items) {
+  if (!Array.isArray(items)) throw new TypeError(`${title} must be an array`);
+  return toJsonSection(title, items);
 }
 
 function hasConnectorData(connectorStatusSection = {}) {
@@ -127,14 +132,6 @@ function normalizeDynamicInfoForSystem(dynamicInfo) {
   };
 }
 
-function hasMcpServerData(mcpServers = []) {
-  return Array.isArray(mcpServers) && mcpServers.length > 0;
-}
-
-function hasAttachmentData(normalizedAttachmentMetas = []) {
-  return Array.isArray(normalizedAttachmentMetas) && normalizedAttachmentMetas.length > 0;
-}
-
 function asObject(value) {
   return value && typeof value === "object" ? value : {};
 }
@@ -154,7 +151,6 @@ function resolveContextPromptSettings(locale) {
     sections: contextPromptI18n?.sections || {},
     workspaceDirectoryDescriptions: asObject(contextPromptI18n?.workspaceDirectoryDescriptions),
     defaultWorkspaceDescription: text(contextPromptI18n?.defaultWorkspaceDescription),
-    emptyValueText: text(contextPromptI18n?.emptyValueText) || "(none)",
   };
 }
 
@@ -182,19 +178,15 @@ export function composeSystemInfoSections({
     sections,
     workspaceDirectoryDescriptions,
     defaultWorkspaceDescription,
-    emptyValueText,
   } = resolveContextPromptSettings(locale);
-  const jsonOptions = { emptyValueText };
-  const jsonSection = (key, value) =>
-    toJsonSection(sectionTitle(sections, key), value, jsonOptions);
+  const jsonSection = (key, value) => toJsonSection(sectionTitle(sections, key), value);
+  const arraySection = (key, items) => toJsonArraySection(sectionTitle(sections, key), items);
   const workspaceSection = buildWorkspaceDirectorySection({
     workspaceDirectories,
     workspaceDirectoryDescriptions,
     defaultWorkspaceDescription,
   });
-  const normalizedAttachmentMetas = (Array.isArray(attachments) ? attachments : []).map(
-    projectAttachmentMetaForModel,
-  );
+  const normalizedAttachmentMetas = attachments.map(projectAttachmentMetaForModel);
   const executionEvidence = hasValue(contextPromptI18n?.executionEvidence)
     ? String(contextPromptI18n.executionEvidence).trim()
     : "";
@@ -219,14 +211,12 @@ export function composeSystemInfoSections({
       ? toSystemSection(sectionTitle(sections, "longMemory"), formatLongMemory(longMemory))
       : "",
     jsonSection("models", modelSection),
-    jsonSection("skills", skills),
-    jsonSection("services", services),
-    hasMcpServerData(mcpServers) ? jsonSection("mcpServers", mcpServers) : "",
+    arraySection("skills", skills),
+    arraySection("services", services),
+    arraySection("mcpServers", mcpServers),
     hasConnectorData(connectorStatusSection)
       ? jsonSection("connectors", connectorStatusSection)
       : "",
-    hasAttachmentData(normalizedAttachmentMetas)
-      ? jsonSection("attachments", normalizedAttachmentMetas)
-      : "",
+    arraySection("attachments", normalizedAttachmentMetas),
   ].filter(Boolean);
 }

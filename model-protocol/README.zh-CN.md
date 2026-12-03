@@ -44,6 +44,10 @@ operation 初始化失败时，若尚未开始 provider attempt，发出 attempt
 取消后禁止重放。聊天和多模态解析的 Responses 若在部分输出后收到格式错误的完成响应，
 可以在原模式下重试。已观察到供应商内置工具输出时停止重放。聊天的流式回调须全部设置
 `awaitHandlers: true` 并提供 `handleStreamRetry`，以便重试前清除本次尝试的临时输出。
+Responses 聊天流在部分输出后遇到限流、超时、临时不可用、协议错误或未知上游错误时，
+也可保持原模式重试。`mayReplayModelRequest` 仅在输出可丢弃时接受 `outputResettable`；
+执行器要求回调支持清除输出，且未观察到供应商内置工具输出。清除完成后才发出重试事件并退避，
+取消信号、传输预算和总次数预算继续生效。
 operation 只切换至声明可用的模式，媒体提交禁止自动重放。
 诊断总预算固定为一次。重试事件携带 `retryCount/maxRetries`；宿主用 invocation 范围内固定
 activityId 覆盖同一条 `model_retry` 活动，计数增长不追加展示消息。

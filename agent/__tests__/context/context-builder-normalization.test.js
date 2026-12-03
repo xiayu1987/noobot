@@ -483,6 +483,42 @@ test("buildSessionContext keeps user message attachments separate from runtime g
   assert.deepEqual(runtime.attachments, []);
 });
 
+test("attachment capability and prompt selection independently control runtime and system projection", async () => {
+  const attachment = {
+    attachmentId: "att_policy",
+    sessionId: "s1",
+    attachmentSource: "user",
+    name: "policy.txt",
+    mimeType: "text/plain",
+    size: 0,
+  };
+  for (const runtimeAttachments of [false, true]) {
+    for (const includeAttachmentSection of [false, true]) {
+      const builder = createBuilderForAttachmentRuntimeTest({
+        runtimeIdentity: attachmentRuntimeIdentity("dp-policy", { parentSessionId: "" }),
+        userMessageAttachments: [attachment],
+        promptSections: includeAttachmentSection ? ["attachments"] : [],
+        runtimeAttachments,
+        eventListener: null,
+        botManager: createTestBotManager(),
+        selectedConnectorIds: [],
+        userInteractionBridge: null,
+        persistenceScope: null,
+      });
+      const executionScope = await builder.buildSessionContext();
+      assert.deepEqual(
+        executionScope.bindings.runtime.userMessageAttachments,
+        runtimeAttachments ? [attachment] : [],
+      );
+      const systemText = executionScope.context.modelContext.messageBlocks.system.join("\n");
+      assert.equal(
+        systemText.includes("att_policy"),
+        runtimeAttachments && includeAttachmentSection,
+      );
+    }
+  }
+});
+
 test("buildSessionContext resolves session history and passes edited turnScopeId", async () => {
   const calls = [];
   const builder = new ContextBuilder({

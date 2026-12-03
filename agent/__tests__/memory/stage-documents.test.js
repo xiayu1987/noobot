@@ -83,6 +83,49 @@ test("documents outside the declared depth are ignored", () =>
     assert.deepEqual(Object.fromEntries(merged), { a: "ok" });
   }));
 
+test("stage merging skips empty bodies without adding separators and keeps domain order", () =>
+  withRoot(async (root) => {
+    await writeStageDocument(root, "daily", "p1", { domain: "alpha" }, "");
+    await writeStageDocument(root, "daily", "p1", { domain: "beta" }, "beta");
+    await writeStageDocument(root, "daily", "p2", { domain: "alpha" }, "first");
+    await writeStageDocument(root, "daily", "p3", { domain: "alpha" }, "");
+    await writeStageDocument(root, "daily", "p4", { domain: "alpha" }, "last");
+    const merged = await mergeStageDocumentsByDomain({
+      storage,
+      stage: "daily",
+      periodDir: root,
+      periodKeys: ["p1", "p2", "p3", "p4"],
+    });
+    assert.deepEqual(
+      [...merged],
+      [
+        ["beta", "beta"],
+        ["alpha", "first\n\nlast"],
+      ],
+    );
+  }));
+
+test("stage merging propagates document read failures", () =>
+  withRoot(async (root) => {
+    await writeStageDocument(root, "daily", "p1", { domain: "alpha" }, "body");
+    const failure = new Error("document read failed");
+    const failingStorage = {
+      safeReadDirEntries: (dir) => storage.safeReadDirEntries(dir),
+      readText: async () => {
+        throw failure;
+      },
+    };
+    await assert.rejects(
+      mergeStageDocumentsByDomain({
+        storage: failingStorage,
+        stage: "daily",
+        periodDir: root,
+        periodKeys: ["p1"],
+      }),
+      (error) => error === failure,
+    );
+  }));
+
 test("saved weekly and monthly summaries are read back by the stage merger", () =>
   withRoot(async (basePath) => {
     const categories = [{ category: "c", subcategories: [{ subcategory: "s" }] }];

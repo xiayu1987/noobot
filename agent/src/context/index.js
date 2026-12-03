@@ -246,7 +246,6 @@ export class ContextBuilder {
     return buildSystemContext({
       identity: this.runtimeIdentity,
       globalConfig: this.globalConfig,
-      userConfig: this.userConfig,
       runConfig: this.runConfig,
       contextPolicy: this.contextPolicy,
       effectiveConfig: this._getEffectiveConfig(),

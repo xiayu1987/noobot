@@ -24,18 +24,16 @@
   background: transparent;
 }
 
-@media (any-hover: hover) {
-  *:hover {
-    scrollbar-color: var(--noobot-scrollbar-thumb) transparent;
-  }
+*:hover {
+  scrollbar-color: var(--noobot-scrollbar-thumb) transparent;
+}
 
-  *:hover::-webkit-scrollbar-thumb {
-    background: var(--noobot-scrollbar-thumb);
-  }
+*:hover::-webkit-scrollbar-thumb {
+  background: var(--noobot-scrollbar-thumb);
+}
 
-  *::-webkit-scrollbar-thumb:hover {
-    background: var(--noobot-scrollbar-thumb-hover);
-  }
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--noobot-scrollbar-thumb-hover);
 }
 
 *:focus-visible,

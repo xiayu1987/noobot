@@ -44,6 +44,32 @@ function sendJson(response, status, value) {
   response.end(JSON.stringify(value));
 }
 
+function validateRequestOrigin(request, port) {
+  const { host, origin } = request.headers;
+  if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(host)) return "diagnostic.invalidHost";
+  if ((origin && origin !== `http://${host}`) || request.headers["sec-fetch-site"] === "cross-site")
+    return "diagnostic.invalidOrigin";
+  return null;
+}
+
+function resolveDiagnosticModelSpec(input, models, locale) {
+  const selected = models.find((model) => model.alias === input.alias);
+  if (!selected) throw new Error(tModelRuntime(locale, "diagnostic.modelNotFound"));
+  const spec = { ...selected };
+  for (const field of ["model", "base_url", "api_key"]) {
+    if (typeof input[field] === "string" && input[field].trim()) spec[field] = input[field].trim();
+  }
+  if (input.protocol === "responses") spec.use_responses_api = true;
+  else if (input.protocol === "chat") spec.use_responses_api = false;
+  else if (input.protocol !== "default")
+    throw new Error(tModelRuntime(locale, "diagnostic.invalidProtocol"));
+  const endpoint = new URL(spec.base_url);
+  if (!["http:", "https:"].includes(endpoint.protocol) || endpoint.username || endpoint.password) {
+    throw new Error(tModelRuntime(locale, "diagnostic.invalidEndpoint"));
+  }
+  return spec;
+}
+
 export function createModelAccessServer({ models, execute = testModelAccess }) {
   const token = randomBytes(32).toString("hex");
   const secrets = models.map((model) => model.api_key).filter(Boolean);
@@ -64,17 +90,9 @@ export function createModelAccessServer({ models, execute = testModelAccess }) {
     response.on("close", () => controller.abort());
     try {
       const host = request.headers.host;
-      const port = server.address().port;
-      if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(host)) {
-        sendJson(response, 403, { error: tModelRuntime(locale, "diagnostic.invalidHost") });
-        return;
-      }
-      const origin = request.headers.origin;
-      if (
-        (origin && origin !== `http://${host}`) ||
-        request.headers["sec-fetch-site"] === "cross-site"
-      ) {
-        sendJson(response, 403, { error: tModelRuntime(locale, "diagnostic.invalidOrigin") });
+      const originError = validateRequestOrigin(request, server.address().port);
+      if (originError) {
+        sendJson(response, 403, { error: tModelRuntime(locale, originError) });
         return;
       }
       const pathname = new URL(request.url, `http://${host}`).pathname;
@@ -100,26 +118,8 @@ export function createModelAccessServer({ models, execute = testModelAccess }) {
         return;
       }
       const input = await readJson(request, locale);
-      const selected = models.find((model) => model.alias === input.alias);
-      if (!selected) throw new Error(tModelRuntime(locale, "diagnostic.modelNotFound"));
-      const spec = { ...selected };
-      for (const field of ["model", "base_url", "api_key"]) {
-        if (typeof input[field] === "string" && input[field].trim())
-          spec[field] = input[field].trim();
-      }
       if (input.api_key) requestSecrets.push(input.api_key);
-      if (input.protocol === "responses") spec.use_responses_api = true;
-      else if (input.protocol === "chat") spec.use_responses_api = false;
-      else if (input.protocol !== "default")
-        throw new Error(tModelRuntime(locale, "diagnostic.invalidProtocol"));
-      const endpoint = new URL(spec.base_url);
-      if (
-        !["http:", "https:"].includes(endpoint.protocol) ||
-        endpoint.username ||
-        endpoint.password
-      ) {
-        throw new Error(tModelRuntime(locale, "diagnostic.invalidEndpoint"));
-      }
+      const spec = resolveDiagnosticModelSpec(input, models, locale);
       const preview = pathname === "/api/preview";
       if (!preview && !isPlainObject(input.body)) {
         throw new Error(tModelRuntime(locale, "diagnostic.bodyRequired"));

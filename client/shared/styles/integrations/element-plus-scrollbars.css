@@ -19,10 +19,8 @@
   height: var(--noobot-scrollbar-size);
 }
 
-@media (any-hover: hover) {
-  .el-scrollbar:hover > .el-scrollbar__bar {
-    opacity: 1;
-  }
+.el-scrollbar:hover > .el-scrollbar__bar {
+  opacity: 1;
 }
 
 .el-scrollbar:has(:focus-visible) > .el-scrollbar__bar {

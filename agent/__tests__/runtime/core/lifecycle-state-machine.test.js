@@ -33,6 +33,49 @@ test("resume identity is immutable and owned by lifecycle base payload", async (
   assert.equal(events[0].data.sequence, 1);
 });
 
+test("rejected identity changes preserve lifecycle state and event ordering", async () => {
+  const events = [];
+  const basePayload = {
+    resumeFromStoppedSnapshot: false,
+    executionId: "execution-1",
+    executionKind: "chat",
+    parentExecutionId: "parent-1",
+    rootExecutionId: "root-1",
+    stage: "main",
+    origin: { source: "user" },
+  };
+  const machine = createAgentLifecycleMachine({
+    now: () => "2026-01-01T00:00:00.000Z",
+    basePayload,
+    eventListener: { onEvent: (event) => events.push(event) },
+  });
+  await machine.enterRunning();
+  const snapshot = machine.snapshot;
+  const conflicts = [
+    { executionId: "other" },
+    { executionKind: "other" },
+    { parentExecutionId: "other" },
+    { rootExecutionId: "other" },
+    { stage: "other" },
+    { origin: { source: "other" } },
+  ];
+  for (const extra of conflicts) {
+    for (const state of [AGENT_LIFECYCLE_STATE.MEMORY, AGENT_LIFECYCLE_BRANCH_STATE.FAILED]) {
+      assert.throws(() => machine.transition(state, extra), {
+        code: "AGENT_LIFECYCLE_EXECUTION_IDENTITY_CONFLICT",
+      });
+      assert.equal(machine.state, AGENT_LIFECYCLE_STATE.RUNNING);
+      assert.equal(machine.branchState, "");
+      assert.deepEqual(machine.snapshot, snapshot);
+      assert.equal(events.length, 1);
+    }
+  }
+  const next = await machine.enterPersisting();
+  assert.equal(next.previousState, AGENT_LIFECYCLE_STATE.RUNNING);
+  assert.equal(next.revision, 2);
+  assert.equal(next.sequence, 2);
+});
+
 test("agent lifecycle machine emits normalized state change payload", async () => {
   const events = [];
   const machine = createAgentLifecycleMachine({

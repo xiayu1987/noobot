@@ -27,17 +27,30 @@ function emitPreparedTurnDebug({
   });
 }
 
-function projectPreparedCurrentUserTurn({
-  buildContextPayload,
-  canonicalAttachments,
-  currentUserMessage,
-  committedTurnResult,
-}) {
+function resolveAcceptedTurnCommit({ acceptanceReceipt, currentUserMessage, eventListener }) {
+  if (currentUserMessage.messageUid !== acceptanceReceipt.messageUid) {
+    throw new TypeError("accepted Turn message identity does not match Session authority");
+  }
+  const { sessionId, dialogProcessId, turnScopeId, aggregateVersion } = acceptanceReceipt;
+  if (acceptanceReceipt.committedEventPublished !== true) {
+    emitEvent(
+      eventListener,
+      AGENT_RUN_EVENT.TURN_COMMITTED,
+      assertTurnCommittedEventData({
+        sessionId,
+        aggregateVersion,
+        dialogProcessId,
+        turnScopeId,
+        userMessage: currentUserMessage,
+      }),
+    );
+  }
   return {
-    buildContextPayload,
-    canonicalAttachments,
-    currentUserMessage,
-    committedTurnResult,
+    sessionId,
+    userMessage: currentUserMessage,
+    attachments: currentUserMessage.attachments,
+    aggregateVersion,
+    deduplicated: true,
   };
 }
 
@@ -131,29 +144,11 @@ export async function prepareCurrentUserTurn({
   });
   currentUserMessage = reusedTurnResult.userMessage;
   if (precommittedUserTurn) {
-    if (currentUserMessage.messageUid !== acceptanceReceipt.messageUid) {
-      throw new TypeError("accepted Turn message identity does not match Session authority");
-    }
-    committedTurnResult = {
-      sessionId,
-      userMessage: currentUserMessage,
-      attachments: currentUserMessage.attachments,
-      aggregateVersion: acceptanceReceipt.aggregateVersion,
-      deduplicated: true,
-    };
-    if (acceptanceReceipt.committedEventPublished !== true) {
-      emitEvent(
-        eventListener,
-        AGENT_RUN_EVENT.TURN_COMMITTED,
-        assertTurnCommittedEventData({
-          sessionId,
-          aggregateVersion: committedTurnResult.aggregateVersion,
-          dialogProcessId,
-          turnScopeId,
-          userMessage: currentUserMessage,
-        }),
-      );
-    }
+    committedTurnResult = resolveAcceptedTurnCommit({
+      acceptanceReceipt,
+      currentUserMessage,
+      eventListener,
+    });
   }
   if (precommittedUserTurn) await prepareCanonicalAttachments();
   if (!reuseExistingUserTurn && canonicalAttachments.length > 0) {
@@ -206,10 +201,10 @@ export async function prepareCurrentUserTurn({
   });
   buildContextPayload.currentUserMessage = currentUserMessage;
   buildContextPayload.contextBuilder = buildContextBuilder(buildContextPayload);
-  return projectPreparedCurrentUserTurn({
+  return {
     buildContextPayload,
     canonicalAttachments,
     currentUserMessage,
     committedTurnResult,
-  });
+  };
 }

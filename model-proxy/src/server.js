@@ -27,11 +27,12 @@ function createRequestLogLifecycle({ logger, context = {} } = {}) {
   let requestLogged = false;
   let terminalLogged = false;
   let pendingTerminal = null;
+  let upstreamResponse;
 
   function writeTerminal(terminal = {}) {
     if (terminalLogged) return false;
     terminalLogged = true;
-    logger.logTerminal({ ...requestContext, ...terminal });
+    logger.logTerminal({ ...requestContext, ...upstreamResponse, ...terminal });
     markTerminalQueued();
     return true;
   }
@@ -59,6 +60,9 @@ function createRequestLogLifecycle({ logger, context = {} } = {}) {
 
   return {
     recordRequest,
+    recordResponse(response) {
+      upstreamResponse = { status: response.statusCode, headers: response.headers };
+    },
     settle,
     terminalQueued,
     get requestLogged() {
@@ -184,11 +188,10 @@ function createProxyServer({
     proxyRes.on("data", (chunk) => chunks.push(chunk));
 
     const lifecycle = req.__requestLogLifecycle;
+    lifecycle?.recordResponse(proxyRes);
     proxyRes.on("aborted", () => {
       lifecycle?.settle({
         outcome: "upstream_aborted",
-        status: proxyRes.statusCode,
-        headers: proxyRes.headers,
         error: { message: "Upstream response was aborted." },
       });
     });
@@ -196,8 +199,6 @@ function createProxyServer({
     proxyRes.on("error", (error) => {
       lifecycle?.settle({
         outcome: "upstream_error",
-        status: proxyRes.statusCode,
-        headers: proxyRes.headers,
         error: normalizeTerminalError(error),
       });
     });
@@ -211,8 +212,6 @@ function createProxyServer({
         const finalText = resolveFinalResponseBodyText(inputText, proxyRes.headers["content-type"]);
         lifecycle?.settle({
           outcome: "response",
-          status: proxyRes.statusCode,
-          headers: proxyRes.headers,
           bodyText: finalText,
           cacheDiagnostics:
             req.method === "POST"
@@ -227,8 +226,6 @@ function createProxyServer({
       } catch (error) {
         lifecycle?.settle({
           outcome: "response_decode_error",
-          status: proxyRes.statusCode,
-          headers: proxyRes.headers,
           error: normalizeTerminalError(error),
         });
       }

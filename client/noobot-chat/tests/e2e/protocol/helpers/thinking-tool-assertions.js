@@ -143,7 +143,7 @@ export function assertCanonicalToolPairs(events = [], expectedToolNames = []) {
   return { calls, results };
 }
 
-export async function observeRealtimeThinkingChanges(page) {
+export async function observeRealtimeThinkingChanges(page, { timeout }) {
   const shell = page.locator(".thinking-realtime-shell").last();
   await expect(shell).toBeVisible({ timeout: 60000 });
   if (!(await shell.locator(".thinking-realtime-body").isVisible())) {
@@ -158,7 +158,7 @@ export async function observeRealtimeThinkingChanges(page) {
         if (signature) signatures.add(signature);
         return signatures.size;
       },
-      { timeout: 120000, intervals: [100, 200, 500] },
+      { timeout, intervals: [100, 200, 500] },
     )
     .toBeGreaterThanOrEqual(2);
   return shell;

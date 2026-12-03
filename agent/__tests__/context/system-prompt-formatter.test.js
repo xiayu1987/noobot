@@ -20,6 +20,28 @@ function composeSystemInfoSections(options) {
   );
 }
 
+test("system section arrays reject malformed inputs instead of hiding them", () => {
+  for (const field of ["skills", "services", "mcpServers", "attachments"]) {
+    for (const value of [null, {}, "invalid"]) {
+      assert.throws(() => composeSystemInfoSections({ [field]: value }), TypeError, field);
+    }
+  }
+});
+
+test("workspace descriptions preserve exact lookup and ordered path matching", () => {
+  const paths = ["runtime/attach", "C:\\runtime\\attach", "/workspace/skills", "other"];
+  const sections = composeSystemInfoSections({ locale: "en-US", workspaceDirectories: paths });
+  const heading = "# Workspace directories\n";
+  const section = sections.find((item) => item.startsWith(heading));
+  assert.ok(section);
+  assert.deepEqual(JSON.parse(section.slice(heading.length)), [
+    { path: paths[0], description: "Attachment directory; use attachmentRef unchanged." },
+    { path: paths[1], description: "Runtime data root" },
+    { path: paths[2], description: "Skills directory" },
+    { path: paths[3], description: "User workspace directory" },
+  ]);
+});
+
 test("system runtime projection rejects missing caller without inventing user ownership", () => {
   const dynamicInfo = { now: "2026-08-05T12:00:00.000Z", config: {} };
   const before = structuredClone(dynamicInfo);

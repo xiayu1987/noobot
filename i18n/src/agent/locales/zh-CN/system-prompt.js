@@ -24,7 +24,6 @@ const EXPERIENCE_PATCH_LABELS = Object.freeze({
 
 export const SYSTEM_PROMPT_FORMATTER_I18N = {
   contextPrompt: {
-    emptyValueText: "（无）",
     defaultWorkspaceDescription: "用户工作区目录",
     workspaceDirectoryDescriptions: {
       runtime: "运行时数据根目录",

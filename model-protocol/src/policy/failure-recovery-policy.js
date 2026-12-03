@@ -45,8 +45,14 @@ export function resolveUntriedStreamingMode({ modes, triedModes }) {
   return modes.find((mode) => !triedModes.has(mode)) ?? null;
 }
 
-export function mayReplayModelRequest({ outputObserved, attempts, maxAttempts, signal }) {
-  return !signal?.aborted && !outputObserved && attempts < maxAttempts;
+export function mayReplayModelRequest({
+  outputObserved,
+  outputResettable = false,
+  attempts,
+  maxAttempts,
+  signal,
+}) {
+  return !signal?.aborted && (!outputObserved || outputResettable) && attempts < maxAttempts;
 }
 
 export function resolveModelRetryDelay({ attempt, baseDelayMs, retryAfterMs = 0 }) {

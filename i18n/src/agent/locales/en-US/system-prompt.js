@@ -24,7 +24,6 @@ const EXPERIENCE_PATCH_LABELS = Object.freeze({
 
 export const SYSTEM_PROMPT_FORMATTER_I18N = {
   contextPrompt: {
-    emptyValueText: "(none)",
     defaultWorkspaceDescription: "User workspace directory",
     workspaceDirectoryDescriptions: {
       runtime: "Runtime data root",

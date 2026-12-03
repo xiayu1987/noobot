@@ -42,7 +42,7 @@ const cases = [
         delta: "hello",
       },
     ],
-    1,
+    2,
   ],
   [
     "responses",
@@ -57,7 +57,7 @@ const cases = [
         delta: "think",
       },
     ],
-    1,
+    2,
   ],
   [
     "responses",
@@ -74,6 +74,19 @@ const cases = [
           name: "run",
           arguments: "",
         },
+      },
+    ],
+    2,
+  ],
+  [
+    "responses",
+    "provider tool",
+    [
+      responseStart,
+      {
+        type: "response.output_item.added",
+        output_index: 0,
+        item: { type: "web_search_call", id: "search-1", status: "in_progress" },
       },
     ],
     1,

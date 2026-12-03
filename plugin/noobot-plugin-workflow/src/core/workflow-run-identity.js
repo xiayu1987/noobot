@@ -62,14 +62,15 @@ export function createWorkflowNodeIdentity({ workflowRunId, node, attempt }) {
 
 export function buildWorkflowPlanningNodeSessions({ workflowRunId, semantic }) {
   const { nodes, flowtos } = semantic;
-  const nodeById = new Map(nodes.map((node) => [node.id, node]));
-  const isActionNode = (node) => node.type === WORKFLOW_NODE_TYPE.ACTION;
-  return nodes.filter(isActionNode).map((node) => {
+  const actionNodes = nodes.filter((node) => node.type === WORKFLOW_NODE_TYPE.ACTION);
+  const dependenciesByNodeId = new Map(actionNodes.map((node) => [node.id, []]));
+  for (const edge of flowtos) {
+    const dependencies = dependenciesByNodeId.get(edge.to);
+    if (dependencies && dependenciesByNodeId.has(edge.from)) dependencies.push(edge.from);
+  }
+  return actionNodes.map((node) => {
     const identity = createWorkflowNodeIdentity({ workflowRunId, node, attempt: 1 });
-    const dependencies = flowtos
-      .filter((edge) => edge.to === identity.nodeId)
-      .map((edge) => edge.from)
-      .filter((dependencyId) => isActionNode(nodeById.get(dependencyId)));
+    const dependencies = dependenciesByNodeId.get(identity.nodeId);
     return {
       ...identity,
       nodeName: node.name,

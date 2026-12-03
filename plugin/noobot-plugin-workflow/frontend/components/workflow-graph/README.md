@@ -7,7 +7,6 @@
 - `WorkflowGraphEdges.vue`：仅负责 canvas 连线渲染
 - `WorkflowGraphNode.vue`：仅负责模型节点卡片渲染与点击事件
 - `WorkflowGraphStatusBadge.vue`：仅负责节点状态徽标渲染
-- `index.js`：统一导出入口
 
 ## 数据契约（nodes）
 
@@ -54,6 +53,12 @@ Model Node
 ```
 
 动作节点点击只打开/收起运行态检查面板，不改变模型图拓扑布局；**子 agent session 挂在 step box 上**，由 step 点击触发打开。
+
+## 连线绘制契约
+
+`WorkflowCanvasGraph` 是连线坐标的唯一生成者，向 `WorkflowGraphEdges` 提供必填的正数 `width`、`height` 和 `segments` 数组。每条连线包含有限数值 `fromX`、`fromY`、`toX`、`toY` 和布尔值 `highlighted`；侧轨连线额外包含有限数值 `busX`，中心连线不提供该字段。
+
+布局或选中态变化时，布局协调器重新生成整个 `segments` 数组，不原地修改已传递的连线。绘制组件在挂载时绘制一次，并通过同一个更新后监听器处理尺寸和数组替换，使同一批更新只绘制一次；不重复归一化坐标或序列化连线。
 
 ## 事件契约
 

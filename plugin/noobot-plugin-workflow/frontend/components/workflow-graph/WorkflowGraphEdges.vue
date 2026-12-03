@@ -4,26 +4,25 @@
   SPDX-License-Identifier: MIT
 -->
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 
 const props = defineProps({
-  width: { type: Number, default: 0 },
-  height: { type: Number, default: 0 },
-  segments: { type: Array, default: () => [] },
+  width: { type: Number, required: true },
+  height: { type: Number, required: true },
+  segments: { type: Array, required: true },
 });
 
 const canvasRef = ref(null);
 
 const canvasStyle = computed(() => ({
-  width: `${Math.max(0, Number(props.width || 0))}px`,
-  height: `${Math.max(0, Number(props.height || 0))}px`,
+  width: `${props.width}px`,
+  height: `${props.height}px`,
 }));
 
 function draw() {
   const canvas = canvasRef.value;
   if (!canvas) return;
-  const width = Math.max(1, Number(props.width || 0));
-  const height = Math.max(1, Number(props.height || 0));
+  const { width, height, segments } = props;
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");
@@ -38,18 +37,12 @@ function draw() {
     .getPropertyValue("--workflow-arrow-highlighted-color")
     .trim();
   context.clearRect(0, 0, width, height);
-  const segments = Array.isArray(props.segments) ? props.segments : [];
   if (!segments.length) return;
   context.save();
   context.lineWidth = 2;
   for (const segment of segments) {
-    const fromX = Number(segment?.fromX || 0);
-    const fromY = Number(segment?.fromY || 0);
-    const toX = Number(segment?.toX || 0);
-    const toY = Number(segment?.toY || 0);
-    const highlighted = segment?.highlighted === true;
-    const busXRaw = Number(segment?.busX);
-    const hasBusX = Number.isFinite(busXRaw);
+    const { fromX, fromY, toX, toY, highlighted, busX } = segment;
+    const hasBusX = busX !== undefined;
     const dx = toX - fromX;
     const dy = toY - fromY;
     const horizontal = Math.abs(dx) >= Math.abs(dy);
@@ -59,7 +52,6 @@ function draw() {
     context.beginPath();
     context.moveTo(fromX, fromY);
     if (hasBusX) {
-      const busX = busXRaw;
       context.lineTo(busX, fromY);
       context.lineTo(busX, toY);
       context.lineTo(toX, toY);
@@ -72,7 +64,7 @@ function draw() {
     }
     context.stroke();
 
-    const angle = hasBusX ? Math.atan2(0, toX - busXRaw) : Math.atan2(dy, dx);
+    const angle = hasBusX ? Math.atan2(0, toX - busX) : Math.atan2(dy, dx);
     const arrowLength = 8;
     const arrowWidth = 5;
     const tipX = toX;
@@ -92,27 +84,9 @@ function draw() {
   context.restore();
 }
 
-onMounted(async () => {
-  await nextTick();
-  draw();
-});
+onMounted(draw);
 
-watch(
-  () =>
-    `${Number(props.width || 0)}|${Number(props.height || 0)}|${Array.isArray(props.segments) ? props.segments.length : 0}`,
-  async () => {
-    await nextTick();
-    draw();
-  },
-);
-
-watch(
-  () => JSON.stringify(Array.isArray(props.segments) ? props.segments : []),
-  async () => {
-    await nextTick();
-    draw();
-  },
-);
+watch([() => props.width, () => props.height, () => props.segments], draw, { flush: "post" });
 </script>
 
 <template>

@@ -127,6 +127,40 @@ test("planning projection follows parsed flowtos and only action dependencies", 
   assert.ok(a.turnScopeId);
 });
 
+test("planning projection preserves fan-in edge order and leaves semantic facts unchanged", () => {
+  const semantic = parseWorkflowDslText(
+    [
+      "WORKFLOW_DSL/1",
+      'NODE id=start type=state stateType=start name="Start"',
+      'NODE id=a type=action name="A" task="A"',
+      'NODE id=b type=action name="B" task="B"',
+      'NODE id=join type=action name="Join" task="Join"',
+      'NODE id=end type=state stateType=end name="End"',
+      "EDGE from=start to=a",
+      "EDGE from=start to=b",
+      "EDGE from=b to=join",
+      "EDGE from=a to=join",
+      "EDGE from=join to=end",
+      "END",
+    ].join("\n"),
+  );
+  const before = structuredClone(semantic);
+  const project = () =>
+    buildWorkflowPlanningNodeSessions({ workflowRunId: "run-fan-in", semantic });
+  const sessions = project();
+  assert.deepEqual(
+    sessions.map(({ nodeId, dependencies, status }) => ({ nodeId, dependencies, status })),
+    [
+      { nodeId: "a", dependencies: [], status: "ready" },
+      { nodeId: "b", dependencies: [], status: "ready" },
+      { nodeId: "join", dependencies: ["b", "a"], status: "pending" },
+    ],
+  );
+  sessions[0].dependencies.push("local-only");
+  assert.deepEqual(project()[0].dependencies, []);
+  assert.deepEqual(semantic, before);
+});
+
 test("node identity requires the semantic node id and does not read aliases", () => {
   assert.throws(
     () =>

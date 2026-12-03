@@ -118,6 +118,47 @@ test("diagnostic HTTP errors follow Accept-Language and pass locale to execution
   }
 });
 
+test("diagnostic configuration failures redact submitted credentials before execution", async (context) => {
+  let executions = 0;
+  const server = createModelAccessServer({
+    models: [{ alias: "test", model: "test", base_url: "https://example.test/v1" }],
+    execute: async () => {
+      executions += 1;
+      return { ok: true };
+    },
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  context.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const { token } = await (await fetch(`${base}/api/models`)).json();
+  for (const overrides of [
+    { alias: "missing" },
+    { protocol: "unsupported" },
+    { base_url: "file:///tmp/model" },
+    { base_url: "https://user:credential@example.test/v1" },
+  ]) {
+    const response = await fetch(`${base}/api/preview`, {
+      method: "POST",
+      headers: { "x-diagnostic-token": token },
+      body: JSON.stringify({
+        alias: "test",
+        protocol: "default",
+        api_key: "submitted-secret",
+        ...overrides,
+      }),
+    });
+    assert.equal(response.status, 400);
+    const result = await response.json();
+    assert.equal(typeof result.error, "string");
+    assert.equal(JSON.stringify(result).includes("submitted-secret"), false);
+  }
+  assert.equal(executions, 0);
+});
+
 test("imports proxy logs, JSON bodies, and exported diagnostics", () => {
   const body = { model: "gpt-test", input: [{ role: "user", content: "OK?" }], temperature: 0.7 };
   const log = `[Request]\nURL: /v1/responses\nBody:\n${JSON.stringify(body)}\n========================\n[Terminal]\nStatus: 400\nBody:\n{}`;

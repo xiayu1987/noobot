@@ -81,6 +81,7 @@ test(
         await page.locator("#element .el-scrollbar").hover();
         await page.waitForTimeout(400);
         assert.equal(await bar.evaluate((el) => getComputedStyle(el).opacity), "1");
+        assert.equal(await bar.isVisible(), true, "hover exposes a usable scrollbar");
         await page.mouse.wheel(0, 120);
         await page.waitForFunction(
           () => document.querySelector("#element .el-scrollbar__wrap").scrollTop > 0,
@@ -115,6 +116,40 @@ test(
     assert.equal(await bar.evaluate((el) => getComputedStyle(el).transitionDuration), "0s");
     await page.emulateMedia({ forcedColors: "active" });
     assert.equal(await native.evaluate((el) => getComputedStyle(el).scrollbarColor), "auto");
+
+    const hybrid = await browser.newContext({
+      viewport: { width: 1024, height: 900 },
+      hasTouch: true,
+    });
+    t.after(() => hybrid.close());
+    const hybridPage = await hybrid.newPage();
+    await hybridPage.goto(url);
+    await hybridPage.waitForSelector("#element .el-scrollbar__thumb", { state: "attached" });
+    assert.equal(
+      await hybridPage.evaluate(() => matchMedia("(any-hover: hover)").matches),
+      false,
+      "touch-capable environment does not advertise hover",
+    );
+    const hybridNative = hybridPage.locator("#native");
+    const hybridBar = hybridPage.locator("#element .el-scrollbar > .el-scrollbar__bar.is-vertical");
+    await hybridNative.hover();
+    assert.notEqual(
+      await hybridNative.evaluate((el) => getComputedStyle(el).scrollbarColor),
+      "rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)",
+      "mouse hover reveals native scrollbar even when hover capability is not advertised",
+    );
+    await hybridPage.locator("#element .el-scrollbar").hover();
+    await hybridPage.waitForTimeout(400);
+    assert.equal(await hybridBar.isVisible(), true);
+    assert.equal(await hybridBar.evaluate((el) => getComputedStyle(el).opacity), "1");
+    await hybridPage.mouse.move(1023, 899);
+    await hybridPage.waitForTimeout(400);
+    assert.equal(await hybridBar.evaluate((el) => getComputedStyle(el).opacity), "0");
+    assert.equal(
+      await hybridNative.evaluate((el) => getComputedStyle(el).scrollbarColor),
+      "rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)",
+      "leaving restores hidden native scrollbar",
+    );
 
     const mobile = await browser.newContext({
       viewport: { width: 390, height: 844 },

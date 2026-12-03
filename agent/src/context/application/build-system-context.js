@@ -37,26 +37,51 @@ export function buildSystemRuntime({ identity, runConfig, botManager, isSuperUse
   return { ...runtimeWithStartup, isSuperUser };
 }
 
+function buildRuntimeInfo({
+  enabled,
+  identity,
+  globalConfig,
+  runtimeBasePath,
+  runConfig,
+  botManager,
+  now,
+}) {
+  const identityInfo = resolveContextIdentityInfo({ userId: identity.userId, globalConfig });
+  if (!enabled("system_runtime")) {
+    return { staticInfo: { identity: identityInfo }, dynamicInfo: {} };
+  }
+  return {
+    staticInfo: buildStaticInfo({ runtimeBasePath, identity: identityInfo, globalConfig }),
+    dynamicInfo: buildSystemRuntime({
+      identity,
+      runConfig,
+      botManager,
+      isSuperUser: identityInfo.isSuperUser,
+      now: readServerClock(now),
+    }),
+  };
+}
+
 export async function buildSystemContext({
   identity,
-  globalConfig = {},
-  runConfig = {},
-  contextPolicy = {},
-  effectiveConfig = {},
+  globalConfig,
+  runConfig,
+  contextPolicy,
+  effectiveConfig,
   runtimeBasePath,
-  longMemory = null,
-  skillService = null,
-  botManager = null,
-  userMessageAttachments = [],
+  longMemory,
+  skillService,
+  botManager,
+  userMessageAttachments,
   resolveWorkspaceDirectories,
   now,
-} = {}) {
+}) {
   if (!isFunction(now)) throw new TypeError("buildSystemContext requires now function");
   const includeSet = normalizeContextSectionSelection(contextPolicy.promptSections);
   const enabled = (section) => isContextSectionSelected(includeSet, section);
-  const selectedConnectorIds = normalizeSelectedConnectorIds(runConfig?.selectedConnectorIds);
+  const selectedConnectorIds = normalizeSelectedConnectorIds(runConfig.selectedConnectorIds);
   const includeConnectors = enabled("connectors") || selectedConnectorIds.length > 0;
-  const locale = runConfig?.locale || "zh-CN";
+  const locale = runConfig.locale || "zh-CN";
   const scenarioProfile = resolveScenarioProfile({ runConfig });
 
   const attachmentsAvailableToRuntime = contextPolicy.runtimeCapabilities.attachments;
@@ -85,23 +110,19 @@ export async function buildSystemContext({
   const modelSection = enabled("model")
     ? resolveModelSection({
         effectiveConfig,
-        selectedModel: runConfig?.selectedModel,
-        scenario: runConfig?.scenario,
+        selectedModel: runConfig.selectedModel,
+        scenario: runConfig.scenario,
       })
     : {};
-  const identityInfo = resolveContextIdentityInfo({ userId: identity.userId, globalConfig });
-  const staticInfo = enabled("system_runtime")
-    ? buildStaticInfo({ runtimeBasePath, identity: identityInfo, globalConfig })
-    : { identity: identityInfo };
-  const dynamicInfo = enabled("system_runtime")
-    ? buildSystemRuntime({
-        identity,
-        runConfig,
-        botManager,
-        isSuperUser: identityInfo.isSuperUser,
-        now: readServerClock(now),
-      })
-    : {};
+  const { staticInfo, dynamicInfo } = buildRuntimeInfo({
+    enabled,
+    identity,
+    globalConfig,
+    runtimeBasePath,
+    runConfig,
+    botManager,
+    now,
+  });
   return {
     systemContext: composeSystemInfoSections({
       locale,

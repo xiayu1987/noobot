@@ -147,6 +147,40 @@ test("accepted user message binds canonical attachments before Context construct
   assert.equal(result.buildContextPayload.runtimeIdentity.turnScopeId, "t1");
 });
 
+test("accepted turn identity mismatches stop before attachment ingestion and Context construction", async () => {
+  for (const mismatch of ["sessionId", "turnScopeId", "dialogProcessId", "messageUid"]) {
+    const calls = [];
+    await assert.rejects(
+      prepareCurrentUserTurn(
+        createInput({
+          turnAcceptance: {
+            commandId: "command-1",
+            sessionId: "s1",
+            turnScopeId: "t1",
+            dialogProcessId: "dp1",
+            messageUid: "sm_1",
+            aggregateVersion: 1,
+            committedEventPublished: true,
+            [mismatch]: "mismatch",
+          },
+          assertReusedUserTurnIdentity: async () => {
+            calls.push("assert");
+            return { userMessage: committedUserMessage() };
+          },
+          prepareTurnInput: async () => {
+            calls.push("prepare");
+          },
+          buildContextBuilder: () => {
+            calls.push("builder");
+          },
+        }),
+      ),
+      /does not match/,
+    );
+    assert.deepEqual(calls, mismatch === "messageUid" ? ["assert"] : []);
+  }
+});
+
 test("reused user turn canonicalizes attachments once before Context construction", async () => {
   const calls = [];
   const attachment = {

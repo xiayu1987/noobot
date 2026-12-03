@@ -28,11 +28,29 @@ import { localizeAgentProxyError } from "noobot-i18n/agent-proxy";
 import { text } from "@noobot/shared/value";
 
 function resolveRawMessageInfo(rawData) {
-  const inputText = String(rawData || "");
+  const inputText = String(rawData);
   return {
     rawDataType: Buffer.isBuffer(rawData) ? "buffer" : typeof rawData,
     rawDataLength: inputText.length,
   };
+}
+
+function writeCommandDispatchFailure(socket, payload, parsedCommand, error) {
+  void writeAgentTransportDebugEvent({
+    event: parsedCommand
+      ? "agentProxy.agentTransport.commandDispatchFailed"
+      : "agentProxy.agentTransport.commandRejected",
+    command: parsedCommand || payload,
+    socket,
+    data: {
+      accepted: Boolean(parsedCommand),
+      dispatched: false,
+      transport: "websocket",
+      errorType: String(error?.name || "Error"),
+      errorCode: String(error?.code || ""),
+      validationErrors: Array.isArray(error?.errors) ? error.errors.slice(0, 20) : [],
+    },
+  });
 }
 
 export class WsRouter {
@@ -94,10 +112,10 @@ export class WsRouter {
         socket,
         data: { ...resolveRawMessageInfo(rawData) },
       });
-      let payload = {};
+      let payload;
       let parsedCommand = null;
       try {
-        payload = JSON.parse(String(rawData || "{}"));
+        payload = JSON.parse(String(rawData));
       } catch {
         void writeAgentTransportDebugEvent({
           event: "agentProxy.agentTransport.commandRejected",
@@ -132,21 +150,7 @@ export class WsRouter {
           },
         });
         if (action) {
-          const handler = this._controlHandlers[action];
-          if (handler) {
-            handler.call(this, socket, payload);
-            return;
-          }
-          void writeAgentProxyRouteLifecycleEvent({
-            event: "agentProxy.route.unsupportedAction",
-            socket,
-            data: { action },
-          });
-          this.channelManager.sendSocketError(socket, {
-            code: AGENT_TRANSPORT_ERROR_CODE.UNSUPPORTED_ACTION,
-            params: { action },
-            identity: {},
-          });
+          this._routeControl(socket, payload, action);
           return;
         }
         const command = parseAgentCommand(payload);
@@ -160,41 +164,48 @@ export class WsRouter {
         this._routeAgentCommand(socket, command);
       } catch (error) {
         if (!text(payload?.action)) {
-          void writeAgentTransportDebugEvent({
-            event: parsedCommand
-              ? "agentProxy.agentTransport.commandDispatchFailed"
-              : "agentProxy.agentTransport.commandRejected",
-            command: parsedCommand || payload,
-            socket,
-            data: {
-              accepted: Boolean(parsedCommand),
-              dispatched: false,
-              transport: "websocket",
-              errorType: String(error?.name || "Error"),
-              errorCode: String(error?.code || ""),
-              validationErrors: Array.isArray(error?.errors) ? error.errors.slice(0, 20) : [],
-            },
-          });
+          writeCommandDispatchFailure(socket, payload, parsedCommand, error);
         }
         if (!parsedCommand && isAgentTransportProtocolError(error)) {
-          if (error.command) {
-            this._sendCommandFailure(socket, error.command, error);
-          } else {
-            this.channelManager.sendSocketError(socket, {
-              code: AGENT_TRANSPORT_ERROR_CODE.INVALID_AGENT_COMMAND,
-              identity: {},
-            });
-          }
-          try {
-            socket.close(1008, "invalid_agent_command");
-          } catch (closeError) {
-            console.warn("[agent-proxy] invalid command socket close failed", closeError);
-          }
+          this._rejectInvalidCommand(socket, error);
           return;
         }
         this._handleRouteFailedSocket(socket, error);
       }
     });
+  }
+
+  _routeControl(socket, payload, action) {
+    if (Object.hasOwn(this._controlHandlers, action)) {
+      this._controlHandlers[action].call(this, socket, payload);
+      return;
+    }
+    void writeAgentProxyRouteLifecycleEvent({
+      event: "agentProxy.route.unsupportedAction",
+      socket,
+      data: { action },
+    });
+    this.channelManager.sendSocketError(socket, {
+      code: AGENT_TRANSPORT_ERROR_CODE.UNSUPPORTED_ACTION,
+      params: { action },
+      identity: {},
+    });
+  }
+
+  _rejectInvalidCommand(socket, error) {
+    if (error.command) {
+      this._sendCommandFailure(socket, error.command, error);
+    } else {
+      this.channelManager.sendSocketError(socket, {
+        code: AGENT_TRANSPORT_ERROR_CODE.INVALID_AGENT_COMMAND,
+        identity: {},
+      });
+    }
+    try {
+      socket.close(1008, "invalid_agent_command");
+    } catch (closeError) {
+      console.warn("[agent-proxy] invalid command socket close failed", closeError);
+    }
   }
 
   _controlHandlers = {

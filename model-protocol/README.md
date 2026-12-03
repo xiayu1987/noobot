@@ -103,6 +103,11 @@ are rejected with an error, never normalized. Cancellation stops replay. A malfo
 output can receive a same-mode retry after partial output for chat and multimodal parsing, with provider
 tool output blocking replay. For chat with streaming callbacks, every callback must set
 `awaitHandlers: true` and provide `handleStreamRetry` to clear its provisional output before replay.
+Responses chat streams can also retry same-mode recoverable failures after partial output:
+rate limits, timeouts, temporary unavailability, protocol failures and unknown upstream failures.
+`mayReplayModelRequest` accepts `outputResettable` only when that output can be discarded;
+the executor requires reset-capable callbacks and no observed provider tool output. Reset finishes
+before the retry event and backoff. Cancellation, transport and total budgets still apply.
 Operations only change to declared modes; media submissions are never automatically replayed. Diagnostics
 set the total budget to one. Retry events carry `retryCount` and `maxRetries`; the host
 updates a single `model_retry` activity per invocation using a stable activity ID.

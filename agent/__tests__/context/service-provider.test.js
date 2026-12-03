@@ -33,5 +33,52 @@ test("service wildcards and whole-service selection include all owned endpoints 
   const alpha = ["alpha.first", "alpha.second"];
   assert.deepEqual(names(["alpha"]), alpha);
   assert.deepEqual(names(["alpha.*", "alpha.second"]), alpha);
+  assert.deepEqual(names(["alpha.second", "alpha.*", "alpha.first"]), alpha);
+  assert.deepEqual(names(["alpha.second", "alpha", "alpha.first"]), alpha);
+  assert.deepEqual(names(["alphabet.first", "alpha.second", "alpha.first"]), [
+    ...alpha,
+    "alphabet.first",
+  ]);
   assert.deepEqual(names(["*", "disabled.first"]), [...alpha, "alphabet.first"]);
+});
+
+test("service projection reads selected endpoints only and preserves endpoint fields", () => {
+  const endpoints = {
+    get unselected() {
+      throw new Error("unselected endpoint was read");
+    },
+    selected: {
+      description: " description ",
+      url: " /selected ",
+      query_string_format: " query ",
+      body_format: " body ",
+      custom_param_format: " custom ",
+    },
+  };
+  assert.deepEqual(
+    resolveServices(
+      { services: { alpha: { handler: " handler ", endpoints } } },
+      { includeRefs: ["alpha.selected"] },
+    ),
+    [
+      {
+        serviceName: "alpha",
+        endpointName: "selected",
+        description: "description",
+        url: "/selected",
+        handler: "handler",
+        query_string_format: "query",
+        body_format: "body",
+        custom_param_format: "custom",
+      },
+    ],
+  );
+  assert.throws(
+    () =>
+      resolveServices(
+        { services: { alpha: { endpoints } } },
+        { includeRefs: ["alpha.unselected"] },
+      ),
+    /unselected endpoint was read/,
+  );
 });

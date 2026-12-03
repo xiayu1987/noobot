@@ -132,5 +132,7 @@ test("client disconnect closes a recorded proxy request with one terminal", asyn
   assert.equal(logger.terminals.length, 1);
   assert.equal(logger.terminals[0].outcome, "client_aborted");
   assert.equal(logger.terminals[0].sessionId, "session-abort");
+  assert.equal(logger.terminals[0].status, 200);
+  assert.equal(logger.terminals[0].headers["content-type"], "text/plain");
   assert.equal(logger.requests[0].cacheDiagnostics.prefix.baseline, "no_previous_request");
 });
