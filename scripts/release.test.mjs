@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { run } from "./bump-version.mjs";
 
 const release = fileURLToPath(new URL("./release.mjs", import.meta.url));
 
@@ -58,4 +59,19 @@ test("release checks a named local remote and validates branch names without pub
   const tags = spawnSync("git", ["-C", working, "tag", "--list"], { encoding: "utf8" });
   assert.equal(tags.status, 0, tags.stderr);
   assert.equal(tags.stdout, "");
+});
+
+test("release commands preserve argument boundaries without shell interpretation", async () => {
+  const message = "chore: release v4.4.9 & echo unexpected";
+  await run(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      'import assert from "node:assert/strict"; assert.equal(process.argv[1], process.argv[2]); assert.equal(process.argv.length, 3);',
+      message,
+      message,
+    ],
+    { stdio: "pipe" },
+  );
 });

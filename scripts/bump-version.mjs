@@ -114,7 +114,7 @@ export function run(command, args, options = {}) {
     const child = spawn(command, args, {
       cwd: repoRoot,
       stdio: "inherit",
-      shell: process.platform === "win32",
+      shell: command === "npm" && process.platform === "win32",
       ...options,
     });
     child.on("error", reject);
