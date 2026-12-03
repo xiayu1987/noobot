@@ -110,6 +110,7 @@ function entryLabel(key) {
       :container="container"
       :document="document"
       :declaration-container="declaration"
+      :declarations="declarations"
     />
 
     <div v-if="leafFields.length" class="field-list">
@@ -120,6 +121,7 @@ function entryLabel(key) {
         :container="container"
         :document="document"
         :declaration-container="declaration"
+        :declarations="declarations"
       />
     </div>
 
@@ -145,6 +147,7 @@ function entryLabel(key) {
           :container="container"
           :document="document"
           :declaration-container="declaration"
+          :declarations="declarations"
         />
         <el-button
           class="icon-btn danger-text noobot-icon-button noobot-flat-inline-icon-btn"

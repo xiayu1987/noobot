@@ -19,7 +19,8 @@ import {
 import {
   projectUserVisibleConfigDeclarations,
   projectToolBindingSettings,
-  resolveToolBindingSettings,
+  requireConfigSaveDocument,
+  CONFIG_DOCUMENT_SCOPE,
 } from "@noobot/agent-config-protocol";
 import { BUILTIN_TOOL_IDS } from "noobot-agent/tools";
 import {
@@ -98,9 +99,13 @@ export function registerWorkspaceRoutes(
     if (!isWorkspaceUserConfigRelativePath(relativePath)) return;
     try {
       const document = JSON.parse(content);
-      resolveToolBindingSettings(toolBindingSettings(), document?.tools?.bindings);
+      requireConfigSaveDocument(document, {
+        scope: CONFIG_DOCUMENT_SCOPE.USER,
+        toolBindings: toolBindingSettings(),
+        declarations: projectUserVisibleConfigDeclarations(globalConfig),
+      });
     } catch (error) {
-      throw createBadRequestError(error.message, { code: "INVALID_TOOL_BINDINGS" });
+      throw createBadRequestError(error.message, { code: error.code || "INVALID_CONFIG_DOCUMENT" });
     }
   };
 

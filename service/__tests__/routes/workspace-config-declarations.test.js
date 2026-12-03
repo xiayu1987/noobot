@@ -22,6 +22,9 @@ for (const bindings of [{}, { nb_read_file: { bindingName: "invalid.name" } }]) 
       globalConfig: {
         workspace_root: "/private/workspace",
         tools: { bindings },
+        scenarios: { definitions: { review: { model: "private-model" } } },
+        services: { weather: { api_key: "service-secret", handler: "private-handler" } },
+        mcpServers: { docs: { headers: { Authorization: "mcp-secret" } } },
         providers: {
           primary: {
             api_key: "secret",
@@ -55,6 +58,9 @@ for (const bindings of [{}, { nb_read_file: { bindingName: "invalid.name" } }]) 
             },
           },
           toolBindings: { toolIds: [...BUILTIN_TOOL_IDS], bindings },
+          scenarios: { definitions: { review: {} } },
+          services: { weather: { endpoints: {} } },
+          mcpServers: { docs: {} },
         },
       });
     });

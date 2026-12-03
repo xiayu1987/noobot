@@ -131,6 +131,13 @@ function formNodeBase(node, path, key, required) {
     group: typeof node.group === "string" ? node.group : "",
     familyScope: Array.isArray(node.familyScope) ? node.familyScope.map(String) : [],
     optionsField: typeof node.optionsField === "string" ? node.optionsField : "",
+    documentReference: node.documentReference,
+    declarationReference: node.declarationReference,
+    referenceOptions: node.referenceOptions,
+    referenceValues: node.referenceValues === true,
+    referenceChildren: node.referenceChildren,
+    wildcard: node.wildcard,
+    preserveEmpty: node.preserveEmpty === true,
   };
 }
 
@@ -181,9 +188,10 @@ function buildArrayNode(node, context, base) {
   if (itemNode?.kind === CONFIG_STRUCTURE_KIND.STRING || !itemNode) {
     return {
       ...base,
-      kind: itemOptions.length
-        ? CONFIG_FORM_NODE_KIND.ENUM_LIST
-        : CONFIG_FORM_NODE_KIND.STRING_LIST,
+      kind:
+        itemOptions.length || node.documentReference || node.declarationReference
+          ? CONFIG_FORM_NODE_KIND.ENUM_LIST
+          : CONFIG_FORM_NODE_KIND.STRING_LIST,
       options: itemOptions,
     };
   }

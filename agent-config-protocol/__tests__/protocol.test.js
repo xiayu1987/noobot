@@ -124,6 +124,9 @@ test("user-visible declarations expose fixed choices without provider credential
   });
   assert.deepEqual(declarations, {
     providers: { primary: { reasoning_effort_options: ["none", "high"] } },
+    scenarios: { definitions: {} },
+    services: {},
+    mcpServers: {},
   });
   assert.equal(Object.isFrozen(declarations.providers.primary), true);
 });
@@ -158,21 +161,22 @@ test("scenario localization requires an explicit adapter", () => {
   });
   assert.match(localized.definitions.programming.name, /^en-US:scenarios\.programming\.name:/);
 });
-test("scenario profile localization translates builtin keys and passes other profiles through", () => {
-  const translate = (key, locale, fallback) => `${locale}:${key}:${fallback}`;
+test("scenario profile localization resolves builtin and custom metadata", () => {
+  const translate = (key, locale) => `${locale}:${key}`;
   assert.throws(() => localizeScenarioProfile({ key: "programming" }), /explicit translate/);
   const localized = localizeScenarioProfile(
     { key: "programming", tools: ["read_file"] },
     { locale: "en-US", translate },
   );
-  assert.equal(localized.name, "en-US:scenarios.programming.name:scenarios.programming.name");
-  assert.equal(
-    localized.description,
-    "en-US:scenarios.programming.description:scenarios.programming.description",
-  );
+  assert.equal(localized.name, "en-US:scenarios.programming.name");
+  assert.equal(localized.description, "en-US:scenarios.programming.description");
   assert.deepEqual(localized.tools, ["read_file"]);
-  const custom = { key: "custom", name: "n", description: "d" };
-  assert.deepEqual(localizeScenarioProfile(custom, { translate }), custom);
+  const custom = { key: "custom", localizations: { "en-US": { name: "n", description: "d" } } };
+  assert.deepEqual(localizeScenarioProfile(custom, { locale: "en-US", translate }), {
+    ...custom,
+    name: "n",
+    description: "d",
+  });
   assert.deepEqual(localizeScenarioProfile(undefined, { translate }), {});
 });
 test("programming required tools use the scenario protocol list and deny remains final", () => {

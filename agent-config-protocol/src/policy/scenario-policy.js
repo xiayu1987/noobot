@@ -4,8 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { isPlainObject } from "../utils.js";
+import { isPlainObject, normalizeStringList, setConfigOwnProperty } from "../utils.js";
 import { text, isFunction } from "@noobot/shared/value";
+import { PREFERENCE_LANGUAGE } from "../enums.js";
 
 export const BUILTIN_SCENARIO_KEYS = Object.freeze(["full", "programming", "text"]);
 export const PROGRAMMING_SCENARIO_KEY = "programming";
@@ -79,14 +80,28 @@ function assertTranslate(translate, caller) {
   }
 }
 
+export function resolveScenarioLocalization(entry = {}, locale = "") {
+  const localized = entry.localizations?.[locale];
+  return { name: text(localized?.name), description: text(localized?.description) };
+}
+
 function localizeScenarioEntry(scenarioKey, entry, { locale, translate }) {
-  if (!BUILTIN_SCENARIO_KEYS.includes(scenarioKey)) return entry;
-  const nameKey = `scenarios.${scenarioKey}.name`;
-  const descriptionKey = `scenarios.${scenarioKey}.description`;
+  if (!BUILTIN_SCENARIO_KEYS.includes(scenarioKey) && !entry.localizations) return entry;
+  const localizations = BUILTIN_SCENARIO_KEYS.includes(scenarioKey)
+    ? Object.fromEntries(
+        Object.values(PREFERENCE_LANGUAGE).map((language) => [
+          language,
+          {
+            name: translate(`scenarios.${scenarioKey}.name`, language),
+            description: translate(`scenarios.${scenarioKey}.description`, language),
+          },
+        ]),
+      )
+    : entry.localizations;
   return {
     ...entry,
-    name: translate(nameKey, locale, nameKey),
-    description: translate(descriptionKey, locale, descriptionKey),
+    localizations,
+    ...resolveScenarioLocalization({ localizations }, locale),
   };
 }
 
@@ -94,12 +109,15 @@ export function localizeBuiltinScenarios(scenarios, { locale = "", translate } =
   assertTranslate(translate, "localizeBuiltinScenarios");
   const source = isPlainObject(scenarios) ? scenarios : BUILTIN_SCENARIOS;
   const definitions = cloneJson(source.definitions || {});
-  for (const scenarioKey of BUILTIN_SCENARIO_KEYS) {
-    if (!definitions[scenarioKey]) continue;
-    definitions[scenarioKey] = localizeScenarioEntry(scenarioKey, definitions[scenarioKey], {
-      locale,
-      translate,
-    });
+  for (const scenarioKey of Object.keys(definitions)) {
+    setConfigOwnProperty(
+      definitions,
+      scenarioKey,
+      localizeScenarioEntry(scenarioKey, definitions[scenarioKey], {
+        locale,
+        translate,
+      }),
+    );
   }
   return { default: source.default, definitions };
 }
@@ -117,11 +135,6 @@ function cloneJson(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-function normalizeScenarioKey(value = "") {
-  const key = text(value);
-  return BUILTIN_SCENARIO_KEYS.includes(key) ? key : "";
-}
-
 function readScenarioModel(sourceScenarios = {}, scenarioKey = "") {
   const source = isPlainObject(sourceScenarios) ? sourceScenarios : {};
   const definitions = isPlainObject(source?.definitions) ? source.definitions : {};
@@ -132,10 +145,27 @@ function readScenarioModel(sourceScenarios = {}, scenarioKey = "") {
   return typeof scenario.model === "string" ? scenario.model : undefined;
 }
 
+function sanitizeCustomScenarioDefinition(definition) {
+  const localizations = {};
+  for (const language of Object.values(PREFERENCE_LANGUAGE)) {
+    const localized = resolveScenarioLocalization(definition, language);
+    if (!localized.name || !localized.description) return null;
+    localizations[language] = localized;
+  }
+  return {
+    localizations,
+    model: text(definition.model),
+    tools: normalizeStringList(definition.tools),
+    context: normalizeStringList(definition.context),
+    services: normalizeStringList(definition.services),
+    mcpServers: normalizeStringList(definition.mcpServers),
+  };
+}
+
 export function sanitizeScenarioConfig(input = {}) {
   const source = isPlainObject(input) ? input : {};
   const out = {};
-  const defaultScenario = normalizeScenarioKey(source?.default);
+  const defaultScenario = text(source?.default);
   if (defaultScenario) {
     out.default = defaultScenario;
   }
@@ -146,10 +176,22 @@ export function sanitizeScenarioConfig(input = {}) {
       definitions[scenarioKey] = { model };
     }
   }
+  for (const [scenarioKey, definition] of Object.entries(source.definitions || {})) {
+    if (BUILTIN_SCENARIO_KEYS.includes(scenarioKey) || !isPlainObject(definition)) continue;
+    const sanitized = sanitizeCustomScenarioDefinition(definition);
+    if (sanitized) setConfigOwnProperty(definitions, scenarioKey, sanitized);
+  }
   if (Object.keys(definitions).length > 0) {
     out.definitions = definitions;
   }
   return out;
+}
+
+function mergeCustomScenarioDefinitions(definitions, source) {
+  for (const [scenarioKey, definition] of Object.entries(source.definitions || {})) {
+    if (BUILTIN_SCENARIO_KEYS.includes(scenarioKey)) continue;
+    setConfigOwnProperty(definitions, scenarioKey, definition);
+  }
 }
 
 export function resolveBuiltinScenarios(globalScenarios = {}, userScenarios = {}) {
@@ -157,6 +199,9 @@ export function resolveBuiltinScenarios(globalScenarios = {}, userScenarios = {}
   const globalSafe = sanitizeScenarioConfig(globalScenarios);
   const userSafe = sanitizeScenarioConfig(userScenarios);
   const definitions = cloneJson(builtinScenarios.definitions);
+  for (const source of [globalSafe, userSafe]) {
+    mergeCustomScenarioDefinitions(definitions, source);
+  }
   for (const scenarioKey of [PROGRAMMING_SCENARIO_KEY, TEXT_SCENARIO_KEY]) {
     const globalModel = readScenarioModel(globalSafe, scenarioKey);
     const userModel = readScenarioModel(userSafe, scenarioKey);
@@ -169,7 +214,9 @@ export function resolveBuiltinScenarios(globalScenarios = {}, userScenarios = {}
     }
   }
   return {
-    default: userSafe.default || globalSafe.default || builtinScenarios.default,
+    default: [userSafe.default, globalSafe.default, builtinScenarios.default].find(
+      (scenarioKey) => scenarioKey && Object.hasOwn(definitions, scenarioKey),
+    ),
     definitions,
   };
 }

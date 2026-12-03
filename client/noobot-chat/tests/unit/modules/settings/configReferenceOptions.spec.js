@@ -85,7 +85,13 @@ describe("resolveConfigReferenceOptions", () => {
 
   it("resolves document references from the declared source path", () => {
     const node = findNode(userTree, "scenarios.default");
-    expect(resolveConfigReferenceOptions(node, document)).toEqual(["chat", "coding"]);
+    expect(resolveConfigReferenceOptions(node, document)).toEqual([
+      "full",
+      "programming",
+      "text",
+      "chat",
+      "coding",
+    ]);
   });
 
   it("resolves model references inside reference collections", () => {
@@ -106,7 +112,7 @@ describe("resolveConfigReferenceOptions", () => {
 
   it("never restores unrelated options when no provider satisfies the reference", () => {
     const node = { modelReference: "generate:video", options: ["legacy"] };
-    expect(resolveConfigFieldOptions(node, {}, document)).toEqual([]);
+    expect(resolveConfigFieldOptions(node, {}, document, {})).toEqual([]);
     expect(
       resolveConfigReferenceOptions(
         { modelReference: "conversation" },
@@ -120,11 +126,9 @@ describe("resolveConfigReferenceOptions", () => {
   it("resolves reasoning effort from the fixed options declared by the same provider", () => {
     const node = findNode(userTree, "providers.*.reasoning_effort");
     const provider = { reasoning_effort_options: ["none", "low", "high"] };
-    expect(resolveConfigFieldOptions(node, {}, document, provider)).toEqual([
-      "none",
-      "low",
-      "high",
-    ]);
+    expect(
+      resolveConfigFieldOptions(node, {}, document, { declarationContainer: provider }),
+    ).toEqual(["none", "low", "high"]);
     expect(hasConfigReferenceSource(node)).toBe(false);
   });
 
@@ -132,11 +136,9 @@ describe("resolveConfigReferenceOptions", () => {
     const node = findNode(userTree, "providers.*.reasoning_effort");
     const provider = { reasoning_effort_options: ["legacy"] };
     const declaration = { reasoning_effort_options: ["none", "medium", "high"] };
-    expect(resolveConfigFieldOptions(node, provider, document, declaration)).toEqual([
-      "none",
-      "medium",
-      "high",
-    ]);
+    expect(
+      resolveConfigFieldOptions(node, provider, document, { declarationContainer: declaration }),
+    ).toEqual(["none", "medium", "high"]);
   });
 
   it("does not restore editable or static options when the system declaration is empty or absent", () => {
@@ -146,45 +148,47 @@ describe("resolveConfigReferenceOptions", () => {
     };
     const provider = { reasoning_effort_options: ["stale-editable"] };
     expect(resolveConfigFieldOptions(node, provider, document, {})).toEqual([]);
-    expect(resolveConfigFieldOptions(node, provider, document)).toEqual([]);
+    expect(() => resolveConfigFieldOptions(node, provider, document)).toThrow(TypeError);
     expect(
-      resolveConfigFieldOptions(node, provider, document, { reasoning_effort_options: [] }),
+      resolveConfigFieldOptions(node, provider, document, {
+        declarationContainer: { reasoning_effort_options: [] },
+      }),
     ).toEqual([]);
   });
 
   it("offers every compatible cache field in the model-family protocol", () => {
     const node = findNode(userTree, "providers.*.prompt_cache_fields");
-    expect(resolveConfigFieldOptions(node, { model: "gpt-5.6-sol" }, document)).toEqual([
+    expect(resolveConfigFieldOptions(node, { model: "gpt-5.6-sol" }, document, {})).toEqual([
       "prompt_cache_key",
       "prompt_cache_options",
       "prompt_cache_retention",
     ]);
-    expect(resolveConfigFieldOptions(node, { model: "gpt-5.5" }, document)).toEqual([
+    expect(resolveConfigFieldOptions(node, { model: "gpt-5.5" }, document, {})).toEqual([
       "prompt_cache_key",
       "prompt_cache_options",
       "prompt_cache_retention",
     ]);
-    expect(resolveConfigFieldOptions(node, { model: "claude-opus-5" }, document)).toEqual([
+    expect(resolveConfigFieldOptions(node, { model: "claude-opus-5" }, document, {})).toEqual([
       "cache_control",
     ]);
-    expect(resolveConfigFieldOptions(node, { model: "qwen3-coder-plus" }, document)).toEqual([
-      "prompt_cache_key",
-      "prompt_cache_options",
-      "prompt_cache_retention",
-      "cache_control",
-    ]);
-    expect(resolveConfigFieldOptions(node, { model: "qwen3.5-omni-plus" }, document)).toEqual([
+    expect(resolveConfigFieldOptions(node, { model: "qwen3-coder-plus" }, document, {})).toEqual([
       "prompt_cache_key",
       "prompt_cache_options",
       "prompt_cache_retention",
       "cache_control",
     ]);
-    expect(resolveConfigFieldOptions(node, { model: "gemini-3" }, document)).toEqual([
+    expect(resolveConfigFieldOptions(node, { model: "qwen3.5-omni-plus" }, document, {})).toEqual([
+      "prompt_cache_key",
+      "prompt_cache_options",
+      "prompt_cache_retention",
+      "cache_control",
+    ]);
+    expect(resolveConfigFieldOptions(node, { model: "gemini-3" }, document, {})).toEqual([
       "prompt_cache_key",
       "prompt_cache_options",
       "prompt_cache_retention",
     ]);
-    expect(resolveConfigFieldOptions(node, { model: "kimi-k3" }, document)).toEqual([
+    expect(resolveConfigFieldOptions(node, { model: "kimi-k3" }, document, {})).toEqual([
       "prompt_cache_key",
       "prompt_cache_options",
       "prompt_cache_retention",
@@ -194,7 +198,7 @@ describe("resolveConfigReferenceOptions", () => {
   it("offers the lifetimes shared by the selected cache fields as an enum", () => {
     const node = findNode(userTree, "providers.*.prompt_cache_ttl");
     expect(node.kind).toBe("enum");
-    const options = (provider) => resolveConfigFieldOptions(node, provider, document);
+    const options = (provider) => resolveConfigFieldOptions(node, provider, document, {});
     expect(options({ model: "claude-opus-5", prompt_cache_fields: ["cache_control"] })).toEqual([
       "5m",
       "1h",

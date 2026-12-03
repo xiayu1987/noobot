@@ -5,32 +5,25 @@
  */
 
 import { isPlainObject } from "./configStructureContract.js";
-import { createClientModelOptions } from "@noobot/agent-config-protocol";
+import {
+  createClientModelOptions,
+  resolveConfigSelectionOptions,
+} from "@noobot/agent-config-protocol";
 import {
   MODEL_PROMPT_CACHE_TTL_KEY,
   resolveModelFamilyPromptCacheFields,
   resolveModelPromptCacheTtlOptions,
 } from "@noobot/model-protocol";
 
-function readContainerKeys(document, sourcePath) {
-  if (!isPlainObject(document) || !sourcePath) return [];
-  let cursor = document;
-  for (const key of String(sourcePath).split(".")) {
-    if (!isPlainObject(cursor)) return [];
-    cursor = cursor[key];
-  }
-  return isPlainObject(cursor) ? Object.keys(cursor).filter(Boolean) : [];
-}
-
-export function resolveConfigReferenceOptions(node, document) {
+export function resolveConfigReferenceOptions(node, document, declarations) {
   if (!isPlainObject(node)) return [];
   if (node.modelReference) {
     return createClientModelOptions(document?.providers, node.modelReference).map(
       ({ alias }) => alias,
     );
   }
-  if (node.documentReference) {
-    return readContainerKeys(document, node.documentReference);
+  if (node.documentReference || node.declarationReference) {
+    return resolveConfigSelectionOptions(node, { document, declarations });
   }
   return [];
 }
@@ -40,7 +33,12 @@ function readDeclaredOptions(node, declarationContainer) {
   return declarationContainer[node.optionsField].map(String).filter(Boolean);
 }
 
-export function resolveConfigFieldOptions(node, container, document, declarationContainer) {
+export function resolveConfigFieldOptions(
+  node,
+  container,
+  document,
+  { declarationContainer, declarations },
+) {
   if (node?.key === "prompt_cache_fields") {
     return resolveModelFamilyPromptCacheFields({ model: container?.model });
   }
@@ -52,12 +50,13 @@ export function resolveConfigFieldOptions(node, container, document, declaration
       }),
     ];
   }
-  if (hasConfigReferenceSource(node)) return resolveConfigReferenceOptions(node, document);
+  if (hasConfigReferenceSource(node))
+    return resolveConfigReferenceOptions(node, document, declarations);
   if (node?.optionsField) return readDeclaredOptions(node, declarationContainer);
   return Array.isArray(node?.options) ? node.options.map(String).filter(Boolean) : [];
 }
 
 export function hasConfigReferenceSource(node) {
   if (!isPlainObject(node)) return false;
-  return Boolean(node.modelReference || node.documentReference);
+  return Boolean(node.modelReference || node.documentReference || node.declarationReference);
 }

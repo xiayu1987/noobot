@@ -23,6 +23,7 @@ function createScenarioProfile(key, definition) {
   if (definition.mcpServers.length) tools.add("call_mcp_task");
   return {
     key,
+    localizations: definition.localizations,
     model: text(definition.model),
     tools: [...tools],
     context: [...definition.context],

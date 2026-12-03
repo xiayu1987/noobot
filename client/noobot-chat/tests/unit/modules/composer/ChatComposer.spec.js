@@ -29,6 +29,7 @@ vi.mock("element-plus", () => ({
 
 vi.mock("../../../../src/shared/i18n/useLocale", () => ({
   useLocale: () => ({
+    locale: ref("zh-CN"),
     translate: (key, params = {}) => {
       const labels = {
         "common.moreActions": "更多操作",
@@ -43,7 +44,6 @@ vi.mock("../../../../src/shared/i18n/useLocale", () => ({
         "composer.recordAudioHold": "按住录音",
         "composer.recordingReleaseToSend": `松开发送 ${params.seconds ?? 0}`,
         "composer.recordingWillCancel": "松开取消",
-        "composer.scenarioProgramming": "编程",
         "composer.send": "发送",
         "composer.interject": "插话",
         "composer.sending": "发送中",
@@ -570,6 +570,15 @@ describe("ChatComposer interactions", () => {
   it("shows selected scenario, connectors, plugins, and attachments at the top", () => {
     const wrapper = mountComposer({
       botScenario: "programming",
+      scenarioOptions: [
+        {
+          key: "programming",
+          localizations: {
+            "zh-CN": { name: "编程", description: "编程场景" },
+            "en-US": { name: "Programming", description: "Programming scenario" },
+          },
+        },
+      ],
       uploadFiles: [{ name: "brief.pdf" }, { name: "screenshot.png" }],
       connectorPanelState: {
         selectedConnectorIds: ["con_db", "con_shell", "con_mail"],

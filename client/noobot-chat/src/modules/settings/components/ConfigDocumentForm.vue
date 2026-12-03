@@ -10,7 +10,7 @@ import {
   CONFIG_DOCUMENT_SCOPE,
   normalizeKnownConfigKeys,
   diagnoseConfigDocument,
-  mergeConfig,
+  resolveConfigReferenceDocument,
 } from "@noobot/agent-config-protocol";
 import { useLocale } from "../../../shared/i18n/useLocale.js";
 import {
@@ -48,13 +48,7 @@ const navTree = computed(() => buildConfigNavTree(props.document, props.scope));
 const referenceDocument = computed(() =>
   props.scope === CONFIG_DOCUMENT_SCOPE.GLOBAL
     ? normalizeKnownConfigKeys(props.document)
-    : mergeConfig(
-        {
-          ...props.declarations,
-          tools: { bindings: props.declarations?.toolBindings?.bindings },
-        },
-        props.document,
-      ),
+    : resolveConfigReferenceDocument(props.document, props.declarations),
 );
 const configIssues = computed(() =>
   diagnoseConfigDocument(referenceDocument.value, {
@@ -67,7 +61,12 @@ const activeContainer = computed(() =>
   activeNav.value ? resolveConfigNavContainer(props.document, trail.value) : undefined,
 );
 const activeDeclaration = computed(() =>
-  activeNav.value ? resolveConfigNavContainer(props.declarations || {}, trail.value) : undefined,
+  activeNav.value
+    ? resolveConfigNavContainer(
+        props.scope === CONFIG_DOCUMENT_SCOPE.GLOBAL ? props.document : props.declarations || {},
+        trail.value,
+      )
+    : undefined,
 );
 const blocked = computed(() => props.disabled || props.loading || props.saving);
 const invalidContainer = computed(() => {

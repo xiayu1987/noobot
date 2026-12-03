@@ -197,11 +197,11 @@ Session 日志 WebSocket：
 
 ### 3.5 情景配置
 
-| 键名                                      | 类型   | 说明                                                                                        |
-| ----------------------------------------- | ------ | ------------------------------------------------------------------------------------------- |
-| `scenarios.default`                       | string | 默认情景键（支持内置 `full` / `programming` / `text`；请求未设置 `config.scenario` 时使用） |
-| `scenarios.definitions.programming.model` | string | 编程情景默认运行模型别名/模型名（请求未设置 `runtimeModel` 时生效）                         |
-| `scenarios.definitions.text.model`        | string | 文本情景默认运行模型别名/模型名（请求未设置 `runtimeModel` 时生效）                         |
+| 键名                                      | 类型   | 说明                                                                |
+| ----------------------------------------- | ------ | ------------------------------------------------------------------- |
+| `scenarios.default`                       | string | 默认内置或自定义情景键；请求未设置 `config.scenario` 时使用         |
+| `scenarios.definitions.programming.model` | string | 编程情景默认运行模型别名/模型名（请求未设置 `runtimeModel` 时生效） |
+| `scenarios.definitions.text.model`        | string | 文本情景默认运行模型别名/模型名（请求未设置 `runtimeModel` 时生效） |
 
 情景定义由系统内置，包含三个固定情景：
 
@@ -209,7 +209,29 @@ Session 日志 WebSocket：
 - `programming`（编程）：固定使用代码任务策略，包含代码修改必要工具、代码上下文段和 `do_search_web` 工具；配置文件只允许覆盖 `model`。
 - `text`（文本）：固定使用文本处理策略及对应工具/上下文；配置文件只允许覆盖 `model`。
 
-用户配置或全局配置中的其它字段（如 `name`、`description`、`tools`、`context`、`services`、`mcp_servers`，以及自定义情景定义）会被忽略，避免破坏内置行为。
+内置情景的名称、描述和能力列表仍由系统维护。连接响应同时返回 `localizations.zh-CN` 和 `localizations.en-US`，每种语言包含 `name`、`description`；前端按当前语言展示，无需重连，也不维护情景专用翻译。顶层 `name`、`description` 是请求语言的投影。
+
+全局及用户配置可声明自定义情景键。中英文名称和描述均须非空，缺少任一语言的自定义定义不生效。用户自定义定义按键整体覆盖同名全局定义，不逐字段合并。未知默认情景回退至有效全局默认或 `full`。自定义情景可声明 `model`、`tools`、`context`、`services`、`mcp_servers`（运行时/API 为 `mcpServers`），不会绕过既有授权。插件配置通过独立的 `plugins` 返回，不按情景键推断。
+
+```json
+{
+  "scenarios": {
+    "default": "review",
+    "definitions": {
+      "review": {
+        "localizations": {
+          "zh-CN": { "name": "审阅", "description": "审阅代码与变更" },
+          "en-US": { "name": "Review", "description": "Review code and changes" }
+        },
+        "tools": ["read_file", "search"],
+        "context": ["scenario", "system_runtime", "base_prompt"],
+        "services": [],
+        "mcp_servers": []
+      }
+    }
+  }
+}
+```
 
 ### 3.5.1 插件配置
 
@@ -288,17 +310,17 @@ Session 日志 WebSocket：
 
 用户配置只能覆盖 `@noobot/agent-config-protocol` 允许的字段；修复时会从用户文档中移除系统所有字段。
 
-| 模块                   | 说明                                                                                                            |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `default_provider`     | 用户默认模型                                                                                                    |
-| `tools`                | 协议允许的用户工具开关/参数；执行与编排限制仍归系统配置所有                                                     |
-| `scenarios`            | 用户级情景选择与各情景模型覆盖（只允许 `default`、`definitions.programming.model` 和 `definitions.text.model`） |
-| `plugins`              | 用户级插件开关/默认模式覆盖                                                                                     |
-| `providers`            | 用户级模型配置覆盖                                                                                              |
-| `services`             | 用户级外部服务定义（见 §4.1）                                                                                   |
-| `mcp_servers`          | 用户级 MCP 配置覆盖                                                                                             |
-| `preferences`          | 用户偏好设置（如 `language`）                                                                                   |
-| `preferences.language` | string                                                                                                          | 界面/交互语言，如 `zh-CN` / `en-US` |
+| 模块                   | 说明                                                        |
+| ---------------------- | ----------------------------------------------------------- |
+| `default_provider`     | 用户默认模型                                                |
+| `tools`                | 协议允许的用户工具开关/参数；执行与编排限制仍归系统配置所有 |
+| `scenarios`            | 默认情景、内置情景模型覆盖及双语自定义定义（见 §3.5）       |
+| `plugins`              | 用户级插件开关/默认模式覆盖                                 |
+| `providers`            | 用户级模型配置覆盖                                          |
+| `services`             | 用户级外部服务定义（见 §4.1）                               |
+| `mcp_servers`          | 用户级 MCP 配置覆盖                                         |
+| `preferences`          | 用户偏好设置（如 `language`）                               |
+| `preferences.language` | string                                                      | 界面/交互语言，如 `zh-CN` / `en-US` |
 
 ### 4.1 外部服务（`services.<name>`）
 

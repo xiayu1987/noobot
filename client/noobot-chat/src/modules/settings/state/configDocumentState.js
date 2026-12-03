@@ -86,6 +86,7 @@ function pruneNode(node, container, baselineContainer) {
     return;
   }
   if (node.kind === CONFIG_FORM_NODE_KIND.RAW) return;
+  if (node.preserveEmpty && Array.isArray(value)) return;
   if (!baselineKept && isEmptyNodeValue(node, value)) delete container[node.key];
 }
 
@@ -109,5 +110,6 @@ export function buildConfigDocumentForSave(
   return requireConfigSaveDocument(scopedDocument, {
     scope,
     toolBindings: declarations.toolBindings,
+    declarations,
   });
 }

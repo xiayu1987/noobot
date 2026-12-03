@@ -197,11 +197,11 @@ Notes:
 
 ### 3.5 Scenarios
 
-| Key                                       | Type   | Description                                                                                                       |
-| ----------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------- |
-| `scenarios.default`                       | string | Default scenario key (built-in `full` / `programming` / `text`; used when request does not set `config.scenario`) |
-| `scenarios.definitions.programming.model` | string | Default runtime model alias/name for the programming scenario (applied when request does not set `runtimeModel`)  |
-| `scenarios.definitions.text.model`        | string | Default runtime model alias/name for the text scenario (applied when request does not set `runtimeModel`)         |
+| Key                                       | Type   | Description                                                                                                      |
+| ----------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------- |
+| `scenarios.default`                       | string | Built-in or custom default scenario key; used when request does not set `config.scenario`                        |
+| `scenarios.definitions.programming.model` | string | Default runtime model alias/name for the programming scenario (applied when request does not set `runtimeModel`) |
+| `scenarios.definitions.text.model`        | string | Default runtime model alias/name for the text scenario (applied when request does not set `runtimeModel`)        |
 
 Scenario definitions are system built-ins with three fixed scenarios:
 
@@ -209,7 +209,29 @@ Scenario definitions are system built-ins with three fixed scenarios:
 - `programming`: fixed code-task policy with required coding tools, code context sections, and the `do_search_web` tool; configuration may override only `model`.
 - `text`: fixed text-processing policy and tool/context selection; configuration may override only `model`.
 
-Other scenario fields in global/user config (`name`, `description`, `tools`, `context`, `services`, `mcp_servers`) and custom scenario definitions are ignored to protect built-in behavior.
+Built-in names, descriptions and capability lists remain system-owned. The connection response includes `localizations.zh-CN` and `localizations.en-US`, each with `name` and `description`; the frontend selects the current language without reconnecting or maintaining scenario-specific translations. Top-level `name` and `description` are projections for the request language.
+
+Global and user configuration may define custom scenario keys. Both languages must provide a non-empty name and description; incomplete custom definitions are excluded. User custom definitions replace global definitions with the same key (not field-by-field). An unknown default falls back to a valid global default or `full`. Custom scenarios may declare `model`, `tools`, `context`, `services`, and `mcp_servers` (runtime/API: `mcpServers`); they do not bypass existing authorization. Plugin configuration is returned separately as `plugins`, not inferred from scenario keys.
+
+```json
+{
+  "scenarios": {
+    "default": "review",
+    "definitions": {
+      "review": {
+        "localizations": {
+          "zh-CN": { "name": "审阅", "description": "审阅代码与变更" },
+          "en-US": { "name": "Review", "description": "Review code and changes" }
+        },
+        "tools": ["read_file", "search"],
+        "context": ["scenario", "system_runtime", "base_prompt"],
+        "services": [],
+        "mcp_servers": []
+      }
+    }
+  }
+}
+```
 
 ### 3.5.1 Plugins
 
@@ -286,17 +308,17 @@ Copy-ready current model entries are maintained in [`model-protocol/model-librar
 
 User config overrides only fields permitted by `@noobot/agent-config-protocol`. System-owned fields are removed from user documents during repair.
 
-| Section                | Description                                                                                                                              |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `default_provider`     | User default provider                                                                                                                    |
-| `tools`                | User tool switches/options allowed by the protocol; execution and orchestration limits remain system-owned                               |
-| `scenarios`            | User scenario selection and per-scenario model overrides (only `default`, `definitions.programming.model`, and `definitions.text.model`) |
-| `plugins`              | User plugin default/enable override                                                                                                      |
-| `providers`            | User provider override                                                                                                                   |
-| `services`             | User external service definitions (see §4.1)                                                                                             |
-| `mcp_servers`          | User MCP override                                                                                                                        |
-| `preferences`          | User preferences (e.g. `language`)                                                                                                       |
-| `preferences.language` | string                                                                                                                                   | UI/interaction language, e.g. `zh-CN` / `en-US` |
+| Section                | Description                                                                                                |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `default_provider`     | User default provider                                                                                      |
+| `tools`                | User tool switches/options allowed by the protocol; execution and orchestration limits remain system-owned |
+| `scenarios`            | Default scenario, built-in model overrides, and bilingual custom definitions (see §3.5)                    |
+| `plugins`              | User plugin default/enable override                                                                        |
+| `providers`            | User provider override                                                                                     |
+| `services`             | User external service definitions (see §4.1)                                                               |
+| `mcp_servers`          | User MCP override                                                                                          |
+| `preferences`          | User preferences (e.g. `language`)                                                                         |
+| `preferences.language` | string                                                                                                     | UI/interaction language, e.g. `zh-CN` / `en-US` |
 
 ### 4.1 External Services (`services.<name>`)
 

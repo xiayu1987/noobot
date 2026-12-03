@@ -6,7 +6,11 @@
 import { computed } from "vue";
 import { text } from "@noobot/shared/value";
 
-export function useComposerOptions(props, emit, translate) {
+import { resolveScenarioLocalization } from "@noobot/agent-config-protocol";
+import { useLocale } from "../../../shared/i18n/useLocale.js";
+
+export function useComposerOptions(props, emit) {
+  const { locale } = useLocale();
   const selectedConnectorNames = computed(() => {
     const panelState = props.connectorPanelState;
     if (panelState === null) return [];
@@ -21,23 +25,20 @@ export function useComposerOptions(props, emit, translate) {
   const normalizedScenarioOptions = computed(() => {
     const sourceOptions = Array.isArray(props.scenarioOptions) ? props.scenarioOptions : [];
     return sourceOptions
-      .map((scenarioItem) => ({
-        key: text(scenarioItem?.key),
-        label: text(scenarioItem?.label),
-        description: text(scenarioItem?.description),
-        model: text(scenarioItem?.model),
-      }))
+      .map((scenarioItem) => {
+        const localized = resolveScenarioLocalization(scenarioItem, locale.value);
+        return {
+          key: text(scenarioItem?.key),
+          label: localized.name,
+          description: localized.description,
+          model: text(scenarioItem?.model),
+        };
+      })
       .filter((scenarioItem) => Boolean(scenarioItem.key));
   });
 
   function resolveScenarioLabel(scenarioItem = {}) {
-    const scenarioKey = text(scenarioItem?.key).toLowerCase();
-    const customLabel = text(scenarioItem?.label);
-    if (customLabel) return customLabel;
-    if (scenarioKey === "programming") return translate("composer.scenarioProgramming");
-    if (scenarioKey === "text") return translate("composer.scenarioText");
-    if (scenarioKey === "full") return translate("composer.scenarioFull");
-    return text(scenarioItem?.key);
+    return text(scenarioItem?.label) || text(scenarioItem?.key);
   }
 
   const selectedScenarioLabel = computed(() => {
@@ -47,10 +48,7 @@ export function useComposerOptions(props, emit, translate) {
       (scenarioItem) => scenarioItem.key === currentScenario,
     );
     if (matchedScenario) return resolveScenarioLabel(matchedScenario);
-    if (currentScenario.toLowerCase() === "programming")
-      return translate("composer.scenarioProgramming");
-    if (currentScenario.toLowerCase() === "text") return translate("composer.scenarioText");
-    return currentScenario;
+    return resolveScenarioLabel({ key: currentScenario });
   });
 
   const selectedScenarioDescription = computed(() => {

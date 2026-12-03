@@ -7,14 +7,14 @@ import { BACKEND_I18N } from "./backend-messages.js";
 import { DEFAULT_LOCALE, normalizeLocale, pickLocaleText } from "../shared/index.js";
 import { text } from "@noobot/shared/value";
 
-function resolveLocaleFromEnv() {
+export function resolveSystemLocale(locale = "") {
   const lang = text(process.env.NOOBOT_LANG || process.env.LANG);
-  return normalizeLocale(lang, DEFAULT_LOCALE);
+  return normalizeLocale(locale || lang, DEFAULT_LOCALE);
 }
 
 export function tSystem(key = "", locale = "", fallback = "") {
   return pickLocaleText({
-    locale: normalizeLocale(locale || resolveLocaleFromEnv(), DEFAULT_LOCALE),
+    locale: resolveSystemLocale(locale),
     dict: BACKEND_I18N,
     key,
     fallback,

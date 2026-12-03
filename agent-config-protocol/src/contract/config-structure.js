@@ -20,8 +20,16 @@ import {
   CONFIG_NODE_POLICY,
   CONFIG_PATH_REPRESENTATION,
 } from "./repair.js";
-import { SNAKE_TO_CANONICAL_KEY_MAP } from "../normalization/keys.js";
-import { MCP_SERVER_TYPE, PLUGIN_MODE, PREFERENCE_LANGUAGE, WEB_SEARCH_MODE } from "../enums.js";
+import { SNAKE_TO_CANONICAL_KEY_MAP, normalizeKnownConfigKeys } from "../normalization/keys.js";
+import { deepMerge } from "../utils.js";
+import { BUILTIN_SCENARIO_KEYS } from "../policy/scenario-policy.js";
+import {
+  CONTEXT_SECTION,
+  MCP_SERVER_TYPE,
+  PLUGIN_MODE,
+  PREFERENCE_LANGUAGE,
+  WEB_SEARCH_MODE,
+} from "../enums.js";
 
 export const CONFIG_STRUCTURE_KIND = Object.freeze({
   OBJECT: "object",
@@ -259,6 +267,41 @@ const TOOLS_STRUCTURE = object({
 
 const SCENARIO_ENTRY_STRUCTURE = object({
   model: string({ modelReference: "model" }),
+  localizations: object(
+    Object.fromEntries(
+      Object.values(PREFERENCE_LANGUAGE).map((language) => [
+        language,
+        object({
+          name: string({ nonEmpty: true }),
+          description: string({ nonEmpty: true }),
+        }),
+      ]),
+    ),
+  ),
+  tools: array({
+    item: string(),
+    declarationReference: "toolBindings.toolIds",
+    referenceValues: true,
+    wildcard: "*",
+    preserveEmpty: true,
+  }),
+  context: array({
+    item: string({ values: Object.freeze(["*", ...Object.values(CONTEXT_SECTION)]) }),
+    preserveEmpty: true,
+  }),
+  services: array({
+    item: string(),
+    documentReference: "services",
+    referenceChildren: "endpoints",
+    wildcard: "*",
+    preserveEmpty: true,
+  }),
+  mcpServers: array({
+    item: string(),
+    documentReference: "mcpServers",
+    wildcard: "*",
+    preserveEmpty: true,
+  }),
 });
 
 const PLUGINS_STRUCTURE = object(
@@ -382,7 +425,11 @@ export const CONFIG_STRUCTURE = object(
     }),
     tools: TOOLS_STRUCTURE,
     scenarios: object({
-      default: string({ nonEmpty: true, documentReference: "scenarios.definitions" }),
+      default: string({
+        nonEmpty: true,
+        documentReference: "scenarios.definitions",
+        referenceOptions: BUILTIN_SCENARIO_KEYS,
+      }),
       definitions: collection(SCENARIO_ENTRY_STRUCTURE),
     }),
     plugins: PLUGINS_STRUCTURE,
@@ -589,16 +636,71 @@ function projectProviderDeclaration(provider) {
 
 export function projectUserVisibleConfigDeclarations(document = {}) {
   const providers = document?.providers;
-  if (!isPlainObject(providers)) {
-    return Object.freeze({ providers: Object.freeze({}) });
-  }
   const projectedProviders = Object.fromEntries(
-    Object.entries(providers).map(([providerId, provider]) => [
+    Object.entries(isPlainObject(providers) ? providers : {}).map(([providerId, provider]) => [
       providerId,
       projectProviderDeclaration(provider),
     ]),
   );
-  return Object.freeze({ providers: Object.freeze(projectedProviders) });
+  return Object.freeze({
+    providers: Object.freeze(projectedProviders),
+    scenarios: Object.freeze({
+      definitions: Object.freeze(
+        Object.fromEntries(
+          Object.keys(document.scenarios?.definitions || {}).map((key) => [key, {}]),
+        ),
+      ),
+    }),
+    services: Object.freeze(
+      Object.fromEntries(
+        Object.entries(document.services || {}).map(([key, service]) => [
+          key,
+          {
+            endpoints: Object.fromEntries(
+              Object.keys(service.endpoints || {}).map((name) => [name, {}]),
+            ),
+          },
+        ]),
+      ),
+    ),
+    mcpServers: Object.freeze(
+      Object.fromEntries(Object.keys(document.mcpServers || {}).map((key) => [key, {}])),
+    ),
+  });
+}
+
+export function resolveConfigReferenceDocument(document = {}, declarations = {}) {
+  return deepMerge(normalizeKnownConfigKeys(document), normalizeKnownConfigKeys(declarations));
+}
+
+export function resolveConfigSelectionOptions(node, { document, declarations } = {}) {
+  const [sourcePath, sourceDocument] = node.declarationReference
+    ? [node.declarationReference, declarations]
+    : [node.documentReference, document];
+  let source = sourceDocument;
+  if (sourcePath) {
+    for (const key of sourcePath.split("."))
+      source = isPlainObject(source) ? source[key] : undefined;
+  }
+  let referenced = [];
+  if (sourcePath && node.referenceValues && Array.isArray(source)) referenced = source;
+  if (sourcePath && !node.referenceValues && isPlainObject(source))
+    referenced = Object.keys(source);
+  const children =
+    node.referenceChildren && isPlainObject(source)
+      ? Object.entries(source).flatMap(([key, entry]) => [
+          `${key}.*`,
+          ...Object.keys(entry?.[node.referenceChildren] || {}).map((child) => `${key}.${child}`),
+        ])
+      : [];
+  return [
+    ...new Set([
+      ...(node.wildcard ? [node.wildcard] : []),
+      ...(node.referenceOptions || []),
+      ...referenced,
+      ...children,
+    ]),
+  ];
 }
 
 function walkStructure(node, path, visit) {

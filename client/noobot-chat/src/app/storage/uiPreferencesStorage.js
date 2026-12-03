@@ -357,6 +357,7 @@ export function normalizeAvailableBotScenarios(definitions = {}) {
     .filter(Boolean)
     .map((scenarioKey) => ({
       key: scenarioKey,
+      localizations: scenarioDefinitions?.[scenarioKey]?.localizations,
       label: normalizePreferenceString(scenarioDefinitions?.[scenarioKey]?.name),
       description: normalizePreferenceString(scenarioDefinitions?.[scenarioKey]?.description),
       model: normalizePreferenceString(scenarioDefinitions?.[scenarioKey]?.model),

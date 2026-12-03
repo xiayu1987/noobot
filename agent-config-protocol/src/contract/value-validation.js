@@ -9,6 +9,8 @@ import {
   CONFIG_STRUCTURE_KIND,
   isConfigNodeEditable,
   toPersistedConfigDocument,
+  resolveConfigSelectionOptions,
+  resolveConfigReferenceDocument,
 } from "./config-structure.js";
 import { CONFIG_DOCUMENT_SCOPE } from "./repair.js";
 import { AgentConfigProtocolError, CONFIG_ERROR_CODE } from "./errors.js";
@@ -104,9 +106,49 @@ export function requireConfigEditDocument(document, { scope = CONFIG_DOCUMENT_SC
   return requireConfigStructureValues(document, { scope, allowTemplates: true });
 }
 
-export function requireConfigSaveDocument(document, { scope, toolBindings } = {}) {
+export function requireConfigSaveDocument(
+  document,
+  { scope, toolBindings, declarations = {} } = {},
+) {
   requireConfigEditDocument(document, { scope });
   resolveToolBindingSettings(toolBindings, document.tools?.bindings);
+  const referenceDocument = resolveConfigReferenceDocument(document, declarations);
+  const referenceContext = {
+    document: referenceDocument,
+    declarations: { ...declarations, toolBindings },
+  };
+  const selectionOptions = new Map();
+  function requireSelection(node, value, path) {
+    if (!selectionOptions.has(node)) {
+      selectionOptions.set(node, new Set(resolveConfigSelectionOptions(node, referenceContext)));
+    }
+    const options = selectionOptions.get(node);
+    for (const selected of Array.isArray(value) ? value : [value]) {
+      if (typeof selected === "string" && collectConfigTemplateKeys(selected).length) continue;
+      if (!options.has(selected))
+        throw new AgentConfigProtocolError(
+          `Invalid configuration selection at ${path}: ${selected}`,
+          {
+            code: CONFIG_ERROR_CODE.VALIDATION_FAILED,
+            details: { path },
+          },
+        );
+    }
+  }
+  function visit(node, value, path) {
+    if (value === undefined) return;
+    if (node.documentReference || node.declarationReference) {
+      requireSelection(node, value, path);
+    }
+    if (node.kind === CONFIG_STRUCTURE_KIND.OBJECT && node.fields) {
+      for (const [key, child] of Object.entries(node.fields))
+        visit(child, value[key], `${path}.${key}`);
+    }
+    if (node.kind === CONFIG_STRUCTURE_KIND.COLLECTION) {
+      for (const [key, child] of Object.entries(value)) visit(node.entry, child, `${path}.${key}`);
+    }
+  }
+  visit(CONFIG_STRUCTURE, toPersistedConfigDocument(document), "$");
   return document;
 }
 

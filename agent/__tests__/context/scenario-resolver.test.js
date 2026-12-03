@@ -19,12 +19,16 @@ function resolveRunConfig(runConfig = {}, globalConfig = {}) {
 }
 
 test("resolveScenarioProfile only consumes runConfig.scenarioProfile", () => {
+  const localizations = {
+    "zh-CN": { name: "临时", description: "运行情景" },
+    "en-US": { name: "Temporary", description: "run profile" },
+  };
   const result = resolveScenarioProfile({
     runConfig: {
+      locale: "en-US",
       scenarioProfile: {
         key: "custom",
-        name: "临时",
-        description: "run profile",
+        localizations,
         model: "openai:gpt-5",
         tools: ["execute_script"],
         context: ["scenario"],
@@ -36,7 +40,8 @@ test("resolveScenarioProfile only consumes runConfig.scenarioProfile", () => {
 
   assert.deepEqual(result, {
     key: "custom",
-    name: "临时",
+    localizations,
+    name: "Temporary",
     description: "run profile",
     model: "openai:gpt-5",
     tools: ["execute_script"],

@@ -8,7 +8,7 @@ import {
   localizeScenarioProfile,
   resolveBuiltinScenarios,
 } from "@noobot/agent-config-protocol";
-import { tSystem } from "noobot-i18n/agent/system-text";
+import { resolveSystemLocale, tSystem } from "noobot-i18n/agent/system-text";
 
 export function resolveLocalizedBuiltinScenarios(
   globalScenarios = {},
@@ -16,11 +16,14 @@ export function resolveLocalizedBuiltinScenarios(
   { locale = "" } = {},
 ) {
   return localizeBuiltinScenarios(resolveBuiltinScenarios(globalScenarios, userScenarios), {
-    locale,
+    locale: resolveSystemLocale(locale),
     translate: tSystem,
   });
 }
 
 export function resolveLocalizedScenarioProfile(scenarioProfile = {}, { locale = "" } = {}) {
-  return localizeScenarioProfile(scenarioProfile, { locale, translate: tSystem });
+  return localizeScenarioProfile(scenarioProfile, {
+    locale: resolveSystemLocale(locale),
+    translate: tSystem,
+  });
 }

@@ -90,7 +90,7 @@ const {
   onPluginToggle,
   onProgrammingScenarioToggle,
   onScenarioSelect,
-} = useComposerOptions(props, emit, translate);
+} = useComposerOptions(props, emit);
 
 const sendDisabledState = computed(() => {
   const inputLength = text(props.modelValue).length;

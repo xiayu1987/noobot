@@ -61,7 +61,7 @@ test("workspace binding writes validate inherited and unchanged names before cha
           const response = await write(bindings);
           const result = await response.json();
           assert.equal(response.status, 400, JSON.stringify(result));
-          assert.match(result.error, /duplicate|invalid/);
+          assert.match(result.error, /duplicate|invalid/i);
           assert.equal(await readFile(configPath, "utf8"), initial);
         }
         const overrides = { read_file: { bindingName: "read_text" } };

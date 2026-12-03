@@ -27,6 +27,7 @@ const props = defineProps({
   container: { type: [Object, Array], required: true },
   document: { type: Object, default: null },
   declarationContainer: { type: Object, default: null },
+  declarations: { type: Object, default: null },
 });
 
 const { translate } = useLocale();
@@ -39,12 +40,10 @@ const hint = computed(() => resolveConfigNodeHint(translate, props.node.key));
 const description = computed(() => resolveConfigFieldDescription(translate, props.node.key));
 const constraintText = computed(() => resolveConfigConstraintText(props.node));
 const selectOptions = computed(() =>
-  resolveConfigFieldOptions(
-    props.node,
-    props.container,
-    props.document,
-    props.declarationContainer,
-  ),
+  resolveConfigFieldOptions(props.node, props.container, props.document, {
+    declarationContainer: props.declarationContainer,
+    declarations: props.declarations,
+  }),
 );
 const isReferenceSelect = computed(
   () =>
@@ -88,15 +87,17 @@ function writeSamplingSelected(checked) {
   );
 }
 
+const selectionOptionSet = computed(() => new Set(selectOptions.value));
 const invalidSelections = computed(() => {
   if (value.value === undefined) return [];
   const closed =
     isKind(KIND.ENUM) ||
     isKind(KIND.ENUM_LIST) ||
+    hasConfigReferenceSource(props.node) ||
     (isOpenOptionField.value && selectOptions.value.length > 0);
   if (!closed) return [];
   const selected = Array.isArray(value.value) ? value.value : [value.value];
-  return selected.filter((item) => !selectOptions.value.includes(item));
+  return selected.filter((item) => !selectionOptionSet.value.has(item));
 });
 </script>
 
@@ -165,8 +166,6 @@ const invalidSelections = computed(() => {
         :model-value="value ?? ''"
         clearable
         filterable
-        :allow-create="hasConfigReferenceSource(node) && !isOpenOptionField"
-        :default-first-option="hasConfigReferenceSource(node) && !isOpenOptionField"
         popper-class="noobot-select-popper"
         class="field-input"
         :placeholder="translate('settings.configSelectPlaceholder')"
@@ -178,6 +177,7 @@ const invalidSelections = computed(() => {
         v-else-if="isKind(KIND.ENUM_LIST)"
         :model-value="Array.isArray(value) ? value : []"
         multiple
+        filterable
         clearable
         popper-class="noobot-select-popper"
         class="field-input"
