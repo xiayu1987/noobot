@@ -13,21 +13,15 @@ Parameter validation belongs to model-protocol and execution to model-runtime.
 ## 原生接口 / Native APIs
 
 配置字段为 `providers.<alias>.multimodal_generation.support_generation`，启用时显式设置
-`enabled`、`support_scope` 和 `api_type`。`dashscope_video` 还要求声明 `input_mode`。
+`enabled`、`support_scope` 和 `api_type`。部分接口还要求声明 `input_mode`，以能力协议的校验规则为准。
 
 Declare `enabled`, `support_scope`, and `api_type` in the provider generation capability.
-DashScope video also requires an explicit `input_mode`.
+Some APIs also require an explicit `input_mode`; follow capability protocol validation.
 
-| `api_type`                | 原生调用 / Native operation                               |
-| ------------------------- | --------------------------------------------------------- |
-| `openai_images`           | `images/generations`, multipart `images/edits`            |
-| `xai_images`              | `images/generations`, `images/edits`                      |
-| `gemini_generate_content` | `models/{model}:generateContent`                          |
-| `gemini_interactions`     | `interactions`, background-task polling                   |
-| `dashscope_multimodal`    | DashScope multimodal generation                           |
-| `xai_video`               | `videos/generations`, `videos/{id}` polling               |
-| `dashscope_video`         | `video-synthesis`, `tasks/{id}` polling                   |
-| `minimax_video`           | `video_generation`, `query/video_generation/{id}` polling |
+支持的接口类型与原生调用方式直接查看能力协议及运行时实现，本文不复制供应商专属枚举。
+
+Consult the capability protocol and runtime implementation for supported API types
+and native operations.
 
 Agent 的 `multimodal_generate` 工具通过模型端口 `media_generation` 操作提交请求，
 明确携带 `outputType: image | video`，返回带 MIME、文件名和内容来源的 `artifacts`，

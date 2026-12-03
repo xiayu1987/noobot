@@ -15,7 +15,7 @@
 
 [Windows 安装程序](https://github.com/xiayu1987/noobot/releases/latest)（选择 `Noobot.Setup.<版本>.exe`）· [macOS 客户端](https://github.com/xiayu1987/noobot/releases/latest)（选择 `Noobot-<版本>-mac.zip`）· [配置文档](./CONFIGURATION.zh-CN.md) · [参与讨论](https://github.com/xiayu1987/noobot/discussions)
 
-Noobot 是基于 Node.js、Vue 3 和 Electron 构建的开源 Web 与桌面 AI Agent 应用。它在一个自托管部署中提供隔离用户工作区、持久会话、可扩展工具、语义工作流，以及跨 OpenAI 兼容供应商的模型系列路由。
+Noobot 是基于 Node.js、Vue 3 和 Electron 构建的开源 Web 与桌面 AI Agent 应用。它在一个自托管部署中提供隔离用户工作区、持久会话、可扩展工具、语义工作流，以及跨兼容模型供应商的模型系列路由。
 
 共创者：Hyler · Epicur · gonglei · Z · Y · C
 
@@ -55,7 +55,7 @@ Noobot 是基于 Node.js、Vue 3 和 Electron 构建的开源 Web 与桌面 AI A
 
 - **Agent 工作空间：** 多用户工作区和会话隔离，支持持久附件与执行历史。
 - **工具与技能：** 文件操作、原生/沙箱脚本、浏览器自动化、LibreOffice、FFmpeg、多模态解析与生成、服务和可复用技能。
-- **模型互操作：** OpenAI 兼容供应商接口，按运营商/模型系列路由，支持工具调用、流式响应与多模态能力配置。
+- **模型互操作：** 兼容模型接口，按运营商/模型系列路由，支持工具调用、流式响应与多模态能力配置。
 - **多智能体编排：** 任务委派、语义工作流、Workflow 插件，以及 Harness 规划/指导/审查。
 - **MCP 与连接器：** 支持 MCP Server，以及数据库、终端、邮件和自定义服务连接器。
 - **AI 角色动画：** 导入 3D 角色后用自然语言制作、预览并持续修改单人或多人动画。
@@ -99,7 +99,7 @@ chmod +x start.sh
 - 在非交互环境可用环境变量初始化（示例）：
 
 ```bash
-NOOBOT_MODEL_NAME=gemini_3_7_flash \
+NOOBOT_MODEL_NAME='<model-library-alias>' \
 NOOBOT_MODEL_API_KEY=xxx \
 NOOBOT_MODEL_BASE_URL=https://example.com/v1 \
 NOOBOT_EXECUTION_ISOLATION_MODE=sandbox \

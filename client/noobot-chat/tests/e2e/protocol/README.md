@@ -8,6 +8,9 @@ This directory is the single implementation entry point for Noobot browser proto
 Acceptance conditions live in the executable [specs](./specs/README.md), protocol packages,
 and `helpers/model-observation-policy.js`. Run the commands below from the repository root.
 
+For packaged native Windows execution using the current configuration's default model, see the
+[native Windows runner](../../../../../scripts/e2e-native-windows/README.md).
+
 Directory responsibilities:
 
 - `fixtures/`: browser, authentication, Session, protocol capture, and evidence lifecycles.
@@ -23,7 +26,7 @@ Required environment:
 export NOOBOT_E2E_USER_ID='...'
 export NOOBOT_E2E_CONNECT_CODE='...'
 export NOOBOT_E2E_BASE_URL='http://127.0.0.1:10060'
-export NOOBOT_E2E_MODEL_ALIAS='GLM_5_3'
+export NOOBOT_E2E_MODEL_ALIAS='<configured-default-model-alias>'
 export NOOBOT_WORKSPACE_ROOT='/absolute/path/to/noobot/workspace'
 export NOOBOT_RUNTIME_EVENT_PLUGIN_RUN_CONFIG_DEBUG='true'
 export NOOBOT_RUNTIME_EVENT_MODEL_CONTEXT_TRACE_DEBUG='true'
@@ -101,6 +104,9 @@ see the [performance guide](../../../../../docs/session-storage-architecture.md#
 [spec](./specs/README.md)、协议包和 `helpers/model-observation-policy.js` 为准。
 以下命令均从仓库根目录执行。
 
+使用当前配置的默认模型运行打包版原生 Windows 非性能测试，见
+[原生 Windows 启动脚本](../../../../../scripts/e2e-native-windows/README.md)。
+
 目录职责：
 
 - `fixtures/`：浏览器、认证、Session、协议捕获及证据输出生命周期。
@@ -114,7 +120,7 @@ see the [performance guide](../../../../../docs/session-storage-architecture.md#
 export NOOBOT_E2E_USER_ID='...'
 export NOOBOT_E2E_CONNECT_CODE='...'
 export NOOBOT_E2E_BASE_URL='http://127.0.0.1:10060'
-export NOOBOT_E2E_MODEL_ALIAS='GLM_5_3'
+export NOOBOT_E2E_MODEL_ALIAS='<configured-default-model-alias>'
 export NOOBOT_WORKSPACE_ROOT='/absolute/path/to/noobot/workspace'
 export NOOBOT_RUNTIME_EVENT_PLUGIN_RUN_CONFIG_DEBUG='true'
 export NOOBOT_RUNTIME_EVENT_MODEL_CONTEXT_TRACE_DEBUG='true'

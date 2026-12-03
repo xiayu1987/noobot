@@ -32,6 +32,17 @@ GitHub Actions 通过 `NODE_OPTIONS=--test-skip-pattern=@performance` 排除这�
 本地 `npm test` 保留性能测试；性能验收在资源可控的环境执行。
 本地复现 GitHub 的选择范围：`NODE_OPTIONS=--test-skip-pattern=@performance npm test`。
 
+## 版本发布
+
+在已提交且干净的工作区运行 `npm run release -- <版本号>`。
+发布脚本依次执行质量检查、排除性能用例的全仓功能回归和生产客户端构建。
+真实浏览器、原生桌面及 Docker E2E 套件独立运行，不作为发布门禁；
+E2E 辅助代码的确定性测试仍属于代码质量和功能回归范围。
+脚本推送候选提交，等待该提交的远端 Quality Checks 通过后再发布标签。
+标签工作流构建并上传桌面安装包，英文说明读取 `.github/release-notes/v<版本号>.md`。
+如果版本已提交但本地和远端均未打标签，运行
+`npm run release -- <版本号> --resume` 续发，全部本地和远端门禁仍会执行。
+
 ## 代码建议
 
 `npm run check:quality` 包含[僵尸代码检查](./docs/dead-code-quality.md)。

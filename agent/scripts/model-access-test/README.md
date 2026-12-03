@@ -22,14 +22,14 @@ The server binds to `127.0.0.1` on an available port. No frontend build or chat 
 
 ## 使用 / Usage
 
-1. 选择配置模型，确认模型名和 Base URL。可临时修改地址、模型名和密钥，空白密钥表示沿用配置。OpenAI-compatible 模型可以切换 Responses / Chat Completions；Anthropic 模型沿用其现有适配器。
+1. 选择配置模型，确认模型名和 Base URL。可临时修改地址、模型名和密钥，空白密钥表示沿用配置。兼容接口可以切换 Responses / Chat Completions；原生 Messages 接口沿用其现有适配器。
 2. 修改测试消息，点击“从 Noobot 生成请求”。这一步通过真实运行时与 SDK 生成发送体，但不访问上游。
 3. 参数勾选表示发送，取消表示完全删除。值按 JSON 编辑，支持对象、数组、布尔值及自定义参数。嵌套参数在对应对象中修改。可查看“待发送请求体”。修改连接或消息后需重新生成。
 4. 点击“发送测试”，查看 HTTP 状态、耗时、模型输出、原始响应及脱敏后的实际请求。`stream` 可以编辑，流式响应在完成后展示。一次测试最多向上游发送一次请求，120 秒超时，也可手动停止。
 5. “导入日志 / JSON”支持 model-proxy 日志的第一条请求、请求体 JSON 或导出的测试结果。导入不发送请求，也不导入日志里的鉴权头；检查所选配置与接口后再发送。“最小请求”保留 `model`、`input` / `messages` 及已存在的 `max_tokens`；“恢复生成值”恢复最近一次生成或导入的完整请求。
 6. 测试记录在当前页面保留最近 8 条，编号累计增长。可导出当前结果。所有修改仅针对本次测试，不写回配置文件。结果导出包含消息和响应正文，请按需要保管。
 
-7. Select a configured model and verify its name and Base URL. Temporary endpoint, model name and key overrides are supported; a blank key uses the configured credential. OpenAI-compatible models support Responses / Chat Completions; Anthropic models use their existing adapter.
+7. Select a configured model and verify its name and Base URL. Temporary endpoint, model name and key overrides are supported; a blank key uses the configured credential. Compatible interfaces support Responses / Chat Completions; native Messages interfaces use their existing adapter.
 8. Edit messages and select **Generate with Noobot**. This runs the real runtime and SDK request construction without accessing the upstream endpoint.
 9. Check fields to send them; uncheck to remove them completely. Edit JSON values, including nested objects and arrays, or add custom parameters. Inspect the outgoing body. Connection or message changes require regeneration.
 10. Select **Send test** to see HTTP status, elapsed time, normalized output, raw response and the redacted actual request. Streaming responses are shown after completion. Each test sends at most one upstream request, with a 120-second deadline and manual cancellation.

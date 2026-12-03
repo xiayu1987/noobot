@@ -247,10 +247,10 @@ Session 日志 WebSocket：
 
 - `plugins.harness.enabled = true`
 - `plugins.harness.mode = "off"`
-- `plugins.harness.stepModels = { planning, guidance, acceptance, default }`（当前示例中均为 `"gpt_6_2_sol"`）
+- `plugins.harness.stepModels = { planning, guidance, acceptance, default }`（填写当前配置中已启用的模型别名）
 - `plugins.workflow.enabled = true`
 - `plugins.workflow.mode = "off"`
-- `plugins.workflow.semanticModel = "gpt_6_2_sol"`
+- `plugins.workflow.semanticModel = "<configured-model-alias>"`
 - 全局示例中 `plugins.workflow.parallelNodeExecution = true`
 
 ### 3.6 模型提供方（`providers.<alias>`）
@@ -269,7 +269,7 @@ Session 日志 WebSocket：
 | `providers.<alias>.reasoning_effort_options`                               | string[]    | 该模型支持的推理强度可选项，最低档在前                                                                                                                                                                                         |
 | `providers.<alias>.reasoning_effort_parameter`                             | string      | 承载推理强度的传输参数：`reasoning_effort`、`thinking_level` 或 `enable_thinking`                                                                                                                                              |
 | `providers.<alias>.sampling_fields`                                        | string[]    | 允许传输的采样参数，取值为 `temperature`、`top_p`、`top_k`、`min_p`、`frequency_penalty`、`presence_penalty`。缺省或 `[]` 时全部不传；列入但未配置值时用内置值；列入且配置值时用配置值。设置表单中表现为各字段旁的“传输”勾选框 |
-| `providers.<alias>.temperature`                                            | number      | 采样温度，0–2，内置值 0.7。Anthropic Messages 开启推理时不发送                                                                                                                                                                 |
+| `providers.<alias>.temperature`                                            | number      | 采样温度，0–2，内置值 0.7。开启推理时由传输适配器执行对应限制                                                                                                                                                                  |
 | `providers.<alias>.top_p`                                                  | number      | 核采样，0.01–1，内置值 1                                                                                                                                                                                                       |
 | `providers.<alias>.top_k`                                                  | integer     | 候选词数量上限，1–100，无内置值，列入且配置值才发送                                                                                                                                                                            |
 | `providers.<alias>.min_p`                                                  | number      | 最小概率阈值，0–1，内置值 0                                                                                                                                                                                                    |
@@ -362,7 +362,7 @@ Session 日志 WebSocket：
 | 系统参数 | `workspace/config-params.json`          |
 | 环境变量 | 进程环境变量                            |
 
-解析按上表顺序使用首个非空值，最后使用系统内置的模型地址默认值。因此，省略或留空 `*_API_ADDRESS` 参数时使用对应官方接口地址；显式配置的地址（包括代理或地域接口）优先。API 密钥没有默认值。Gemini 原生接口、百炼原生接口和 MiniMax 视频接口使用独立地址参数，避免混用不同接口的 URL 前缀。
+解析按上表顺序使用首个非空值，最后使用系统内置的模型地址默认值。因此，省略或留空 `*_API_ADDRESS` 参数时使用对应默认接口地址；显式配置的地址（包括代理或地域接口）优先。API 密钥没有默认值。原生生成接口使用独立地址参数，避免混用不同接口的 URL 前缀。
 
 内置参数元数据、默认地址和中英文说明统一维护在 `agent-config-protocol/src/normalization/builtin-config-params.json`；默认地址只在读取时解析，不复制到参数值中。自定义参数说明仍保存在 `config-params.json`。
 
@@ -371,7 +371,7 @@ Session 日志 WebSocket：
 示例：
 
 ```json
-{ "api_key": "${DASHSCOPE_API_KEY}" }
+{ "api_key": "${MODEL_API_KEY}" }
 ```
 
 ---

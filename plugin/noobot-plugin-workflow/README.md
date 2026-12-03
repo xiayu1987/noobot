@@ -98,7 +98,7 @@ Workflow 通过插件宿主的 `policy.patch({ denyToolNames })` 声明节点执
     "workflow": {
       "enabled": true,
       "mode": "on",
-      "semanticModel": "qwen3_6_plus",
+      "semanticModel": "<configured-model-alias>",
       "maxAutoTransitions": 10,
       "priority": 10,
       "timeoutMs": 18000000

@@ -82,8 +82,8 @@ always start with the current invocation's `options.streaming`, supplied by the 
 configuration; a recovery never changes that configuration. Native generation modes are declared
 only by `resolveModelGenerationStreamingModes`: dual-mode endpoints follow the invocation choice,
 single-mode endpoints use their documented transport. Generation submissions remain single-attempt.
-OpenAI GPT Image and Gemini Interactions image SSE collect final media; video uses task polling.
-Gemini GenerateContent currently uses its JSON endpoint only; no SSE capability is declared without
+Image SSE endpoints collect final media; video uses task polling.
+Generate Content currently uses its JSON endpoint only; no SSE capability is declared without
 a verified model/endpoint implementation. Non-stream Responses require a JSON media type. The transport
 shares its decoded JSON with measurement and adapter validation through `Response.json()`;
 the SDK supplies the raw response through `asResponse()`. Protocol validation precedes SDK
@@ -116,26 +116,19 @@ the only retry authority. A `ModelProtocolError` defaults to kind `protocol` and
 same-mode retry policy and replay gate.
 
 Provider rules live only in `src/policy/provider-failure-policy.js`, scoped by operator,
-not SDK class or model family. `google` and `gemini` reference the same Google rules.
+not SDK class or model family. Operator aliases share their registered policy.
 Adapters extract facts; `resolveModelFailureRecovery` owns actions; the executor owns attempts.
 
-| Provider / source                                                                       | Retry unchanged                                          | Stop                                                                   | Unknown (retry unchanged)                                                              |
-| --------------------------------------------------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| [OpenAI](https://developers.openai.com/api/docs/guides/error-codes)                     | Structured rate limit, timeout, temporary server failure | Authentication, insufficient quota, invalid request, content policy    | Unclassified failures                                                                  |
-| [Anthropic](https://platform.claude.com/docs/en/api/errors)                             | Structured rate_limit_error, overload                    | 402 billing error, `enforced_spend_limit_reached`                      | Ambiguous 429 and unclassified failures                                                |
-| [Google / Gemini](https://ai.google.dev/gemini-api/docs/troubleshooting)                | Timeout, internal/unavailable                            | Authentication, invalid request                                        | Ambiguous RESOURCE_EXHAUSTED and unclassified failures                                 |
-| [DeepSeek](https://api-docs.deepseek.com/quick_start/error_codes)                       | 429, 500, 503, timeout                                   | 402, authentication, invalid request                                   | Unclassified failures                                                                  |
-| [Alibaba](https://help.aliyun.com/zh/model-studio/error-code)                           | Explicit rate quota and service overload                 | Arrearage                                                              | Ambiguous allocation quota and unclassified failures                                   |
-| [Zhipu](https://docs.bigmodel.cn/cn/api/api-code)                                       | 1302, 1305, temporary server failure                     | 1113, 1308–1310, invalid input/content                                 | Unclassified failures                                                                  |
-| [Kimi official support forum](https://forum.moonshot.ai/t/429-insufficient-balance/244) | No unverified transient code registered                  | exceeded_current_quota_error (forum evidence; API contract unverified) | Other unverified codes, including rate_limit_reached_error and engine_overloaded_error |
-| [xAI](https://docs.x.ai/developers/debugging)                                           | 429, 500, 503                                            | Shared authentication/request policy below                             | Unclassified failures, including undocumented 402                                      |
-| Unregistered provider / extension                                                       | Only recognized transport failures                       | Authentication, cancellation, local protocol violations                | Unclassified upstream errors                                                           |
+Registered error-code mappings are maintained in the policy source above. Structured rate limits,
+timeouts and temporary failures can retry unchanged; authentication, quota, invalid input and content
+policy failures stop when classified by that operator's contract. Unclassified upstream failures
+follow bounded unknown-error recovery. Unregistered extensions do not inherit another operator's codes.
 
 Shared runtime policy stops HTTP 401/403 for every operator. Registered providers also stop
 400/404/413/422 as invalid requests when no structured code overrides that classification;
-this is a local HTTP policy, not a claim about provider-specific error codes. Only DeepSeek
-and Anthropic register 402 as quota/billing failure. Other undocumented 402 errors remain unknown.
-Known code mappings are scoped to their operator; extensions never inherit OpenAI code meanings.
+this is a local HTTP policy, not a claim about provider-specific error codes. HTTP 402 means
+quota/billing failure only where explicitly registered; undocumented cases remain unknown.
+Known code mappings are scoped to their operator; extensions never inherit another operator's code meanings.
 These are bounded recovery policies, not claims that retries repair unknown errors.
 Retry counters describe retries scheduled against the total ceiling; per-category budgets may
 end earlier. Repeated activity updates are retained as events but reduce to one visible activity.

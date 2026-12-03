@@ -125,6 +125,7 @@
     "test:e2e:execution-isolation": "npm run -w agent test:e2e:execution-isolation",
     "test:e2e:docker-orchestration": "node ./scripts/run-with-isolated-tmp.mjs node --test scripts/e2e-docker/restart.shell-test.mjs",
     "e2e:docker": "bash scripts/e2e-docker/run.sh",
+    "e2e:native:windows": "node scripts/e2e-native-windows/run.mjs",
     "check:i18n-imports": "node ./scripts/check-i18n-imports.mjs",
     "check:config-liveness": "node ./scripts/check-config-liveness.mjs",
     "check:parent-sessionid-unification": "node ./scripts/check-parent-sessionid-unification.mjs",

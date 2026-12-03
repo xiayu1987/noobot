@@ -247,10 +247,10 @@ Current plugin defaults in repo:
 
 - `plugins.harness.enabled = true`
 - `plugins.harness.mode = "off"`
-- `plugins.harness.stepModels = { planning, guidance, acceptance, default }` (all default to `"gpt_6_2_sol"` in the current example)
+- `plugins.harness.stepModels = { planning, guidance, acceptance, default }` (use enabled model aliases from the active configuration)
 - `plugins.workflow.enabled = true`
 - `plugins.workflow.mode = "off"`
-- `plugins.workflow.semanticModel = "gpt_6_2_sol"`
+- `plugins.workflow.semanticModel = "<configured-model-alias>"`
 - `plugins.workflow.parallelNodeExecution = true` in the global example
 
 ### 3.6 Providers (`providers.<alias>`)
@@ -269,7 +269,7 @@ Copy-ready current model entries are maintained in [`model-protocol/model-librar
 | `providers.<alias>.reasoning_effort_options`                               | string[]    | Reasoning levels supported by this model, lowest first                                                                                                                                                                                                                                                                          |
 | `providers.<alias>.reasoning_effort_parameter`                             | string      | Wire parameter carrying the reasoning level: `reasoning_effort`, `thinking_level`, or `enable_thinking`                                                                                                                                                                                                                         |
 | `providers.<alias>.sampling_fields`                                        | string[]    | Sampling parameters to send: any of `temperature`, `top_p`, `top_k`, `min_p`, `frequency_penalty`, `presence_penalty`. Missing or `[]` sends none; a listed field without a value uses the built-in default; a listed field with a value sends that value. The settings form shows this as a "Send" checkbox next to each field |
-| `providers.<alias>.temperature`                                            | number      | Sampling temperature, 0–2; built-in 0.7. Never sent to Anthropic Messages when reasoning is enabled                                                                                                                                                                                                                             |
+| `providers.<alias>.temperature`                                            | number      | Sampling temperature, 0–2; built-in 0.7. The transport adapter enforces restrictions when reasoning is enabled                                                                                                                                                                                                                  |
 | `providers.<alias>.top_p`                                                  | number      | Nucleus sampling, 0.01–1; built-in 1                                                                                                                                                                                                                                                                                            |
 | `providers.<alias>.top_k`                                                  | integer     | Candidate token limit, 1–100; no built-in, sent only when listed and set                                                                                                                                                                                                                                                        |
 | `providers.<alias>.min_p`                                                  | number      | Minimum probability threshold, 0–1; built-in 0                                                                                                                                                                                                                                                                                  |
@@ -360,7 +360,7 @@ Web search is provided by the `do_search_web` tool, not by an external service.
 | System params | `workspace/config-params.json`          |
 | Environment   | process env                             |
 
-Resolution uses the first non-empty value in the order above, then the built-in model address default. An omitted or empty `*_API_ADDRESS` parameter therefore uses its official endpoint; an explicitly configured address (including a proxy or regional endpoint) takes precedence. API keys have no default. Native Gemini, native DashScope and MiniMax video have separate address parameters so they do not share incompatible URL prefixes.
+Resolution uses the first non-empty value in the order above, then the built-in model address default. An omitted or empty `*_API_ADDRESS` parameter therefore uses its default endpoint; an explicitly configured address (including a proxy or regional endpoint) takes precedence. API keys have no default. Native generation interfaces use separate address parameters so they do not share incompatible URL prefixes.
 
 Built-in parameter metadata, default addresses and Chinese/English descriptions are maintained in `agent-config-protocol/src/normalization/builtin-config-params.json`; defaults are resolved at read time and are not copied into parameter values. Custom parameter descriptions remain in `config-params.json`.
 
@@ -369,7 +369,7 @@ The desktop setup form separates **System parameters** and **Custom parameters**
 Example:
 
 ```json
-{ "api_key": "${DASHSCOPE_API_KEY}" }
+{ "api_key": "${MODEL_API_KEY}" }
 ```
 
 ---

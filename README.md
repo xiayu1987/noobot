@@ -15,7 +15,7 @@ Say goodbye to the 1-dollar hello-world era.
 
 [Windows installer](https://github.com/xiayu1987/noobot/releases/latest) (choose `Noobot.Setup.<version>.exe`) · [macOS package](https://github.com/xiayu1987/noobot/releases/latest) (choose `Noobot-<version>-mac.zip`) · [Configuration](./CONFIGURATION.md) · [Discussions](https://github.com/xiayu1987/noobot/discussions)
 
-Noobot is an open-source Web and desktop AI agent application built with Node.js, Vue 3, and Electron. It provides isolated user workspaces, durable sessions, extensible tools, semantic workflows, and model-family routing across OpenAI-compatible providers from one self-hosted deployment.
+Noobot is an open-source Web and desktop AI agent application built with Node.js, Vue 3, and Electron. It provides isolated user workspaces, durable sessions, extensible tools, semantic workflows, and model-family routing across compatible model providers from one self-hosted deployment.
 
 Co-creators: Hyler · Epicur · gonglei · Z · Y · C
 
@@ -59,7 +59,7 @@ from **More actions**, and describe the movement you want to see.
 
 - **Agent workspace:** multi-user workspace and session isolation with persistent attachments and execution history.
 - **Tools and skills:** file operations, native/script execution, browser automation, LibreOffice, FFmpeg, multimodal parsing/generation, services, and reusable skills.
-- **Model interoperability:** OpenAI-compatible provider interfaces, provider/model-family routing, tool calling, streaming, and multimodal capability configuration.
+- **Model interoperability:** compatible model interfaces, provider/model-family routing, tool calling, streaming, and multimodal capability configuration.
 - **Multi-agent orchestration:** task delegation, semantic workflows, workflow plugins, and harness-based planning/guidance/review.
 - **MCP and connectors:** MCP servers plus database, terminal, email, and custom service connectors.
 - **AI character animation:** import 3D characters and use natural language to create, preview, and refine solo or multi-character animation.
@@ -103,7 +103,7 @@ Notes:
 - For non-interactive environments, initialize with env vars (example):
 
 ```bash
-NOOBOT_MODEL_NAME=gemini_3_7_flash \
+NOOBOT_MODEL_NAME='<model-library-alias>' \
 NOOBOT_MODEL_API_KEY=xxx \
 NOOBOT_MODEL_BASE_URL=https://example.com/v1 \
 NOOBOT_EXECUTION_ISOLATION_MODE=sandbox \

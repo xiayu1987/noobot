@@ -32,6 +32,19 @@ Functional tests and deterministic tests of performance-gate logic remain enable
 Local `npm test` includes performance tests; run benchmarks on controlled hardware.
 To reproduce GitHub's selection locally: `NODE_OPTIONS=--test-skip-pattern=@performance npm test`.
 
+## Releases
+
+Use `npm run release -- <version>` from a clean, committed working tree.
+The release script runs quality checks, repository functional regressions with
+performance tests excluded, and production client builds. Real browser, native desktop,
+and Docker E2E suites run separately and are not release gates. Deterministic tests of
+E2E helpers remain part of code quality and functional regression.
+The script pushes the candidate, waits for that commit's remote Quality Checks, then
+publishes the tag. The tag workflow builds and uploads desktop packages using the
+English notes in `.github/release-notes/v<version>.md`.
+If the version is already committed but has no local or remote tag, use
+`npm run release -- <version> --resume`; all local and remote gates still run.
+
 ## Code Guidelines
 
 `npm run check:quality` includes the [dead-code check](./docs/dead-code-quality.md).

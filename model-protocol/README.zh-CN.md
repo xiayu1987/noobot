@@ -54,25 +54,17 @@ activityId 覆盖同一条 `model_retry` 活动，计数增长不追加展示消
 供应商 SDK 重试关闭，执行器是唯一重试权威。
 
 供应商规则只维护在 `src/policy/provider-failure-policy.js`，按 operator 隔离，不按 SDK
-异常类或模型系列套用；`google` 与 `gemini` 引用同一份 Google 规则。
+异常类或模型系列套用；运营商别名引用同一份已登记规则。
 适配器提取事实，`resolveModelFailureRecovery` 决策动作，执行器管理尝试。
 
-| 供应商／依据                                                                  | 保持参数重试                 | 停止                                                     | 未知错误（保持参数重试）                                               |
-| ----------------------------------------------------------------------------- | ---------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------- |
-| [OpenAI](https://developers.openai.com/api/docs/guides/error-codes)           | 明确限流、超时、临时服务错误 | 认证、额度不足、非法请求、内容策略                       | 无法分类的错误                                                         |
-| [Anthropic](https://platform.claude.com/docs/en/api/errors)                   | 明确 rate_limit_error、过载  | 402 账单错误、enforced_spend_limit_reached               | 含义不明的 429、其他未知错误                                           |
-| [Google／Gemini](https://ai.google.dev/gemini-api/docs/troubleshooting)       | 超时、内部错误、服务不可用   | 认证、非法请求                                           | 无法区分的 RESOURCE_EXHAUSTED、其他未知错误                            |
-| [DeepSeek](https://api-docs.deepseek.com/quick_start/error_codes)             | 429、500、503、超时          | 402、认证、非法请求                                      | 未知错误                                                               |
-| [阿里](https://help.aliyun.com/zh/model-studio/error-code)                    | 明确速率限制、服务过载       | Arrearage 欠费                                           | 无法区分的分配额度错误、其他未知错误                                   |
-| [智谱](https://docs.bigmodel.cn/cn/api/api-code)                              | 1302、1305、临时服务错误     | 1113、1308–1310、非法输入及内容                          | 未知错误                                                               |
-| [Kimi 官方支持论坛](https://forum.moonshot.ai/t/429-insufficient-balance/244) | 不登记未经核实的临时错误码   | exceeded_current_quota_error（论坛证据，API 契约待验证） | 其余未核实错误，包括 rate_limit_reached_error、engine_overloaded_error |
-| [xAI](https://docs.x.ai/developers/debugging)                                 | 429、500、503                | 下述通用认证／请求策略                                   | 未知错误，包括未登记的 402                                             |
-| 未登记供应商／扩展                                                            | 仅已识别的传输失败           | 认证、取消、本地协议违例                                 | 无法区分的上游错误                                                     |
+具体错误码映射以上述策略源码为唯一事实源。已登记的限流、超时和临时故障可以原参重试；
+按运营商契约明确分类的认证、额度、非法输入和内容策略错误停止。无法分类的上游错误采用有界恢复，
+未登记扩展不继承其他运营商的错误码语义。
 
 通用运行时策略：所有 operator 的 HTTP 401/403 停止；已登记供应商的 400/404/413/422 在没有
 结构化错误码覆盖时按非法请求停止。这是本地 HTTP 策略，不宣称是供应商专属错误码契约。
-只有 DeepSeek 和 Anthropic 登记 402 额度／账单语义；其他未登记的 402 保持未知。
-错误码只在所属 operator 内生效，供应商扩展不继承 OpenAI 错误码含义。
+只有显式登记的运营商规则才将 HTTP 402 分类为额度／账单错误，其他情况保持未知。
+错误码只在所属 operator 内生效，供应商扩展不继承其他运营商的错误码含义。
 未知错误原参重试属于有界恢复策略，不声明重试一定能修复。重试计数按已调度次数与总预算上限展示，
 分类子预算可能提前结束；活动更新保留为事件，但投影后只有一条可见活动。
 

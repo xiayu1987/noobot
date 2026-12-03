@@ -30,6 +30,10 @@ export const DEVELOPMENT_THRESHOLDS = Object.freeze({
     isolatedTmpLockTimeoutMs: 30000,
     isolatedTmpLockPollMs: 10,
     modelAccessTimeoutMs: 2 * 60 * 1000,
+    nativeE2eCommandTimeoutMs: 60000,
+    nativeE2eDatabaseReadyTimeoutMs: 120000,
+    nativeE2eDatabaseProbeTimeoutMs: 5000,
+    nativeE2eDatabasePollIntervalMs: 1000,
   }),
   quantity: Object.freeze({
     topFileLimit: 10,

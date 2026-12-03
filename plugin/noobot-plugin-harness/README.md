@@ -300,10 +300,10 @@ Example config:
       "mode": "on",
       "planningGuidanceMode": "separate_model",
       "stepModels": {
-        "planning": "qwen3_6_plus",
-        "guidance": "qwen3_6_plus",
-        "acceptance": "qwen3_6_plus",
-        "default": "qwen3_6_plus"
+        "planning": "<configured-model-alias>",
+        "guidance": "<configured-model-alias>",
+        "acceptance": "<configured-model-alias>",
+        "default": "<configured-model-alias>"
       },
       "miniRunnerMaxTurns": 50,
       "miniRunnerToolAllowlist": ["read_context", "search_memory"]

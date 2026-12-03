@@ -21,6 +21,7 @@ function parseArgs(argv = []) {
     branch: "",
     dryRun: false,
     skipPush: false,
+    resume: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index];
@@ -30,6 +31,10 @@ function parseArgs(argv = []) {
     }
     if (value === "--skip-push") {
       args.skipPush = true;
+      continue;
+    }
+    if (value === "--resume") {
+      args.resume = true;
       continue;
     }
     if (value === "--remote") {
@@ -98,13 +103,13 @@ async function resolveBranch(explicitBranch = "") {
   return branch;
 }
 
-async function runOrPrint(command, args, { dryRun = false } = {}) {
+async function runOrPrint(command, args, { dryRun = false, env = process.env } = {}) {
   const display = [command, ...args].join(" ");
   if (dryRun) {
     console.log(`[release][dry-run] ${display}`);
     return;
   }
-  await run(command, args);
+  await run(command, args, { env });
 }
 
 async function waitForRemoteQuality(branch, commit, { remote = "origin", dryRun = false } = {}) {
@@ -174,6 +179,24 @@ async function resolveReleaseNotes(tagName = "") {
   }
 }
 
+async function runLocalGates(args) {
+  const options = {
+    ...args,
+    env: {
+      ...process.env,
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS || ""} --test-skip-pattern=@performance`.trim(),
+    },
+  };
+  process.stdout.write("[release] running quality checks for the final release version\n");
+  await runOrPrint("npm", ["run", "check:quality"], options);
+  process.stdout.write(
+    "[release] running repository functional regression (no E2E or performance tests)\n",
+  );
+  await runOrPrint("npm", ["test"], options);
+  process.stdout.write("[release] building production clients\n");
+  await runOrPrint("npm", ["run", "build"], options);
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const tagName = `v${args.version}`;
@@ -183,20 +206,32 @@ async function main() {
   await assertCleanWorkingTree();
   await assertTagDoesNotExist(tagName, args.remote);
 
+  if (args.resume) {
+    const manifest = JSON.parse(await fs.readFile("package.json", "utf8"));
+    if (manifest.version !== args.version) {
+      throw new Error(`Cannot resume ${tagName}: committed package version is ${manifest.version}`);
+    }
+  }
+
   console.log(`[release] preparing ${tagName} on ${branch}`);
   if (args.dryRun) {
     console.log(`[release][dry-run] npm run release:version -- ${args.version}`);
   } else {
     await bumpVersion(args.version);
+    if (args.resume) await assertCleanWorkingTree();
   }
 
-  console.log("[release] running quality checks for the final release version");
-  await runOrPrint("npm", ["run", "check:quality"], args);
-  console.log("[release] running full repository regression for the final release version");
-  await runOrPrint("npm", ["test"], args);
+  await runLocalGates(args);
 
-  await runOrPrint("git", ["add", "."], args);
-  await runOrPrint("git", ["commit", "-m", `chore: release ${tagName}`], args);
+  if (args.resume) {
+    await assertCleanWorkingTree();
+    process.stdout.write(
+      "[release] resuming the committed release after rerunning all local gates\n",
+    );
+  } else {
+    await runOrPrint("git", ["add", "."], args);
+    await runOrPrint("git", ["commit", "-m", `chore: release ${tagName}`], args);
+  }
   if (!args.skipPush) {
     const commit = await gitOutput(["rev-parse", "HEAD"]);
     await runOrPrint("git", ["push", "--", args.remote, branch], args);

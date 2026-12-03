@@ -1,0 +1,25 @@
+# 原生 Windows 非性能 E2E
+
+从仓库根目录用原生 Windows Node.js 运行。客户端、后端均由打包版 Electron 启动；MySQL 是专用测试容器。复用协议测试的 Electron fixture、`full` 套件、模型观测和会话清理报告器，单 worker、零重试，排除性能项目。
+
+前置条件：安装仓库依赖和 MCP 测试服务依赖；Docker 可用且能够运行 `mysql:8.0`；当前全局配置的默认模型已启用，模型地址引用当前工作区 `config-params.json`。
+
+先构建与源码一致的 Windows 解包程序：
+
+```cmd
+npm run -w client/windows build:win:dir
+```
+
+显式指定当前配置和打包程序的绝对路径：
+
+```cmd
+npm run e2e:native:windows -- --config "<当前 global.config.json 的绝对路径>" --executable "<仓库绝对路径>\client\windows\dist\win-unpacked\Noobot.exe"
+```
+
+默认调用 Windows `docker.exe`。使用 WSL 中的 Docker 时显式追加 `--wsl-distribution <发行版名称>`。脚本不自动选择发行版，也不切换 Docker 上下文。
+
+`--list` 仅列出同一套件，不启动应用或创建测试资源；`--grep PBE-002` 可执行单项复验，状态文件会标明这是筛选运行。完整验收请勿传入 `--grep`。
+
+脚本保留当前业务配置、提供商和多模态设置，在临时 profile 中隔离工作区、管理员和连接码，并加入测试 MCP。模型地址参数仅改为转发至原上游的回环审计代理；共享此参数的模型仍使用同一上游。服务端口动态分配，MySQL 由 Docker 分配回环端口。打包模板内容必须与当前模板一致；结束时校验实际配置只发生上述隔离及桌面模板路径变化。
+
+证据保存在 `test-results/native-windows-e2e-<时间戳>/`：`status.json`、`run.log`、`raw/`、`report/`、`model-proxy-logs/`、`configuration-audit.json`。测试失败和清理失败均返回非零退出码。结束时删除自建 MySQL 容器及临时 profile 中的全局配置、参数和测试用户配置，保留日志、会话及失败证据。不要把运行配置或凭据提交到仓库。

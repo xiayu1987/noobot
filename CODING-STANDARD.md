@@ -55,14 +55,14 @@
 
 - `@noobot/model-protocol` is the single contract for provider configuration and model capabilities.
 - `@noobot/model-runtime` is the only provider-identification, model-family policy, request-adaptation, and execution layer.
-- `openai_compatible` is the only transport format. Provider and model-family differences are data-driven policies selected from the resolved endpoint/model facts, not alternate wire formats or call-site branches.
+- The chat transport format is defined by `@noobot/model-protocol`. Provider and model-family differences are data-driven policies selected from the resolved endpoint/model facts, not alternate wire formats or call-site branches.
 - Multimodal and reasoning behavior must be declared by model/provider configuration and validated at the runtime boundary.
 
 ### 中文
 
 - `@noobot/model-protocol` 是 provider 配置与模型能力的唯一契约。
 - `@noobot/model-runtime` 是唯一的供应商识别、模型系列策略、请求适配和执行层。
-- `openai_compatible` 是唯一传输格式。供应商和模型系列差异由解析后的端点/模型事实选择数据化策略，不新增 wire format 或调用点分支。
+- 聊天传输格式由 `@noobot/model-protocol` 定义。供应商和模型系列差异由解析后的端点/模型事实选择数据化策略，不新增 wire format 或调用点分支。
 - 多模态和推理能力必须由模型/provider 配置声明，并在运行时边界校验。
 
 ---

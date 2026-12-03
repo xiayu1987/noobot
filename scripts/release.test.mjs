@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -59,6 +59,49 @@ test("release checks a named local remote and validates branch names without pub
   const tags = spawnSync("git", ["-C", working, "tag", "--list"], { encoding: "utf8" });
   assert.equal(tags.status, 0, tags.stderr);
   assert.equal(tags.stdout, "");
+  writeFileSync(path.join(working, "package.json"), JSON.stringify({ version: "4.4.3" }));
+  for (const args of [
+    ["add", "package.json"],
+    [
+      "-c",
+      "user.name=xiayu",
+      "-c",
+      "user.email=126240622+xiayu1987@users.noreply.github.com",
+      "commit",
+      "-m",
+      "chore: prepare release",
+    ],
+  ]) {
+    const result = spawnSync("git", args, { cwd: working, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+  }
+  const resumed = probe(working, ["--resume"]);
+  assert.equal(resumed.status, 0, resumed.stderr);
+  assert.match(resumed.stdout, /npm run check:quality/);
+  assert.match(resumed.stdout, /npm test/);
+  assert.match(resumed.stdout, /no E2E or performance tests/);
+  assert.match(resumed.stdout, /npm run build/);
+  assert.match(resumed.stdout, /resuming the committed release/);
+  assert.doesNotMatch(resumed.stdout, /git commit/);
+  writeFileSync(path.join(working, "package.json"), JSON.stringify({ version: "4.4.2" }));
+  const dirty = probe(working, ["--resume"]);
+  assert.equal(dirty.status, 1);
+  assert.match(dirty.stderr, /Working tree is not clean/);
+  const staged = spawnSync("git", ["commit", "-am", "chore: change version"], {
+    cwd: working,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: "xiayu",
+      GIT_AUTHOR_EMAIL: "126240622+xiayu1987@users.noreply.github.com",
+      GIT_COMMITTER_NAME: "xiayu",
+      GIT_COMMITTER_EMAIL: "126240622+xiayu1987@users.noreply.github.com",
+    },
+  });
+  assert.equal(staged.status, 0, staged.stderr);
+  const mismatch = probe(working, ["--resume"]);
+  assert.equal(mismatch.status, 1);
+  assert.match(mismatch.stderr, /Cannot resume v4.4.3/);
 });
 
 test("release commands preserve argument boundaries without shell interpretation", async () => {
