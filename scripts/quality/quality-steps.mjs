@@ -6,6 +6,7 @@
 export const QUALITY_STEPS = Object.freeze([
   "lint",
   "test:quality-config",
+  "check:client-shared-source",
   "check:source-license-headers",
   "check:source-comments",
   "format:check",
