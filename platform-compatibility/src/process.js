@@ -48,6 +48,13 @@ export function resolveCommandLookupExecutable(platform = process.platform) {
   return normalizePlatform(platform) === PLATFORM.WINDOWS ? "where" : "which";
 }
 
+export function resolveLocalSocketPath(name, { platform = process.platform } = {}) {
+  if (!/^[a-zA-Z0-9-]{1,90}$/.test(name)) {
+    throw new TypeError("Local socket name must contain 1 to 90 ASCII letters, digits or hyphens");
+  }
+  return normalizePlatform(platform) === PLATFORM.WINDOWS ? `\\\\.\\pipe\\${name}` : `/tmp/${name}`;
+}
+
 export function decodeCommandOutput(
   value,
   { platform = process.platform, locale = Intl.DateTimeFormat().resolvedOptions().locale } = {},
@@ -151,11 +158,14 @@ function buildRestrictedProcessEnvironment({ home, temp, platform, sourceEnv, ru
   return environment;
 }
 
-function signalProcessGroup(target, signal, processKill) {
+async function signalProcessGroup(target, signal, processKill, confirmExited) {
   try {
     processKill(target, signal);
+    return false;
   } catch (error) {
-    if (error.code !== "ESRCH") throw error;
+    if (error.code === "ESRCH") return true;
+    if (error.code === "EPERM" && (await confirmExited())) return true;
+    throw error;
   }
 }
 
@@ -173,14 +183,38 @@ export function isProcessAlive(pid) {
   return Number.isInteger(pid) && pid > 0 && processTargetExists(pid, process.kill);
 }
 
-async function waitForProcessRemoval(target, timeoutMs, processKill) {
+async function confirmProcessGroupExited(target, execFileImpl, controlTimeoutMs) {
+  const output = await new Promise((resolve, reject) => {
+    execFileImpl(
+      "ps",
+      ["-A", "-o", "pgid=", "-o", "stat="],
+      { encoding: "utf8", timeout: controlTimeoutMs },
+      (error, stdout) => (error ? reject(error) : resolve(stdout)),
+    );
+  });
+  let hasLiveMember = false;
+  for (const line of output.trim().split("\n")) {
+    if (!line.trim()) continue;
+    const match = /^\s*(\d+)\s+([A-Za-z][A-Za-z0-9+<>=sNlLWX-]*)\s*$/.exec(line);
+    if (!match) throw new Error("Invalid process group state snapshot");
+    if (Number(match[1]) === -target && !match[2].startsWith("Z")) hasLiveMember = true;
+  }
+  return !hasLiveMember;
+}
+
+async function waitForProcessRemoval(target, timeoutMs, processKill, confirmExited) {
   const deadline = performance.now() + timeoutMs;
-  while (processTargetExists(target, processKill)) {
+  while (true) {
+    try {
+      if (!processTargetExists(target, processKill)) return true;
+    } catch (error) {
+      if (error.code !== "EPERM" || !(await confirmExited())) throw error;
+      return true;
+    }
     const remainingMs = deadline - performance.now();
     if (remainingMs <= 0) return false;
     await delay(Math.min(10, remainingMs));
   }
-  return true;
 }
 
 export async function terminateProcessTree(
@@ -205,12 +239,13 @@ export async function terminateProcessTree(
     return forceStopWindowsTree(pid, { execFileImpl, settleMs, controlTimeoutMs });
   }
   const target = -pid;
+  const confirmExited = () => confirmProcessGroupExited(target, execFileImpl, controlTimeoutMs);
   if (graceMs > 0) {
-    signalProcessGroup(target, "SIGTERM", processKill);
-    if (await waitForProcessRemoval(target, graceMs, processKill)) return;
+    if (await signalProcessGroup(target, "SIGTERM", processKill, confirmExited)) return;
+    if (await waitForProcessRemoval(target, graceMs, processKill, confirmExited)) return;
   }
-  signalProcessGroup(target, "SIGKILL", processKill);
-  if (!(await waitForProcessRemoval(target, settleMs, processKill))) {
+  if (await signalProcessGroup(target, "SIGKILL", processKill, confirmExited)) return;
+  if (!(await waitForProcessRemoval(target, settleMs, processKill, confirmExited))) {
     throw new Error(`Process tree ${pid} did not exit after forced termination`);
   }
 }

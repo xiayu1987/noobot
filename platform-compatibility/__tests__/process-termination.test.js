@@ -32,6 +32,7 @@ test("a process group termination failure cannot become a direct-child terminati
       settleMs: 100,
       controlTimeoutMs: 1000,
       platform: "linux",
+      execFileImpl: (command, args, options, done) => done(null, "43 S\n"),
       processKill: (pid, signal) => {
         calls.push([pid, signal]);
         throw failure;

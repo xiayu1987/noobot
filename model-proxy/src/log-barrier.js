@@ -6,8 +6,8 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createServer, request } from "node:http";
-import os from "node:os";
 import path from "node:path";
+import { resolveLocalSocketPath } from "@noobot/platform-compatibility";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 
 const FLUSH_PATH = "/flush-request-logs";
@@ -15,7 +15,7 @@ const FLUSH_PATH = "/flush-request-logs";
 function socketPath(logDir) {
   const digest = createHash("sha256").update(path.resolve(logDir)).digest("hex").slice(0, 24);
   const name = `noobot-model-audit-${digest}`;
-  return process.platform === "win32" ? `\\\\.\\pipe\\${name}` : path.join(os.tmpdir(), name);
+  return resolveLocalSocketPath(name);
 }
 
 export async function startRequestLogBarrier(logDir, proxies) {
