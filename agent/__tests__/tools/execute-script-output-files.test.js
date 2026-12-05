@@ -24,7 +24,7 @@ import { nodeScriptCommand } from "../helpers/node-script-command.js";
 const TEST_TRANSFER_IDENTITY = Object.freeze({
   transferId: "transfer:test:execute-script:output-files",
   presentationMessageId: "message:test-output-files",
-  sessionId: "session:test-output-files",
+  sessionId: "test-output-files",
   turnScopeId: "turn:test-output-files",
   runId: "run:test-output-files",
   producer: { type: "tool", id: "call:test-output-files" },

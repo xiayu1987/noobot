@@ -7,6 +7,7 @@ import { randomInt } from "node:crypto";
 import { once } from "node:events";
 import { DEVELOPMENT_THRESHOLDS } from "../../scripts/lib/development-thresholds.mjs";
 
+// OS-assigned ports can be blocked by Fetch; select from the high dynamic range.
 const FIRST_DYNAMIC_PORT = 49152;
 const LAST_DYNAMIC_PORT = 65535;
 
@@ -19,7 +20,9 @@ export async function listenHttpTestServer(server, selectPort = randomInt) {
       await listening;
       return server;
     } catch (error) {
-      if (error.code !== "EADDRINUSE" || attempt === httpServerBindAttempts) throw error;
+      // A candidate held by an exclusive listener can report EACCES instead of EADDRINUSE.
+      const unavailable = error.code === "EADDRINUSE" || error.code === "EACCES";
+      if (!unavailable || attempt === httpServerBindAttempts) throw error;
     }
   }
 }

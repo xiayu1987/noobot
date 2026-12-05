@@ -103,8 +103,9 @@ async function prepareRun() {
     templateHashes(current.workspace_template_path),
     "Packaged and current workspace templates differ; rebuild the desktop application",
   );
-  const out = path.join(repo, "test-results", `native-windows-e2e-${Date.now()}`);
-  fs.mkdirSync(out, { recursive: true });
+  const resultsRoot = path.join(repo, "test-results");
+  fs.mkdirSync(resultsRoot, { recursive: true });
+  const out = fs.mkdtempSync(path.join(resultsRoot, "native-windows-e2e-"));
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "noobot-native-e2e-"));
   const profile = path.join(root, "profile");
   const workspace = path.join(profile, "workspace");

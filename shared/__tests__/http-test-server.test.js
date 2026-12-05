@@ -25,40 +25,42 @@ test("HTTP test servers bind a Fetch-accessible dynamic port", async (t) => {
   assert.equal(await (await fetch(`http://127.0.0.1:${port}`)).text(), "ok");
 });
 
-test("HTTP test servers retry occupied ports without masking other bind failures", async () => {
+test("HTTP test servers try a new candidate when a port is occupied or access-denied", async () => {
   const server = new EventEmitter();
-  let attempts = 0;
-  let failure = Object.assign(new Error("occupied"), { code: "EADDRINUSE" });
+  const ports = [49152, 49153, 49154];
+  const failureCodes = ["EADDRINUSE", "EACCES"];
   server.listen = (port, host) => {
-    assert.equal(port, 49152);
+    assert.equal(port, ports.shift());
     assert.equal(host, "127.0.0.1");
-    attempts++;
-    queueMicrotask(() => (failure ? server.emit("error", failure) : server.emit("listening")));
-    if (attempts === 1)
-      queueMicrotask(() => {
-        failure = null;
-      });
+    const code = failureCodes.shift();
+    queueMicrotask(() => {
+      if (code) server.emit("error", Object.assign(new Error("unavailable"), { code }));
+      else server.emit("listening");
+    });
   };
-  assert.equal(await listenHttpTestServer(server, () => 49152), server);
-  assert.equal(attempts, 2);
-  failure = Object.assign(new Error("denied"), { code: "EACCES" });
-  await assert.rejects(
-    listenHttpTestServer(server, () => 49152),
-    (error) => error === failure,
-  );
-  assert.equal(attempts, 3);
+  const candidates = [...ports];
+  assert.equal(await listenHttpTestServer(server, () => candidates.shift()), server);
+  assert.equal(ports.length, 0);
   assert.equal(server.listenerCount("listening"), 0);
   assert.equal(server.listenerCount("error"), 0);
 });
 
-test("HTTP test servers report exhausted port allocation", async () => {
-  const server = new EventEmitter();
-  const failure = Object.assign(new Error("occupied"), { code: "EADDRINUSE" });
-  let attempts = 0;
-  server.listen = () => {
-    attempts++;
-    queueMicrotask(() => server.emit("error", failure));
-  };
-  await assert.rejects(listenHttpTestServer(server), (error) => error === failure);
-  assert.equal(attempts, DEVELOPMENT_THRESHOLDS.testing.httpServerBindAttempts);
-});
+for (const [code, expectedAttempts] of [
+  ["EADDRINUSE", DEVELOPMENT_THRESHOLDS.testing.httpServerBindAttempts],
+  ["EACCES", DEVELOPMENT_THRESHOLDS.testing.httpServerBindAttempts],
+  ["EADDRNOTAVAIL", 1],
+]) {
+  test(`HTTP test servers surface ${code} after ${expectedAttempts} bind attempts`, async () => {
+    const server = new EventEmitter();
+    const failure = Object.assign(new Error("bind failed"), { code });
+    let attempts = 0;
+    server.listen = () => {
+      attempts++;
+      queueMicrotask(() => server.emit("error", failure));
+    };
+    await assert.rejects(listenHttpTestServer(server), (error) => error === failure);
+    assert.equal(attempts, expectedAttempts);
+    assert.equal(server.listenerCount("listening"), 0);
+    assert.equal(server.listenerCount("error"), 0);
+  });
+}

@@ -22,4 +22,4 @@ npm run e2e:native:windows -- --config "<当前 global.config.json 的绝对路�
 
 脚本保留当前业务配置、提供商和多模态设置，在临时 profile 中隔离工作区、管理员和连接码，并加入测试 MCP。模型地址参数仅改为转发至原上游的回环审计代理；共享此参数的模型仍使用同一上游。服务端口动态分配，MySQL 由 Docker 分配回环端口。打包模板内容必须与当前模板一致；结束时校验实际配置只发生上述隔离及桌面模板路径变化。
 
-证据保存在 `test-results/native-windows-e2e-<时间戳>/`：`status.json`、`run.log`、`raw/`、`report/`、`model-proxy-logs/`、`configuration-audit.json`。测试失败和清理失败均返回非零退出码。结束时删除自建 MySQL 容器及临时 profile 中的全局配置、参数和测试用户配置，保留日志、会话及失败证据。不要把运行配置或凭据提交到仓库。
+证据保存在每次运行独占的 `test-results/native-windows-e2e-<唯一后缀>/`（启动时输出 `RESULTS_DIR`）：`status.json`、`run.log`、`raw/`、`report/`、`model-proxy-logs/`、`configuration-audit.json`。测试失败和清理失败均返回非零退出码。结束时删除自建 MySQL 容器及临时 profile 中的全局配置、参数和测试用户配置，保留日志、会话及失败证据。不要把运行配置或凭据提交到仓库。
