@@ -110,6 +110,7 @@ describe("AppShell chat message navigator", () => {
               connecting: false,
               connected: true,
               sending: false,
+              streamOutput: true,
               loadingSessions: false,
               sessions: [],
               activeSessionId: "",

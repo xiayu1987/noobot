@@ -151,6 +151,7 @@ export function displayWindowFixture(entry) {
     },
     messages: start.messages,
     page: { nextCursor: null },
+    newerPage: null,
   };
 }
 

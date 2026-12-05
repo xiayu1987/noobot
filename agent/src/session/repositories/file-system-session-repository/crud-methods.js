@@ -14,6 +14,8 @@ import { sessionDeletionStagingName } from "@noobot/workspace-protocol/session-t
 import { withSessionEventRetirement } from "@noobot/runtime-events";
 import { resolveSessionArtifactMutationLock } from "../../session-artifact-files.js";
 import { removeJournalRemovalLock } from "../../partition-storage/journal-publication-lock.js";
+import { withWorkspaceExecutionLocations } from "../../partition-storage/workspace-execution-location-store.js";
+import { retireSessionExecutionLocations } from "../../partition-storage/partition-execution-location-index.js";
 
 async function deletionDirectoryExists(directory) {
   try {
@@ -168,6 +170,9 @@ class SessionCrudMethods {
 
   async removeDeletedSessionDirectory(userId, directory) {
     const workspacePath = this._basePath(userId);
+    await withWorkspaceExecutionLocations(workspacePath, (store) =>
+      retireSessionExecutionLocations(store, directory.join("/")),
+    );
     const sessionDir = path.join(workspacePath, ...directory);
     const parent = path.dirname(sessionDir);
     if (!(await deletionDirectoryExists(parent))) return;

@@ -40,6 +40,7 @@ function document(messages, aggregateVersion = 2, sessionId = "s1", generation =
     start: { ...start, replayPresentations: [] },
     messages: start.messages,
     page: { nextCursor: null },
+    newerPage: null,
   };
 }
 

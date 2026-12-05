@@ -5,11 +5,12 @@
  */
 import { filePath as path } from "@noobot/path-resolver";
 import { AGENT_SCOPED_SESSION_ROOTS, isWorkspacePathSegment } from "@noobot/workspace-protocol";
-import {
-  isSessionDeletionStagingName,
-  SESSION_DELETION_STAGE,
-  sessionTombstoneBranchDeletions,
-} from "@noobot/workspace-protocol/session-tombstone";
+import { isSessionDeletionStagingName } from "@noobot/workspace-protocol/session-tombstone";
+import { withWorkspaceExecutionLocations } from "../../partition-storage/workspace-execution-location-store.js";
+import { selectExecutionLocations } from "../../partition-storage/partition-execution-location-index.js";
+import { partitionJournalError } from "@noobot/session-protocol/partition-journal";
+import { readPartitionStorageRoot } from "../../session-storage-authority.js";
+import { readJournalHead } from "../../partition-storage/journal-io.js";
 import { readSessionDirectory } from "../../../workspace-lifecycle/session-directory-walk.js";
 import { tSystem } from "noobot-i18n/agent/system-text";
 import { fatalSystemError } from "../../../shared/errors/index.js";
@@ -125,41 +126,66 @@ class AgentSessionMethods {
     return scopes;
   }
 
-  async listExecutionSessionScopes(userId, scopedSessionRoots) {
-    const deletionState = await this._readDeletedSessions(userId);
-    const excludedDirectories = new Set(
-      Object.values(sessionTombstoneBranchDeletions(deletionState))
-        .filter(({ nextStage }) => nextStage === SESSION_DELETION_STAGE.DIRECTORIES)
-        .flatMap(({ targets }) => targets.map(({ directory }) => path.join(...directory))),
+  async selectExecutionSessionReaders(userId, command, target) {
+    const base = this.pathResolver.resolveBasePath(userId);
+    const locations = await withWorkspaceExecutionLocations(base, (store) =>
+      selectExecutionLocations(store, command, target),
     );
-    const sessionTree = await this.sessionTreeRepository.getTree(userId);
-    const agentScopes = await this.listDeclaredSessionScopes(
-      userId,
-      scopedSessionRoots,
-      excludedDirectories,
-    );
-    const { sessions: deleted } = deletionState;
-    const ids = new Set([...Object.keys(sessionTree.nodes), ...agentScopes.keys()]);
-    return Array.from(ids)
-      .filter((sessionId) => !Object.hasOwn(deleted, sessionId))
-      .map((sessionId) => ({
+    const { sessions: deleted } = await this._readDeletedSessions(userId);
+    const groups = new Map();
+    for (const claim of locations) {
+      if (Object.hasOwn(deleted, claim.sessionId)) continue;
+      const group = groups.get(claim.sessionDirectory) ?? [];
+      group.push(claim);
+      groups.set(claim.sessionDirectory, group);
+    }
+    return [...groups].map(([directory, claims]) => {
+      const { sessionId, epoch } = claims[0];
+      const sessionDir = path.join(base, ...directory.split("/"));
+      return {
         sessionId,
-        persistenceContext: this.resolveSessionPersistenceContext(userId, sessionId, {
-          sessionTree,
-          agentScopes,
-        }),
-      }));
+        executionLocations: claims,
+        open: () =>
+          this._withSessionLifecycleLock(userId, sessionId, async () => {
+            await this.assertSessionWritable(userId, sessionId);
+            const root = await readPartitionStorageRoot(sessionDir);
+            if (root === null)
+              throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Execution owner is missing");
+            const head = await readJournalHead(root, { readBytes: 0 });
+            if (
+              claims.some((claim) => claim.sessionId !== sessionId || claim.epoch !== epoch) ||
+              head.sessionId !== sessionId ||
+              head.epoch !== epoch
+            )
+              throw partitionJournalError("SESSION_STORAGE_IDENTITY", "Execution owner changed");
+            const placement = await this.sessionReaderAccess.readPlacement({
+              sessionDir,
+              sessionId,
+            });
+            if (placement === null)
+              throw partitionJournalError(
+                "SESSION_STORAGE_CORRUPT",
+                "Execution owner is unpublished",
+              );
+            return this.sessionReaderAccess.open({ sessionDir, ...placement });
+          }),
+      };
+    });
   }
 
-  resolveSessionPersistenceContext(userId, sessionId, { sessionTree, agentScopes }) {
+  _getDeclaredSessionScope(sessionId, { sessionTree, agentScopes }) {
     const scope = agentScopes.get(sessionId);
     const inTree = Object.hasOwn(sessionTree.nodes, sessionId);
     if (scope && inTree) {
       throw persistenceOwnerConflictError(sessionId, ["session-tree", scope.allowedRoot]);
     }
-    if (scope) return scope.persistenceContext;
-    if (inTree) return this.treePersistenceContext(userId, sessionId);
-    throw sessionTreeNodeMissingError(sessionId);
+    if (!scope && !inTree) throw sessionTreeNodeMissingError(sessionId);
+    return scope;
+  }
+
+  resolveSessionPersistenceContext(userId, sessionId, ownership) {
+    const declared = this._getDeclaredSessionScope(sessionId, ownership);
+    return declared ? declared.persistenceContext : this.treePersistenceContext(userId, sessionId);
   }
 }
 

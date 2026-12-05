@@ -15,9 +15,6 @@ class ActionBase {
   getName() {
     return this.name;
   }
-  isStartAction() {
-    return false;
-  }
   getActionKind() {
     return this.actionKind;
   }

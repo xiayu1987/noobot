@@ -6,6 +6,7 @@
 import { resolveMessageViewKey } from "@noobot/event-protocol/message-event";
 import { toRaw } from "vue";
 import { requireCommittedMessageTimestamp } from "@noobot/session-protocol";
+import { sessionDisplayNextCursor } from "@noobot/session-protocol/session-reader";
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 import {
@@ -119,9 +120,9 @@ export function createSessionDisplayController({
     return getAppliedWindow(sessionId)?.snapshotFailure ?? null;
   }
 
-  async function loadOlder() {
+  async function loadHistory(readPage) {
     if (getAppliedWindow(activeSessionId.value) === null) return false;
-    const window = await displayWindow.loadOlder();
+    const window = await readPage();
     if (window === null || getAppliedWindow(window.start.sessionId) !== window) return false;
     const session = sessions.value.find((item) => item.sessionId === window.start.sessionId);
     if (session === undefined || toRaw(session.displaySnapshot) !== window.start) return false;
@@ -135,7 +136,8 @@ export function createSessionDisplayController({
       return message ?? makeViewMessage(row, { sessionId: window.start.sessionId });
     });
     session.messages = [...history, ...observed.values()];
-    session.hasOlderMessages = window.page.nextCursor !== null;
+    session.hasOlderMessages = sessionDisplayNextCursor(window.page, "backward") !== null;
+    session.hasNewerMessages = window.newerPage !== null && window.newerPage.nextCursor !== null;
     return true;
   }
 
@@ -234,7 +236,8 @@ export function createSessionDisplayController({
     readMessageContent: createRetainedContentReader(displayWindow, getAppliedWindow),
     readResources,
     readArtifacts,
-    loadOlder,
+    loadOlder: () => loadHistory(displayWindow.loadOlder),
+    loadNewer: () => loadHistory(displayWindow.loadNewer),
     getMessageSnapshot,
     getSnapshotFailure,
     getSessionGeneration,

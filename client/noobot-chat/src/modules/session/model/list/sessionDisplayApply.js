@@ -5,6 +5,7 @@
  */
 import { resolveMessageViewKey } from "@noobot/event-protocol/message-event";
 import { isSessionDisplaySnapshotCurrent } from "@noobot/session-protocol/session-detail";
+import { sessionDisplayNextCursor } from "@noobot/session-protocol/session-reader";
 import { continueMessageEventStates } from "../../../chat/model/messageEventState.js";
 import { mergeCanonicalSessionDetail } from "../../../chat/model/sessionDetailMerge.js";
 import { findVisibleLastMessage } from "../../../chat/model/messageModel.js";
@@ -59,7 +60,8 @@ export function createSessionDisplayApplicator({ chatStore, makeViewMessage }) {
       messages,
       messageCount: snapshot.stats.messageCount,
       lastMessage: findVisibleLastMessage(messages),
-      hasOlderMessages: window.page.nextCursor !== null,
+      hasOlderMessages: sessionDisplayNextCursor(window.page, "backward") !== null,
+      hasNewerMessages: window.newerPage !== null && window.newerPage.nextCursor !== null,
       loaded: true,
     });
     return true;

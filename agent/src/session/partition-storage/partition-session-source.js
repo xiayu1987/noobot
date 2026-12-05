@@ -5,6 +5,7 @@
  */
 import { PARTITION_SESSION_ARTIFACT_EVENTS } from "@noobot/session-protocol/partition-collections";
 import { partitionJournalError } from "@noobot/session-protocol/partition-journal";
+import { assertExecutionLocationTurn } from "@noobot/session-protocol/execution-location-index";
 import {
   readPartitionLifecycleHeader,
   readPartitionTurnStateWindow,
@@ -16,17 +17,35 @@ import { PartitionSessionTransactions } from "./partition-session-transactions.j
 import { readPartitionReplacement } from "@noobot/session-protocol/partition-turn-visibility";
 import { readPartitionSessionAutoTitle } from "./partition-session-title.js";
 
+function readTurnStatePage(transactions, snapshot, turnScopeIds, readHeader) {
+  return transactions.read(snapshot, async (read, scope, { generation }) =>
+    readPartitionTurnStateWindow(read, snapshot, turnScopeIds, {
+      header: await readHeader(read),
+      checkMessage: (record, messageUid) =>
+        checkPartitionMessageStorage(record, { snapshot, scope, messageUid, generation }),
+    }),
+  );
+}
+
+export function readPartitionTurnStatePage({ journal, snapshot, scope, turnScopeIds }) {
+  return readTurnStatePage(
+    new PartitionSessionTransactions(journal, scope),
+    snapshot,
+    turnScopeIds,
+    readPartitionLifecycleHeader,
+  );
+}
+
 async function readLifecycle(transactions, snapshot, keys) {
   const header = await transactions.read(snapshot, readPartitionLifecycleHeader);
   const turns = new Map();
   const limit = snapshot.limits.pageRecords;
   for (let offset = 0; offset < keys.length;) {
-    const page = await transactions.read(snapshot, (read, scope, { generation }) =>
-      readPartitionTurnStateWindow(read, snapshot, keys.slice(offset, offset + limit), {
-        header,
-        checkMessage: (record, messageUid) =>
-          checkPartitionMessageStorage(record, { snapshot, scope, messageUid, generation }),
-      }),
+    const page = await readTurnStatePage(
+      transactions,
+      snapshot,
+      keys.slice(offset, offset + limit),
+      () => header,
     );
     for (const turn of page.filter((entry) => entry !== null)) turns.set(turn.turnScopeId, turn);
     offset += page.length;
@@ -50,15 +69,42 @@ async function readArtifactEvents(transactions, snapshot, ids) {
   return events.map(({ envelope }) => envelope);
 }
 
-export async function readPartitionExecutionSource({ journal, snapshot, scope }) {
-  const collections = new PartitionTransactions(journal);
-  const keys = await collections.readKeysByCollection(snapshot, ["lifecycle"]);
-  const { turns } = await readLifecycle(
-    new PartitionSessionTransactions(journal, scope),
-    snapshot,
-    [...keys.get("lifecycle")],
-  );
-  return { ...scope, turns: Object.values(turns) };
+async function readLocatedExecutionTurns({ journal, snapshot, scope, executionLocations }) {
+  const turns = [];
+  for (let offset = 0; offset < executionLocations.length;) {
+    const locations = executionLocations.slice(offset, offset + snapshot.limits.pageRecords);
+    const page = await readPartitionTurnStatePage({
+      journal,
+      snapshot,
+      scope,
+      turnScopeIds: locations.map(({ turnScopeId }) => turnScopeId),
+    });
+    if (page.length === 0 || page.some((turn) => turn === null))
+      throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Execution location turn is missing");
+    for (const [index, turn] of page.entries())
+      assertExecutionLocationTurn(locations[index], snapshot, turn);
+    turns.push(...page);
+    offset += page.length;
+  }
+  return turns;
+}
+
+export function readPartitionExecutionSource({ journal, snapshot, scope, executionLocations }) {
+  return journal.withRecordReader(snapshot, async () => {
+    if (executionLocations !== undefined)
+      return {
+        ...scope,
+        turns: await readLocatedExecutionTurns({ journal, snapshot, scope, executionLocations }),
+      };
+    const collections = new PartitionTransactions(journal);
+    const keys = await collections.readKeysByCollection(snapshot, ["lifecycle"]);
+    const { turns } = await readLifecycle(
+      new PartitionSessionTransactions(journal, scope),
+      snapshot,
+      [...keys.get("lifecycle")],
+    );
+    return { ...scope, turns: Object.values(turns) };
+  });
 }
 
 export async function readPartitionSessionSource({

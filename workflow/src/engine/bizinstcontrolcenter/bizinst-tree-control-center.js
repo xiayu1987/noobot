@@ -9,34 +9,25 @@ import StartAction from "../bizinst/action/start-action.js";
 import BizinstBoxFactory from "../bizinst/box/bizinstbox/bizinst-box-factory.js";
 import BizinstFlowEngine from "./bizinst-flow-engine.js";
 import BizinstTreeFlowControler from "./bizinst-tree-flow-controller.js";
-import BizinstTreeModelChangeControler from "./bizinst-tree-model-change-controller.js";
 import StartBizinstInfo from "./start-bizinst-info.js";
 
 class BizinstTreeControlCenter {
   constructor() {
     this.bizinstTreeFlowControler = new BizinstTreeFlowControler();
-    this.bizinstTreeModelChangeControler = new BizinstTreeModelChangeControler();
   }
 
   execAction(action, bizinst, stepState, bizinstTreeRecord) {
     if (!action || !bizinst || !stepState || !bizinstTreeRecord) return null;
+    if (stepState.getActionNodeState().getBizinstModel() !== bizinst.getState().getBizinstModel()) {
+      throw new TypeError("Workflow step belongs to another instance");
+    }
 
     const bizinstTreeBox = BizinstBoxFactory.getInstance().getBizinstTreeBox(
       bizinst,
       bizinstTreeRecord,
     );
 
-    const actionKind = action.getActionKind();
-    const isModelStateChangeAction = actionKind === "model";
-    const isFlowAction = actionKind === "flow";
-
-    if (isModelStateChangeAction) {
-      this.bizinstTreeModelChangeControler.execAction(action, bizinstTreeBox, stepState);
-    }
-    if (isFlowAction) {
-      this.bizinstTreeFlowControler.execAction(action, bizinstTreeBox, stepState);
-    }
-
+    this.bizinstTreeFlowControler.execAction(action, bizinstTreeBox, stepState);
     bizinstTreeBox.saveProcess(action);
     return this.getActionRecord(action, bizinstTreeBox.getBizinstTreeRecord());
   }

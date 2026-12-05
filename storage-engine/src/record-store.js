@@ -25,16 +25,30 @@ import { withStorageTargetLocks } from "./file-lock.js";
 
 export class StorageRecordConflict extends Error {}
 export class StorageRecordCommitUncertain extends Error {}
+export class StorageRecordMissing extends Error {}
+export class StorageRecordCorrupt extends Error {}
 
-async function optionalJson(file) {
+async function optionalRecord(file, validate) {
   let bytes;
   try {
     bytes = await fsReadFile(file, "utf8");
   } catch (cause) {
-    if (cause.code === "ENOENT") return null;
+    if (cause.code === "ENOENT") return undefined;
     throw cause;
   }
-  return JSON.parse(bytes);
+  let raw;
+  try {
+    raw = JSON.parse(bytes);
+  } catch (cause) {
+    if (!(cause instanceof SyntaxError)) throw cause;
+    throw new StorageRecordCorrupt(`Invalid record store JSON: ${file}`, { cause });
+  }
+  try {
+    return validate(raw);
+  } catch (cause) {
+    if (!(cause instanceof TypeError)) throw cause;
+    throw new StorageRecordCorrupt(`Invalid record store data: ${file}`, { cause });
+  }
 }
 
 export function storageRecordPath(root, collection, key) {
@@ -43,11 +57,13 @@ export function storageRecordPath(root, collection, key) {
 }
 
 async function readEntry(root, collection, key) {
-  const raw = await optionalJson(storageRecordPath(root, collection, key));
-  if (raw === null) return null;
-  const entry = requireStorageRecordEntry(raw);
+  const entry = await optionalRecord(
+    storageRecordPath(root, collection, key),
+    requireStorageRecordEntry,
+  );
+  if (entry === undefined) return null;
   if (entry.collection !== collection || entry.key !== key)
-    throw new Error("Record store identity mismatch");
+    throw new StorageRecordCorrupt("Record store identity mismatch");
   return entry;
 }
 
@@ -79,14 +95,16 @@ async function applyIntent(root, intent) {
 }
 
 async function recover(root, head) {
-  const raw = await optionalJson(path.join(root, STORAGE_RECORD_STORE.intent));
-  if (raw === null) return head;
-  const intent = requireStorageRecordIntent(raw);
+  const intent = await optionalRecord(
+    path.join(root, STORAGE_RECORD_STORE.intent),
+    requireStorageRecordIntent,
+  );
+  if (intent === undefined) return head;
   if (
     ![intent.previousSequence, intent.head.sequence].includes(head.sequence) ||
     JSON.stringify(head.collections) !== JSON.stringify(intent.head.collections)
   )
-    throw new Error("Record store recovery sequence mismatch");
+    throw new StorageRecordCorrupt("Record store recovery sequence mismatch");
   await recoverDurableJsonPublication(path.join(root, STORAGE_RECORD_STORE.head));
   await applyIntent(root, intent);
   return intent.head;
@@ -108,7 +126,10 @@ export function withRecordStore(root, { lock, initialize, writable }, run) {
         await ensureDurableStorageDirectory(path.join(root, collection));
       await writeDurableJsonFile(headFile, JSON.stringify(head), 0o600);
     }
-    let head = await recover(root, requireStorageRecordHead(await optionalJson(headFile)));
+    const storedHead = await optionalRecord(headFile, requireStorageRecordHead);
+    if (storedHead === undefined)
+      throw new StorageRecordMissing(`Record store head missing: ${headFile}`);
+    let head = await recover(root, storedHead);
     let failed = false;
     const assertActive = () => {
       if (failed) throw new Error("Record store transaction requires recovery");
@@ -127,15 +148,19 @@ export function withRecordStore(root, { lock, initialize, writable }, run) {
         assertCollection(collection, "key");
         const entries = [];
         for (const name of await fsReaddir(path.join(root, collection))) {
-          if (!/^[a-f0-9]{64}\.json$/.test(name)) throw new Error("Unexpected record store file");
-          const entry = requireStorageRecordEntry(
-            JSON.parse(await fsReadFile(path.join(root, collection, name), "utf8")),
+          if (!/^[a-f0-9]{64}\.json$/.test(name))
+            throw new StorageRecordCorrupt("Unexpected record store file");
+          const entry = await optionalRecord(
+            path.join(root, collection, name),
+            requireStorageRecordEntry,
           );
+          if (entry === undefined)
+            throw new StorageRecordCorrupt("Record store entry disappeared while locked");
           if (
             entry.collection !== collection ||
             path.basename(storageRecordPath(root, collection, entry.key)) !== name
           )
-            throw new Error("Record store entry identity mismatch");
+            throw new StorageRecordCorrupt("Record store entry identity mismatch");
           entries.push(entry);
         }
         entries.sort((a, b) => a.position[0] - b.position[0] || a.position[1] - b.position[1]);

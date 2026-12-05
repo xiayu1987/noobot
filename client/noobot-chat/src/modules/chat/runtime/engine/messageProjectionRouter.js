@@ -68,7 +68,7 @@ function describeProjectionTarget(targetMessage) {
     found: true,
     role: targetMessage.role,
     type: targetMessage.type,
-    contentLength: targetMessage.content.length,
+    contentLength: targetMessage.content?.length ?? null,
   };
 }
 

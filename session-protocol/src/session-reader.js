@@ -40,6 +40,7 @@ export {
   encodeSessionDisplayOrderKey,
   decodeSessionDisplayOrderKey,
   seekSessionDisplayOrderKey,
+  requireSessionDisplayOrderRank,
   readSessionDisplayOrderWindow,
   updateSessionDisplayOrder,
 } from "./session-display-order-index.js";
@@ -77,6 +78,8 @@ export {
   SESSION_DISPLAY_SNAPSHOT_SCOPE,
   SESSION_DISPLAY_PAGE_OWNERSHIP,
   sessionDisplayContinuationHandle,
+  sessionDisplayNavigationCursors,
+  sessionDisplayNextCursor,
   requireSessionDisplaySnapshotCursor,
   applySessionDisplaySourceDelta,
   createSessionDisplayStats,

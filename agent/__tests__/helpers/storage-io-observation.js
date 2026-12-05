@@ -16,6 +16,7 @@ export async function observeStorageIo(root, operation) {
   const traceDirectoryReads = process.env.NOOBOT_TEST_TRACE_DIRECTORY_READS === "1";
   const work = {
     openCalls: 0,
+    openAttemptsByPath: new Map(),
     readCalls: 0,
     syncCalls: 0,
     completedSyncs: 0,
@@ -61,6 +62,8 @@ export async function observeStorageIo(root, operation) {
               .join("\n")
           : null;
       if (!owns(file)) return previous.open(file, ...args);
+      const name = path.relative(absoluteRoot, file);
+      work.openAttemptsByPath.set(name, (work.openAttemptsByPath.get(name) ?? 0) + 1);
       const started = performance.now();
       const handle = await previous.open(file, ...args);
       recordElapsed("open", file, started);

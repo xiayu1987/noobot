@@ -9,9 +9,15 @@ import { clientFilePath as path } from "@noobot/client-shared/path-resolver";
 import { requireWorkspaceRootEnv } from "@noobot/runtime-topology-protocol/workspace-root";
 import { WORKSPACE_LAYOUT } from "@noobot/workspace-protocol/layout";
 import {
+  collectSessionTreeBranches,
   normalizeSessionTree,
   resolveSessionDirSegments,
 } from "@noobot/workspace-protocol/session-tree";
+import { readWorkspaceSessionDeletionState } from "@noobot/workspace-protocol/session-store";
+import {
+  SESSION_DELETION_STAGE,
+  sessionTombstoneBranchDeletions,
+} from "@noobot/workspace-protocol/session-tombstone";
 import { PROTOCOL_TIMEOUTS } from "./protocol-timeouts.js";
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { buildThinkingDetailPayload } from "@noobot/event-protocol/thinking-detail-projection";
@@ -20,6 +26,7 @@ import { text } from "@noobot/shared/value";
 import { MODEL_CONTEXT_TRACE } from "@noobot/model-protocol";
 import { isSettledTurn } from "@noobot/session-protocol/turn-state";
 import { isRotatedPluginLogName } from "@noobot/plugin-protocol/log-artifact";
+import { resolveSessionGeneratedDataRoot, SESSION_ARTIFACT_FILE_NAMES } from "noobot-agent/session";
 import { openSessionAuditRuntime } from "./session-audit-runtime.js";
 export function workspaceRoot() {
   return requireWorkspaceRootEnv();
@@ -34,35 +41,62 @@ export async function sessionRoot(userId, sessionId) {
 }
 
 async function auditSessionScopes(runtime, userId, rootSessionId) {
-  const repository = runtime.repositories.sessionRepository;
-  const scopes = await repository.listExecutionSessionScopes(userId, runtime.scopedSessionRoots);
-  const located = await Promise.all(
-    scopes.map(async (scope) => ({
-      ...scope,
-      ...(await repository.requireSessionScope(userId, scope.sessionId, scope.persistenceContext)),
-    })),
+  const { sessionRepository: repository, sessionTreeRepository } = runtime.repositories;
+  const base = path.join(workspaceRoot(), userId);
+  const [sessionTree, deletionState] = await Promise.all([
+    sessionTreeRepository.getTree(userId),
+    readWorkspaceSessionDeletionState({
+      file: path.join(base, WORKSPACE_LAYOUT.SESSION_TOMBSTONE_FILE),
+      readFile: fs.readFile,
+    }),
+  ]);
+  const deleted = deletionState.sessions;
+  if (Object.hasOwn(deleted, rootSessionId)) return [];
+  const excludedDirectories = new Set(
+    Object.values(sessionTombstoneBranchDeletions(deletionState))
+      .filter(({ nextStage }) => nextStage === SESSION_DELETION_STAGE.DIRECTORIES)
+      .flatMap(({ targets }) => targets.map(({ directory }) => path.join(...directory))),
   );
-  const parentById = new Map(
-    located.map(({ sessionId, resolvedParentSessionId }) => [sessionId, resolvedParentSessionId]),
+  const agentScopes = await repository.listDeclaredSessionScopes(
+    userId,
+    runtime.scopedSessionRoots,
+    excludedDirectories,
   );
-  const belongsToRoot = (sessionId) => {
-    const visited = new Set();
-    let current = parentById.get(sessionId);
-    while (current && !visited.has(current)) {
-      if (current === rootSessionId) return true;
-      visited.add(current);
-      current = parentById.get(current);
-    }
-    return false;
-  };
-  return located.filter(({ sessionId }) => sessionId === rootSessionId || belongsToRoot(sessionId));
+  if (!Object.hasOwn(sessionTree.nodes, rootSessionId) && !agentScopes.has(rootSessionId))
+    return [];
+  const detached = Array.from(agentScopes, ([sessionId, { parentSessionId }]) => ({
+    sessionId,
+    parentSessionId,
+  }));
+  const sessions = collectSessionTreeBranches(sessionTree, [rootSessionId], detached);
+  return sessions
+    .filter((sessionId) => !Object.hasOwn(deleted, sessionId))
+    .map((sessionId) => ({
+      sessionId,
+      persistenceContext: repository.resolveSessionPersistenceContext(userId, sessionId, {
+        sessionTree,
+        agentScopes,
+      }),
+      parentSessionId: agentScopes.has(sessionId)
+        ? agentScopes.get(sessionId).parentSessionId
+        : sessionTree.nodes[sessionId].parentSessionId,
+    }));
 }
 
 async function sessionTreeRoots(userId, rootSessionId) {
   await using runtime = await openSessionAuditRuntime();
-  return (await auditSessionScopes(runtime, userId, rootSessionId)).map(
-    ({ sessionDir }) => sessionDir,
-  );
+  const repository = runtime.repositories.sessionRepository;
+  const roots = [];
+  for (const { sessionId, persistenceContext } of await auditSessionScopes(
+    runtime,
+    userId,
+    rootSessionId,
+  )) {
+    roots.push(
+      (await repository.requireSessionScope(userId, sessionId, persistenceContext)).sessionDir,
+    );
+  }
+  return roots;
 }
 
 export async function readJson(filePath) {
@@ -103,10 +137,6 @@ export async function auditSessionSummaryArtifacts(
   const repository = runtime.repositories.sessionRepository;
   const list = await repository.readSessionsSummary(userId);
   const indexedSession = list.sessions.find((item) => item.sessionId === sessionId) || null;
-  const scopes =
-    expectation === "required" || expectation === "forbidden"
-      ? await auditSessionScopes(runtime, userId, sessionId)
-      : [];
   const report = {
     ...sessionSummaryAuditIdentity(sessionId),
     expectation,
@@ -120,7 +150,7 @@ export async function auditSessionSummaryArtifacts(
     sessions: [],
   };
   if (expectation === "forbidden") {
-    if (scopes.length)
+    if ((await auditSessionScopes(runtime, userId, sessionId)).length)
       failSummaryAudit(
         `unprovisioned session registered a persistence scope: ${sessionId}`,
         report,
@@ -151,14 +181,11 @@ export async function auditSessionSummaryArtifacts(
       report,
     );
   }
+  const scopes = await auditSessionScopes(runtime, userId, sessionId);
   if (!scopes.some((scope) => scope.sessionId === sessionId))
     failSummaryAudit(`committed session scope is missing: ${sessionId}`, report);
 
-  for (const {
-    sessionId: scopedSessionId,
-    resolvedParentSessionId,
-    persistenceContext,
-  } of scopes) {
+  for (const { sessionId: scopedSessionId, parentSessionId, persistenceContext } of scopes) {
     await using reader = await repository.requireSessionReader(userId, scopedSessionId, {
       persistenceContext,
     });
@@ -170,8 +197,8 @@ export async function auditSessionSummaryArtifacts(
     if (
       metadata.sessionId !== scopedSessionId ||
       summary.sessionId !== scopedSessionId ||
-      metadata.parentSessionId !== resolvedParentSessionId ||
-      summary.parentSessionId !== resolvedParentSessionId ||
+      metadata.parentSessionId !== parentSessionId ||
+      summary.parentSessionId !== parentSessionId ||
       summary.stats.messageCount !== listProjection.messageCount ||
       summary.stats.displayMessageCount !== summary.messages.length
     )
@@ -339,7 +366,10 @@ async function* iterateExecutionEventSegmentFiles(files) {
 }
 
 export async function* iterateSessionExecutionEvents(userId, sessionId, options = {}) {
-  const executionDir = path.join(await sessionRoot(userId, sessionId), "execution-events");
+  const executionDir = path.join(
+    await sessionRoot(userId, sessionId),
+    SESSION_ARTIFACT_FILE_NAMES.executionEventsDir,
+  );
   yield* iterateExecutionEventSegmentFiles(
     await listExecutionEventSegmentFiles(executionDir, options),
   );
@@ -350,27 +380,6 @@ export async function readSessionExecutionEvents(userId, sessionId, options = {}
   for await (const record of iterateSessionExecutionEvents(userId, sessionId, options))
     records.push(record);
   return records;
-}
-
-async function findExecutionEventSegments(directory) {
-  let entries = [];
-  try {
-    entries = await fs.readdir(directory, { withFileTypes: true });
-  } catch (error) {
-    if (error?.code === "ENOENT") return [];
-    throw error;
-  }
-  const segments = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const child = path.join(directory, entry.name);
-    if (entry.name === "execution-events") {
-      segments.push(...(await listExecutionEventSegmentFiles(child)));
-      continue;
-    }
-    segments.push(...(await findExecutionEventSegments(child)));
-  }
-  return segments;
 }
 
 export async function readSessionExecutionEventTree(
@@ -397,7 +406,9 @@ export async function* iterateSessionExecutionEventTree(
   const segments = (
     await Promise.all(
       (await sessionTreeRoots(userId, normalizedRootSessionId)).map((root) =>
-        findExecutionEventSegments(root),
+        listExecutionEventSegmentFiles(
+          path.join(root, SESSION_ARTIFACT_FILE_NAMES.executionEventsDir),
+        ),
       ),
     )
   ).flat();
@@ -498,39 +509,27 @@ export async function readAttachmentRecords(userId, sessionId, attachmentSource)
   return runtime.attachmentService.readAttachmentMetas({ userId, sessionId, attachmentSource });
 }
 
-async function findFileMutationRecords(directory) {
-  let entries = [];
+async function readSessionFileMutationRecords(sessionDir) {
+  const directory = resolveSessionGeneratedDataRoot(sessionDir, "fileMutations");
+  let entries;
   try {
     entries = await fs.readdir(directory, { withFileTypes: true });
   } catch (error) {
     if (error?.code === "ENOENT") return [];
     throw error;
   }
-  const records = [];
-  for (const entry of entries) {
-    const child = path.join(directory, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name === "file-mutations") {
-        const names = (await fs.readdir(child, { withFileTypes: true }))
-          .filter((item) => item.isFile() && item.name.endsWith(".json"))
-          .map((item) => item.name)
-          .sort();
-        records.push(...(await Promise.all(names.map((name) => readJson(path.join(child, name))))));
-      } else {
-        records.push(...(await findFileMutationRecords(child)));
-      }
-    }
-  }
-  return records;
+  const names = entries
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".json"))
+    .map(({ name }) => name)
+    .sort();
+  return Promise.all(names.map((name) => readJson(path.join(directory, name))));
 }
 
 export async function readFileMutationRecords(userId, sessionId, { rootSessionId = "" } = {}) {
   const scopeId = String(rootSessionId || sessionId || "").trim();
   if (!scopeId) return [];
   return (
-    await Promise.all(
-      (await sessionTreeRoots(userId, scopeId)).map((root) => findFileMutationRecords(root)),
-    )
+    await Promise.all((await sessionTreeRoots(userId, scopeId)).map(readSessionFileMutationRecords))
   ).flat();
 }
 

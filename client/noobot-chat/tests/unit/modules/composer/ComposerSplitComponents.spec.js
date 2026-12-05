@@ -211,6 +211,7 @@ describe("ComposerMoreOptions", () => {
   it("shows a four-step safety slider and emits the selected level", async () => {
     const wrapper = mount(ComposerMoreOptions, {
       props: {
+        streamOutput: true,
         safeConfirm: true,
         safeConfirmLevel: "medium",
         resolveScenarioLabel: (item) => item.key,
@@ -270,6 +271,7 @@ describe("ComposerMoreOptions", () => {
   it("shows fallback programming scenario and plugin empty state", async () => {
     const wrapper = mount(ComposerMoreOptions, {
       props: {
+        streamOutput: true,
         normalizedScenarioOptions: [],
         normalizedPluginOptions: [],
         selectedPluginKeySet: new Set(),

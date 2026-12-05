@@ -284,19 +284,18 @@ test("incomplete execution queries emit failed command receipts instead of execu
   );
 });
 
-test("scope discovery corruption reaches WebSocket as incomplete execution query receipts", async () => {
+test("execution location corruption reaches WebSocket as incomplete execution query receipts", async () => {
   const sent = [];
-  const failure = Object.assign(new Error("damaged managed session header"), {
+  const failure = Object.assign(new Error("damaged execution location index"), {
     code: "SESSION_STORAGE_CORRUPT",
   });
   const session = new ExecutionReadService({
     sessionRepo: {
-      async listExecutionSessionScopes() {
+      async selectExecutionSessionReaders() {
         throw failure;
       },
     },
-    scopedSessionRoots: [],
-    now: () => assert.fail("failed discovery must not publish a read model"),
+    now: () => assert.fail("failed selection must not publish a read model"),
   });
   const { createMessageHandler } = await import("../../ws/chat-websocket/message-handler.js");
   const handleMessage = createMessageHandler({

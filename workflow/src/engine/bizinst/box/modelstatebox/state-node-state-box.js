@@ -23,13 +23,7 @@ class StateNodeStateBox extends NodeStateBoxBase {
   }
 
   _countTotalCurrentSteps(bizinst) {
-    let total = 0;
-    const loopBizinst = (b) => {
-      total += b.getState().getCurrentState().getCurrentStepStates().length;
-      for (const child of b.getChildBizinsts() || []) loopBizinst(child);
-    };
-    loopBizinst(bizinst);
-    return total;
+    return bizinst.getState().getCurrentState().getCurrentStepStates().length;
   }
 }
 

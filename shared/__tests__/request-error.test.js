@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import {
   API_REQUEST_ERROR_CODE,
   ApiRequestError,
+  fetchWithHttpAdmission,
   isApiRequestError,
   isApiRequestNotFound,
   readApiResponseEnvelope,
@@ -52,6 +53,35 @@ function jsonResponse(body, status = 200, headers = {}) {
     headers: { ...headers, "content-type": "application/json; charset=utf-8" },
   });
 }
+
+test("HTTP admission waits for Retry-After before replaying an eligible request", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const denied = jsonResponse({ ok: false, error: "slow down" }, 429, { "retry-after": "2" });
+  const success = jsonResponse({ ok: true });
+  const send = t.mock.fn(async () => (send.mock.callCount() === 0 ? denied : success));
+  const pending = fetchWithHttpAdmission(send, {
+    maxRetries: 1,
+    minDelayMs: 250,
+    maxDelayMs: 3000,
+  });
+  await Promise.resolve();
+  t.mock.timers.tick(1999);
+  assert.equal(send.mock.callCount(), 1);
+  t.mock.timers.tick(1);
+  assert.equal(await pending, success);
+  assert.equal(send.mock.callCount(), 2);
+});
+
+test("HTTP admission never retries early or guesses a missing Retry-After", async (t) => {
+  const send = t.mock.fn(async () => jsonResponse({}, 429, { "retry-after": "3" }));
+  const policy = { maxRetries: 1, minDelayMs: 250, maxDelayMs: 2000 };
+  assert.equal((await fetchWithHttpAdmission(send, policy)).status, 429);
+  assert.equal(send.mock.callCount(), 1);
+  await assert.rejects(
+    fetchWithHttpAdmission(async () => jsonResponse({}, 429), policy),
+    /retry-after seconds required/,
+  );
+});
 
 test("readApiResponseEnvelope returns a 2xx ok:true payload", async () => {
   assert.deepEqual(await readApiResponseEnvelope(jsonResponse({ ok: true, value: 1 })), {

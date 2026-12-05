@@ -13,6 +13,8 @@ import {
   parseJsonLines,
   iterateCommittedJsonLines,
   readPluginLogArtifacts,
+  readSessionExecutionEventTree,
+  readFileMutationRecords,
   readHarnessRun,
   readHarnessContext,
   waitForHarnessRun,
@@ -25,7 +27,11 @@ import {
 } from "../../../../../agent/__tests__/helpers/session-services.js";
 import { initializeUserWorkspace } from "../../../../../agent/__tests__/helpers/user-workspace.js";
 import { SESSION_CALLER } from "@noobot/shared/session-caller";
-import { FileSystemSessionRepository } from "noobot-agent/session";
+import {
+  FileSystemSessionRepository,
+  resolveSessionGeneratedDataRoot,
+  SESSION_ARTIFACT_FILE_NAMES,
+} from "noobot-agent/session";
 import { createSessionPersistenceScope } from "@noobot/session-protocol";
 import { canonicalActivity } from "../../../../../agent/__tests__/session/session-repository-boundary.summaries.fixtures.js";
 import { journalTestLimits } from "../../../../../agent/__tests__/helpers/partition-journal-cases.js";
@@ -96,7 +102,7 @@ describe("partition session persistence audit", () => {
     }
   });
 
-  it("audits assistant details in tree and detached descendants and rejects damaged descendant objects", async () => {
+  it("audits each tree and detached descendant once and rejects damaged descendant objects", async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "immutable-descendant-audit-"));
     try {
       await configureAuditWorkspace(directory);
@@ -175,7 +181,32 @@ describe("partition session persistence audit", () => {
         );
       }
       const detachedScope = await repo.requireSessionScope("u1", "detached", detachedContext);
+      const childScope = await repo.requireSessionScope(
+        "u1",
+        "child",
+        repo.treePersistenceContext("u1", "child"),
+      );
+      for (const [sessionId, { sessionDir }] of Object.entries({
+        child: childScope,
+        detached: detachedScope,
+      })) {
+        const executionDir = path.join(sessionDir, SESSION_ARTIFACT_FILE_NAMES.executionEventsDir);
+        const turnDir = path.join(executionDir, "turns", "d1");
+        const mutationDir = resolveSessionGeneratedDataRoot(sessionDir, "fileMutations");
+        await fs.mkdir(turnDir, { recursive: true });
+        await fs.mkdir(mutationDir, { recursive: true });
+        await fs.writeFile(
+          path.join(executionDir, "index.json"),
+          JSON.stringify({ turns: [{ dialogProcessId: "d1" }] }),
+        );
+        const record = JSON.stringify({ sessionId });
+        await fs.writeFile(path.join(turnDir, "segment-0001.jsonl"), `${record}\n`);
+        await fs.writeFile(path.join(mutationDir, "mutation.json"), record);
+      }
       await runtime.close();
+      const descendantRecords = [{ sessionId: "child" }, { sessionId: "detached" }];
+      await expect(readSessionExecutionEventTree("u1", "root")).resolves.toEqual(descendantRecords);
+      await expect(readFileMutationRecords("u1", "root")).resolves.toEqual(descendantRecords);
       const audit = await auditSessionSummaryArtifacts("u1", "root");
       expect(audit.projectionCount).toBe(3);
       expect(audit.thinkingDetailCount).toBe(2);

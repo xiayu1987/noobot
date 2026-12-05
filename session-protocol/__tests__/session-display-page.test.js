@@ -351,12 +351,16 @@ test("retained display pages require the authoritative aggregate version across 
     ),
   );
   assert.equal(requireSessionDisplayPageTransition(last, request, previous), last);
-  for (const absent of [undefined, null, { ...previous, nextCursor: null }]) {
+  for (const absent of [undefined, null]) {
     assert.throws(
       () => requireSessionDisplayPageTransition(last, request, absent),
       /requires its previous page/,
     );
   }
+  assert.throws(
+    () => requireSessionDisplayPageTransition(last, request, { ...previous, nextCursor: null }),
+    /Previous display page has no continuation/,
+  );
   for (const invalid of [
     { ...firstMessage, content: "inline" },
     { ...firstMessage, contentReference: null },

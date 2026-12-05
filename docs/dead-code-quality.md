@@ -50,9 +50,9 @@ EN: The authoritative current baseline and scoped exemptions are defined in [`CH
 
 中文：当前基线及限定范围的豁免以 [`scripts/check-dead-code.mjs` 的 `CHECK`](../scripts/check-dead-code.mjs) 为唯一事实源，实时测量运行 `npm run check:dead-code`。与现有计数基线一致，旧问题减少、新问题增加且总量不变的情况，仅靠计数不能识别。
 
-EN: The three dependency exemptions match only `connector-instances/package.json` entries for `mysql2`, `pg` and `ssh2`. Their channel implementations pass package names to `loadDriverModule`, which dynamically imports a variable. The same names in another package are not exempted.
+EN: The regular check exempts `mysql2` and `pg` only in `connector-instances/package.json`. Their channel implementations pass package names to `loadDriverModule`, which dynamically imports a variable.
 
-中文：三项依赖豁免仅匹配 `connector-instances/package.json` 中的 `mysql2`、`pg` 和 `ssh2`。对应通道把包名传入 `loadDriverModule`，后者通过变量动态导入。其他包中同名依赖不会被豁免。
+中文 — 常规检查的两项依赖豁免仅匹配 `connector-instances/package.json` 中的 `mysql2` 和 `pg`。对应通道把包名传入 `loadDriverModule`，后者通过变量动态导入。
 
 EN: To inspect all raw findings, including test findings and exempted drivers, run:
 
@@ -65,3 +65,32 @@ npm exec -- knip --config knip.config.mjs --reporter json --no-progress
 EN: Knip exits nonzero when raw findings exist; `check:dead-code` evaluates the production measurements against the repository baseline. Scanner failures and malformed reports remain errors.
 
 中文：存在原始告警时 Knip 返回非零退出码；`check:dead-code` 将生产指标与仓库基线比较。扫描器故障和无效报告仍然报错。
+
+## Candidate reports / 候选报告
+
+```bash
+npm run -s audit:dead-code
+npm run -s audit:duplication
+```
+
+EN — The dead-code report lists `allEntries` findings and the additional `productionOnly` findings that appear when tests and development tools are removed from the entry graph. The production scan follows package entries and explicitly marked HTML, plugin, desktop, and operational entries. Each finding includes the file, symbol, category, and line when available. Check dynamic loaders, shell commands, packaging, and public consumers before removing a candidate. The duplication report lists both file ranges for each clone under the same settings as `check:duplication`.
+
+中文 — 死代码报告中的 `allEntries` 来自常规扫描，`productionOnly` 列出从入口图中排除测试和开发工具后新增的候选。生产扫描跟踪包入口和显式标记的 HTML、插件、桌面端及运维入口。每项提供文件、符号、类别和可用行号。删除前核对动态加载、Shell 命令、打包入口和公开接口的调用方。重复代码报告沿用 `check:duplication` 的扫描设置，列出每对重复片段的文件和行号。
+
+EN — For example, `start.sh` launches `pm2`, and the SQLite and SSH channels call `loadDriverModule` with `better-sqlite3` and `ssh2`.
+
+中文 — 例如 `start.sh` 会启动 `pm2`，SQLite 和 SSH 通道则通过 `loadDriverModule` 分别加载 `better-sqlite3` 和 `ssh2`。
+
+## Branch coverage / 分支覆盖率
+
+```bash
+node scripts/run-with-isolated-tmp.mjs node --test --experimental-test-coverage \
+  --test-coverage-include='agent/src/session/partition-storage/partition-journal.js' \
+  --test-coverage-include='service/services/startup-context-service.js' \
+  agent/__tests__/session/partition-journal-recovery.test.js \
+  service/__tests__/startup-context-service.test.js
+```
+
+EN — Use missed branches as review candidates. Verify whether supported inputs and states can reach each branch. Cover reachable paths with a regression test and remove a branch once its condition is proven unreachable.
+
+中文 — 将未覆盖的分支作为审查候选。沿调用链核实支持的输入和状态能否触发分支。可触发的路径补回归测试，能证明条件不可达的分支再删除。

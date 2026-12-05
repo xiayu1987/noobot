@@ -35,6 +35,7 @@ export const WORKSPACE_LAYOUT_UPGRADE_OWNER = Object.freeze({
   SESSION_PARTITION_FORMAT: "session-partition-format",
   SESSION_STORAGE_RETIREMENT: "session-storage-retirement",
   MEMORY_TEXT: "memory-text",
+  EXECUTION_LOCATIONS: "execution-locations",
 });
 
 export const WORKSPACE_LAYOUT_ACTIVE_UPGRADE_OWNERS = Object.freeze([
@@ -43,6 +44,7 @@ export const WORKSPACE_LAYOUT_ACTIVE_UPGRADE_OWNERS = Object.freeze([
   WORKSPACE_LAYOUT_UPGRADE_OWNER.SESSION_PARTITION_FORMAT,
   WORKSPACE_LAYOUT_UPGRADE_OWNER.SESSION_STORAGE_RETIREMENT,
   WORKSPACE_LAYOUT_UPGRADE_OWNER.MEMORY_TEXT,
+  WORKSPACE_LAYOUT_UPGRADE_OWNER.EXECUTION_LOCATIONS,
 ]);
 
 export const WORKSPACE_LAYOUT_UPGRADES = Object.freeze([
@@ -333,6 +335,11 @@ export const WORKSPACE_LAYOUT_UPGRADES = Object.freeze([
     toVersion: 57,
     owner: WORKSPACE_LAYOUT_UPGRADE_OWNER.SESSION_PARTITION_FORMAT,
     rebuildSessionTree: true,
+  }),
+  Object.freeze({
+    id: "execution-locations-v58",
+    toVersion: 58,
+    owner: WORKSPACE_LAYOUT_UPGRADE_OWNER.EXECUTION_LOCATIONS,
   }),
 ]);
 

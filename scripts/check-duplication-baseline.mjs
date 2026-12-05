@@ -8,7 +8,12 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { defineCheck, emptyMeasurement, runCheckWhenMain } from "./quality/check-protocol.mjs";
+import {
+  defineCheck,
+  emptyMeasurement,
+  qualityReportPath,
+  runCheckWhenMain,
+} from "./quality/check-protocol.mjs";
 import { mergeDuplicationIgnoreGlobs } from "./quality/duplication-config.mjs";
 import {
   FIRST_PARTY_IGNORED_GLOBS,
@@ -61,10 +66,10 @@ async function runJscpd(temporaryRoot) {
   return JSON.parse(await readFile(path.join(reportDirectory, "jscpd-report.json"), "utf8"));
 }
 
-async function measure() {
+async function readDuplicationReport() {
   const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), "noobot-duplication-"));
   try {
-    return measureReport(await runJscpd(temporaryRoot));
+    return await runJscpd(temporaryRoot);
   } finally {
     await rm(temporaryRoot, { recursive: true, force: true });
   }
@@ -84,8 +89,21 @@ export const CHECK = defineCheck({
     },
   },
   exemptions: [],
-  baseline: { clones: 20, duplicatedLines: 251, exemptions: 0 },
-  measure,
+  baseline: { clones: 18, duplicatedLines: 208, exemptions: 0 },
+  measure: async () => measureReport(await readDuplicationReport()),
 });
 
-await runCheckWhenMain(CHECK, import.meta.url);
+if (import.meta.main && process.argv[2] === "--report") {
+  const { duplicates } = await readDuplicationReport();
+  const report = duplicates.map(({ lines, firstFile, secondFile }) => ({
+    lines,
+    locations: [firstFile, secondFile].map(({ name, start, end }) => ({
+      file: qualityReportPath(repositoryRoot, name),
+      startLine: start,
+      endLine: end,
+    })),
+  }));
+  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+} else {
+  await runCheckWhenMain(CHECK, import.meta.url);
+}

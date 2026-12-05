@@ -149,6 +149,58 @@ describe("live canonical message projection", () => {
     expect(logSessionEvent).not.toHaveBeenCalled();
   });
 
+  it("projects live tool events and final content over a retained message with unloaded content", () => {
+    const message = buildViewMessage(
+      {
+        messageUid: "retained-assistant-1",
+        presentationMessageId: "assistant-message-1",
+        turnScopeId: "turn-1",
+        dialogProcessId: "dialog-1",
+        ts: "2026-01-01T00:00:00.000Z",
+        role: "assistant",
+        contentReference: "fixture-content-0",
+        contentPreview: "preview",
+        contentBytes: 9,
+      },
+      { sessionId: "session-1" },
+    );
+    const context = contextFor([message]);
+    const toolEvent = canonicalMessageEvent({
+      presentationMessageId: message.presentationMessageId,
+    });
+
+    expect(message).toMatchObject({ content: null, contentState: "unloaded" });
+    expect(routeMessageProjectionEvent(toolEvent, EVENT_FAMILY.MESSAGE_TIMELINE, context)).toBe(
+      true,
+    );
+    expect(message).toMatchObject({
+      content: null,
+      contentState: "unloaded",
+      toolTimeline: [{ toolCallId: "call-1" }],
+      messageEventState: { lastSequence: 1 },
+    });
+    expect(diagnostics).toContainEqual(
+      expect.objectContaining({
+        event: "frontend.messageEvent.reduced",
+        data: expect.objectContaining({
+          eventId: toolEvent.identity.eventId,
+          target: expect.objectContaining({ found: true, contentLength: null }),
+        }),
+      }),
+    );
+
+    expect(
+      routeMessageProjectionEvent(
+        finalEvent({ sequence: 2 }),
+        EVENT_FAMILY.MESSAGE_TIMELINE,
+        context,
+      ),
+    ).toBe(true);
+    expect(message.content).toBe("final answer");
+    expect(message.messageEventState.lastSequence).toBe(2);
+    expect(context.logSessionEvent).not.toHaveBeenCalled();
+  });
+
   it("keeps a single canonical entity after live completion", () => {
     const messages = [
       buildViewMessage(

@@ -97,7 +97,12 @@ export function createTestPartitionStorageBudget() {
 export async function createJournalCase(
   t,
   overrides = {},
-  { autoClose = true, publication = "journal", sessionId = "test-session" } = {},
+  {
+    autoClose = true,
+    publication = "journal",
+    sessionId = "test-session",
+    coordinatePublication,
+  } = {},
 ) {
   const base = await mkdtemp(path.join(tmpdir(), "partition-journal-"));
   t.after(() => rm(base, { recursive: true, force: true }));
@@ -108,6 +113,7 @@ export async function createJournalCase(
     sessionId,
     limits: journalTestLimits(overrides),
     publication,
+    coordinatePublication,
   });
   if (autoClose) t.after(() => journal.close());
   return { journal, root, sessionId };

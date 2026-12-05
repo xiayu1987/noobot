@@ -17,7 +17,10 @@ import { PartitionSessionStateReader } from "./partition-session-state-reader.js
 import { PartitionMessageRange } from "./partition-message-range.js";
 import { PartitionContextReader } from "./partition-context-reader.js";
 import { exportPartitionSession } from "./partition-session-export.js";
-import { readPartitionExecutionSource } from "./partition-session-source.js";
+import {
+  readPartitionExecutionSource,
+  readPartitionTurnStatePage,
+} from "./partition-session-source.js";
 import { readPartitionDisplayProjection } from "./partition-display-projection.js";
 import { readPartitionSessionAutoTitle } from "./partition-session-title.js";
 
@@ -68,6 +71,8 @@ async function createPartitionSessionReader(
       hasDisplayAttachment: (identity) => messages.hasDisplayAttachment({ snapshot, identity }),
       readDisplayPage: (selection, responseBudget) =>
         messages.readDisplayPage({ snapshot, selection, responseBudget }),
+      readDisplayNavigationPosition: (turnScopeId) =>
+        messages.readDisplayNavigationPosition({ snapshot, turnScopeId }),
       readDisplayPresentations: (turnScopeIds) =>
         messages.readDisplayPresentations({ snapshot, turnScopeIds }),
       readDisplayProjection: ({ includeThinkingTimeline } = {}) =>
@@ -82,13 +87,21 @@ async function createPartitionSessionReader(
       readContextSource: (options) => context.readContextSource(snapshot, options),
       readScopedMetadata: () => state.readScopedMetadata(snapshot),
       readLifecycleHead: () => state.readLifecycleHead(snapshot),
-      readExecutionSource: () =>
+      readExecutionSource: ({ executionLocations } = {}) =>
         readPartitionExecutionSource({
           journal,
           snapshot,
           scope: { sessionId, parentSessionId },
+          executionLocations,
         }),
       readLifecycleSource: (options) => state.readLifecycleSource(snapshot, options),
+      readTurnStatePage: (turnScopeIds) =>
+        readPartitionTurnStatePage({
+          journal,
+          snapshot,
+          scope: { sessionId, parentSessionId },
+          turnScopeIds,
+        }),
       readTurnState: (turnScopeId) => state.readTurnState(snapshot, turnScopeId),
       readTurnDescriptor: (turnScopeId) => state.readTurnDescriptor(snapshot, turnScopeId),
       readCommand: (commandId) => state.readCommand(snapshot, commandId),

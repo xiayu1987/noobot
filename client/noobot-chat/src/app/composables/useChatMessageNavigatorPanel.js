@@ -45,8 +45,12 @@ export function useChatMessageNavigatorPanel({
   const currentMessageAnchorId = ref("");
 
   const routedTurn = ref(EMPTY_ROUTED_TURN);
-  const routedTurnScopeId = computed(() =>
-    routedTurn.value.sessionId === activeSessionId.value ? routedTurn.value.turnScopeId : "",
+  function resolveNavigationTurnScopeId(sessionId) {
+    if (routedTurn.value.sessionId === sessionId && routedTurn.value.turnScopeId !== "")
+      return routedTurn.value.turnScopeId;
+  }
+  const routedTurnScopeId = computed(
+    () => resolveNavigationTurnScopeId(activeSessionId.value) ?? "",
   );
 
   const chatMessageNavItems = computed(() => {
@@ -84,9 +88,7 @@ export function useChatMessageNavigatorPanel({
     activeSession,
     activeSessionId,
     messageListPanelRef,
-    turnRuntimeRegistry,
     chatMessageNavItems,
-    routedTurn,
     routedTurnScopeId,
     currentMessageAnchorId,
   });
@@ -145,6 +147,7 @@ export function useChatMessageNavigatorPanel({
     requestSessionNavigation,
     requestTurnNavigation,
     applyRoutedTurn,
+    resolveNavigationTurnScopeId,
     openChatMessageNavigator,
     handleMobileChatNavigatorClosed,
     bindChatMessageScrollSync,

@@ -25,6 +25,7 @@ import {
   waitForModelObservation,
 } from "../helpers/persistence-audit.js";
 import { registerSuiteSession } from "../suite-session-cleanup.js";
+import { playwrightRequestWithHttpAdmission } from "../helpers/http-admission.js";
 import { PROTOCOL_TIMEOUTS } from "../helpers/protocol-timeouts.js";
 import { text } from "@noobot/shared/value";
 import { PERF_HARNESS_MODELS } from "../../../../../../scripts/mock-model-service/performance-contract.mjs";
@@ -220,14 +221,16 @@ export async function auditModelObservation({ userId, sessionId, policy, testInf
 }
 
 async function readSessionDetail({ page, apiKey, userId, sessionId }) {
-  const response = await page.request.get(
-    new URL(
-      `/api/internal/session/${encodeURIComponent(userId)}/${encodeURIComponent(sessionId)}`,
-      page.url(),
-    ).href,
-    { headers: { "x-api-key": apiKey } },
+  const endpoint = new URL(
+    `/api/internal/session/${encodeURIComponent(userId)}/${encodeURIComponent(sessionId)}`,
+    page.url(),
+  ).href;
+  const response = await playwrightRequestWithHttpAdmission(() =>
+    page.request.get(endpoint, { headers: { "x-api-key": apiKey } }),
   );
-  expect(response.ok(), "session detail read must succeed before artifact audit").toBe(true);
+  expect(response.ok(), `session detail read for artifact audit: HTTP ${response.status()}`).toBe(
+    true,
+  );
   const { document: detail } = splitServerNow(await response.json());
   expect(detail.ok).toBe(true);
   return detail;
@@ -306,6 +309,7 @@ export const test = artifactTest.extend({
       contentType: "application/json",
     });
     const sessionId = await createSessionThroughUi(page);
+    await registerSuiteSession({ userId: credentials.userId, sessionId });
     try {
       await use(
         Object.freeze({
@@ -330,9 +334,6 @@ export const test = artifactTest.extend({
           userId: credentials.userId,
           sessionId,
         });
-        if (detail.exists) {
-          await registerSuiteSession({ userId: credentials.userId, sessionId });
-        }
         await auditSessionSummaryPersistence({
           detail,
           userId: credentials.userId,

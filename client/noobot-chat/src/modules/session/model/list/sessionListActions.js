@@ -27,6 +27,7 @@ import {
   compareSessionSummaries,
   requireSessionsSummaryPayload,
 } from "@noobot/session-protocol/sessions-summary";
+import { SESSION_ERROR_CODE } from "@noobot/session-protocol/errors";
 import { observeServerClock } from "../../../chat/model/serverClock.js";
 
 export function createSessionListActions({
@@ -162,8 +163,10 @@ export function createSessionListActions({
       detail = await fetchRoutedSessionDetail(requestedSessionId, createRouteTarget);
     } catch (error) {
       if (!isApiRequestError(error)) throw error;
-      if (error.status === 404) return { status: "skipped" };
-      return { status: "failed", failure: reportSessionListRequestFailure(error) };
+      if (error.serverErrorCode === SESSION_ERROR_CODE.SESSION_NOT_FOUND)
+        return { status: "skipped" };
+      notify({ type: "error", message: error.message });
+      return { status: "failed", failure: false };
     }
     if (detail === null) return { status: "skipped" };
     return { status: "loaded", resolvedSessionId: detail.start.sessionId };

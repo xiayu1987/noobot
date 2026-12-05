@@ -64,6 +64,7 @@ export function createSessionDetailRequests({
   onSessionDetailApplied,
   onSessionDetailEffectFailure,
   resolveReconcileTurnScopeIds,
+  resolveNavigationTurnScopeId = () => undefined,
   onRetirementFailure,
 }) {
   const window = createSessionDisplayWindow({ onRetirementFailure });
@@ -101,30 +102,36 @@ export function createSessionDetailRequests({
       return null;
     if (createRouteTarget !== null && target !== null) return null;
     const reconcileTurnScopeIds = resolveReconcileTurnScopeIds(sessionId);
+    const navigationTurnScopeId = resolveNavigationTurnScopeId(sessionId);
     const identity = JSON.stringify([
       accountId,
       sessionId,
       target?.aggregateVersion,
       target?.knownGeneration,
       reconcileTurnScopeIds,
+      navigationTurnScopeId,
     ]);
     const owner = { target, identity, sessionId, selection, createRouteTarget, request: null };
     if (sameDisplayRequest(pending.value, owner)) return pending.value.request;
+    const ownsSelection = () =>
+      pending.value === owner &&
+      userId.value === accountId &&
+      selectionRevision === selection &&
+      resolveNavigationTurnScopeId(sessionId) === navigationTurnScopeId &&
+      findSessionByAnyId(sessions.value, sessionId) === target;
     let published = false;
     const commitSnapshot = (candidate) => {
+      if (!ownsSelection()) return null;
       const snapshot = candidate.start;
-      const observed = findSessionByAnyId(sessions.value, sessionId);
-      if (userId.value !== accountId || selectionRevision !== selection || observed !== target)
-        return null;
       if (snapshot.sessionId !== sessionId)
         throw new TypeError("Display session identity mismatch");
-      const sessionItem = observed === null ? createRouteTarget(snapshot) : observed;
+      const sessionItem = target === null ? createRouteTarget(snapshot) : target;
       observeServerClock({ serverNow: candidate.serverNow });
       if (!applySessionDetail(sessionItem, candidate)) return null;
       return () => {
         published = true;
         failure.value = null;
-        if (observed === null) {
+        if (target === null) {
           sessions.value.unshift(sessionItem);
           activeSessionId.value = snapshot.sessionId;
         }
@@ -141,6 +148,7 @@ export function createSessionDetailRequests({
     owner.request = window.refresh({
       sessionId,
       reconcileTurnScopeIds,
+      navigationTurnScopeId,
       commitSnapshot,
       access: createDisplayAccess(accountId, authFetch),
     });
@@ -148,13 +156,8 @@ export function createSessionDetailRequests({
     try {
       return await owner.request;
     } catch (error) {
-      if (
-        !published &&
-        pending.value === owner &&
-        selectionRevision === selection &&
-        findSessionByAnyId(sessions.value, sessionId) === target
-      )
-        failure.value = { target, sessionId, error };
+      if (!published && ownsSelection())
+        failure.value = { target, sessionId, navigationTurnScopeId, error };
       throw error;
     } finally {
       if (pending.value === owner) pending.value = null;
@@ -182,6 +185,7 @@ export function createSessionDetailRequests({
     const failed = failure.value;
     return failed !== null &&
       failed.sessionId === sessionId &&
+      failed.navigationTurnScopeId === resolveNavigationTurnScopeId(sessionId) &&
       failed.target === findSessionByAnyId(sessions.value, sessionId)
       ? failed.error
       : null;

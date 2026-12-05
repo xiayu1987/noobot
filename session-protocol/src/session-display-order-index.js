@@ -209,6 +209,33 @@ export async function readSessionDisplayOrderWindow(get, { count, after, length 
   return keys;
 }
 
+function requireLeafRank(keys, key) {
+  const index = keys.indexOf(key);
+  if (index < 0) corrupt("Missing ranked display order key");
+  return index;
+}
+
+export async function requireSessionDisplayOrderRank(get, { count, key }) {
+  if (!Number.isSafeInteger(count) || count < 0 || !isOrderKey(key, ""))
+    throw new TypeError("Invalid display order rank selection");
+  const route = rankRoute(key);
+  let prefix = "";
+  let size = count;
+  let rank = 0;
+  while (true) {
+    const page = await readPage(get, prefix, size);
+    if (page.keys) return rank + requireLeafRank(page.keys, key);
+    const slot = route[prefix.length];
+    const child = page.children.find(([childSlot, childSize]) => {
+      if (childSlot < slot) rank += childSize;
+      return childSlot >= slot;
+    });
+    if (child?.[0] !== slot || child === undefined) corrupt("Missing ranked display order subtree");
+    prefix += slot;
+    size = child[1];
+  }
+}
+
 export async function seekSessionDisplayOrderKey(get, { count, atOrBefore = null }) {
   if (
     !Number.isSafeInteger(count) ||
@@ -220,13 +247,11 @@ export async function seekSessionDisplayOrderKey(get, { count, atOrBefore = null
   async function visit(prefix, expected) {
     if (boundary !== null && prefix > boundary.slice(0, prefix.length)) return null;
     const page = await readPage(get, prefix, expected);
-    if (page.keys) {
-      for (let index = page.keys.length - 1; index >= 0; index -= 1) {
-        const key = page.keys[index];
-        if (atOrBefore === null || key <= atOrBefore) return key;
-      }
-      return null;
-    }
+    if (page.keys)
+      return (
+        (atOrBefore === null ? page.keys.at(-1) : page.keys.findLast((key) => key <= atOrBefore)) ??
+        null
+      );
     for (let index = page.children.length - 1; index >= 0; index -= 1) {
       const [slot, size] = page.children[index];
       const found = await visit(prefix + slot, size);

@@ -5,8 +5,8 @@
  */
 import { mkdir } from "node:fs/promises";
 import { filePath as path } from "@noobot/path-resolver";
-import { ensureRuntimeDirectories } from "../../src/workspace-lifecycle/sections.js";
-import { ensureSessionTree } from "../../src/workspace-lifecycle/session-storage-upgrade.js";
+import { prepareWorkspaceLayout } from "../../src/workspace-lifecycle/sections.js";
+import { TEST_SCOPED_SESSION_ROOTS } from "./scoped-session-roots.js";
 import {
   completeQuarantineRestores,
   restoreQuarantinedUnits,
@@ -22,7 +22,11 @@ export async function releaseQuarantinedUnits({ base, kind }) {
 export async function initializeUserWorkspace(workspaceRoot, userId) {
   const base = path.join(workspaceRoot, userId);
   await mkdir(base, { recursive: true });
-  await ensureRuntimeDirectories(base);
-  await ensureSessionTree({ base });
+  await prepareWorkspaceLayout({
+    base,
+    created: true,
+    resetSections: [],
+    scopedSessionRoots: TEST_SCOPED_SESSION_ROOTS,
+  });
   return base;
 }

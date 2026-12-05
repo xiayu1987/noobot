@@ -17,12 +17,19 @@ import { syncStorageDirectory } from "@noobot/storage-engine/durable-file";
 import { withUnretainedJournal } from "./session-snapshot-store.js";
 
 export class PartitionJournalOwner {
-  constructor({ durableAncestor, limits, maxJournals, allowNewJournals = true }) {
+  constructor({
+    durableAncestor,
+    limits,
+    maxJournals,
+    allowNewJournals = true,
+    publicationForSession,
+  }) {
     if (typeof durableAncestor !== "string" || !path.isAbsolute(durableAncestor))
       throw new TypeError("Journal owner requires an absolute durable ancestor");
     if (!Number.isSafeInteger(maxJournals) || maxJournals < 1)
       throw new TypeError("Invalid maxJournals");
     this.durableAncestor = path.resolve(durableAncestor);
+    this.publicationForSession = publicationForSession;
     this.limits = allowNewJournals
       ? requirePartitionSessionStorageBudget({ journalLimits: limits, maxJournals }).journalLimits
       : null;
@@ -68,9 +75,9 @@ export class PartitionJournalOwner {
     return sessionDir;
   }
 
-  async #openDurableJournal({ root, sessionDir, sessionId }) {
+  async #openDurableJournal({ root, sessionDir, sessionId, coordinatePublication }) {
     if (root !== sessionDir) await syncStorageDirectory(sessionDir);
-    return PartitionJournal.open({ root, sessionId });
+    return PartitionJournal.open({ root, sessionId, coordinatePublication });
   }
 
   #retireIdleJournal() {
@@ -103,14 +110,21 @@ export class PartitionJournalOwner {
       );
     if (!entry) {
       if (this.entries.size === this.maxJournals) return { retirement: this.#retireIdleJournal() };
+      const coordinatePublication = await this.publicationForSession?.(sessionDir);
       const journal = storageRoot
-        ? await this.#openDurableJournal({ root, sessionDir, sessionId: scope.sessionId })
+        ? await this.#openDurableJournal({
+            root,
+            sessionDir,
+            sessionId: scope.sessionId,
+            coordinatePublication,
+          })
         : await PartitionJournal.create({
             root,
             sessionId: scope.sessionId,
             durableAncestor: this.durableAncestor,
             limits: this.limits,
             publication: PARTITION_SESSION_PUBLICATION,
+            coordinatePublication,
           });
       entry = {
         journal,

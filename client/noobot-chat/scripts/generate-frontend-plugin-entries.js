@@ -15,7 +15,7 @@ const repoRoot = path.resolve(projectRoot, "../..");
 const pluginRoot = path.resolve(repoRoot, "plugin");
 const outputFile = path.resolve(projectRoot, "src/plugins/generated/external-entries.js");
 
-async function readManifestFile(filePath) {
+async function readOptionalSourceFile(filePath) {
   try {
     return await fs.readFile(filePath, "utf8");
   } catch (error) {
@@ -129,7 +129,7 @@ export async function discoverFrontendPluginEntries(rootDir) {
     if (!dirent.isDirectory()) continue;
     const pluginDir = path.resolve(rootDir, dirent.name);
     const manifestPath = path.resolve(pluginDir, "manifest.json");
-    const source = await readManifestFile(manifestPath);
+    const source = await readOptionalSourceFile(manifestPath);
     if (source === null) continue;
     const manifest = parseManifestFile(source, manifestPath);
     if (!manifest.contributes.frontend) continue;
@@ -152,15 +152,23 @@ export async function discoverFrontendPluginEntries(rootDir) {
   return output.sort((a, b) => a.pluginId.localeCompare(b.pluginId));
 }
 
-async function main() {
-  const entries = await discoverFrontendPluginEntries(pluginRoot);
-  const outputDir = path.dirname(outputFile);
-  await fs.mkdir(outputDir, { recursive: true });
+export async function generateFrontendPluginEntries(root, target) {
+  const entries = await discoverFrontendPluginEntries(root);
+  const outputDir = path.dirname(target);
   const normalized = entries.map((item) => toEntryModuleItem(item, outputDir));
   const content = buildOutputSource(normalized);
-  await fs.writeFile(outputFile, content, "utf8");
+  const changed = (await readOptionalSourceFile(target)) !== content;
+  if (changed) {
+    await fs.mkdir(outputDir, { recursive: true });
+    await fs.writeFile(target, content, "utf8");
+  }
+  return { changed, count: entries.length };
+}
+
+async function main() {
+  const { changed, count } = await generateFrontendPluginEntries(pluginRoot, outputFile);
   console.log(
-    `[frontend-plugin-entries] generated ${path.relative(projectRoot, outputFile)} (${entries.length} entries)`,
+    `[frontend-plugin-entries] ${changed ? "generated" : "unchanged"} ${path.relative(projectRoot, outputFile)} (${count} entries)`,
   );
 }
 

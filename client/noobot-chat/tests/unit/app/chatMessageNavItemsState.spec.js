@@ -100,6 +100,7 @@ describe("chatMessageNavItemsState", () => {
   it("builds an item whose id is the list panel anchor of the same message and index", () => {
     const message = {
       role: "assistant",
+      presentationMessageId: "assistant-presentation",
       sessionId: "session-1",
       turnScopeId: "client-turn:00000000-0000-4000-8000-000000000001",
       content: "abcdefghijklmnopqrstuvwxyz0123456789",
@@ -107,6 +108,7 @@ describe("chatMessageNavItemsState", () => {
 
     expect(buildChatMessageNavItem({ messageItem: message, messageIndex: 2, translate })).toEqual({
       id: getMessageAnchorId(message, 2),
+      messageKey: message.presentationMessageId,
       turnScopeId: message.turnScopeId,
       role: "assistant",
       roleLabel: "AI",

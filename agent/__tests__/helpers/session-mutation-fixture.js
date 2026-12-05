@@ -15,8 +15,10 @@ import {
   submitTestSessionRequest,
 } from "./session-services.js";
 import { initializeUserWorkspace } from "./user-workspace.js";
-import { createTestSessionRequiredFields } from "./session-message-facts.js";
-import { registerDialogOrderMessage } from "../../src/session/entities/dialog-order-entity.js";
+import {
+  createTestSessionRequiredFields,
+  registerDialogOrderMessage,
+} from "./session-message-facts.js";
 
 export const mutationTime = "2026-06-17T00:00:00.000Z";
 

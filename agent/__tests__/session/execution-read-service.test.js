@@ -35,31 +35,28 @@ function createReader(selectSessions) {
   let active = 0;
   return new ExecutionReadService({
     sessionRepo: {
-      async listExecutionSessionScopes(userId) {
-        return selectSessions(userId).map(({ sessionId }) => ({
-          sessionId,
-          persistenceContext: { userId, sessionId },
+      async selectExecutionSessionReaders(userId) {
+        return selectSessions(userId).map((source) => ({
+          sessionId: source.sessionId,
+          async open() {
+            assert.equal(active, 0);
+            active += 1;
+            return {
+              async readExecutionSource() {
+                assert.equal(active, 1);
+                if (source.error) throw source.error;
+                return structuredClone({
+                  sessionId: source.sessionId,
+                  parentSessionId: source.parentSessionId ?? "",
+                  turns: Object.values(source.turnLifecycle.turns),
+                });
+              },
+              async [Symbol.asyncDispose]() {
+                active -= 1;
+              },
+            };
+          },
         }));
-      },
-      async requireSessionReader(userId, sessionId, { persistenceContext }) {
-        assert.deepEqual(persistenceContext, { userId, sessionId });
-        assert.equal(active, 0);
-        const source = selectSessions(userId).find((item) => item.sessionId === sessionId);
-        active += 1;
-        return {
-          async readExecutionSource() {
-            assert.equal(active, 1);
-            if (source.error) throw source.error;
-            return structuredClone({
-              sessionId,
-              parentSessionId: source.parentSessionId ?? "",
-              turns: Object.values(source.turnLifecycle.turns),
-            });
-          },
-          async [Symbol.asyncDispose]() {
-            active -= 1;
-          },
-        };
       },
     },
     now,
@@ -355,12 +352,14 @@ test("scope discovery failure prevents all execution answers and preserves its r
   );
 });
 
-test("session directory failure propagates", async () => {
+test("unexpected locator failure propagates unchanged", async () => {
   const failure = new Error("index unavailable");
   const reader = createReader(() => {
     throw failure;
   });
-  await assert.rejects(reader.getExecution({ userId: "u1", executionId: "agent:root" }), failure);
+  const request = { userId: "u1", executionId: "agent:root" };
+  for (const query of ["getExecution", "getExecutionChildren", "getExecutionTree"])
+    await assert.rejects(reader[query](request), (error) => error === failure);
 });
 
 test("a failed session reader releases before the next read and prevents authoritative answers", async () => {

@@ -426,6 +426,16 @@ that decision.
 重新建立已淘汰运行态；之后有效查询仍可重新加载历史轮。查询的恢复决策仍由发起查询的
 调用方负责，运行态去重不能替代该决策。
 
+### Session detail navigation / 会话首读定位
+
+`detail-start` selects a target in the retained snapshot: an explicit
+`navigationTurnScopeId` wins, otherwise the lifecycle snapshot's active turn is
+used. With neither target the server returns the latest backward page.
+A targeted response starts at the indexed anchor, with `navigation.olderCursor`
+and `nextCursor` for the older and newer boundaries of the same snapshot. A
+missing target anchor is an error. Automatic positioning never writes a `turn`
+into the URL.
+
 ### Execution query ownership / 执行查询归属
 
 Session reader access projects committed placement from storage. A placement
@@ -499,6 +509,14 @@ not an assertion that the current runtime has a locator or execution cursors.
 
 #### Bounded execution location / 有界执行定位（待实现）
 
+The partition session reader's internal `readTurnStatePage(turnScopeIds)` reads
+explicit turn keys from its retained snapshot without enumerating lifecycle keys.
+It returns an ordered prefix of the requested keys within the collection limits.
+Each consumed key produces its visible lifecycle state or `null`; continue with
+the unconsumed suffix on the same reader. A `null` result describes only that key
+in that particular session view. It does not prove workspace-wide absence or
+authorize ignoring a locator claim that should reference a live turn.
+
 The following requirements govern replacing the current discovery and lifecycle
 scan. They do not expose a new runtime API until publication, upgrade, recovery,
 and consumers implement the same contract.
@@ -533,6 +551,46 @@ and consumers implement the same contract.
   idempotent and bounded per step. Upgrade builds and verifies the locator under
   a declared write barrier before admitting the new read path; an empty or missing
   locator is not evidence that a workspace contains no executions.
+- A journal publication intent identifies one collection batch by its canonical
+  workspace-relative session directory, session ID, journal epoch,
+  previous sequence, and ordered operation IDs and request digests read from the
+  protocol transaction payloads. The coordinated writer stages the intent while
+  holding the journal publication lock, before publishing the journal head. The
+  locator store remains locked from staging through settlement. It
+  acknowledges the batch only after the durable head's locator changes and the
+  intent removal commit together. Successful writes use the exact accepted batch
+  rather than rereading the receipt log. Under the
+  journal publication lock, recovery accepts only the previous sequence (not
+  published) or the exact batch end (published); no further journal batch may pass
+  an unresolved intent. It reads receipts from a single locked snapshot and
+  makes the journal head durable before committing locator changes and intent
+  removal together. A receipt mismatch or any other head position leaves the
+  locator unavailable.
+  Recovery acquires the journal publication lock before the locator store lock.
+  It observes and validates the pending intent under the locator store lock and
+  releases that lock before resolving storage authority
+  directly at the recorded directory without discovering sessions by ID,
+  then compares the full batch identity again under both locks. If the intent
+  has been settled or replaced in the meantime, this attempt does not reconcile
+  the journal or mutate the locator. A replacement intent must be resolved from
+  its own current owner, not the journal selected for the previous intent.
+  The receipt mutations select affected turn keys from lifecycle and turn
+  membership, including removals. Each key is selected once per batch. The
+  selection is not visibility evidence: reconciliation reads the selected turns
+  from that same locked snapshot using the session's visibility rules.
+  The reconciliation implementation stores one claim per session directory and
+  turn key, guarded by session identity and journal epoch. Selector records for
+  execution, parent, and root link to claim keys rather than copying lifecycle
+  records. A retired turn removes the claim and its links in the same store
+  transaction. An offline rebuild uses the same claim projection against
+  authoritative journal snapshots and excludes tombstoned session IDs. It
+  requires exclusive workspace storage access, builds a staged record store,
+  and syncs the parent directory after publishing
+  the staged directory. A retry before the layout version advances rebuilds
+  from the journals; neither the staged directory nor the renamed directory
+  is itself a readiness marker. This rebuild is not yet connected to layout
+  version publication. Production admission, branch retirement, and query
+  cutover are also not enabled.
 - Absence is authoritative only for a ready locator view with no unresolved
   publication affecting its selection. Missing, lagging, damaged, or unavailable
   location evidence yields `execution_query_incomplete`, preserving its diagnostic

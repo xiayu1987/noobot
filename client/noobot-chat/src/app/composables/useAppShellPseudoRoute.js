@@ -10,6 +10,7 @@ import {
   buildSessionPseudoRoute,
 } from "../routing/appShellRoutePayload.js";
 import { requireFunctionDependencies, text } from "@noobot/shared/value";
+import { matchesSessionDetailNavigation } from "@noobot/session-protocol/session-detail";
 
 export { PSEUDO_PANEL };
 
@@ -133,10 +134,12 @@ export function useAppShellPseudoRoute({
     return openEntry === undefined ? "" : openEntry.panel;
   }
 
-  function isLoadedActiveSessionRouteTarget(sessionId = "") {
+  function isLoadedActiveSessionRouteTarget(sessionId, turnScopeId) {
     const targetSessionId = text(sessionId);
     const currentSession = activeSession.value;
     if (!targetSessionId || currentSession === null || !currentSession.loaded) return false;
+    if (!matchesSessionDetailNavigation(currentSession.displaySnapshot, turnScopeId || undefined))
+      return false;
     const currentIds = [activeSessionId.value, currentSession.sessionId]
       .map((value) => text(value))
       .filter(Boolean);
@@ -149,19 +152,26 @@ export function useAppShellPseudoRoute({
     return text(activeSessionId.value);
   }
 
+  let routeRevision = 0;
   async function applyPseudoRouteToUi(route) {
+    const revision = ++routeRevision;
     const targetSessionId = text(route.sessionId);
     const targetPanel = text(route.panel);
     closeAllPseudoPanels();
 
-    applyRoutedTurn({ sessionId: targetSessionId, turnScopeId: text(route.turn) });
-    if (targetSessionId && !isLoadedActiveSessionRouteTarget(targetSessionId)) {
-      await handleSelectSession(targetSessionId, {
+    const turnScopeId = text(route.turn);
+    applyRoutedTurn({ sessionId: targetSessionId, turnScopeId });
+    const sessionId = targetSessionId || activeSessionId.value;
+    if (sessionId && !isLoadedActiveSessionRouteTarget(sessionId, turnScopeId)) {
+      await handleSelectSession(sessionId, {
         fromHistory: true,
         force: true,
+        requireFresh: true,
         silent: true,
       });
-    } else if (activeSessionId.value) {
+    }
+    if (revision !== routeRevision) return;
+    if (activeSessionId.value && (!targetSessionId || activeSessionId.value === targetSessionId)) {
       requestSessionNavigation(activeSessionId.value);
     }
     if (targetPanel !== "") {
@@ -192,7 +202,8 @@ export function useAppShellPseudoRoute({
     if (initialPseudoRouteApplied.value) return false;
     initialPseudoRouteApplied.value = true;
     await applyPseudoRoute(route);
-    replacePseudoRoute();
+    if (!route.turn || isLoadedActiveSessionRouteTarget(route.sessionId, route.turn))
+      replacePseudoRoute();
     return true;
   }
 

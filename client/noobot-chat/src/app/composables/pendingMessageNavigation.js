@@ -6,8 +6,9 @@
 import { ref, watch } from "vue";
 import { scrollToChatMessageNavigatorItem } from "../state/chatMessageNavigatorState.js";
 import { resolveChatMessageNavTarget } from "../state/chatMessageNavItemsState.js";
-import { selectSessionRuntimeBucket } from "../../modules/chat/runtime/run-state-machine/turnRuntimeSelectors.js";
 import { isCanonicalText } from "@noobot/shared/value";
+import { resolveMessageViewKey } from "@noobot/event-protocol/message-event";
+import { matchesSessionDetailNavigation } from "@noobot/session-protocol/session-detail";
 
 export const EMPTY_ROUTED_TURN = Object.freeze({ sessionId: "", turnScopeId: "" });
 
@@ -15,9 +16,7 @@ export function createPendingMessageNavigation({
   activeSession,
   activeSessionId,
   messageListPanelRef,
-  turnRuntimeRegistry,
   chatMessageNavItems,
-  routedTurn,
   routedTurnScopeId,
   currentMessageAnchorId,
 }) {
@@ -44,37 +43,6 @@ export function createPendingMessageNavigation({
     requestMessageNavigation({ sessionId, turnScopeId });
   }
 
-  function resolveRunningTurnScopeId(sessionId) {
-    const bucket = selectSessionRuntimeBucket(turnRuntimeRegistry.value, sessionId);
-    return bucket === null ? "" : bucket.activeTurnScopeId;
-  }
-
-  function resolveNavigationItem(request) {
-    const items = chatMessageNavItems.value;
-    if (request.turnScopeId) return resolveChatMessageNavTarget(items, request.turnScopeId);
-    if (routedTurnScopeId.value) {
-      const routedItem = resolveChatMessageNavTarget(items, routedTurnScopeId.value);
-      if (routedItem !== null) return routedItem;
-    }
-    const runningTurnScopeId = resolveRunningTurnScopeId(request.sessionId);
-    if (runningTurnScopeId) {
-      const runningItem = resolveChatMessageNavTarget(items, runningTurnScopeId);
-      if (runningItem !== null) return runningItem;
-    }
-    return resolveChatMessageNavTarget(items, "");
-  }
-
-  function hasNavigatorItemForTurn(turnScopeId) {
-    return resolveChatMessageNavTarget(chatMessageNavItems.value, turnScopeId) !== null;
-  }
-
-  function dropStaleRoutedTurn() {
-    if (!routedTurnScopeId.value) return;
-    if (!hasNavigatorItemForTurn(routedTurnScopeId.value)) {
-      routedTurn.value = EMPTY_ROUTED_TURN;
-    }
-  }
-
   function settlePendingNavigation() {
     const request = pendingNavigation.value;
     if (request === null) return;
@@ -86,10 +54,19 @@ export function createPendingMessageNavigation({
     if (messageListPanel === null || activeSession.value === null) return;
     if (activeSession.value.loaded !== true) return;
 
-    if (request.turnScopeId && !hasNavigatorItemForTurn(request.turnScopeId)) return;
+    let turnScopeId = request.turnScopeId;
+    let anchor;
+    if (turnScopeId === "") {
+      const snapshot = activeSession.value.displaySnapshot;
+      if (!matchesSessionDetailNavigation(snapshot, routedTurnScopeId.value || undefined)) return;
+      if (snapshot?.navigation !== undefined) {
+        turnScopeId = snapshot.messages[0].turnScopeId;
+        anchor = resolveMessageViewKey(snapshot.messages[0]);
+      }
+    }
+    const item = resolveChatMessageNavTarget(chatMessageNavItems.value, turnScopeId, anchor);
+    if (turnScopeId && item === null) return;
     pendingNavigation.value = null;
-    if (!request.turnScopeId) dropStaleRoutedTurn();
-    const item = resolveNavigationItem(request);
     if (item === null) return;
     scrollToChatMessageNavigatorItem({ item, currentMessageAnchorId, messageListPanel });
   }
@@ -99,6 +76,8 @@ export function createPendingMessageNavigation({
       pendingNavigation,
       activeSessionId,
       () => activeSession.value?.loaded,
+      () => activeSession.value?.displaySnapshot,
+      routedTurnScopeId,
       messageListPanelRef,
       chatMessageNavItems,
     ],

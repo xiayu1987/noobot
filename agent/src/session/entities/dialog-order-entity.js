@@ -4,10 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-import {
-  isDialogAnchorMessageRecord,
-  resolveSessionMessageRecordDialogProcessId,
-} from "@noobot/session-protocol";
+import { resolveSessionMessageRecordDialogProcessId } from "@noobot/session-protocol";
 import { isPlainObject, text } from "@noobot/shared/value";
 
 function dialogOrderError(message, code = "SESSION_DIALOG_ORDER_INVALID") {
@@ -55,28 +52,4 @@ export function assertDialogOrderCoversMessages(dialogOrder, messages) {
       );
     }
   }
-}
-
-export function registerDialogOrderMessage(dialogOrder, message) {
-  const dialogProcessId = resolveSessionMessageRecordDialogProcessId(message);
-  if (!dialogProcessId) return dialogOrder;
-  const anchorUid = isDialogAnchorMessageRecord(message) ? text(message.messageUid) : "";
-  const index = dialogOrder.findIndex((entry) => entry.dialogProcessId === dialogProcessId);
-  if (index >= 0) {
-    if (!anchorUid || dialogOrder[index].userMessageUid) return dialogOrder;
-    return dialogOrder.map((entry, entryIndex) =>
-      entryIndex === index ? { ...entry, userMessageUid: anchorUid } : entry,
-    );
-  }
-  const dialogOrdinal =
-    dialogOrder.reduce((max, entry) => Math.max(max, entry.dialogOrdinal), 0) + 1;
-  return [
-    ...dialogOrder,
-    {
-      dialogProcessId,
-      turnScopeId: text(message.turnScopeId),
-      userMessageUid: anchorUid,
-      dialogOrdinal,
-    },
-  ];
 }

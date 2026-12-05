@@ -9,11 +9,11 @@ import { PartitionJournal } from "../../src/session/partition-storage/partition-
 import { openPartitionSessionReader } from "../../src/session/partition-storage/partition-session-reader.js";
 import { observeStorageIo } from "../helpers/storage-io-observation.js";
 import { PartitionSessionTransactions } from "../../src/session/partition-storage/partition-session-transactions.js";
+import { PartitionTransactions } from "../../src/session/partition-storage/partition-transactions.js";
 import { checkPartitionMessageStorage } from "../../src/session/partition-storage/partition-message-record.js";
 import {
   readPartitionLifecycleHeader,
   readPartitionLifecycleTurnWindow,
-  readPartitionTurnStateWindow,
 } from "@noobot/session-protocol/partition-session-state";
 import {
   createMessageCase,
@@ -168,6 +168,24 @@ test("execution source reads valid large anchors within collection budgets witho
       sessionId,
       parentSessionId: "",
     });
+    const enumerate = context.mock.method(
+      PartitionTransactions.prototype,
+      "readKeysByCollection",
+      () => assert.fail("Explicit turn selection must not enumerate lifecycle keys"),
+    );
+    try {
+      const selected = await observeStorageIo(root, () =>
+        reader.readTurnStatePage(["missing", "turn-16"]),
+      );
+      assert.deepEqual(
+        selected.result.map((turn) => turn?.executionId ?? null),
+        [null, "agent:turn-16"],
+      );
+      assert.equal(selected.work.writeBytes, 0);
+      assert.equal(selected.work.renames, 0);
+    } finally {
+      enumerate.mock.restore();
+    }
     const { result, work } = await observeStorageIo(root, () => reader.readExecutionSource());
     assert.equal(result.turns.length, 17);
     assert.deepEqual(
@@ -177,9 +195,6 @@ test("execution source reads valid large anchors within collection budgets witho
     assert.equal(work.writeBytes, 0);
     assert.equal(work.renames, 0);
     await cold.usingSnapshot(async (snapshot) => {
-      const scope = { sessionId, parentSessionId: "" };
-      const transactions = new PartitionSessionTransactions(cold, scope);
-      const header = await transactions.read(snapshot, readPartitionLifecycleHeader);
       const keys = [
         "missing-first",
         ...Array.from({ length: 17 }, (_, index) => `turn-${index}`),
@@ -189,13 +204,7 @@ test("execution source reads valid large anchors within collection budgets witho
       let truncated = false;
       while (observed.length < keys.length) {
         const selected = keys.slice(observed.length, observed.length + snapshot.limits.pageRecords);
-        const page = await transactions.read(snapshot, (read, scope, { generation }) =>
-          readPartitionTurnStateWindow(read, snapshot, selected, {
-            header,
-            checkMessage: (record, messageUid) =>
-              checkPartitionMessageStorage(record, { snapshot, scope, messageUid, generation }),
-          }),
-        );
+        const page = await reader.readTurnStatePage(selected);
         assert.ok(page.length > 0);
         if (page.length < selected.length) truncated = true;
         observed.push(...page.map((state) => state?.turnScopeId ?? null));

@@ -197,14 +197,14 @@ test("real partition Bot exposes published display pages through tree and scoped
   const { userId, sessionId } = identity;
   const { sessionDir } = await bot.session.locateSessionScope(identity);
   const request = { sessionId, cursor: null, limit: 1, maxBytes: 4096, direction: "backward" };
-  const readTree = (cursor) =>
-    bot.session.getSessionDisplayPage({ userId, request: { ...request, cursor } });
-  const readScoped = (cursor) =>
+  const readTree = (cursor, direction = "backward") =>
+    bot.session.getSessionDisplayPage({ userId, request: { ...request, cursor, direction } });
+  const readScoped = (cursor, direction = "backward") =>
     bot.session.readScopedDisplayPage({
       userId,
       authoritySessionId,
       sessionDir,
-      request: { ...request, cursor },
+      request: { ...request, cursor, direction },
     });
   const startRequest = { ...request, terminalLimit: 1, reconcileTurnScopeIds: [] };
   const {
@@ -229,12 +229,18 @@ test("real partition Bot exposes published display pages through tree and scoped
   assert.equal(tree.turnLifecycleSnapshot.activeTurnScopeId, firstSend().turnScopeId);
   assert.equal(tree.stats.messageCount, 1);
   assert.equal(tree.stats.displayMessageCount, 2);
+  assert.deepEqual(tree.navigation, { rank: 0, olderCursor: null });
   assert.ok(treeCursor);
   assert.ok(scopedCursor);
   assert.notDeepEqual(scopedCursor, treeCursor);
   assert.notDeepEqual(scopedSnapshot, treeSnapshot);
-  await assert.rejects(readTree(scopedCursor), { code: "SESSION_PAGE_SNAPSHOT_EXPIRED" });
-  await assert.rejects(readScoped(treeCursor), { code: "SESSION_PAGE_SNAPSHOT_EXPIRED" });
+  await assert.rejects(readTree(scopedCursor, "forward"), {
+    code: "SESSION_PAGE_SNAPSHOT_EXPIRED",
+  });
+  await assert.rejects(readScoped(treeCursor, "forward"), {
+    code: "SESSION_PAGE_SNAPSHOT_EXPIRED",
+  });
+  await assert.rejects(readTree(treeCursor), { code: "SESSION_PAGE_CURSOR_CONFLICT" });
   await assert.rejects(
     bot.session.releaseScopedDisplayPage({
       userId,
@@ -245,18 +251,12 @@ test("real partition Bot exposes published display pages through tree and scoped
     { code: "SESSION_PAGE_SNAPSHOT_EXPIRED" },
   );
   assert.equal(tree.aggregateVersion, await bot.session.readSessionAggregateVersion(identity));
-  const { nextCursor: releaseCursor, snapshotCursor: releaseSnapshot } = await readScoped(null);
   const {
-    messages: [row],
-    snapshotCursor: contentSelectionCursor,
-  } = await bot.session.getSessionDisplayPage({
-    userId,
-    request: { ...request, direction: "forward" },
-  });
-  await bot.session.releaseSessionDisplayPage({
-    userId,
-    request: { sessionId, cursor: contentSelectionCursor },
-  });
+    nextCursor: releaseCursor,
+    snapshotCursor: releaseSnapshot,
+    messages: [lastRow],
+  } = await readScoped(null);
+  const [row] = tree.messages;
   assert.equal(Object.hasOwn(row, "content"), false);
   const readContent = () =>
     bot.session.getSessionMessageContentPage({
@@ -289,15 +289,18 @@ test("real partition Bot exposes published display pages through tree and scoped
   const { snapshotCursor: scopedCurrentSnapshot, ...scopedCurrent } = await readScoped(null);
   assert.notDeepEqual(scopedCurrentSnapshot, currentSnapshot);
   assert.deepEqual(scopedCurrent, currentProjection);
-  const { snapshotCursor: tailSnapshot, ...tail } = await readTree(treeCursor);
-  const { snapshotCursor: scopedTailSnapshot, ...scopedTail } = await readScoped(scopedCursor);
+  const { snapshotCursor: tailSnapshot, ...tail } = await readTree(treeCursor, "forward");
+  const { snapshotCursor: scopedTailSnapshot, ...scopedTail } = await readScoped(
+    scopedCursor,
+    "forward",
+  );
   assert.deepEqual(tailSnapshot, treeSnapshot);
   assert.deepEqual(scopedTailSnapshot, scopedSnapshot);
   assert.deepEqual(scopedTail, tail);
   assert.equal(tail.generation, tree.generation);
   assert.equal(tail.aggregateVersion, tree.aggregateVersion);
   assert.deepEqual(tail.stats, tree.stats);
-  assert.deepEqual(tail.messages[0], row);
+  assert.deepEqual(tail.messages[0], lastRow);
   await assert.rejects(readContent(), { code: "SESSION_MESSAGE_NOT_FOUND" });
   assert.equal(tail.nextCursor, null);
   assert.deepEqual(

@@ -46,6 +46,7 @@ function window(messages, generation = 9, aggregateVersion = 1, sessionId = "s1"
     },
     messages: start.messages,
     page: { nextCursor: null },
+    newerPage: null,
   };
 }
 function response(generation = 10) {

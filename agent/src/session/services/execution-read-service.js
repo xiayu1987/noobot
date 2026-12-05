@@ -18,9 +18,8 @@ import {
 import { createSessionUnavailableReason } from "@noobot/session-protocol/sessions-summary";
 
 export class ExecutionReadService {
-  constructor({ sessionRepo, scopedSessionRoots, now }) {
+  constructor({ sessionRepo, now }) {
     this.sessionRepo = sessionRepo;
-    this.scopedSessionRoots = scopedSessionRoots;
     this.now = now;
   }
 
@@ -29,9 +28,9 @@ export class ExecutionReadService {
       return { found: false, reason: EXECUTION_QUERY_MISSING_TARGET };
     const sources = [];
     const unreadableSessions = [];
-    let scopes;
+    let readers;
     try {
-      scopes = await this.sessionRepo.listExecutionSessionScopes(userId, this.scopedSessionRoots);
+      readers = await this.sessionRepo.selectExecutionSessionReaders(userId, command, target);
     } catch (error) {
       return {
         found: false,
@@ -39,9 +38,10 @@ export class ExecutionReadService {
         scopeDiscoveryFailure: createSessionUnavailableReason(error),
       };
     }
-    for (const { sessionId, persistenceContext } of scopes) {
+    for (const { sessionId, open, executionLocations } of readers) {
       try {
-        sources.push(await this._readSession(userId, sessionId, persistenceContext));
+        await using reader = await open();
+        sources.push(await reader.readExecutionSource({ executionLocations }));
       } catch (error) {
         unreadableSessions.push({ sessionId, ...createSessionUnavailableReason(error) });
       }
@@ -52,13 +52,6 @@ export class ExecutionReadService {
       ...target,
       generatedAt: this.now(),
     });
-  }
-
-  async _readSession(userId, sessionId, persistenceContext) {
-    await using reader = await this.sessionRepo.requireSessionReader(userId, sessionId, {
-      persistenceContext,
-    });
-    return await reader.readExecutionSource();
   }
 
   async getExecution({ userId, executionId }) {

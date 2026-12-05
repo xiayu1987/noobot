@@ -8,7 +8,10 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import { clientFilePath as path } from "@noobot/client-shared/path-resolver";
 import { PLUGIN_PROTOCOL_VERSION } from "@noobot/plugin-protocol";
-import { discoverFrontendPluginEntries } from "../../scripts/generate-frontend-plugin-entries.js";
+import {
+  discoverFrontendPluginEntries,
+  generateFrontendPluginEntries,
+} from "../../scripts/generate-frontend-plugin-entries.js";
 
 const manifest = {
   protocolVersion: PLUGIN_PROTOCOL_VERSION,
@@ -70,5 +73,28 @@ describe("frontend plugin entry discovery", () => {
     await expect(discoverFrontendPluginEntries(path.join(root, "missing"))).rejects.toMatchObject({
       code: "ENOENT",
     });
+  });
+  it("publishes changed entries without touching an unchanged module watched by Vite", async () => {
+    await fs.writeFile(manifestPath, JSON.stringify(manifest));
+    await fs.writeFile(path.join(pluginDir, "entry.js"), "");
+    const target = path.join(root, "generated", "external-entries.js");
+    await expect(generateFrontendPluginEntries(root, target)).resolves.toEqual({
+      changed: true,
+      count: 1,
+    });
+    const timestamp = new Date("2026-01-01T00:00:00Z");
+    await fs.utimes(target, timestamp, timestamp);
+    await expect(generateFrontendPluginEntries(root, target)).resolves.toEqual({
+      changed: false,
+      count: 1,
+    });
+    expect((await fs.stat(target)).mtime).toEqual(timestamp);
+
+    await fs.writeFile(manifestPath, JSON.stringify({ ...manifest, version: "2.0.0" }));
+    await expect(generateFrontendPluginEntries(root, target)).resolves.toEqual({
+      changed: true,
+      count: 1,
+    });
+    await expect(fs.readFile(target, "utf8")).resolves.toContain('version: "2.0.0"');
   });
 });

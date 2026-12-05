@@ -4,9 +4,19 @@
  * SPDX-License-Identifier: MIT
  */
 import { activateRuntimeParams, RUNTIME_PARAMS_SNAPSHOT_API } from "@noobot/shared/runtime-params";
+import { fetchWithHttpAdmission } from "@noobot/shared/request-error";
+import { DEFAULT_TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
+import { DEFAULT_TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
 
 try {
-  const response = await fetch(`/api${RUNTIME_PARAMS_SNAPSHOT_API}`, { cache: "no-store" });
+  const response = await fetchWithHttpAdmission(
+    () => fetch(`/api${RUNTIME_PARAMS_SNAPSHOT_API}`, { cache: "no-store" }),
+    {
+      maxRetries: DEFAULT_TURN_THRESHOLDS.client.admissionMaxRetries,
+      minDelayMs: DEFAULT_TIME_THRESHOLDS.client.admissionRetryMinDelayMs,
+      maxDelayMs: DEFAULT_TIME_THRESHOLDS.client.admissionRetryMaxDelayMs,
+    },
+  );
   if (!response.ok)
     throw new Error(`Runtime parameters initialization failed: HTTP ${response.status}`);
   activateRuntimeParams(await response.json());

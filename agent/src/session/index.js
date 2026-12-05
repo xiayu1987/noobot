@@ -38,6 +38,7 @@ import { createPartitionSessionReaderAccess } from "./partition-storage/partitio
 import { createWorkspaceAdmission } from "../workspace-lifecycle/workspace-admission.js";
 import { sessionPageWorkspaceScope } from "@noobot/session-protocol/message-read-budget";
 import { createSessionFilePublication } from "./services/session-file-publication.js";
+import { createWorkspaceExecutionPublisher } from "./partition-storage/workspace-execution-location-store.js";
 export {
   SESSION_GENERATED_DATA_DIRS,
   resolveSessionGeneratedDataRoot,
@@ -58,6 +59,8 @@ export function createPartitionSessionServices(
     durableAncestor: globalConfig.workspaceRoot,
     limits: journalLimits,
     maxJournals,
+    publicationForSession: (sessionDir) =>
+      createWorkspaceExecutionPublisher(globalConfig.workspaceRoot, sessionDir),
   });
   const partition = createPartitionSessionReaderAccess({
     acquireJournal: owner.acquire.bind(owner),

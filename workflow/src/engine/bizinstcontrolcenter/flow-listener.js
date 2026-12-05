@@ -6,10 +6,8 @@
 
 import EModelStateType from "../bizinst/state/modelstate/enums/model-state-type.js";
 import ActionNodeStateProcess from "../bizinst/state/proc/fschange/action-node-state-process.js";
-import CompositeNodeStateProcess from "../bizinst/state/proc/fschange/composite-node-state-process.js";
 import DiscoverModelStateProcess from "../bizinst/state/proc/fschange/discover-model-state-process.js";
 import EActionNodeStateProcessHandleWay from "../bizinst/state/proc/fschange/enums/action-node-state-process-handle-way.js";
-import ECompositeNodeStateProcessHandleWay from "../bizinst/state/proc/fschange/enums/composite-node-state-process-handle-way.js";
 import EStateNodeStateProcessHandleWay from "../bizinst/state/proc/fschange/enums/state-node-state-process-handle-way.js";
 import PathStateProcess from "../bizinst/state/proc/fschange/path-state-process.js";
 import StateNodeStateProcess from "../bizinst/state/proc/fschange/state-node-state-process.js";
@@ -39,19 +37,16 @@ class FlowListener {
     this.bizinstTreeBox = bizinstTreeBox;
   }
 
-  getRealTimeProcess(bizinst) {
-    return this.bizinstTreeBox.getRealTimeProcess(bizinst);
+  getRealTimeProcess() {
+    return this.bizinstTreeBox.getRealTimeProcess();
   }
 
-  discoverModelState(bizinst, modelState) {
+  discoverModelState(modelState) {
     let modelStateType = EModelStateType.ActionNodeState;
 
     if (modelState && typeof modelState.getFlowto === "function") {
       this.logVerbose("Discovered flowto state: " + modelState.getFlowto().getName());
       modelStateType = EModelStateType.FlowtoState;
-    } else if (modelState && isFunction(modelState.getBizinst)) {
-      this.logVerbose("Discovered composite node state: " + modelState.getNode().getName());
-      modelStateType = EModelStateType.CompositeNodeState;
     } else if (modelState && isFunction(modelState.getStepStates)) {
       this.logVerbose("Discovered action node state: " + modelState.getNode().getName());
       modelStateType = EModelStateType.ActionNodeState;
@@ -64,14 +59,11 @@ class FlowListener {
     process.setModelState(modelState);
     process.setModelStateType(modelStateType);
 
-    this.getRealTimeProcess(bizinst)
-      .getFlowProcess()
-      .getDiscoverModelStateProcesses()
-      .push(process);
-    this.bizinstTreeBox.saveState(bizinst, process);
+    this.getRealTimeProcess().getFlowProcess().getDiscoverModelStateProcesses().push(process);
+    this.bizinstTreeBox.saveState(process);
   }
 
-  goThrough(bizinst, pathState, direction) {
+  goThrough(pathState, direction) {
     this.logVerbose(
       "Passed " +
         (direction === 1 ? "(forward)" : "(backward)") +
@@ -86,11 +78,11 @@ class FlowListener {
     const process = new PathStateProcess();
     process.setPathState(pathState);
     process.setDirection(direction);
-    this.getRealTimeProcess(bizinst).getFlowProcess().getPathStateProcesses().push(process);
-    this.bizinstTreeBox.saveState(bizinst, process);
+    this.getRealTimeProcess().getFlowProcess().getPathStateProcesses().push(process);
+    this.bizinstTreeBox.saveState(process);
   }
 
-  arriveStepState(bizinst, stepState) {
+  arriveStepState(stepState) {
     this.logVerbose(
       "Arrived at step: " +
         stepState.getActionNodeState().getNode().getName() +
@@ -102,11 +94,11 @@ class FlowListener {
     process.setNodeState(stepState.getActionNodeState());
     process.setStepState(stepState);
     process.setActionNodeStateProcessHandleWay(EActionNodeStateProcessHandleWay.Arrive);
-    this.getRealTimeProcess(bizinst).getFlowProcess().getActionNodeStateProcesses().push(process);
-    this.bizinstTreeBox.saveState(bizinst, process);
+    this.getRealTimeProcess().getFlowProcess().getActionNodeStateProcesses().push(process);
+    this.bizinstTreeBox.saveState(process);
   }
 
-  handleStepState(bizinst, stepState) {
+  handleStepState(stepState) {
     this.logVerbose(
       "Handled step: " +
         stepState.getActionNodeState().getNode().getName() +
@@ -118,104 +110,66 @@ class FlowListener {
     process.setNodeState(stepState.getActionNodeState());
     process.setStepState(stepState);
     process.setActionNodeStateProcessHandleWay(EActionNodeStateProcessHandleWay.Handle);
-    this.getRealTimeProcess(bizinst).getFlowProcess().getActionNodeStateProcesses().push(process);
-    this.bizinstTreeBox.saveState(bizinst, process);
+    this.getRealTimeProcess().getFlowProcess().getActionNodeStateProcesses().push(process);
+    this.bizinstTreeBox.saveState(process);
   }
 
-  stop(bizinst, stepState) {
+  stop(stepState) {
     this.logVerbose("Instance stopped");
     const process = new ActionNodeStateProcess();
     process.setNodeState(stepState.getActionNodeState());
     process.setStepState(stepState);
     process.setActionNodeStateProcessHandleWay(EActionNodeStateProcessHandleWay.Stop);
-    this.getRealTimeProcess(bizinst).getFlowProcess().getActionNodeStateProcesses().push(process);
-    this.bizinstTreeBox.saveState(bizinst, process);
+    this.getRealTimeProcess().getFlowProcess().getActionNodeStateProcesses().push(process);
+    this.bizinstTreeBox.saveState(process);
   }
 
-  startChildBizinst(bizinst, compositeNodeState) {
-    this.logVerbose("Started child instance: " + compositeNodeState.getNode().getName());
-    const process = new CompositeNodeStateProcess();
-    process.setNodeState(compositeNodeState);
-    process.setChildBizinst(compositeNodeState.getBizinst());
-    process.setCompositeNodeStateProcessHandleWay(
-      ECompositeNodeStateProcessHandleWay.startChildBizinst,
-    );
-    this.getRealTimeProcess(bizinst)
-      .getFlowProcess()
-      .getCompositeNodeStateProcesses()
-      .push(process);
-    this.bizinstTreeBox.saveState(bizinst, process);
-  }
-
-  openChildBizinst(bizinst, compositeNodeState) {
-    this.logVerbose("Opened child instance: " + compositeNodeState.getNode().getName());
-    const process = new CompositeNodeStateProcess();
-    process.setNodeState(compositeNodeState);
-    process.setChildBizinst(compositeNodeState.getBizinst());
-    process.setCompositeNodeStateProcessHandleWay(
-      ECompositeNodeStateProcessHandleWay.openChildBizinst,
-    );
-    this.getRealTimeProcess(bizinst)
-      .getFlowProcess()
-      .getCompositeNodeStateProcesses()
-      .push(process);
-    this.bizinstTreeBox.saveState(bizinst, process);
-  }
-
-  start(bizinst, stateNodeState) {
+  start(stateNodeState) {
     const process = new StateNodeStateProcess();
     process.setNodeState(stateNodeState);
     process.setStateNodeStateProcessHandleWay(EStateNodeStateProcessHandleWay.start);
-    this.getRealTimeProcess(bizinst).getFlowProcess().getStateNodeStateProcesses().push(process);
-    this.bizinstTreeBox.saveState(bizinst, process);
+    this.getRealTimeProcess().getFlowProcess().getStateNodeStateProcesses().push(process);
+    this.bizinstTreeBox.saveState(process);
   }
 
-  open(bizinst, stateNodeState) {
-    const process = new StateNodeStateProcess();
-    process.setNodeState(stateNodeState);
-    process.setStateNodeStateProcessHandleWay(EStateNodeStateProcessHandleWay.open);
-    this.getRealTimeProcess(bizinst).getFlowProcess().getStateNodeStateProcesses().push(process);
-    this.bizinstTreeBox.saveState(bizinst, process);
-  }
-
-  end(bizinst, stateNodeState) {
+  end(stateNodeState) {
     const process = new StateNodeStateProcess();
     process.setNodeState(stateNodeState);
     process.setStateNodeStateProcessHandleWay(EStateNodeStateProcessHandleWay.end);
-    this.getRealTimeProcess(bizinst).getFlowProcess().getStateNodeStateProcesses().push(process);
-    this.bizinstTreeBox.saveState(bizinst, process);
+    this.getRealTimeProcess().getFlowProcess().getStateNodeStateProcesses().push(process);
+    this.bizinstTreeBox.saveState(process);
   }
 
-  close(bizinst, stateNodeState) {
+  close(stateNodeState) {
     const process = new StateNodeStateProcess();
     process.setNodeState(stateNodeState);
     process.setStateNodeStateProcessHandleWay(EStateNodeStateProcessHandleWay.close);
-    this.getRealTimeProcess(bizinst).getFlowProcess().getStateNodeStateProcesses().push(process);
-    this.bizinstTreeBox.saveState(bizinst, process);
+    this.getRealTimeProcess().getFlowProcess().getStateNodeStateProcesses().push(process);
+    this.bizinstTreeBox.saveState(process);
   }
 
-  forwardStateNodeStateChange(bizinst, stateNodeState) {
+  forwardStateNodeStateChange(stateNodeState) {
     const process = new StateNodeStateProcess();
     process.setNodeState(stateNodeState);
     process.setStateNodeStateProcessHandleWay(EStateNodeStateProcessHandleWay.forwardStateChange);
-    this.getRealTimeProcess(bizinst).getFlowProcess().getStateNodeStateProcesses().push(process);
-    this.bizinstTreeBox.saveState(bizinst, process);
+    this.getRealTimeProcess().getFlowProcess().getStateNodeStateProcesses().push(process);
+    this.bizinstTreeBox.saveState(process);
   }
 
-  backwardStateNodeStateChange(bizinst, stateNodeState) {
+  backwardStateNodeStateChange(stateNodeState) {
     const process = new StateNodeStateProcess();
     process.setNodeState(stateNodeState);
     process.setStateNodeStateProcessHandleWay(EStateNodeStateProcessHandleWay.backwardStateChange);
-    this.getRealTimeProcess(bizinst).getFlowProcess().getStateNodeStateProcesses().push(process);
-    this.bizinstTreeBox.saveState(bizinst, process);
+    this.getRealTimeProcess().getFlowProcess().getStateNodeStateProcesses().push(process);
+    this.bizinstTreeBox.saveState(process);
   }
 
-  takePartInStateChange(bizinst, stateNodeState) {
+  takePartInStateChange(stateNodeState) {
     const process = new StateNodeStateProcess();
     process.setNodeState(stateNodeState);
     process.setStateNodeStateProcessHandleWay(EStateNodeStateProcessHandleWay.takePartIn);
-    this.getRealTimeProcess(bizinst).getFlowProcess().getStateNodeStateProcesses().push(process);
-    this.bizinstTreeBox.saveState(bizinst, process);
+    this.getRealTimeProcess().getFlowProcess().getStateNodeStateProcesses().push(process);
+    this.bizinstTreeBox.saveState(process);
   }
 }
 

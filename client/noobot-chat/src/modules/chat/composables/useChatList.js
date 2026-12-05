@@ -35,6 +35,30 @@ function createArtifactReader({ sessionId, ownerId, authFetch }) {
   });
 }
 
+function createArtifactActions({ sessions, userId, authFetch, notify, translate }) {
+  return {
+    getArtifactDirectoryScope(sessionId) {
+      const session = sessions.value.find((item) => item.sessionId === sessionId);
+      if (session?.isLocal !== false || session.isUnavailable || !userId.value) return null;
+      return { sessionId, ownerId: userId.value, generation: session.knownGeneration };
+    },
+    createArtifactReader(sessionId, ownerId) {
+      return createArtifactReader({ sessionId, ownerId, authFetch });
+    },
+    reportArtifactRetirementFailure: (error) => notify({ type: "error", message: error.message }),
+    async downloadArtifactFile({ sessionId, artifactKey, name }) {
+      const ownerId = userId.value;
+      const response = await downloadSessionFileArtifactApi(
+        { userId: ownerId, sessionId, artifactKey },
+        { fetcher: (url, options) => authFetch(url, options, ownerId) },
+      );
+      if (!response.ok)
+        throw new Error(translate("message.downloadFailedHttp", { status: response.status }));
+      return saveFileBlob(await response.blob(), name);
+    },
+  };
+}
+
 function releaseSessionPreviews(sessions) {
   for (const session of sessions) revokeMessagePreviewUrls(session.messages);
 }
@@ -59,6 +83,7 @@ export function useChatList({
   clearUploads,
   notify,
   onSessionDetailApplied,
+  resolveNavigationTurnScopeId,
 }) {
   const { translate } = useLocale();
 
@@ -98,6 +123,7 @@ export function useChatList({
     onSessionDetailEffectFailure: (error) => notify({ type: "error", message: error.message }),
     resolveReconcileTurnScopeIds: (sessionId) =>
       selectReconcileTurnScopeIds(turnRuntimeRegistry.value, sessionId),
+    resolveNavigationTurnScopeId,
     onRetirementFailure: (error) => notify({ type: "error", message: error.message }),
   });
 
@@ -121,25 +147,7 @@ export function useChatList({
   const sessionDisplay = {
     ...displayController,
     getStartFailure,
-    getArtifactDirectoryScope(sessionId) {
-      const session = sessions.value.find((item) => item.sessionId === sessionId);
-      if (session?.isLocal !== false || session.isUnavailable || !userId.value) return null;
-      return { sessionId, ownerId: userId.value, generation: session.knownGeneration };
-    },
-    createArtifactReader(sessionId, ownerId) {
-      return createArtifactReader({ sessionId, ownerId, authFetch });
-    },
-    reportArtifactRetirementFailure: (error) => notify({ type: "error", message: error.message }),
-    async downloadArtifactFile({ sessionId, artifactKey, name }) {
-      const ownerId = userId.value;
-      const response = await downloadSessionFileArtifactApi(
-        { userId: ownerId, sessionId, artifactKey },
-        { fetcher: (url, options) => authFetch(url, options, ownerId) },
-      );
-      if (!response.ok)
-        throw new Error(translate("message.downloadFailedHttp", { status: response.status }));
-      return saveFileBlob(await response.blob(), name);
-    },
+    ...createArtifactActions({ sessions, userId, authFetch, notify, translate }),
     restart: async () => (await fetchSessionDetail(activeSessionId.value)) !== null,
   };
 

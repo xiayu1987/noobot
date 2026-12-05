@@ -210,6 +210,7 @@ describe("session display controller", () => {
       start: f.start,
       messages: [{ role: "user", messageUid: "older" }, f.row],
       page: { nextCursor: null },
+      newerPage: null,
     });
     expect(await f.controller.loadOlder()).toBe(true);
     expect(f.sessions.value[0].messages.map((row) => row.messageUid)).toEqual(["older", "uid"]);

@@ -6,6 +6,7 @@
 import { RoleEnum } from "../../modules/chat/model/chatConstants.js";
 import { getMessageRole, getMessageTurnScopeId } from "../../modules/chat/model/messageIdentity.js";
 import { getMessageAnchorId } from "../../modules/chat/model/messageAnchor.js";
+import { resolveMessageViewKey } from "@noobot/event-protocol/message-event";
 import { requireFunctionDependencies } from "@noobot/shared/value";
 import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 
@@ -38,6 +39,7 @@ export function buildChatMessageNavItem({ messageItem, messageIndex, translate }
   const content = normalizeChatMessageNavContent(messageItem);
   return {
     id: getMessageAnchorId(messageItem, messageIndex),
+    messageKey: resolveMessageViewKey(messageItem),
     turnScopeId: getMessageTurnScopeId(messageItem),
     role,
     roleLabel,
@@ -57,9 +59,15 @@ export function buildChatMessageNavItems({ messages, shouldRenderMessageInChat, 
   );
 }
 
-export function resolveChatMessageNavTarget(items, turnScopeId) {
+export function resolveChatMessageNavTarget(items, turnScopeId, anchor) {
   if (!Array.isArray(items)) throw new TypeError("chat_message_nav_items_not_array");
   if (!items.length) return null;
   const targetTurnScopeId = turnScopeId || items[items.length - 1].turnScopeId;
-  return items.find((item) => item.turnScopeId === targetTurnScopeId) ?? null;
+  return (
+    items.find(
+      (item) =>
+        item.turnScopeId === targetTurnScopeId &&
+        (anchor === undefined || item.messageKey === anchor),
+    ) ?? null
+  );
 }

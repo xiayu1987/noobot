@@ -115,6 +115,7 @@ function mountComposer(props = {}) {
       uploadFiles: [],
       sending: false,
       connected: true,
+      streamOutput: true,
       sessionReady: true,
       connectorPanelState: null,
       ...props,
@@ -353,7 +354,7 @@ describe("ChatComposer interactions", () => {
         return { composerRef, uploadFiles, onAppendUploads, onClearUploads };
       },
       template:
-        '<ChatComposer ref="composerRef" :connected="true" :session-ready="true" :connector-panel-state="null" :upload-files="uploadFiles" @append-uploads="onAppendUploads" @clear-uploads="onClearUploads" />',
+        '<ChatComposer ref="composerRef" :connected="true" :stream-output="true" :session-ready="true" :connector-panel-state="null" :upload-files="uploadFiles" @append-uploads="onAppendUploads" @clear-uploads="onClearUploads" />',
     });
 
     const wrapper = mount(OwnerHarness, {

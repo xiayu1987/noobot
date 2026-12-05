@@ -10,7 +10,7 @@ export const sharedComposerOptionProps = {
   safeConfirm: { type: Boolean, default: true },
   safeConfirmLevel: { type: String, default: SECURITY_RISK_LEVEL.LOW },
   sanitizeOutput: { type: Boolean, default: true },
-  streamOutput: { type: Boolean, default: false },
+  streamOutput: { type: Boolean, required: true },
   botScenario: { type: String, default: "" },
   selectedModel: { type: String, default: "" },
   memoryModel: { type: String, default: "" },

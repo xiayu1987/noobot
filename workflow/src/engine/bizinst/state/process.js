@@ -6,16 +6,13 @@
 
 import CanPersistenceBase from "../../../can-persistence-base.js";
 import FlowProcess from "./proc/fschange/flow-process.js";
-import BizinstModelChangeProcess from "./proc/mschange/bizinst-model-change-process.js";
 
 class Process extends CanPersistenceBase {
   constructor() {
     super();
     this.processChain = null;
     this.flowProcess = null;
-    this.bizinstModelChangeProcess = null;
     this.flowProcess = new FlowProcess();
-    this.bizinstModelChangeProcess = new BizinstModelChangeProcess();
   }
   setProcessChain(processChain) {
     this.processChain = processChain;
@@ -28,12 +25,6 @@ class Process extends CanPersistenceBase {
   }
   getFlowProcess() {
     return this.flowProcess;
-  }
-  setBizinstModelChangeProcess(bizinstModelChangeProcess) {
-    this.bizinstModelChangeProcess = bizinstModelChangeProcess;
-  }
-  getBizinstModelChangeProcess() {
-    return this.bizinstModelChangeProcess;
   }
 }
 

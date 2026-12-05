@@ -49,7 +49,7 @@ describe("ui preferences storage", () => {
       safeConfirm: true,
       safeConfirmLevel: "low",
       sanitizeOutput: true,
-      streamOutput: false,
+      streamOutput: true,
       botScenario: "",
       selectedModel: "",
       selectedModelByScenario: {},
@@ -235,6 +235,7 @@ describe("ui preferences storage", () => {
     expect(localStorage.getItem(UI_PREFERENCE_STORAGE_KEYS.safeConfirm)).toBe("false");
     expect(localStorage.getItem(UI_PREFERENCE_STORAGE_KEYS.sanitizeOutput)).toBe("false");
     expect(localStorage.getItem(UI_PREFERENCE_STORAGE_KEYS.streamOutput)).toBe("false");
+    expect(loadUiPreferences().streamOutput).toBe(false);
   });
 
   it("updates bot scenario preference only when the scenario is available", () => {

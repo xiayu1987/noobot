@@ -11,12 +11,9 @@ class Bizinst extends CanPersistenceBase {
     super();
     this.business = null;
     this.model = null;
-    this.parentBizinst = null;
-    this.childBizinsts = null;
     this.processChain = null;
     this.state = null;
     this.bizinstRunState = null;
-    this.childBizinsts = [];
   }
   setBusiness(business) {
     this.business = business;
@@ -29,18 +26,6 @@ class Bizinst extends CanPersistenceBase {
   }
   getModel() {
     return this.model;
-  }
-  setParentBizinst(bizinst) {
-    this.parentBizinst = bizinst;
-  }
-  getParentBizinst() {
-    return this.parentBizinst;
-  }
-  setChildBizinsts(childBizinsts) {
-    this.childBizinsts = childBizinsts;
-  }
-  getChildBizinsts() {
-    return this.childBizinsts;
   }
   setProcessChain(processChain) {
     this.processChain = processChain;

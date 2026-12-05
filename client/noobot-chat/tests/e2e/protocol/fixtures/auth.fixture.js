@@ -17,9 +17,11 @@ export function readE2eCredentials(env = process.env) {
 }
 
 export async function connectThroughUi(page, credentials) {
-  await page
-    .getByRole("textbox", { name: /^(Enter User ID|输入 User ID)$/ })
-    .fill(credentials.userId);
+  const userIdField = page.getByRole("textbox", { name: /^(Enter User ID|输入 User ID)$/ });
+  const startupError = page.locator("#startup-error:visible");
+  await expect(userIdField.or(startupError)).toBeVisible({ timeout: ADMISSION_RETRY_BUDGET_MS });
+  await expect(startupError, "Noobot failed to initialize before login").toHaveCount(0);
+  await userIdField.fill(credentials.userId);
   await page
     .getByRole("textbox", { name: /^(Enter Connection Code|输入连接码)$/ })
     .fill(credentials.connectCode);

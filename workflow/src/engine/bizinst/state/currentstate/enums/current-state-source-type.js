@@ -6,17 +6,14 @@
 
 const CURRENT_STATE_SOURCE_TYPE_NAMES = Object.freeze({
   0: "currentBizinst",
-  1: "childBizinst",
 });
 
 const CURRENT_STATE_SOURCE_TYPE_DESCRIPTIONS = Object.freeze({
   0: "State source triggered by the current instance.",
-  1: "State source triggered by a child instance callback.",
 });
 
 var ECurrentStateSourceType = {
   currentBizinst: 0,
-  childBizinst: 1,
   getName(sourceType) {
     return CURRENT_STATE_SOURCE_TYPE_NAMES[sourceType] || null;
   },

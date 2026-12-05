@@ -35,6 +35,8 @@
     "./summary-checkpoint-storage": "./src/aggregate/summary-checkpoint-storage.js",
     "./package.json": "./package.json",
     "./execution-lifecycle": "./src/execution-lifecycle.js",
+    "./execution-location-index": "./src/execution-location-index.js",
+    "./execution-location-publication": "./src/execution-location-publication.js",
     "./execution-abort": "./src/lifecycle/execution-abort.js",
     "./execution-report": "./src/execution-report.js",
     "./execution-cancellation-scope": "./src/lifecycle/execution-cancellation-scope.js",
@@ -93,6 +95,7 @@
     "@noobot/model-protocol": "file:../model-protocol",
     "@noble/hashes": "^2.4.0",
     "@noobot/shared": "file:../shared",
+    "@noobot/workspace-protocol": "file:../workspace-protocol",
     "base64-js": "^1.5.1"
   }
 }

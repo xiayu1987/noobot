@@ -7,7 +7,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createTestHookContext } from "../helpers/public-runtime-fixtures.js";
 
-import { parseSummaryOverviewAndDetailFromText } from "../../src/capabilities/handlers/shared/plan/summary-text-protocol.js";
 import {
   buildAcceptanceValidationRequestPromptText,
   buildPostPlanUserFollowupPrompt,
@@ -23,46 +22,6 @@ import {
   buildDefaultScenarioPolicyText,
 } from "../../src/capabilities/handlers/shared/workflow/prompts.js";
 import { buildSummaryPatchProtocolText } from "../../src/capabilities/handlers/shared/workflow/protocols.js";
-
-test("summary_text_v2 parser extracts overview and detail blocks", () => {
-  const text = [
-    "<!-- harness-guidance-summary-v2 -->",
-    "[SUMMARY_OVERVIEW]",
-    "1. [plan=2][status=done][file=src/a.js][method=bootstrap][line=12] 完成核心架构梳理",
-    "2. [plan=8][status=todo][risk=高][file=src/b.js][method=runWorker][line=20-35,40,55-60] 并发冲突风险，影响任务稳定性，建议先加互斥锁与回归验证",
-    "",
-    "[SUMMARY_DETAIL]",
-    "## 详细明细",
-    "- 证据A",
-    "- 风险B",
-    "",
-    "[NEXT_EXECUTION_SUGGESTION]",
-    "- 下一步先处理风险B，并补充回归验证",
-    "",
-    "[SUMMARY_END]",
-  ].join("\n");
-  const parsed = parseSummaryOverviewAndDetailFromText(text);
-  assert.equal(parsed.usedV2, true);
-  assert.match(
-    String(parsed.overviewText || ""),
-    /\[plan=2\]\[status=done\]\[file=src\/a\.js\]\[method=bootstrap\]\[line=12\]/,
-  );
-  assert.match(
-    String(parsed.overviewText || ""),
-    /\[plan=8\]\[status=todo\]\[risk=高\]\[file=src\/b\.js\]\[method=runWorker\]\[line=20-35,40,55-60\]/,
-  );
-  assert.match(String(parsed.detailText || ""), /^## 详细明细/m);
-  assert.doesNotMatch(String(parsed.detailText || ""), /\[NEXT_EXECUTION_SUGGESTION\]/);
-  assert.match(String(parsed.nextSuggestionText || ""), /下一步先处理风险B/);
-});
-
-test("summary parser falls back to plain text when blocks missing", () => {
-  const text = "1. 完成A\n2. 风险B";
-  const parsed = parseSummaryOverviewAndDetailFromText(text);
-  assert.equal(parsed.usedV2, false);
-  assert.equal(parsed.overviewText, text);
-  assert.equal(parsed.detailText, "");
-});
 
 test("summary prompts require file and line in every scenario, method only in programming mode", () => {
   const normalPrompt = buildGuidanceSummaryPromptText({ locale: "zh-CN" });

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-export const WORKSPACE_LAYOUT_VERSION = 57;
+export const WORKSPACE_LAYOUT_VERSION = 58;
 
 export const WORKSPACE_ROOT_LAYOUT = Object.freeze({
   USERS_FILE: "user.json",
@@ -21,6 +21,7 @@ export const WORKSPACE_LAYOUT = Object.freeze({
   SKILLS_DIR: "skills",
   RUNTIME_DIR: "runtime",
   SESSION_DIR: "runtime/session",
+  EXECUTION_LOCATIONS_DIR: "runtime/.execution-locations",
   SESSION_TREE_FILE: "runtime/session/session-tree.json",
   SESSION_TREE_UPGRADE_FILE: "runtime/session/.session-tree-upgrade.json",
   SESSION_SUMMARY_FILE: "runtime/session/sessions.json",

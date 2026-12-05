@@ -12,7 +12,9 @@ import {
   encodeSessionDisplayOrderKey,
   readSessionDisplayPage,
   readSessionDisplayPublicationWindow,
+  requireSessionDisplayOrderRank,
   requireSessionDisplayStats,
+  sessionDisplayNavigationCursors,
   sessionDisplayDependencyDirectory,
   resolveSessionDisplayAssistant,
   sessionDisplayRowOrderKey,
@@ -28,7 +30,7 @@ import {
 import { countDisplayRowAttachments } from "../session-summary-builders/display-summary-stats.js";
 import { requireRetainedJournalSnapshotId } from "./session-snapshot-store.js";
 import { PARTITION_MESSAGE_COLLECTIONS } from "@noobot/session-protocol/partition-session-messages";
-import { checkMessage, readTurnPosition } from "./partition-message-reader.js";
+import { checkMessage, readOwnedTurn, readTurnPosition } from "./partition-message-reader.js";
 import { buildLifecycleTurnPresentations } from "../session-summary-builders/turn-artifact-projection.js";
 import { bindDisplayThinking, projectDisplayThinkingFacets } from "./partition-display-thinking.js";
 import { readPartitionMessagePreview } from "./partition-message-content.js";
@@ -37,6 +39,53 @@ const collection = "metadata";
 const statisticsKey = "display:statistics";
 const orderKey = (prefix) => `display:order:${prefix}`;
 const rowKey = (key) => `display:row:${key}`;
+
+export async function readPartitionDisplayNavigationPosition(
+  read,
+  { journal, snapshot, parentSessionId },
+  turnScopeId,
+) {
+  const scope = {
+    sessionId: snapshot.sessionId,
+    parentSessionId,
+    snapshotId: requireRetainedJournalSnapshotId(journal, snapshot),
+    generation: snapshot.sequence,
+  };
+  const identity = {
+    snapshot,
+    scope,
+    generation: scope.generation,
+    turnScopeId,
+  };
+  const get = async (key) => (await read({ collection, keys: [key] })).get(key)?.value ?? null;
+  const firstOrdinals = await Promise.all(
+    ["user", "assistants"].map((kind) =>
+      sessionDisplayDependencyDirectory({ get }, turnScopeId, kind).first(),
+    ),
+  );
+  const ordinals = firstOrdinals.filter((ordinal) => ordinal !== null);
+  let order;
+  if (ordinals.length > 0) {
+    const owner = await readOwnedTurn(read, turnScopeId);
+    if (owner === null)
+      throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Missing display navigation owner");
+    const { sessionOrdinal } = await readTurnPosition(
+      read,
+      { ...identity, dialogProcessId: owner.dialogProcessId },
+      Math.min(...ordinals),
+    );
+    order = [0, sessionOrdinal, 0];
+  } else {
+    order = await readPartitionDisplayPresentationOrder(read, identity, turnScopeId);
+    if (order === null) return null;
+  }
+  const { displayMessageCount: count } = await readPartitionDisplayStatistics(read);
+  const rank = await requireSessionDisplayOrderRank((prefix) => get(orderKey(prefix)), {
+    count,
+    key: encodeSessionDisplayOrderKey(order),
+  });
+  return sessionDisplayNavigationCursors(scope, { rank, count });
+}
 
 export async function readPartitionDisplayPresentationOrder(read, identity, turnScopeId) {
   const header = await readPartitionLifecycleHeader(read);

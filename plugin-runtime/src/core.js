@@ -169,6 +169,22 @@ function createScopeHandle({
   let disposed = false;
   let disposalPromise = null;
   const cleaned = new Set();
+  function* pendingDisposals(errors) {
+    for (const entry of [...entries].reverse()) {
+      const activation = activations.get(entry.pluginId);
+      if (!activation || cleaned.has(entry.pluginId)) continue;
+      cleaned.add(entry.pluginId);
+      captureLifecycle({
+        lifecycleEvents,
+        lifecycleSink,
+        event: PLUGIN_LIFECYCLE_EVENT.DEACTIVATING,
+        entry,
+        errors,
+      });
+      yield { entry, activation, transaction: transactions.get(entry.pluginId) };
+    }
+  }
+
   const dispose = synchronous
     ? ({ cause = null } = {}) => {
         if (disposed) {
@@ -177,18 +193,7 @@ function createScopeHandle({
         }
         disposed = true;
         const errors = [];
-        for (const entry of [...entries].reverse()) {
-          const activation = activations.get(entry.pluginId);
-          if (!activation || cleaned.has(entry.pluginId)) continue;
-          cleaned.add(entry.pluginId);
-          captureLifecycle({
-            lifecycleEvents,
-            lifecycleSink,
-            event: PLUGIN_LIFECYCLE_EVENT.DEACTIVATING,
-            entry,
-            errors,
-          });
-          const transaction = transactions.get(entry.pluginId);
+        for (const { entry, activation, transaction } of pendingDisposals(errors)) {
           const entryErrors = [];
           try {
             ensureSync(transaction?.rollback(), `plugin ${entry.pluginId} rollback`);
@@ -218,18 +223,7 @@ function createScopeHandle({
         disposed = true;
         disposalPromise = (async () => {
           const errors = [];
-          for (const entry of [...entries].reverse()) {
-            const activation = activations.get(entry.pluginId);
-            if (!activation || cleaned.has(entry.pluginId)) continue;
-            cleaned.add(entry.pluginId);
-            captureLifecycle({
-              lifecycleEvents,
-              lifecycleSink,
-              event: PLUGIN_LIFECYCLE_EVENT.DEACTIVATING,
-              entry,
-              errors,
-            });
-            const transaction = transactions.get(entry.pluginId);
+          for (const { entry, activation, transaction } of pendingDisposals(errors)) {
             const entryErrors = [];
             try {
               await transaction?.rollback();

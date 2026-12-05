@@ -208,6 +208,7 @@ test("layout upgrade plans exclude retired storage handlers", () => {
     "attachment-record-store-v55",
     "session-query-read-budget-v56",
     "session-artifact-directory-v57",
+    "execution-locations-v58",
   ];
   for (const [installedVersion, expected] of [
     [WORKSPACE_LAYOUT_UNMARKED_VERSION, activeIds],
@@ -223,6 +224,7 @@ test("layout upgrade plans exclude retired storage handlers", () => {
     [54, activeIds.slice(10)],
     [55, activeIds.slice(11)],
     [56, activeIds.slice(12)],
+    [57, activeIds.slice(13)],
   ]) {
     assert.deepEqual(
       planWorkspaceLayoutUpgrades({ installedVersion }).map(({ id }) => id),

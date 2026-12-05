@@ -8,7 +8,6 @@ import Model from "../../src/design/model/model.js";
 import Flowto from "../../src/design/model/flowto/flowto.js";
 import NodeLineRLAT from "../../src/design/model/flowto/node-line-rlat.js";
 import ActionNode from "../../src/design/model/node/action-node.js";
-import CompositeNode from "../../src/design/model/node/composite-node.js";
 import StateNode from "../../src/design/model/node/state-node.js";
 import ENodeType from "../../src/design/model/node/enums/node-type.js";
 import EStateType from "../../src/design/model/node/enums/state-type.js";
@@ -133,46 +132,6 @@ function buildTwoActionModel() {
   return model;
 }
 
-function buildThreeActionModel() {
-  const model = new Model();
-  const startNode = createStateNode("开始节点", EStateType.Start, model);
-  const endNode = createStateNode("结束节点", EStateType.End, model);
-
-  const actionNodeA = new ActionNode();
-  actionNodeA.setName("审核A");
-  actionNodeA.setNodeType(ENodeType.ActionNode);
-  actionNodeA.setModel(model);
-
-  const actionNodeB = new ActionNode();
-  actionNodeB.setName("审核B");
-  actionNodeB.setNodeType(ENodeType.ActionNode);
-  actionNodeB.setModel(model);
-
-  const actionNodeC = new ActionNode();
-  actionNodeC.setName("审核C");
-  actionNodeC.setNodeType(ENodeType.ActionNode);
-  actionNodeC.setModel(model);
-
-  const s2a = linkFlow("开始到审核A", startNode, actionNodeA);
-  const a2b = linkFlow("审核A到审核B", actionNodeA, actionNodeB);
-  const b2c = linkFlow("审核B到审核C", actionNodeB, actionNodeC);
-  const c2e = linkFlow("审核C到结束", actionNodeC, endNode);
-
-  model.setNodes([startNode, actionNodeA, actionNodeB, actionNodeC, endNode]);
-  model.setFlowtos([s2a.flow, a2b.flow, b2c.flow, c2e.flow]);
-  model.setNodeLineRLATs([
-    s2a.fromRLAT,
-    s2a.toRLAT,
-    a2b.fromRLAT,
-    a2b.toRLAT,
-    b2c.fromRLAT,
-    b2c.toRLAT,
-    c2e.fromRLAT,
-    c2e.toRLAT,
-  ]);
-  return model;
-}
-
 function buildParallelActionModel() {
   const model = new Model();
   const startParallelNode = createStateNode("并发开始节点", EStateType.Branch, model);
@@ -208,51 +167,12 @@ function buildParallelActionModel() {
   return model;
 }
 
-function buildParentChildCompositeModel() {
-  const model = new Model();
-  const parentStartNode = createStateNode("主流程开始", EStateType.Start, model);
-  const parentEndNode = createStateNode("主流程结束", EStateType.End, model);
-
-  const compositeNode = new CompositeNode();
-  compositeNode.setName("子流程节点");
-  compositeNode.setNodeType(ENodeType.CompositeNode);
-  compositeNode.setModel(model);
-
-  const p2c = linkFlow("主流程开始到子流程", parentStartNode, compositeNode);
-  const c2e = linkFlow("子流程到主流程结束", compositeNode, parentEndNode);
-
-  model.setNodes([parentStartNode, compositeNode, parentEndNode]);
-  model.setFlowtos([p2c.flow, c2e.flow]);
-  model.setNodeLineRLATs([p2c.fromRLAT, p2c.toRLAT, c2e.fromRLAT, c2e.toRLAT]);
-
-  const childStartNode = new StateNode();
-  childStartNode.setName("子流程开始");
-  childStartNode.setNodeType(ENodeType.StateNode);
-  childStartNode.setStateType(EStateType.Start);
-  childStartNode.setModel(compositeNode);
-
-  const childEndNode = new StateNode();
-  childEndNode.setName("子流程结束");
-  childEndNode.setNodeType(ENodeType.StateNode);
-  childEndNode.setStateType(EStateType.End);
-  childEndNode.setModel(compositeNode);
-
-  const childFlow = linkFlow("子流程开始到结束", childStartNode, childEndNode);
-  compositeNode.setNodes([childStartNode, childEndNode]);
-  compositeNode.setFlowtos([childFlow.flow]);
-  compositeNode.setNodeLineRLATs([childFlow.fromRLAT, childFlow.toRLAT]);
-
-  return model;
-}
-
 export {
   buildSimpleModel,
   buildActionModel,
   buildBranchingActionModel,
   buildTwoActionModel,
-  buildThreeActionModel,
   buildParallelActionModel,
-  buildParentChildCompositeModel,
 };
 
 export default {
@@ -260,7 +180,5 @@ export default {
   buildActionModel,
   buildBranchingActionModel,
   buildTwoActionModel,
-  buildThreeActionModel,
   buildParallelActionModel,
-  buildParentChildCompositeModel,
 };

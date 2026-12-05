@@ -77,6 +77,7 @@ import { checkPartitionMessageStorage } from "./partition-message-record.js";
 import { readPartitionListProjection } from "./partition-list-reader.js";
 import { partitionDisplaySourceCounts } from "./partition-display-source-counts.js";
 import {
+  readPartitionDisplayNavigationPosition,
   readPartitionDisplayPublicationPage,
   readPartitionDisplayPresentations,
   readPartitionDisplayStatistics,
@@ -177,6 +178,16 @@ export class PartitionSessionMessages {
         { journal: this.#journal, snapshot, parentSessionId, aggregateVersion },
         selection,
         responseBudget,
+      ),
+    );
+  }
+
+  readDisplayNavigationPosition({ snapshot, turnScopeId }) {
+    return this.#transactions.read(snapshot, (read, { parentSessionId }) =>
+      readPartitionDisplayNavigationPosition(
+        read,
+        { journal: this.#journal, snapshot, parentSessionId },
+        turnScopeId,
       ),
     );
   }

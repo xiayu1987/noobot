@@ -22,6 +22,8 @@ import {
 import {
   requireSessionDetailStartRequest,
   requireSessionDetailStartResponse,
+  resolveSessionDetailNavigationTurn,
+  sessionDetailTurnNotFound,
 } from "@noobot/session-protocol/session-detail";
 import { TURN_RECOVERY_ACTION } from "@noobot/session-protocol/turn-lifecycle";
 import {
@@ -130,7 +132,11 @@ export function readRetainedSessionDetailStart({
   request,
   projectMessages,
 }) {
-  const { page: selection, lifecycle } = requireSessionDetailStartRequest(request);
+  const {
+    page: selection,
+    lifecycle,
+    navigationTurnScopeId,
+  } = requireSessionDetailStartRequest(request);
   return pageSnapshots.read({
     identity: snapshotIdentity(identity, selection.sessionId),
     snapshotScope: SESSION_DISPLAY_SNAPSHOT_SCOPE,
@@ -138,14 +144,24 @@ export function readRetainedSessionDetailStart({
     open,
     async read(reader, storageCursor, encodeCursor, snapshotCursor) {
       if (storageCursor !== null) throw new TypeError("Detail start requires a new snapshot");
-      const metadata = await reader.readMetadata({ includeAutoTitle: true });
       const source = await reader.readLifecycleSource(lifecycle);
+      const { activeTurnScopeId } = source.turnLifecycle;
+      const target = resolveSessionDetailNavigationTurn(navigationTurnScopeId, activeTurnScopeId);
+      let cursor = null;
+      let navigation;
+      if (target !== undefined) {
+        const position = await reader.readDisplayNavigationPosition(target);
+        if (position === null) throw sessionDetailTurnNotFound(target);
+        ({ cursor } = position);
+        navigation = { rank: cursor?.after ?? 0, olderCursor: encodeCursor(position.olderCursor) };
+      }
+      const metadata = await reader.readMetadata({ includeAutoTitle: true });
       const turnScopeIds = new Set(lifecycle.reconcileTurnScopeIds);
-      if (source.turnLifecycle.activeTurnScopeId)
-        turnScopeIds.add(source.turnLifecycle.activeTurnScopeId);
+      if (activeTurnScopeId !== "") turnScopeIds.add(activeTurnScopeId);
       const presentations = await reader.readDisplayPresentations([...turnScopeIds]);
       const messages = presentations.map(({ message }) => message);
       const detail = {
+        ...(navigation === undefined ? {} : { navigation }),
         replayPresentations: projectMessages ? await projectMessages(messages) : messages,
         caller: metadata.caller,
         createdAt: metadata.createdAt,
@@ -164,8 +180,8 @@ export function readRetainedSessionDetailStart({
       };
       const page = await reader.readDisplayPage(
         {
-          cursor: null,
-          direction: selection.direction,
+          cursor,
+          direction: navigation === undefined ? "backward" : "forward",
           limit: selection.limit,
           maxBytes: selection.maxBytes,
         },

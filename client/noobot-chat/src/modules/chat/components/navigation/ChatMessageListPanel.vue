@@ -89,7 +89,7 @@ watch(
   { flush: "sync" },
 );
 onScopeDispose(retireHistoryAction);
-async function loadHistory() {
+async function loadHistory(direction) {
   if (loadingHistory.value || props.loadingSessionDetail) return;
   const restart = mustRefreshHistory.value;
   const anchor = resolveCurrentMessageAnchorId();
@@ -99,7 +99,9 @@ async function loadHistory() {
     if (displayController === null) throw new Error("Display history reader is not available");
     const applied = restart
       ? await displayController.restart()
-      : await displayController.loadOlder();
+      : await (direction === "backward"
+          ? displayController.loadOlder()
+          : displayController.loadNewer());
     if (!applied || historyAction.value !== action) return;
     await nextTick();
     if (historyAction.value === action && renderedAnchorIds.value.includes(anchor))
@@ -306,7 +308,7 @@ defineExpose({
           <el-button
             class="noobot-action-btn noobot-flat-soft-btn noobot-wrap-button"
             :loading="loadingHistory || loadingSessionDetail"
-            @click="loadHistory"
+            @click="loadHistory('backward')"
           >
             {{
               translate(mustRefreshHistory ? "common.restartHistory" : "common.loadOlderMessages")
@@ -359,6 +361,15 @@ defineExpose({
               />
             </div>
           </div>
+        </div>
+        <div v-if="activeSession?.hasNewerMessages && !mustRefreshHistory" class="history-controls">
+          <el-button
+            class="noobot-action-btn noobot-flat-soft-btn noobot-wrap-button"
+            :loading="loadingHistory || loadingSessionDetail"
+            @click="loadHistory('forward')"
+          >
+            {{ translate("common.loadNewerMessages") }}
+          </el-button>
         </div>
       </div>
     </el-scrollbar>

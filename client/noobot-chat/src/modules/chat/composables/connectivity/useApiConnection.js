@@ -10,7 +10,11 @@ import {
   setToolNameBindings,
   clearToolNameBindings,
 } from "../../../../shared/state/toolNameBindings.js";
-import { API_REQUEST_ERROR_CODE, ApiRequestError } from "@noobot/shared/request-error";
+import {
+  API_REQUEST_ERROR_CODE,
+  ApiRequestError,
+  fetchWithHttpAdmission,
+} from "@noobot/shared/request-error";
 import { normalizeClientModelOptions } from "@noobot/agent-config-protocol";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
@@ -18,31 +22,13 @@ import { isPlainObject, text } from "@noobot/shared/value";
 
 const CONNECTION_PROFILE_STORAGE_KEY = "noobot_connection_profile";
 
-function admissionRetryDelayMs(response) {
-  const seconds = Number(response?.headers?.get?.("retry-after"));
-  const delayMs = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
-  return Math.min(
-    TIME_THRESHOLDS.client.admissionRetryMaxDelayMs,
-    Math.max(TIME_THRESHOLDS.client.admissionRetryMinDelayMs, delayMs),
-  );
-}
-
-function waitMs(delayMs) {
-  return new Promise((resolve) => setTimeout(resolve, delayMs));
-}
-
-async function fetchWithAdmissionRetry(runFetch, { isStale = () => false } = {}) {
-  let res = await runFetch();
-  for (
-    let attempt = 0;
-    res.status === 429 && attempt < TURN_THRESHOLDS.client.admissionMaxRetries;
-    attempt += 1
-  ) {
-    await waitMs(admissionRetryDelayMs(res));
-    if (isStale()) return null;
-    res = await runFetch();
-  }
-  return res;
+function fetchWithAdmissionRetry(runFetch, { isStale } = {}) {
+  return fetchWithHttpAdmission(runFetch, {
+    maxRetries: TURN_THRESHOLDS.client.admissionMaxRetries,
+    minDelayMs: TIME_THRESHOLDS.client.admissionRetryMinDelayMs,
+    maxDelayMs: TIME_THRESHOLDS.client.admissionRetryMaxDelayMs,
+    isStale,
+  });
 }
 
 function readConnectionProfile() {

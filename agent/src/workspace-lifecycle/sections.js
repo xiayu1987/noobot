@@ -16,6 +16,7 @@ import {
   WORKSPACE_LAYOUT,
   WORKSPACE_LAYOUT_UNMARKED_VERSION,
   WORKSPACE_LAYOUT_UPGRADE_OWNER,
+  WORKSPACE_LAYOUT_UPGRADES,
   WORKSPACE_LAYOUT_VERSION,
   WORKSPACE_RUNTIME_DIRECTORIES,
   WORKSPACE_SECTION,
@@ -39,6 +40,7 @@ import { upgradeWorkspacePartitionFormat } from "./upgrade-workspace-partition-f
 import { withExclusiveWorkspaceStorage } from "./workspace-storage-lock.js";
 import { writeDurableJsonFile } from "@noobot/storage-engine/durable-file";
 import { upgradeMemoryText } from "./memory-text-upgrade.js";
+import { rebuildUnpublishedExecutionLocations } from "./execution-location-upgrade.js";
 
 const LAYOUT_UPGRADE_HANDLERS = Object.freeze({
   [WORKSPACE_LAYOUT_UPGRADE_OWNER.DIRECTORY_LOCK_RETIREMENT]: retireWorkspaceDirectoryLocks,
@@ -46,6 +48,7 @@ const LAYOUT_UPGRADE_HANDLERS = Object.freeze({
   [WORKSPACE_LAYOUT_UPGRADE_OWNER.ATTACHMENT_CATALOG]: upgradeAttachmentCatalogs,
   [WORKSPACE_LAYOUT_UPGRADE_OWNER.SESSION_PARTITION_FORMAT]: upgradeWorkspacePartitionFormat,
   [WORKSPACE_LAYOUT_UPGRADE_OWNER.MEMORY_TEXT]: upgradeMemoryText,
+  [WORKSPACE_LAYOUT_UPGRADE_OWNER.EXECUTION_LOCATIONS]: rebuildUnpublishedExecutionLocations,
 });
 
 async function pathExists(filePath) {
@@ -133,7 +136,12 @@ async function withLayoutUpgrade(options, operation) {
   const { base, created, signal } = options;
   signal?.throwIfAborted();
   const installedVersion = await readInstalledLayoutVersion(base, created);
-  if (created || installedVersion === WORKSPACE_LAYOUT_VERSION) return operation(installedVersion);
+  if (
+    created ||
+    (installedVersion === WORKSPACE_LAYOUT_VERSION &&
+      !options.resetSections?.includes(WORKSPACE_SECTION.RUNTIME))
+  )
+    return operation(installedVersion);
   return withExclusiveWorkspaceStorage(options, async () =>
     operation(await readInstalledLayoutVersion(base, created)),
   );
@@ -147,6 +155,13 @@ export function prepareWorkspaceLayout(options) {
   return withLayoutUpgrade(options, async (version) => {
     const { base, backupBase, resetSections } = options;
     const backup = createSectionBackup(backupBase, base);
+    if (resetSections.includes(WORKSPACE_SECTION.RUNTIME)) {
+      const upgrade = WORKSPACE_LAYOUT_UPGRADES.find(
+        ({ owner }) => owner === WORKSPACE_LAYOUT_UPGRADE_OWNER.EXECUTION_LOCATIONS,
+      );
+      version = Math.min(version, upgrade.toVersion - 1);
+      await writeLayoutVersion(base, version);
+    }
     for (const section of resetSections) await clearSection({ base, section, backup });
     const layoutMigrations = await migrateWorkspaceLayout({ base, backup });
     const layoutUpgrades = await applyLayoutUpgrades(options, version);
@@ -161,7 +176,10 @@ async function applyLayoutUpgrades(options, installedVersion) {
   const { base, created, signal, reportProgress = ignoreSessionProgress } = options;
   if (installedVersion === WORKSPACE_LAYOUT_VERSION) {
     await assertWorkspaceQuarantineEmpty(base);
-    if (created) await writeLayoutVersion(base, installedVersion);
+    if (created) {
+      await rebuildUnpublishedExecutionLocations(options);
+      await writeLayoutVersion(base, installedVersion);
+    }
     return [];
   }
   const applied = [];
@@ -225,7 +243,7 @@ function describeLayoutFailure(error) {
   };
 }
 
-export async function ensureRuntimeDirectories(base) {
+async function ensureRuntimeDirectories(base) {
   for (const relativePath of WORKSPACE_RUNTIME_DIRECTORIES) {
     await mkdir(path.join(base, relativePath), { recursive: true });
   }

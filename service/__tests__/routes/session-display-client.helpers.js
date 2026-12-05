@@ -32,8 +32,8 @@ export function createDisplayPageTestClient(baseUrl, { userId, sessionId }, fetc
   return {
     start: (reconcileTurnScopeIds = []) =>
       request(getSessionDetailStartApi, { ...displayStartSelection, reconcileTurnScopeIds }),
-    next: (previous, cursor = previous.nextCursor) =>
-      request(getSessionDisplayPageApi, { ...displayPageSelection, cursor }, previous),
+    next: (previous, cursor = previous.nextCursor, direction = displayPageSelection.direction) =>
+      request(getSessionDisplayPageApi, { ...displayPageSelection, cursor, direction }, previous),
     release: (cursor) => request(releaseSessionDisplayPageApi, { cursor }),
   };
 }

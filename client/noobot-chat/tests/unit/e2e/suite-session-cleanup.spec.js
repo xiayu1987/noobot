@@ -6,6 +6,11 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import { clientFilePath as path } from "@noobot/client-shared/path-resolver";
+import { withServerNow } from "@noobot/session-protocol/server-clock";
+import {
+  createUnavailableSessionSummary,
+  SESSIONS_SUMMARY_SCHEMA_VERSION,
+} from "@noobot/session-protocol/sessions-summary";
 import { afterEach, expect, it, vi } from "vitest";
 import Reporter, { registerSuiteSession } from "../../e2e/protocol/suite-session-cleanup.js";
 
@@ -32,6 +37,22 @@ afterEach(async () => {
   }
 });
 
+function sessionInventory(persisted) {
+  const instant = "2026-01-01T00:00:00.000Z";
+  const sessions = [...persisted].map((sessionId) =>
+    createUnavailableSessionSummary({
+      sessionId,
+      parentSessionId: "",
+      caller: "user",
+      error: { code: "TEST", message: "unavailable" },
+    }),
+  );
+  return withServerNow(
+    { ok: true, schemaVersion: SESSIONS_SUMMARY_SCHEMA_VERSION, updatedAt: instant, sessions },
+    instant,
+  );
+}
+
 async function setupSuite() {
   directory = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-cleanup-"));
   const runRegistry = (runId) =>
@@ -53,10 +74,19 @@ async function setupSuite() {
   vi.stubEnv("NOOBOT_E2E_CONNECT_CODE", "test-code");
   vi.stubEnv("NOOBOT_E2E_FULL_SUITE", "1");
   vi.stubEnv("NOOBOT_MODEL_PROXY_LOG_DIR", requestLogsRoot);
-  const response = (payload) => ({ ok: () => true, json: async () => payload });
+  const response = (payload) => ({ status: () => 200, ok: () => true, json: async () => payload });
+  const persisted = new Set(["session-1", "session-2"]);
+  const deleteSessions = vi.fn(({ sessionIds }) => {
+    sessionIds.forEach((id) => persisted.delete(id));
+    return response({ ok: true, deletedSessionIds: sessionIds });
+  });
   const context = {
-    post: vi.fn().mockResolvedValue(response({ ok: true, apiKey: "fresh-key" })),
-    delete: vi.fn().mockResolvedValue(response({ ok: true })),
+    post: vi.fn(async (endpoint, { data }) =>
+      endpoint === "/api/internal/sessions/owner/delete"
+        ? deleteSessions(data)
+        : response({ ok: true, apiKey: "fresh-key" }),
+    ),
+    get: vi.fn(async () => response(sessionInventory(persisted))),
     dispose: vi.fn(),
   };
   newContext.mockResolvedValue(context);
@@ -77,7 +107,15 @@ async function setupSuite() {
   );
   await fs.mkdir(outputDir, { recursive: true });
   await fs.writeFile(path.join(outputDir, "trace.zip"), "trace");
-  return { runRegistry, evidenceRoot, context, createReporter, registerSuiteSession };
+  return {
+    runRegistry,
+    evidenceRoot,
+    context,
+    createReporter,
+    registerSuiteSession,
+    deleteSessions,
+    persisted,
+  };
 }
 
 const fileTest = (file) => ({ location: { file } });
@@ -111,7 +149,7 @@ it("rejects filtered full suite runs before touching evidence or sessions", asyn
 });
 
 it("uses the project's declared scope while still requiring every included spec", async () => {
-  const { context, createReporter, registerSuiteSession } = await setupSuite();
+  const { deleteSessions, createReporter, registerSuiteSession } = await setupSuite();
   await registerSuiteSession({ userId: "owner", sessionId: "session-1" });
   const testDir = path.join(directory, "specs");
   const specFile = path.join(testDir, "001-a.spec.js");
@@ -128,20 +166,24 @@ it("uses the project's declared scope while still requiring every included spec"
   await expect(
     createReporter({ projects: [project], selectedFiles: [specFile] }).onEnd({ status: "passed" }),
   ).rejects.toThrow(/every spec file/);
-  expect(context.delete).not.toHaveBeenCalled();
+  expect(deleteSessions).not.toHaveBeenCalled();
   await createReporter({
     projects: [project],
     selectedFiles: [specFile, path.join(testDir, "002-b.spec.js")],
   }).onEnd({ status: "passed" });
-  expect(context.delete).toHaveBeenCalledOnce();
+  expect(deleteSessions).toHaveBeenCalledOnce();
 });
 
 it("preserves failure evidence and deletes it once the full suite passes", async () => {
   const { runRegistry, evidenceRoot, context, createReporter, registerSuiteSession } =
     await setupSuite();
   await registerSuiteSession({ userId: "owner", sessionId: "session-1", apiKey: "expired-key" });
+  await registerSuiteSession({ userId: "owner", sessionId: "local-only" });
   const records = JSON.parse(await fs.readFile(runRegistry("current-run"), "utf8"));
-  expect(records).toEqual([{ userId: "owner", sessionId: "session-1" }]);
+  expect(records).toEqual([
+    { userId: "owner", sessionId: "session-1" },
+    { userId: "owner", sessionId: "local-only" },
+  ]);
   await createReporter().onEnd({ status: "failed" });
   expect(context.post).not.toHaveBeenCalled();
   const evidenceDir = path.join(evidenceRoot, "current-run");
@@ -161,9 +203,11 @@ it("preserves failure evidence and deletes it once the full suite passes", async
   expect(context.post).toHaveBeenCalledWith("/api/internal/connect", {
     data: { userId: "owner", connectCode: "test-code" },
   });
-  expect(context.delete).toHaveBeenCalledWith("/api/internal/session/owner/session-1", {
+  expect(context.post).toHaveBeenCalledWith("/api/internal/sessions/owner/delete", {
     headers: { "x-api-key": "fresh-key" },
+    data: { sessionIds: ["session-1"] },
   });
+  expect(context.get).toHaveBeenCalledTimes(2);
   expect(context.dispose).toHaveBeenCalledOnce();
   await expect(fs.access(runRegistry("current-run"))).rejects.toMatchObject({ code: "ENOENT" });
   await expect(fs.access(evidenceDir)).rejects.toMatchObject({ code: "ENOENT" });
@@ -178,7 +222,7 @@ it("preserves sessions and evidence when the proxy cannot confirm that request l
     /Pre-cleanup model request log flush failed/,
   );
   expect(validateRequestLogOrder).not.toHaveBeenCalled();
-  expect(context.delete).not.toHaveBeenCalled();
+  expect(context.post).not.toHaveBeenCalled();
   await expect(fs.readFile(runRegistry("current-run"), "utf8")).resolves.toContain("session-1");
   await expect(fs.access(evidenceRoot)).resolves.toBeUndefined();
 });
@@ -191,13 +235,13 @@ it("preserves sessions and evidence when the pre-cleanup request audit fails", a
   await expect(createReporter().onEnd({ status: "passed" })).rejects.toThrow(
     /Pre-cleanup model request audit failed/,
   );
-  expect(context.delete).not.toHaveBeenCalled();
+  expect(context.post).not.toHaveBeenCalled();
   await expect(fs.readFile(runRegistry("current-run"), "utf8")).resolves.toContain("session-1");
   await expect(fs.access(evidenceRoot)).resolves.toBeUndefined();
 });
 
 it("audits before starting the native cleanup lifecycle and deletes within it", async () => {
-  const { context, createReporter, registerSuiteSession } = await setupSuite();
+  const { deleteSessions, createReporter, registerSuiteSession } = await setupSuite();
   await registerSuiteSession({ userId: "owner", sessionId: "session-1" });
   const profile = path.join(directory, "profile");
   vi.stubEnv("NOOBOT_E2E_DESKTOP_EXECUTABLE", path.join(directory, "Noobot.exe"));
@@ -205,29 +249,47 @@ it("audits before starting the native cleanup lifecycle and deletes within it", 
   withNativeDesktop.mockImplementation(async (actualProfile, use) => {
     expect(actualProfile).toBe(profile);
     expect(validateRequestLogOrder).toHaveBeenCalledOnce();
-    expect(context.delete).not.toHaveBeenCalled();
+    expect(deleteSessions).not.toHaveBeenCalled();
     await use();
-    expect(context.delete).toHaveBeenCalledOnce();
+    expect(deleteSessions).toHaveBeenCalledOnce();
   });
   await createReporter().onEnd({ status: "passed" });
   expect(withNativeDesktop).toHaveBeenCalledOnce();
 });
 
 it("scopes registry and evidence cleanup to the current run", async () => {
-  const { runRegistry, evidenceRoot, context, createReporter, registerSuiteSession } =
-    await setupSuite();
+  const {
+    runRegistry,
+    evidenceRoot,
+    deleteSessions,
+    createReporter,
+    registerSuiteSession,
+    persisted,
+  } = await setupSuite();
   await registerSuiteSession({ userId: "owner", sessionId: "session-1" });
   await createReporter().onEnd({ status: "failed" });
   vi.stubEnv("NOOBOT_E2E_RUN_ID", "next-run");
   await registerSuiteSession({ userId: "owner", sessionId: "session-2" });
   await createReporter().onEnd({ status: "passed" });
-  expect(context.delete).toHaveBeenCalledOnce();
-  expect(context.delete).toHaveBeenCalledWith("/api/internal/session/owner/session-2", {
-    headers: { "x-api-key": "fresh-key" },
-  });
+  expect(deleteSessions).toHaveBeenCalledExactlyOnceWith({ sessionIds: ["session-2"] });
+  expect(persisted).toEqual(new Set(["session-1"]));
   await expect(fs.access(runRegistry("next-run"))).rejects.toMatchObject({ code: "ENOENT" });
   await expect(fs.readFile(runRegistry("current-run"), "utf8")).resolves.toContain("session-1");
   await expect(
     fs.readFile(path.join(evidenceRoot, "current-run", "raw", "trace.zip"), "utf8"),
   ).resolves.toBe("trace");
+});
+
+it("preserves registration and evidence when the listed Session survives a deletion receipt", async () => {
+  const { runRegistry, evidenceRoot, deleteSessions, createReporter, registerSuiteSession } =
+    await setupSuite();
+  await registerSuiteSession({ userId: "owner", sessionId: "session-1" });
+  deleteSessions.mockReturnValueOnce({
+    status: () => 200,
+    ok: () => true,
+    json: async () => ({ ok: true, deletedSessionIds: ["session-1"] }),
+  });
+  await expect(createReporter().onEnd({ status: "passed" })).rejects.toThrow(/still exists/);
+  await expect(fs.readFile(runRegistry("current-run"), "utf8")).resolves.toContain("session-1");
+  await expect(fs.access(evidenceRoot)).resolves.toBeUndefined();
 });

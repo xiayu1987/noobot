@@ -6,6 +6,7 @@
 import { defineComponent, ref } from "vue";
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SESSION_ERROR_CODE } from "@noobot/session-protocol/errors";
 import { useChatList } from "../../../../../src/modules/chat/composables/useChatList.js";
 import { RoleEnum } from "../../../../../src/modules/chat/model/chatConstants.js";
 import { createTurnRuntimeRegistryState } from "../../../../../src/modules/chat/runtime/run-state-machine/turnRuntimeRegistry.js";
@@ -400,7 +401,11 @@ describe("useChatList", () => {
     const detailStart = vi.fn(async (sessionId) =>
       sessionId === "missing-session"
         ? jsonResponse(
-            { ok: false, error: "Session not found", errorCode: "NOT_FOUND" },
+            {
+              ok: false,
+              error: "Session not found",
+              errorCode: SESSION_ERROR_CODE.SESSION_NOT_FOUND,
+            },
             { status: 404 },
           )
         : displayStartResponse(

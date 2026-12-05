@@ -46,6 +46,7 @@ function fixture() {
   const sessions = ref([{ sessionId: "s1", aggregateVersion: 2, knownGeneration: 10 }]);
   const userId = ref("admin");
   const activeSessionId = ref("s1");
+  const navigationTurnScopeId = ref("turn-a");
   const reconcile = vi.fn(() => []);
   const applySessionDetail = vi.fn(
     (target, { start }) => !target.isUnavailable && isSessionDisplaySnapshotCurrent(start, target),
@@ -62,11 +63,13 @@ function fixture() {
     onRetirementFailure: vi.fn(),
     authFetch: vi.fn(),
     resolveReconcileTurnScopeIds: reconcile,
+    resolveNavigationTurnScopeId: () => navigationTurnScopeId.value,
   });
   return {
     sessions,
     userId,
     activeSessionId,
+    navigationTurnScopeId,
     reconcile,
     applySessionDetail,
     onSessionDetailApplied,
@@ -145,6 +148,29 @@ describe("session display requests", () => {
       next.resolve(currentResponse);
       await expect(current).resolves.not.toBeNull();
       expect(f.isStarting(currentId)).toBe(false);
+    },
+  );
+
+  it.each(["success", "failure"])(
+    "does not publish an old target's %s after changing the route turn before starting another read",
+    async (outcome) => {
+      const f = fixture();
+      const old = Promise.withResolvers();
+      api.start.mockReturnValueOnce(old.promise);
+      const { promise } = await startRequest(f);
+      f.navigationTurnScopeId.value = "turn-b";
+      if (outcome === "failure") {
+        const error = new Error("old turn failed");
+        old.reject(error);
+        await expect(promise).rejects.toBe(error);
+      } else {
+        old.resolve(response());
+        await expect(promise).resolves.toBeNull();
+        expect(api.release).toHaveBeenCalledTimes(1);
+      }
+      expect(f.getStartFailure("s1")).toBeNull();
+      expect(f.displayWindow.getCurrent()).toBeNull();
+      expect(f.applySessionDetail).not.toHaveBeenCalled();
     },
   );
 

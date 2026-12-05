@@ -22,12 +22,14 @@ export const enUSMessages = {
   },
   common: {
     loadOlderMessages: "Load older messages",
+    loadNewerMessages: "Load newer messages",
     restartHistory: "Refresh history",
     historySnapshotExpired: "This history view has expired. Refresh history to continue.",
     historyContentChanged:
       "Messages in this history view have changed. Refresh history to continue.",
     historyStart: "Beginning of conversation",
     loading: "Loading…",
+    retry: "Retry",
     session: "Session",
     sessionArtifacts: "Session artifacts",
     loadMoreSessionArtifacts: "Load more artifacts",

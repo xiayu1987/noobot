@@ -14,9 +14,6 @@ class StartAction extends ActionBase {
   getName() {
     return "start";
   }
-  isStartAction() {
-    return true;
-  }
   exec({ bizinst, flowListener }) {
     BizinstFlowEngine.getInstance().startBizinst(bizinst, flowListener);
   }

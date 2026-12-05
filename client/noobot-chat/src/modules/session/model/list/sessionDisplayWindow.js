@@ -6,6 +6,7 @@
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 import { TURN_SNAPSHOT_TERMINAL_LIMIT } from "@noobot/session-protocol/turn-lifecycle";
+import { sessionDisplayNextCursor } from "@noobot/session-protocol/session-reader";
 import { resolveMessageViewKey } from "@noobot/event-protocol/message-event";
 import {
   isSessionPageSnapshotExpired,
@@ -56,13 +57,23 @@ function needsReleaseBeforeReplacement(owner, sessionId, accountId) {
   );
 }
 
-function selection(sessionId, cursor) {
+function selection(sessionId, cursor, direction) {
   return {
     sessionId,
-    direction: "backward",
+    direction,
     cursor,
     limit: QUANTITY_THRESHOLDS.sessionStorage.messageReadPageSize,
     maxBytes: LENGTH_THRESHOLDS.sessionStorage.messageReadBytes,
+  };
+}
+
+function detailStartSelection(sessionId, reconcileTurnScopeIds, navigationTurnScopeId) {
+  const hasNavigation = navigationTurnScopeId !== undefined;
+  return {
+    ...selection(sessionId, null, hasNavigation ? "forward" : "backward"),
+    terminalLimit: TURN_SNAPSHOT_TERMINAL_LIMIT.DEFAULT,
+    reconcileTurnScopeIds,
+    ...(hasNavigation ? { navigationTurnScopeId } : {}),
   };
 }
 
@@ -75,16 +86,19 @@ function requireDistinctHistory(previous, page) {
   }
 }
 
-function extendSnapshotWindow(owner, page, serverNow) {
+function extendSnapshotWindow(owner, page, serverNow, direction) {
   requireDistinctHistory(owner, page);
   const replayByKey = new Map(
     owner.start.replayPresentations.map((row) => [resolveMessageViewKey(row), row]),
   );
-  owner.messages = [
-    ...page.messages.map((row) => replayByKey.get(resolveMessageViewKey(row)) ?? row),
-    ...owner.messages,
-  ];
-  owner.page = page;
+  const rows = page.messages.map((row) => replayByKey.get(resolveMessageViewKey(row)) ?? row);
+  if (direction === "backward") {
+    owner.messages = [...rows, ...owner.messages];
+    owner.page = page;
+  } else {
+    owner.messages = [...owner.messages, ...rows];
+    owner.newerPage = page;
+  }
   owner.serverNow = serverNow;
   return owner;
 }
@@ -112,7 +126,7 @@ export function createSessionDisplayWindow({ onRetirementFailure }) {
     const current = active.value;
     if (
       current === null ||
-      ![...current.messages, ...current.start.replayPresentations].includes(row)
+      (!current.messages.includes(row) && !current.start.replayPresentations.includes(row))
     )
       throw new TypeError("Message does not belong to the current display window");
     if (row.turnPlaceholder === true) return Promise.resolve(row.content);
@@ -152,13 +166,19 @@ export function createSessionDisplayWindow({ onRetirementFailure }) {
     return result;
   }
 
-  function refresh({ sessionId, reconcileTurnScopeIds, commitSnapshot, access }) {
+  function refresh({
+    sessionId,
+    reconcileTurnScopeIds,
+    navigationTurnScopeId,
+    commitSnapshot,
+    access,
+  }) {
     const requestRevision = ++revision;
     const pending = Promise.resolve()
       .then(() => {
         if (requestRevision !== revision) return null;
         return refreshOwner(
-          { sessionId, reconcileTurnScopeIds, commitSnapshot, access },
+          { sessionId, reconcileTurnScopeIds, navigationTurnScopeId, commitSnapshot, access },
           requestRevision,
         );
       })
@@ -168,7 +188,7 @@ export function createSessionDisplayWindow({ onRetirementFailure }) {
   }
 
   async function refreshOwner(
-    { sessionId, reconcileTurnScopeIds, commitSnapshot, access },
+    { sessionId, reconcileTurnScopeIds, navigationTurnScopeId, commitSnapshot, access },
     requestRevision,
   ) {
     const invalidated = active.value;
@@ -176,11 +196,7 @@ export function createSessionDisplayWindow({ onRetirementFailure }) {
       await releaseSnapshot(invalidated);
       if (requestRevision !== revision) return null;
     }
-    const request = {
-      ...selection(sessionId, null),
-      terminalLimit: TURN_SNAPSHOT_TERMINAL_LIMIT.DEFAULT,
-      reconcileTurnScopeIds,
-    };
+    const request = detailStartSelection(sessionId, reconcileTurnScopeIds, navigationTurnScopeId);
     const { page, serverNow } = await access.start(request);
     const candidate = createSnapshotOwner(page, access);
     let replacement;
@@ -208,21 +224,25 @@ export function createSessionDisplayWindow({ onRetirementFailure }) {
     return replacement;
   }
 
-  function loadOlder() {
+  function loadPage(direction) {
     const previous = active.value;
     if (previous === null) return Promise.resolve(null);
     if (previous.snapshotFailure !== null) return Promise.reject(previous.snapshotFailure);
-    if (previous.pending !== null) return previous.pending;
-    if (previous.page.nextCursor === null) return Promise.resolve(null);
+    if (previous.pending !== null)
+      return previous.pendingDirection === direction ? previous.pending : Promise.resolve(null);
+    const boundary = direction === "backward" ? previous.page : previous.newerPage;
+    if (boundary === null) return Promise.resolve(null);
+    const cursor = sessionDisplayNextCursor(boundary, direction);
+    if (cursor === null) return Promise.resolve(null);
+    previous.pendingDirection = direction;
     previous.pending = (async () => {
-      const request = selection(previous.page.sessionId, previous.page.nextCursor);
       try {
         const { page, serverNow } = await trackRead(previous, () =>
-          previous.access.readPage(request, previous.page),
+          previous.access.readPage(selection(boundary.sessionId, cursor, direction), boundary),
         );
         if (active.value !== previous) return null;
         if (previous.snapshotFailure !== null) throw previous.snapshotFailure;
-        return extendSnapshotWindow(previous, page, serverNow);
+        return extendSnapshotWindow(previous, page, serverNow, direction);
       } catch (error) {
         if (active.value !== previous) return null;
         if (previous.snapshotFailure !== null) throw previous.snapshotFailure;
@@ -244,7 +264,8 @@ export function createSessionDisplayWindow({ onRetirementFailure }) {
 
   return {
     refresh,
-    loadOlder,
+    loadOlder: () => loadPage("backward"),
+    loadNewer: () => loadPage("forward"),
     readMessageContent,
     readResources,
     dispose,
@@ -272,6 +293,7 @@ function prepareSnapshotWindow(owner, serverNow) {
   return shallowReactive({
     ...owner,
     page,
+    newerPage: page.navigation === undefined ? null : page,
     messages: page.messages.map((row) => replayByKey.get(resolveMessageViewKey(row)) ?? row),
     serverNow,
     contents: new Map(),

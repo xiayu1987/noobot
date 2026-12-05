@@ -200,6 +200,29 @@ function displayCursorScope({ sessionId, parentSessionId, snapshotId, generation
   return [sessionId, parentSessionId, snapshotId, generation, "display", direction];
 }
 
+export function sessionDisplayNavigationCursors(scope, { rank, count }) {
+  if (!Number.isSafeInteger(rank) || !Number.isSafeInteger(count) || rank < 0 || rank >= count)
+    throw invalidDisplayWindow();
+  const cursor = (direction, after) => ({
+    after,
+    scope: JSON.stringify(displayCursorScope(scope, direction)),
+  });
+  return {
+    cursor: rank === 0 ? null : cursor("forward", rank),
+    olderCursor: rank === 0 ? null : cursor("backward", count - rank),
+  };
+}
+
+export function requireSessionDisplayOlderBoundary(page, rank, cursor) {
+  if (rank === 0 && cursor === null) return;
+  if (rank === 0 || cursor === null) throw invalidDisplayWindow();
+  const older = decodeSessionPageSnapshotCursor(cursor);
+  const snapshot = requireSessionDisplaySnapshotCursor(page.snapshotCursor);
+  const position = requireRetainedDisplayPosition(page, "backward", older.cursor);
+  if (older.token !== snapshot.token || position.after !== page.stats.displayMessageCount - rank)
+    throw invalidDisplayWindow();
+}
+
 export function requireSessionDisplayPageSelection(scope, selection) {
   const { sessionId, parentSessionId, snapshotId, generation, aggregateVersion } = scope;
   if (
@@ -281,13 +304,21 @@ function requireRetainedDisplayPageIdentity(page, sessionId) {
     throw new TypeError("Invalid retained display page identity");
 }
 
+export function sessionDisplayNextCursor(page, direction) {
+  return direction === "backward" && page.navigation !== undefined
+    ? page.navigation.olderCursor
+    : page.nextCursor;
+}
+
 export function requireSessionDisplayPageTransition(page, request, previous) {
   if (request.cursor === null && previous === null)
     return requireRetainedSessionDisplayPageResponse(page, request);
-  if (request.cursor === null || !isPlainObject(previous) || previous.nextCursor === null)
+  if (request.cursor === null || !isPlainObject(previous))
     throw new TypeError("Display continuation requires its previous page");
+  const cursor = sessionDisplayNextCursor(previous, request.direction);
+  if (cursor === null) throw new TypeError("Previous display page has no continuation");
   const current = decodeSessionPageSnapshotCursor(request.cursor);
-  const expected = decodeSessionPageSnapshotCursor(previous.nextCursor);
+  const expected = decodeSessionPageSnapshotCursor(cursor);
   if (
     current.token !== expected.token ||
     current.cursor.scope !== expected.cursor.scope ||
@@ -326,7 +357,7 @@ export function requireRetainedDisplayRow(row) {
     throw new TypeError("Display row requires a bounded message content preview");
 }
 
-export function requireRetainedSessionDisplayPageResponse(page, request) {
+export function requireRetainedSessionDisplayPageResponse(page, request, startAfter = 0) {
   requireRetainedSessionDisplayPageRequest(request);
   const { snapshotCursor, ...projection } = page;
   const snapshot = requireSessionDisplaySnapshotCursor(snapshotCursor);
@@ -335,7 +366,7 @@ export function requireRetainedSessionDisplayPageResponse(page, request) {
   const current = request.cursor === null ? null : decodeSessionPageSnapshotCursor(request.cursor);
   const after =
     current === null
-      ? 0
+      ? startAfter
       : requireRetainedDisplayPosition(page, request.direction, current.cursor).after;
   const budget = requirePageBounds({ after, limit: request.limit, maxBytes: request.maxBytes });
   const count = stats.displayMessageCount;

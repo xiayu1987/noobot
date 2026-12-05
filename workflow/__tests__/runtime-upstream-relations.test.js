@@ -13,14 +13,10 @@ import {
   resolveWorkflowUpstreamActionSteps,
   startWorkflowInstance,
   startWorkflowInstanceById,
-} from "../src/index.js";
+} from "workflow";
 import EStateType from "../src/design/model/node/enums/state-type.js";
 import StepState from "../src/engine/bizinst/state/modelstate/step-state.js";
-import {
-  ModelBoxFactory,
-  WorkFlowContext,
-  registerModelBoxFactory,
-} from "../src/extension/index.js";
+import { ModelBoxFactory, WorkFlowContext, registerModelBoxFactory } from "workflow/extension";
 
 const chainSemantic = {
   nodes: [

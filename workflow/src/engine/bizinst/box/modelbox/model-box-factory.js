@@ -7,7 +7,6 @@
 import ModelBox from "./model-box.js";
 import FlowtoBox from "./flowto-box.js";
 import ActionNodeBox from "./action-node-box.js";
-import CompositeNodeBox from "./composite-node-box.js";
 import StateNodeBox from "./state-node-box.js";
 
 class ModelBoxFactory {
@@ -29,11 +28,6 @@ class ModelBoxFactory {
   getActionNodeBox(actionNode) {
     const result = new ActionNodeBox();
     result.setNode(actionNode);
-    return result;
-  }
-  getCompositeNodeBox(compositeNode) {
-    const result = new CompositeNodeBox();
-    result.setNode(compositeNode);
     return result;
   }
   getStateNodeBox(stateNode) {

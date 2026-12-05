@@ -6,7 +6,6 @@
 
 import FlowtoStateBox from "./flowto-state-box.js";
 import ActionNodeStateBox from "./action-node-state-box.js";
-import CompositeNodeStateBox from "./composite-node-state-box.js";
 import StateNodeStateBox from "./state-node-state-box.js";
 import StepStateBox from "./step-state-box.js";
 
@@ -24,11 +23,6 @@ class ModelStateBoxFactory {
   getActionNodeStateBox(actionNodeState) {
     const result = new ActionNodeStateBox();
     result.setNodeState(actionNodeState);
-    return result;
-  }
-  getCompositeNodeStateBox(compositeNodeState) {
-    const result = new CompositeNodeStateBox();
-    result.setNodeState(compositeNodeState);
     return result;
   }
   getStateNodeStateBox(stateNodeState) {

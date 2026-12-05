@@ -6,7 +6,11 @@
 import { readFile, access } from "node:fs/promises";
 import path from "node:path";
 import { isObjectLike } from "@noobot/shared/value";
-import { getFirstPartyCodeFiles, readRootWorkspacePaths } from "./source-inventory.mjs";
+import {
+  getFirstPartyCodeFiles,
+  isFirstPartyProductionPath,
+  readRootWorkspacePaths,
+} from "./source-inventory.mjs";
 
 const RUNTIME_ENTRIES = Object.freeze({
   ".": [
@@ -15,15 +19,37 @@ const RUNTIME_ENTRIES = Object.freeze({
     "scripts/generate-character-animation-demo.mjs",
     "scripts/migrate-attachment-record-v1.mjs",
     "scripts/remove-source-comments.mjs",
+    "scripts/e2e-docker/prepare-workspace.mjs",
+  ],
+  agent: ["scripts/model-access-test/public/app.js"],
+});
+
+const PRODUCTION_ENTRIES = Object.freeze({
+  ".": [
+    "ecosystem.noobot.config.cjs",
+    "scripts/lib/runtime-topology-cli.mjs",
     "scripts/validate-pm2-processes.mjs",
     "scripts/wait-runtime-ready.mjs",
-    "scripts/e2e-docker/prepare-workspace.mjs",
-    "scripts/lib/runtime-topology-cli.mjs",
+    "user-template/default-user/services/weather-service-handler.js",
+    "user-template/default-user/services/web-search-service-handler.js",
   ],
   service: ["scripts/project-launcher.js"],
-  agent: ["scripts/model-access-test/public/app.js"],
+  "client/mac": ["src/main.js"],
+  "client/noobot-chat": ["vite.config.js"],
   "client/shared": ["electron/preload.cjs"],
+  "client/windows": ["src/main.js"],
 });
+
+const CONVENTIONAL_ENTRY = /^(?:index|cli|main|src\/(?:index|main))\.[cm]?js$/u;
+
+export function isProductionAuditPath(file) {
+  const productLauncher = file.startsWith("service/scripts/project-launcher/");
+  return (
+    isFirstPartyProductionPath(file) &&
+    (productLauncher || !/(?:^|\/)(?:scripts|examples)\//u.test(file)) &&
+    !/\.e2e\.[cm]?js$/iu.test(file)
+  );
+}
 
 function manifestModules(value) {
   if (!isObjectLike(value)) return [];
@@ -50,27 +76,34 @@ export async function createDeadCodeConfig(root) {
   const workspaces = {};
   for (const directory of [".", ...workspacePaths]) {
     const prefix = directory === "." ? "" : `${directory}/`;
-    const project = files
-      .filter((file) =>
-        prefix
-          ? file.startsWith(prefix)
-          : !workspacePaths.some((entry) => file.startsWith(`${entry}/`)),
-      )
-      .map((file) => file.slice(prefix.length));
+    const workspaceFiles = files.filter((file) =>
+      prefix
+        ? file.startsWith(prefix)
+        : !workspacePaths.some((entry) => file.startsWith(`${entry}/`)),
+    );
+    const project = workspaceFiles.map(
+      (file) => `${file.slice(prefix.length)}${isProductionAuditPath(file) ? "!" : ""}`,
+    );
     const manifest = JSON.parse(await readFile(path.join(root, directory, "package.json"), "utf8"));
-    const runtimeEntries = [
-      ...(RUNTIME_ENTRIES[directory] ?? []),
+    const runtimeEntries = RUNTIME_ENTRIES[directory] ?? [];
+    const productionEntries = [
+      ...(PRODUCTION_ENTRIES[directory] ?? []),
       manifest.build?.afterPack,
     ].filter(Boolean);
-    for (const entry of runtimeEntries) await access(path.join(root, directory, entry));
+    for (const entry of [...runtimeEntries, ...productionEntries]) {
+      await access(path.join(root, directory, entry));
+    }
+    const conventionalEntries = workspaceFiles
+      .map((file) => file.slice(prefix.length))
+      .filter((file) => CONVENTIONAL_ENTRY.test(file) && !productionEntries.includes(file));
     workspaces[directory] = {
       entry: [
-        "{index,cli,main}.{js,mjs,cjs}",
-        "src/{index,main}.{js,mjs,cjs}",
+        ...conventionalEntries,
         "**/*.{test,spec,e2e}.{js,mjs,cjs}",
-        "index.html",
         ...runtimeEntries,
-        ...(await pluginEntries(root, directory)),
+        ...["index.html", ...productionEntries, ...(await pluginEntries(root, directory))].map(
+          (entry) => `${entry}!`,
+        ),
       ],
       project,
     };

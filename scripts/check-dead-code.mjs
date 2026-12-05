@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import {
   addHit,
+  createExemptionUsage,
   defineCheck,
   emptyRuleMeasurements,
   EXEMPTION_KINDS,
@@ -16,6 +17,7 @@ import {
   runCheckWhenMain,
 } from "./quality/check-protocol.mjs";
 import { repositoryRoot } from "./quality/repository-files.mjs";
+import { isProductionAuditPath } from "./quality/dead-code-config.mjs";
 import { isFirstPartyProductionPath } from "./quality/source-inventory.mjs";
 
 const require = createRequire(import.meta.url);
@@ -27,21 +29,6 @@ const ISSUE_RULES = Object.freeze({
   dependencies: "unusedDependencies",
   devDependencies: "unusedDependencies",
 });
-
-function measureIssueGroup(measurement, { file, type, issues }, usage) {
-  const rule = ISSUE_RULES[type];
-  for (const issue of issues) {
-    if (usage.exempts(rule, EXEMPTION_KINDS.PROPERTY_NAME, `${file}#${issue.name}`)) continue;
-    addHit(measurement, { file, line: issue.line, message: `${type}: ${issue.name}` });
-  }
-}
-
-function measureReportRow(measured, row, usage) {
-  for (const [type, rule] of Object.entries(ISSUE_RULES)) {
-    if (!Object.hasOwn(row, type)) continue;
-    measureIssueGroup(measured[rule], { file: row.file, type, issues: row[type] }, usage);
-  }
-}
 
 function validateIssueGroup(file, type, issues) {
   if (!Array.isArray(issues)) {
@@ -64,28 +51,61 @@ function validateReportRow(row) {
   }
 }
 
-export function measureDeadCodeReport(report, usage = NO_EXEMPTIONS) {
+function* deadCodeFindings(report) {
   if (!report || !Array.isArray(report.issues)) {
     throw new TypeError("Knip report must contain issues");
   }
-  const measured = emptyRuleMeasurements(CHECK);
   for (const row of report.issues) {
     validateReportRow(row);
-    if (isFirstPartyProductionPath(row.file)) measureReportRow(measured, row, usage);
+    if (!isFirstPartyProductionPath(row.file)) continue;
+    for (const [type, rule] of Object.entries(ISSUE_RULES)) {
+      const issues = row[type] ?? [];
+      yield* issues.map(({ name, line }) => ({ file: row.file, line, name, rule, type }));
+    }
+  }
+}
+
+function isExempt({ file, name, rule }, usage) {
+  return usage.exempts(rule, EXEMPTION_KINDS.PROPERTY_NAME, `${file}#${name}`);
+}
+
+export function measureDeadCodeReport(report, usage = NO_EXEMPTIONS) {
+  const measured = emptyRuleMeasurements(CHECK);
+  for (const finding of deadCodeFindings(report)) {
+    if (isExempt(finding, usage)) continue;
+    const { file, line, name, rule, type } = finding;
+    addHit(measured[rule], { file, line, message: `${type}: ${name}` });
   }
   return measured;
 }
 
-export function scanDeadCode(root, configPath) {
-  const result = spawnSync(
-    process.execPath,
-    [knipCli, "--directory", root, "--config", configPath, "--reporter", "json", "--no-progress"],
-    {
-      cwd: root,
-      encoding: "utf8",
-      maxBuffer: DEVELOPMENT_THRESHOLDS.length.deadCodeOutputBytes,
-    },
+function findingKey({ file, name, rule }) {
+  return JSON.stringify([rule, file, name]);
+}
+
+export function compareDeadCodeReports(allEntriesReport, productionReport) {
+  const usage = createExemptionUsage(CHECK);
+  const allEntries = [...deadCodeFindings(allEntriesReport)].filter(
+    (finding) => !isExempt(finding, usage),
   );
+  const knownFindings = new Set(allEntries.map(findingKey));
+  const productionOnly = [...deadCodeFindings(productionReport)].filter(
+    (finding) =>
+      isProductionAuditPath(finding.file) &&
+      !isExempt(finding, usage) &&
+      !knownFindings.has(findingKey(finding)),
+  );
+  return { allEntries, productionOnly };
+}
+
+export function scanDeadCode(root, configPath, { production = false } = {}) {
+  const args = [knipCli, "--directory", root, "--config", configPath];
+  if (production) args.push("--production");
+  const result = spawnSync(process.execPath, [...args, "--reporter", "json", "--no-progress"], {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: DEVELOPMENT_THRESHOLDS.length.deadCodeOutputBytes,
+  });
   if (result.error) throw result.error;
   if (result.status !== 0 && result.status !== 1) {
     throw new Error(`Knip failed (exit ${result.status}): ${result.stderr}\n${result.stdout}`);
@@ -132,4 +152,13 @@ export const CHECK = defineCheck({
     measureDeadCodeReport(scanDeadCode(repositoryRoot, "knip.config.mjs"), usage),
 });
 
-await runCheckWhenMain(CHECK, import.meta.url);
+if (import.meta.main && process.argv[2] === "--report") {
+  const config = "knip.config.mjs";
+  const allEntries = scanDeadCode(repositoryRoot, config);
+  const production = scanDeadCode(repositoryRoot, config, { production: true });
+  process.stdout.write(
+    `${JSON.stringify(compareDeadCodeReports(allEntries, production), null, 2)}\n`,
+  );
+} else {
+  await runCheckWhenMain(CHECK, import.meta.url);
+}

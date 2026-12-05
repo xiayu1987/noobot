@@ -20,11 +20,13 @@ export const zhCNMessages = {
   },
   common: {
     loadOlderMessages: "加载更早消息",
+    loadNewerMessages: "加载更新消息",
     restartHistory: "重新加载历史",
     historySnapshotExpired: "当前历史视图已过期，请重新加载历史后继续。",
     historyContentChanged: "当前历史视图中的消息已变更，请重新加载历史后继续。",
     historyStart: "已到会话起点",
     loading: "加载中…",
+    retry: "重试",
     session: "会话",
     sessionArtifacts: "Session 产物",
     loadMoreSessionArtifacts: "加载更多产物",

@@ -10,12 +10,10 @@ class FlowProcess extends CanPersistenceBase {
   constructor() {
     super();
     this.actionNodeStateProcess = null;
-    this.compositeNodeStateProcesses = null;
     this.stateNodeStateProcesses = null;
     this.discoverModelStateProcesses = null;
     this.pathStateProcesses = null;
     this.actionNodeStateProcess = [];
-    this.compositeNodeStateProcesses = [];
     this.stateNodeStateProcesses = [];
     this.pathStateProcesses = [];
     this.discoverModelStateProcesses = [];
@@ -25,12 +23,6 @@ class FlowProcess extends CanPersistenceBase {
   }
   getActionNodeStateProcesses() {
     return this.actionNodeStateProcess;
-  }
-  setCompositeNodeStateProcesses(compositeNodeStateProcesses) {
-    this.compositeNodeStateProcesses = compositeNodeStateProcesses;
-  }
-  getCompositeNodeStateProcesses() {
-    return this.compositeNodeStateProcesses;
   }
   setStateNodeStateProcesses(stateNodeStateProcesses) {
     this.stateNodeStateProcesses = stateNodeStateProcesses;

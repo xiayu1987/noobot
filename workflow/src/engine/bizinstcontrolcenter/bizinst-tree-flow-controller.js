@@ -13,15 +13,7 @@ class BizinstTreeFlowControler {
     const flowListener = new FlowListener();
     flowListener.setBizinstTreeBox(bizinstTreeBox);
 
-    if (flowAction.isStartAction()) {
-      flowAction.exec({ bizinst: bizinstTreeBox.getRootBizinst(), stepState: null, flowListener });
-    } else {
-      flowAction.exec({
-        bizinst: bizinstTreeBox.getCurrentBizinst(stepState),
-        stepState,
-        flowListener,
-      });
-    }
+    flowAction.exec({ bizinst: bizinstTreeBox.getBizinst(), stepState, flowListener });
   }
 }
 

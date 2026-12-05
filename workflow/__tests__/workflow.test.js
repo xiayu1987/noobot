@@ -12,35 +12,29 @@ import Business from "../src/engine/bizinst/business.js";
 import BackAction from "../src/engine/bizinst/action/back-action.js";
 import StopAction from "../src/engine/bizinst/action/stop-action.js";
 import SubmitAction from "../src/engine/bizinst/action/submit-action.js";
-import NextAddStepAction from "../src/engine/bizinst/action/next-add-step-action.js";
 import BizinstTreeControlCenter from "../src/engine/bizinstcontrolcenter/bizinst-tree-control-center.js";
 import CantFlowException from "../src/engine/exception/cant-flow-exception.js";
 import ECurrentStateSourceType from "../src/engine/bizinst/state/currentstate/enums/current-state-source-type.js";
 import EModelStateType from "../src/engine/bizinst/state/modelstate/enums/model-state-type.js";
 import ENodeType from "../src/design/model/node/enums/node-type.js";
-import EFlowDirection from "../src/engine/bizinst/enums/flow-direction.js";
 import EActionNodeStateProcessHandleWay from "../src/engine/bizinst/state/proc/fschange/enums/action-node-state-process-handle-way.js";
-import ECompositeNodeStateProcessHandleWay from "../src/engine/bizinst/state/proc/fschange/enums/composite-node-state-process-handle-way.js";
 import EStateNodeStateProcessHandleWay from "../src/engine/bizinst/state/proc/fschange/enums/state-node-state-process-handle-way.js";
 import StateNodeStateProcess from "../src/engine/bizinst/state/proc/fschange/state-node-state-process.js";
-import EStopReason from "../src/engine/bizinstcontrolcenter/enums/stop-reason.js";
 import {
   advanceWorkflowInstanceById,
+  compileWorkflowSemantic,
+  EStateType,
   releaseWorkflowInstance,
   resolveWorkflowUpstreamActionSteps,
   getWorkflowInstanceSnapshot,
   startWorkflowInstanceById,
-} from "../src/lib/runtime.js";
-import { compileWorkflowSemantic } from "../src/lib/compiler.js";
-import EStateType from "../src/design/model/node/enums/state-type.js";
+} from "workflow";
 import {
   buildSimpleModel,
   buildActionModel,
   buildBranchingActionModel,
   buildTwoActionModel,
-  buildThreeActionModel,
   buildParallelActionModel,
-  buildParentChildCompositeModel,
 } from "./helpers/model-builders.js";
 
 function stepIdOf(snapshot, nodeId) {
@@ -48,6 +42,39 @@ function stepIdOf(snapshot, nodeId) {
   assert.equal(matches.length, 1);
   return matches[0].stepId;
 }
+
+test("public workflow API rejects composite nodes and dynamic step insertion", () => {
+  assert.throws(
+    () => compileWorkflowSemantic({ nodes: [{ id: "sub", type: "composite", name: "Sub" }] }),
+    /workflow node sub has invalid type: composite/,
+  );
+
+  const instanceId = "reject_dynamic_step_insertion";
+  const before = startWorkflowInstanceById({
+    instanceId,
+    semantic: {
+      nodes: [
+        { id: "start", type: "state", stateType: EStateType.Start, name: "Start" },
+        { id: "a", type: "action", name: "Review" },
+        { id: "end", type: "state", stateType: EStateType.End, name: "End" },
+      ],
+      flowtos: [
+        { from: "start", to: "a" },
+        { from: "a", to: "end" },
+      ],
+    },
+  });
+  try {
+    const stepId = stepIdOf(before, "a");
+    assert.throws(
+      () => advanceWorkflowInstanceById({ instanceId, action: { type: "next_add_step", stepId } }),
+      /workflow action type invalid: next_add_step/,
+    );
+    assert.deepEqual(getWorkflowInstanceSnapshot({ instanceId }), before);
+  } finally {
+    releaseWorkflowInstance({ instanceId });
+  }
+});
 
 test("startBizinst: simple model can start successfully", () => {
   const business = new Business();
@@ -62,13 +89,12 @@ test("startBizinst: simple model can start successfully", () => {
   assert.ok(result.getBizinstTreeRecord());
 });
 
-test("state-node transitions record their source and clear participants only on open, close or backward", () => {
+test("state-node transitions record their source and clear participants only on close or backward", () => {
   const handleWays = EStateNodeStateProcessHandleWay;
   for (const [handleWay, clearsParticipants] of [
     [handleWays.start, false],
     [handleWays.end, false],
     [handleWays.forwardStateChange, false],
-    [handleWays.open, true],
     [handleWays.close, true],
     [handleWays.backwardStateChange, true],
   ]) {
@@ -135,6 +161,21 @@ test("action flow: submit moves from action step to end state", () => {
   assert.equal(treeRecord.getActionRecords().length, 2);
 });
 
+test("action flow rejects a step from another instance without recording an action", () => {
+  const controlCenter = new BizinstTreeControlCenter();
+  const model = buildActionModel();
+  const target = controlCenter.startBizinst(new Business(), model);
+  const other = controlCenter.startBizinst(new Business(), model);
+  const otherStep = other.getBizinst().getState().getCurrentState().getCurrentStepStates()[0];
+  const treeRecord = target.getBizinstTreeRecord();
+
+  assert.throws(
+    () => controlCenter.execAction(new SubmitAction(), target.getBizinst(), otherStep, treeRecord),
+    /Workflow step belongs to another instance/,
+  );
+  assert.equal(treeRecord.getActionRecords().length, 1);
+});
+
 test("startBizinst: model without flow throws CantFlowException", () => {
   const business = new Business();
   const model = buildSimpleModel();
@@ -191,35 +232,6 @@ test("action flow: stop action updates current-state source info", () => {
   assert.equal(sourceInfo.getModelState(), currentStep);
 });
 
-test("model-change action: next-add-step appends a new step and replaces current step", () => {
-  const business = new Business();
-  const model = buildActionModel();
-  const controlCenter = new BizinstTreeControlCenter();
-
-  const startResult = controlCenter.startBizinst(business, model);
-  const bizinst = startResult.getBizinst();
-  const treeRecord = startResult.getBizinstTreeRecord();
-  const oldCurrentStep = bizinst.getState().getCurrentState().getCurrentStepStates()[0];
-  const actionNodeState = oldCurrentStep.getActionNodeState();
-  const beforeStepCount = actionNodeState.getStepStates().length;
-
-  const nextAddStepAction = new NextAddStepAction();
-  const actionRecord = controlCenter.execAction(
-    nextAddStepAction,
-    bizinst,
-    oldCurrentStep,
-    treeRecord,
-  );
-  assert.ok(actionRecord);
-
-  const afterStepCount = actionNodeState.getStepStates().length;
-  assert.equal(afterStepCount, beforeStepCount + 1);
-
-  const currentSteps = bizinst.getState().getCurrentState().getCurrentStepStates();
-  assert.equal(currentSteps.length, 1);
-  assert.notEqual(currentSteps[0], oldCurrentStep);
-});
-
 test("branching action model: submit fans out to multiple outgoing action steps", () => {
   const business = new Business();
   const model = buildBranchingActionModel();
@@ -267,127 +279,6 @@ test("complex flow: two-action chain supports submit/back/submit and reaches end
   assert.ok(treeRecord.getActionRecords().length >= 5);
 });
 
-test("complex flow: add-step in first action then submit to second action and stop", () => {
-  const business = new Business();
-  const model = buildTwoActionModel();
-  const controlCenter = new BizinstTreeControlCenter();
-
-  const startResult = controlCenter.startBizinst(business, model);
-  const bizinst = startResult.getBizinst();
-  const treeRecord = startResult.getBizinstTreeRecord();
-
-  const stepA1 = bizinst.getState().getCurrentState().getCurrentStepStates()[0];
-  assert.equal(stepA1.getActionNodeState().getNode().getName(), "审核A");
-
-  controlCenter.execAction(new NextAddStepAction(), bizinst, stepA1, treeRecord);
-  const currentAfterAdd = bizinst.getState().getCurrentState().getCurrentStepStates();
-  assert.equal(currentAfterAdd.length, 1);
-  assert.notEqual(currentAfterAdd[0], stepA1);
-  assert.equal(currentAfterAdd[0].getActionNodeState().getStepStates().length, 2);
-
-  controlCenter.execAction(new SubmitAction(), bizinst, currentAfterAdd[0], treeRecord);
-  const stepB = bizinst.getState().getCurrentState().getCurrentStepStates()[0];
-  assert.equal(stepB.getActionNodeState().getNode().getName(), "审核B");
-
-  controlCenter.execAction(new StopAction(), bizinst, stepB, treeRecord);
-  const currentState = bizinst.getState().getCurrentState();
-  const sourceInfo = currentState.getSourceInfo();
-  assert.equal(currentState.getCurrentStateSourceType(), ECurrentStateSourceType.currentBizinst);
-  assert.equal(sourceInfo.getModelStateType(), EModelStateType.ActionNodeState);
-  assert.equal(sourceInfo.getModelState(), stepB);
-  assert.ok(treeRecord.getActionRecords().length >= 4);
-});
-
-test("next-add-step inserts after the current step when later steps already exist", () => {
-  const controlCenter = new BizinstTreeControlCenter();
-  const startResult = controlCenter.startBizinst(new Business(), buildActionModel());
-  const bizinst = startResult.getBizinst();
-  const treeRecord = startResult.getBizinstTreeRecord();
-  const currentSteps = () => bizinst.getState().getCurrentState().getCurrentStepStates();
-  const [first] = currentSteps();
-
-  controlCenter.execAction(new NextAddStepAction(), bizinst, first, treeRecord);
-  const [last] = currentSteps();
-  controlCenter.execAction(new BackAction(), bizinst, last, treeRecord);
-  assert.equal(currentSteps()[0], first);
-
-  controlCenter.execAction(new NextAddStepAction(), bizinst, first, treeRecord);
-  const [inserted] = currentSteps();
-  const steps = first.getActionNodeState().getStepStates();
-  assert.equal(steps.length, 3);
-  assert.equal(steps[0], first);
-  assert.equal(steps[1], inserted);
-  assert.equal(steps[2], last);
-
-  controlCenter.execAction(new SubmitAction(), bizinst, inserted, treeRecord);
-  assert.equal(currentSteps()[0], last);
-});
-
-test("very complex flow: three-action chain with add-step and back cycles reaches end", () => {
-  const business = new Business();
-  const model = buildThreeActionModel();
-  const controlCenter = new BizinstTreeControlCenter();
-
-  const startResult = controlCenter.startBizinst(business, model);
-  const bizinst = startResult.getBizinst();
-  const treeRecord = startResult.getBizinstTreeRecord();
-
-  const getOnlyStep = () => {
-    const steps = bizinst.getState().getCurrentState().getCurrentStepStates();
-    assert.equal(steps.length, 1);
-    return steps[0];
-  };
-
-  const stepA0 = getOnlyStep();
-  assert.equal(stepA0.getActionNodeState().getNode().getName(), "审核A");
-
-  controlCenter.execAction(new NextAddStepAction(), bizinst, stepA0, treeRecord);
-  const stepA1 = getOnlyStep();
-  assert.equal(stepA1.getActionNodeState().getNode().getName(), "审核A");
-  assert.notEqual(stepA1, stepA0);
-
-  controlCenter.execAction(new BackAction(), bizinst, stepA1, treeRecord);
-  const stepA0Again = getOnlyStep();
-  assert.equal(stepA0Again, stepA0);
-
-  controlCenter.execAction(new SubmitAction(), bizinst, stepA0Again, treeRecord);
-  const stepA1Again = getOnlyStep();
-  assert.equal(stepA1Again, stepA1);
-
-  controlCenter.execAction(new SubmitAction(), bizinst, stepA1Again, treeRecord);
-  const stepB0 = getOnlyStep();
-  assert.equal(stepB0.getActionNodeState().getNode().getName(), "审核B");
-
-  controlCenter.execAction(new NextAddStepAction(), bizinst, stepB0, treeRecord);
-  const stepB1 = getOnlyStep();
-  assert.equal(stepB1.getActionNodeState().getNode().getName(), "审核B");
-  assert.notEqual(stepB1, stepB0);
-
-  controlCenter.execAction(new BackAction(), bizinst, stepB1, treeRecord);
-  const stepB0Again = getOnlyStep();
-  assert.equal(stepB0Again, stepB0);
-  controlCenter.execAction(new SubmitAction(), bizinst, stepB0Again, treeRecord);
-  const stepB1Again = getOnlyStep();
-  assert.equal(stepB1Again, stepB1);
-
-  controlCenter.execAction(new SubmitAction(), bizinst, stepB1Again, treeRecord);
-  const stepC0 = getOnlyStep();
-  assert.equal(stepC0.getActionNodeState().getNode().getName(), "审核C");
-
-  controlCenter.execAction(new BackAction(), bizinst, stepC0, treeRecord);
-  const stepB1FromC = getOnlyStep();
-  assert.equal(stepB1FromC, stepB1);
-
-  controlCenter.execAction(new SubmitAction(), bizinst, stepB1FromC, treeRecord);
-  const stepC0Again = getOnlyStep();
-  assert.equal(stepC0Again.getActionNodeState().getNode().getName(), "审核C");
-  controlCenter.execAction(new SubmitAction(), bizinst, stepC0Again, treeRecord);
-
-  const finalSteps = bizinst.getState().getCurrentState().getCurrentStepStates();
-  assert.equal(finalSteps.length, 0);
-  assert.ok(treeRecord.getActionRecords().length >= 12);
-});
-
 test("parallel flow: split into two current steps and end after both submitted", () => {
   const business = new Business();
   const model = buildParallelActionModel();
@@ -413,40 +304,6 @@ test("parallel flow: split into two current steps and end after both submitted",
   const sourceInfo = bizinst.getState().getCurrentState().getSourceInfo();
   assert.equal(sourceInfo.getModelStateType(), EModelStateType.StateNodeState);
   assert.equal(sourceInfo.getModelState().getNode().getName(), "并发结束节点");
-});
-
-test("composite flow: parent starts child bizinst and child sub-flow reaches its end state", () => {
-  const business = new Business();
-  const model = buildParentChildCompositeModel();
-  const controlCenter = new BizinstTreeControlCenter();
-
-  const startResult = controlCenter.startBizinst(business, model);
-  const bizinst = startResult.getBizinst();
-  const treeRecord = startResult.getBizinstTreeRecord();
-
-  assert.equal(bizinst.getChildBizinsts().length, 1);
-  const childBizinst = bizinst.getChildBizinsts()[0];
-  assert.equal(childBizinst.getParentBizinst(), bizinst);
-
-  const childCurrentSteps = childBizinst.getState().getCurrentState().getCurrentStepStates();
-  assert.equal(childCurrentSteps.length, 0);
-
-  const childSourceInfo = childBizinst.getState().getCurrentState().getSourceInfo();
-  assert.ok(childSourceInfo);
-  assert.equal(childSourceInfo.getModelStateType(), EModelStateType.StateNodeState);
-  assert.equal(childSourceInfo.getModelState().getNode().getName(), "子流程开始");
-
-  const childStateNames = childBizinst
-    .getState()
-    .getBizinstModel()
-    .getStateNodeStates()
-    .map((s) => s.getNode().getName());
-  assert.ok(childStateNames.includes("子流程开始"));
-  assert.ok(childStateNames.includes("子流程结束"));
-
-  const actionRecords = treeRecord.getActionRecords();
-  assert.equal(actionRecords.length, 1);
-  assert.equal(actionRecords[0].getProcessRecords().length, 2);
 });
 
 test("runtime relation API resolves upstream action steps from actual runtime merge state", () => {
@@ -523,28 +380,17 @@ test("runtime relation API resolves upstream action steps from actual runtime me
 
 test("node type: provides readable name and description", () => {
   assert.equal(ENodeType.getName(ENodeType.StateNode), "StateNode");
-  assert.equal(ENodeType.getName(ENodeType.CompositeNode), "CompositeNode");
   assert.equal(ENodeType.getName(ENodeType.ActionNode), "ActionNode");
 
   assert.ok(ENodeType.getDescription(ENodeType.StateNode)?.includes("State node"));
-  assert.ok(ENodeType.getDescription(ENodeType.CompositeNode)?.includes("Composite node"));
   assert.ok(ENodeType.getDescription(ENodeType.ActionNode)?.includes("Action node"));
 });
 
 test("other enums: provide readable name and description", () => {
-  assert.equal(EFlowDirection.getName(EFlowDirection.Forward), "Forward");
-  assert.ok(EFlowDirection.getDescription(EFlowDirection.Backward)?.includes("Backward"));
-
   assert.equal(
     ECurrentStateSourceType.getName(ECurrentStateSourceType.currentBizinst),
     "currentBizinst",
   );
-  assert.ok(
-    ECurrentStateSourceType.getDescription(ECurrentStateSourceType.childBizinst)?.includes(
-      "child instance",
-    ),
-  );
-
   assert.equal(EModelStateType.getName(EModelStateType.StepState), "StepState");
   assert.ok(EModelStateType.getDescription(EModelStateType.FlowtoState)?.includes("Flowto"));
 
@@ -559,18 +405,6 @@ test("other enums: provide readable name and description", () => {
   );
 
   assert.equal(
-    ECompositeNodeStateProcessHandleWay.getName(
-      ECompositeNodeStateProcessHandleWay.noticeParentBizinst,
-    ),
-    "noticeParentBizinst",
-  );
-  assert.ok(
-    ECompositeNodeStateProcessHandleWay.getDescription(
-      ECompositeNodeStateProcessHandleWay.startChildBizinst,
-    )?.includes("Start child instance"),
-  );
-
-  assert.equal(
     EStateNodeStateProcessHandleWay.getName(EStateNodeStateProcessHandleWay.forwardStateChange),
     "forwardStateChange",
   );
@@ -579,9 +413,6 @@ test("other enums: provide readable name and description", () => {
       EStateNodeStateProcessHandleWay.backwardStateChange,
     )?.includes("Backward"),
   );
-
-  assert.equal(EStopReason.getName(EStopReason.actionStop), "actionStop");
-  assert.ok(EStopReason.getDescription(EStopReason.childStop)?.includes("child process"));
 });
 
 test("runtime advance by stepId keeps step failure fields out of snapshots", () => {

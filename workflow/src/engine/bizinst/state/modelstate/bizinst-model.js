@@ -10,13 +10,11 @@ class BizinstModel extends CanPersistenceBase {
   constructor() {
     super();
     this.actionNodeStates = null;
-    this.compositeNodeStates = null;
     this.stateNodeStates = null;
     this.flowtoStates = null;
     this.pathStates = null;
     this.state = null;
     this.actionNodeStates = [];
-    this.compositeNodeStates = [];
     this.stateNodeStates = [];
     this.flowtoStates = [];
     this.pathStates = [];
@@ -32,12 +30,6 @@ class BizinstModel extends CanPersistenceBase {
   }
   getActionNodeStates() {
     return this.actionNodeStates;
-  }
-  setCompositeNodeStates(compositeNodeStates) {
-    this.compositeNodeStates = compositeNodeStates;
-  }
-  getCompositeNodeStates() {
-    return this.compositeNodeStates;
   }
   setStateNodeStates(stateNodeStates) {
     this.stateNodeStates = stateNodeStates;

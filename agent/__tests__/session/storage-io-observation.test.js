@@ -42,6 +42,7 @@ test("storage work includes scalar, vector and whole-file I/O exactly once", asy
   const { elapsedMsByCategory, ...counts } = work;
   assert.deepEqual(counts, {
     openCalls: 1,
+    openAttemptsByPath: new Map([["record", 1]]),
     readCalls: 2,
     syncCalls: 1,
     completedSyncs: 1,
@@ -84,6 +85,7 @@ test("storage work excludes sibling paths and restores the adapter after failure
   });
   assert.deepEqual(work, {
     openCalls: 0,
+    openAttemptsByPath: new Map(),
     readCalls: 0,
     syncCalls: 0,
     completedSyncs: 0,

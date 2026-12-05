@@ -357,7 +357,15 @@ const commitBatch = createJournalCommitter({
   async publish(owner, head, committed) {
     const started = startPartitionCommitPhase();
     try {
-      await publishPlan(owner, head, committed);
+      await owner.coordinatePublication(
+        () => publishPlan(owner, head, committed),
+        () => ({
+          journal: owner,
+          previous: head,
+          snapshot: committed.head,
+          requests: committed.writes.map(({ item }) => item.request),
+        }),
+      );
     } finally {
       finishPartitionCommitPhase("publishDurably", started);
     }

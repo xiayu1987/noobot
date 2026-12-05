@@ -94,6 +94,7 @@ export function useChatSession({
   isImageMime,
   requestTurnNavigation,
   requestSessionNavigation,
+  resolveNavigationTurnScopeId,
   notify = () => {},
   clearUploadSelection,
 }) {
@@ -424,6 +425,7 @@ export function useChatSession({
   } = createSessionMessageView({ sessions, activeSession, activeSessionId, userId });
 
   const chatList = useChatList({
+    resolveNavigationTurnScopeId,
     userId,
     connected,
     ensureConnected,

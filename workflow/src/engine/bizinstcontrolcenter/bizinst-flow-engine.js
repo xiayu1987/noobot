@@ -32,19 +32,9 @@ class BizinstFlowEngine {
     this._startBizinstWithState(bizinst, stateNodeState, flowListener);
   }
 
-  openBizinst(bizinst, flowListener) {
-    if (!bizinst || !flowListener) return;
-    const stateNodeStates = bizinst.getState().getCurrentState().getStateNodeStates() || [];
-    for (const stateNodeState of stateNodeStates) {
-      this._goPreFromNodeState(bizinst, stateNodeState, flowListener);
-    }
-    const source = bizinst.getState().getCurrentState().getSourceInfo?.()?.getModelState?.();
-    if (source) flowListener.open(bizinst, source);
-  }
-
   stopBizinst(bizinst, currentStepState, flowListener) {
     if (!bizinst || !currentStepState || !flowListener) return;
-    flowListener.stop(bizinst, currentStepState);
+    flowListener.stop(currentStepState);
   }
 
   goNext(bizinst, currentStepState, flowListener) {
@@ -53,11 +43,11 @@ class BizinstFlowEngine {
     const currentActionNodeState = currentStepState.getActionNodeState();
     const nextStepState = stepStateBox.getNextStepState();
     if (nextStepState) {
-      flowListener.arriveStepState(bizinst, nextStepState);
+      flowListener.arriveStepState(nextStepState);
     } else {
       this._goNextFromNodeState(bizinst, currentActionNodeState, flowListener);
     }
-    flowListener.handleStepState(bizinst, currentStepState);
+    flowListener.handleStepState(currentStepState);
   }
 
   goPre(bizinst, currentStepState, flowListener) {
@@ -72,16 +62,16 @@ class BizinstFlowEngine {
       const toThisPathState = currentActionNodeStateBox.getToThisPathState?.();
       if (toThisPathState) this._goPreFromPathState(bizinst, toThisPathState, flowListener);
     } else {
-      flowListener.arriveStepState(bizinst, preStepState);
+      flowListener.arriveStepState(preStepState);
     }
-    flowListener.handleStepState(bizinst, currentStepState);
+    flowListener.handleStepState(currentStepState);
   }
 
   _startBizinstWithState(bizinst, stateNodeState, flowListener) {
     if (!bizinst || !stateNodeState || !flowListener) return;
-    flowListener.discoverModelState(bizinst, stateNodeState);
+    flowListener.discoverModelState(stateNodeState);
     this._goNextFromNodeState(bizinst, stateNodeState, flowListener);
-    flowListener.start(bizinst, stateNodeState);
+    flowListener.start(stateNodeState);
   }
 
   _goNextFromNodeState(bizinst, currentNodeState, flowListener) {
@@ -106,7 +96,7 @@ class BizinstFlowEngine {
       }
 
       const flowtoState = flowtoBox.createFlowtoState(bizinst.getState().getBizinstModel());
-      flowListener.discoverModelState(bizinst, flowtoState);
+      flowListener.discoverModelState(flowtoState);
 
       this._arriveFromFlowto(bizinst, currentNodeState, flowtoState, flowListener);
     }
@@ -120,8 +110,6 @@ class BizinstFlowEngine {
     switch (node.getNodeType()) {
       case ENodeType.ActionNode:
         return factory.getActionNodeBox(node);
-      case ENodeType.CompositeNode:
-        return factory.getCompositeNodeBox(node);
       case ENodeType.StateNode:
         return factory.getStateNodeBox(node);
       default:
@@ -135,17 +123,12 @@ class BizinstFlowEngine {
     const bizinstModel = bizinst.getState().getBizinstModel();
     const nextNodeState = this._getNodeBox(endNode).createNodeState(bizinstModel);
     const pathState = flowtoStateBox.createPathState(bizinstModel, currentNodeState, nextNodeState);
-    flowListener.discoverModelState(bizinst, nextNodeState);
-    flowListener.goThrough(bizinst, pathState, 1);
+    flowListener.discoverModelState(nextNodeState);
+    flowListener.goThrough(pathState, 1);
 
     if (endNode.getNodeType() === ENodeType.ActionNode) {
       const nextNodeStateBox = this.getNodeStateBox(nextNodeState);
-      flowListener.arriveStepState(bizinst, nextNodeStateBox.getFirstStepState());
-      return;
-    }
-    if (endNode.getNodeType() === ENodeType.CompositeNode) {
-      flowListener.startChildBizinst(bizinst, nextNodeState);
-      this.startBizinst(nextNodeState.getBizinst(), flowListener);
+      flowListener.arriveStepState(nextNodeStateBox.getFirstStepState());
       return;
     }
     this._forwardStateNodeState(bizinst, nextNodeState, flowListener);
@@ -153,48 +136,37 @@ class BizinstFlowEngine {
 
   _forwardStateNodeState(bizinst, nodeState, flowListener) {
     const nodeStateBox = this.getNodeStateBox(nodeState);
-    flowListener.takePartInStateChange(bizinst, nodeState);
+    flowListener.takePartInStateChange(nodeState);
     if (!nodeStateBox.canForwardChange(bizinst)) return;
     const node = nodeState.getNode();
     const stateType = node.getStateType();
     const hasOutgoingFlowto =
       this.getModelBoxFactory().getStateNodeBox(node).getNodeStartFlowtos().length > 0;
     if (stateType === EStateType.End || (stateType === EStateType.Merge && !hasOutgoingFlowto)) {
-      flowListener.end(bizinst, nodeState);
+      flowListener.end(nodeState);
       return;
     }
     this._goNextFromNodeState(bizinst, nodeState, flowListener);
-    flowListener.forwardStateNodeStateChange(bizinst, nodeState);
-  }
-
-  _goPreFromNodeState(bizinst, currentNodeState, flowListener) {
-    const currentNodeStateBox = this.getNodeStateBox(currentNodeState);
-    const toThisPathState = currentNodeStateBox?.getToThisPathState?.();
-    if (toThisPathState) this._goPreFromPathState(bizinst, toThisPathState, flowListener);
+    flowListener.forwardStateNodeStateChange(nodeState);
   }
 
   _goPreFromPathState(bizinst, pathState, flowListener) {
     const preNodeState = pathState.getStartNodeState();
-    flowListener.goThrough(bizinst, pathState, 0);
+    flowListener.goThrough(pathState, 0);
 
     if (preNodeState.getNode().getNodeType() === ENodeType.ActionNode) {
       const preActionNodeStateBox =
         this.getModelStateBoxFactory().getActionNodeStateBox(preNodeState);
-      flowListener.arriveStepState(bizinst, preActionNodeStateBox.getLastStepState());
-      return;
-    }
-    if (preNodeState.getNode().getNodeType() === ENodeType.CompositeNode) {
-      flowListener.openChildBizinst(bizinst, preNodeState);
-      this.openBizinst(preNodeState.getBizinst(), flowListener);
+      flowListener.arriveStepState(preActionNodeStateBox.getLastStepState());
       return;
     }
     const preStateNodeStateBox = this.getModelStateBoxFactory().getStateNodeStateBox(preNodeState);
     if (preStateNodeStateBox.canBackwardChange(bizinst)) {
       const stateType = preNodeState.getNode().getStateType();
       if (stateType === EStateType.Start || stateType === EStateType.Branch) {
-        flowListener.close(bizinst, preNodeState);
+        flowListener.close(preNodeState);
       } else {
-        flowListener.backwardStateNodeStateChange(bizinst, preNodeState);
+        flowListener.backwardStateNodeStateChange(preNodeState);
       }
     }
   }
@@ -204,8 +176,6 @@ class BizinstFlowEngine {
     switch (nodeState.getNode().getNodeType()) {
       case ENodeType.ActionNode:
         return factory.getActionNodeStateBox(nodeState);
-      case ENodeType.CompositeNode:
-        return factory.getCompositeNodeStateBox(nodeState);
       case ENodeType.StateNode:
         return factory.getStateNodeStateBox(nodeState);
       default:

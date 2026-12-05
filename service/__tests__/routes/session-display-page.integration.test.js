@@ -9,7 +9,11 @@ import { test } from "node:test";
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { attachmentIdentityKey, projectAttachmentIdentity } from "@noobot/attachment-protocol";
+import { SESSION_ERROR_CODE } from "@noobot/session-protocol/errors";
+import { sessionDisplayNextCursor } from "@noobot/session-protocol/session-reader";
 import {
+  getSessionDetailStartApi,
+  getSessionDisplayPageApi,
   getSessionDisplayResourcesApi,
   getSessionMessageContentPageApi,
 } from "../../../client/noobot-chat/src/infrastructure/api/chat/chatApi.js";
@@ -29,6 +33,65 @@ import {
   displayPageSelection as selection,
   displayStartSelection as start,
 } from "./session-display-client.helpers.js";
+
+test("HTTP detail seeks the requested turn and continues both ways in one snapshot", async (t) => {
+  const storage = await partitionRepositoryPerformanceFixture(t);
+  const scope = { userId: "u1", sessionId: "s1" };
+  await storage.commit({
+    messages: [1, 2, 3, 4, 5].map((i) => performanceMessage("many-turns", i)),
+  });
+  const app = createSessionApp({ json: true, bot: { session: storage.services.session } });
+  await withTestServer(app, async (baseUrl) => {
+    const options = {
+      fetcher: (path, requestOptions) =>
+        fetch(`${baseUrl}${path.slice("/api".length)}`, requestOptions),
+    };
+    const open = (turn) =>
+      getSessionDetailStartApi(
+        {
+          userId: scope.userId,
+          request: {
+            ...start,
+            sessionId: scope.sessionId,
+            direction: "forward",
+            navigationTurnScopeId: turn,
+          },
+        },
+        options,
+      );
+    const ordered = (page) => page.messages.map(({ messageUid }) => messageUid);
+    const { page: target } = await open("t3");
+    assert.deepEqual(ordered(target), ["m3"]);
+    assert.equal(target.navigation.rank, 2);
+    const walk = async (direction) => {
+      const result = [];
+      let previous = target;
+      for (let cursor; (cursor = sessionDisplayNextCursor(previous, direction)) !== null;) {
+        const { page } = await getSessionDisplayPageApi(
+          {
+            userId: scope.userId,
+            request: { ...selection, cursor, sessionId: scope.sessionId, direction },
+            previous,
+          },
+          options,
+        );
+        assert.deepEqual(page.snapshotCursor, target.snapshotCursor);
+        result.push(...ordered(page));
+        previous = page;
+      }
+      return result;
+    };
+    assert.deepEqual(await walk("backward"), ["m2", "m1"]);
+    assert.deepEqual(await walk("forward"), ["m4", "m5"]);
+    await assert.rejects(open("missing-turn"), {
+      status: 404,
+      serverErrorCode: SESSION_ERROR_CODE.SESSION_DETAIL_TURN_NOT_FOUND,
+    });
+    assert.deepEqual(await client(baseUrl, scope).release(target.snapshotCursor), {
+      released: true,
+    });
+  });
+});
 
 async function ingest(storage, scope, attachmentSource, name) {
   const [record] = await storage.services.runtime.attachmentService.ingest({
@@ -392,7 +455,7 @@ async function page(response) {
   return body.page;
 }
 
-test("HTTP replay outside the history window reads versioned content without moving the history cursor", async (t) => {
+test("HTTP default detail seeks the active turn outside the latest window and preserves replay and paging", async (t) => {
   const storage = await partitionRepositoryPerformanceFixture(t);
   const base = performanceMessage("many-turns", 1);
   const { userMessageId: _userMessageId, messageOrigin: _messageOrigin, ...assistant } = base;
@@ -429,11 +492,13 @@ test("HTTP replay outside the history window reads versioned content without mov
   };
   await withTestServer(createSessionApp({ json: true, bot: { session } }), async (baseUrl) => {
     const api = client(baseUrl, scope);
-    const { page: head } = await api.start(["t1"]);
+    const { page: head } = await api.start();
     assert.deepEqual(
       head.messages.map((row) => row.messageUid),
-      ["m4"],
+      ["m1"],
     );
+    assert.equal(head.turnLifecycleSnapshot.activeTurnScopeId, "t1");
+    assert.deepEqual(head.navigation, { rank: 0, olderCursor: null });
     assert.equal(head.replayPresentations.length, 1);
     const row = head.replayPresentations[0];
     assert.equal(row.messageUid, "answer");
@@ -454,8 +519,9 @@ test("HTTP replay outside the history window reads versioned content without mov
     const history = [...head.messages];
     let previous = head;
     while (previous.nextCursor !== null) {
-      const { page } = await api.next(previous);
-      history.unshift(...page.messages);
+      const { page } = await api.next(previous, previous.nextCursor, "forward");
+      assert.deepEqual(page.snapshotCursor, head.snapshotCursor);
+      history.push(...page.messages);
       previous = page;
     }
     assert.deepEqual(
@@ -463,6 +529,42 @@ test("HTTP replay outside the history window reads versioned content without mov
       ["m1", "answer", "m2", "m3", "m4"],
     );
     assert.equal(history.filter((item) => item.messageUid === row.messageUid).length, 1);
+    assert.deepEqual(await api.release(head.snapshotCursor), { released: true });
+    const { page: explicit } = await getSessionDetailStartApi(
+      {
+        userId: scope.userId,
+        request: {
+          ...start,
+          sessionId: scope.sessionId,
+          direction: "forward",
+          navigationTurnScopeId: "t4",
+        },
+      },
+      { fetcher: (path, options) => fetch(`${baseUrl}${path.slice("/api".length)}`, options) },
+    );
+    assert.equal(explicit.turnLifecycleSnapshot.activeTurnScopeId, "t1");
+    assert.equal(explicit.messages[0].messageUid, "m4");
+    assert.deepEqual(await api.release(explicit.snapshotCursor), { released: true });
+  });
+});
+
+test("client rejects and releases an active detail response without its navigation window", async (t) => {
+  const app = await fixture(t);
+  await withTestServer(app, async (baseUrl) => {
+    let snapshotCursor;
+    const api = client(baseUrl, identity, async (path, options) => {
+      const response = await fetch(`${baseUrl}${path.slice("/api".length)}`, options);
+      if (!path.endsWith("/detail-start")) return response;
+      assert.equal(response.status, 200);
+      const body = await response.json();
+      assert.equal(body.page.turnLifecycleSnapshot.activeTurnScopeId, firstSend().turnScopeId);
+      assert.ok(body.page.navigation);
+      ({ snapshotCursor } = body.page);
+      delete body.page.navigation;
+      return Response.json(body);
+    });
+    await assert.rejects(api.start(), { code: SESSION_ERROR_CODE.SESSION_DETAIL_PAYLOAD_INVALID });
+    assert.deepEqual(await api.release(snapshotCursor), { released: false });
   });
 });
 
@@ -477,12 +579,12 @@ test("partition HTTP detail start and continuation share the same snapshot witho
     assert.equal(head.turnLifecycleSnapshot.activeTurnScopeId, firstSend().turnScopeId);
     assert.ok(head.nextCursor);
 
-    const continuation = { ...selection, cursor: head.nextCursor };
+    const continuation = { ...selection, cursor: head.nextCursor, direction: "forward" };
     assert.equal(
       (await send(baseUrl, "display-page", continuation, "POST", "other-user")).status,
       410,
     );
-    const { page: tail } = await api.next(head);
+    const { page: tail } = await api.next(head, head.nextCursor, "forward");
     assert.equal(tail.messages.length, 1);
     assert.equal(tail.generation, head.generation);
     assert.equal(tail.aggregateVersion, head.aggregateVersion);
@@ -503,15 +605,15 @@ test("partition HTTP paging rejects invalid input without revoking a borrowed re
     assert.ok(cursor);
     const conflict = await send(baseUrl, "display-page", {
       ...selection,
-      direction: "forward",
       cursor,
     });
     assert.equal(conflict.status, 409, await conflict.text());
-    await page(await send(baseUrl, "display-page", { ...selection, cursor }));
+    const continuation = { ...selection, cursor, direction: "forward" };
+    await page(await send(baseUrl, "display-page", continuation));
     assert.deepEqual(await client(baseUrl, identity).release(snapshotCursor), {
       released: true,
     });
-    const expired = await send(baseUrl, "display-page", { ...selection, cursor });
+    const expired = await send(baseUrl, "display-page", continuation);
     assert.equal(expired.status, 410);
     assert.equal((await expired.json()).errorCode, "SESSION_PAGE_SNAPSHOT_EXPIRED");
   });

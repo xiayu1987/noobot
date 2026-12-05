@@ -14,6 +14,8 @@ import {
   storageRecordPath,
   StorageRecordConflict,
   StorageRecordCommitUncertain,
+  StorageRecordMissing,
+  StorageRecordCorrupt,
 } from "../src/record-store.js";
 import { getFsAdapter, setFsAdapter } from "../src/fs-adapter.js";
 
@@ -72,8 +74,62 @@ test("point reads do not deserialize unrelated records or enumerate a collection
     await use(async (store) => {
       assert.equal(await store.get("records", "good"), 1);
       assert.equal(await store.get("records", "absent"), null);
-      await assert.rejects(store.get("records", "bad"), SyntaxError);
+      await assert.rejects(store.get("records", "bad"), StorageRecordCorrupt);
     }, false);
+  } finally {
+    setFsAdapter(adapter);
+  }
+});
+
+test("persisted failures are classified separately from caller and adapter errors", async (t) => {
+  const { root, use } = await fixture(t);
+  const headFile = join(root, "head.json");
+  const head = await readFile(headFile);
+  await rm(headFile);
+  await assert.rejects(
+    use(() => {}),
+    StorageRecordMissing,
+  );
+  for (const bytes of ["broken", "null", "{}"]) {
+    await writeFile(headFile, bytes);
+    await assert.rejects(
+      use(() => {}),
+      StorageRecordCorrupt,
+    );
+    assert.equal(await readFile(headFile, "utf8"), bytes);
+  }
+  await writeFile(headFile, head);
+  await writeFile(join(root, "commit.json"), "null");
+  await assert.rejects(
+    use(() => {}),
+    StorageRecordCorrupt,
+  );
+  await rm(join(root, "commit.json"));
+  await writeFile(storageRecordPath(root, "records", "bad"), "null");
+  await use(async (store) => {
+    await assert.rejects(store.get("records", "bad"), StorageRecordCorrupt);
+    await assert.rejects(store.entries("records"), StorageRecordCorrupt);
+    await assert.rejects(store.get("invalid/name", "bad"), TypeError);
+  });
+  const failure = new TypeError("program error");
+  await assert.rejects(
+    use(() => {
+      throw failure;
+    }),
+    (error) => error === failure,
+  );
+  const adapter = getFsAdapter();
+  setFsAdapter({
+    ...adapter,
+    readFile: async () => {
+      throw failure;
+    },
+  });
+  try {
+    await assert.rejects(
+      use(() => {}),
+      (error) => error === failure,
+    );
   } finally {
     setFsAdapter(adapter);
   }

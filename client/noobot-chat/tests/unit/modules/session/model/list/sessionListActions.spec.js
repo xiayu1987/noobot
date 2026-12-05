@@ -11,6 +11,7 @@ import {
   createTurnRuntimeRegistryState,
 } from "../../../../../../src/modules/chat/runtime/run-state-machine/turnRuntimeRegistry.js";
 import { API_REQUEST_ERROR_CODE, ApiRequestError } from "@noobot/shared/request-error";
+import { SESSION_ERROR_CODE } from "@noobot/session-protocol/errors";
 import { SESSION_RUN_EVENT } from "../../../../../../src/modules/chat/runtime/run-state-machine/constants.js";
 import { jsonResponse } from "../../../../helpers/jsonResponse.js";
 import { ROOT_PARENT_SESSION_ID } from "@noobot/agent-transport-protocol";
@@ -611,6 +612,7 @@ describe("createSessionListActions requested session detail", () => {
     const fetchRoutedSessionDetail = vi.fn().mockRejectedValue(
       new ApiRequestError("Session not found", {
         code: API_REQUEST_ERROR_CODE.NOT_FOUND,
+        serverErrorCode: SESSION_ERROR_CODE.SESSION_NOT_FOUND,
         status: 404,
       }),
     );
@@ -621,5 +623,28 @@ describe("createSessionListActions requested session detail", () => {
     expect(fetchRoutedSessionDetail).toHaveBeenCalledWith("s-missing", expect.any(Function));
     expect(notify).not.toHaveBeenCalled();
     expect(sessions.value.map((session) => session.sessionId)).toEqual(["s1"]);
+  });
+
+  it("reports an absent turn without selecting another session", async () => {
+    const activeSessionId = ref("");
+    const fetchSessionDetail = vi.fn();
+    const fetchRoutedSessionDetail = vi.fn().mockRejectedValue(
+      new ApiRequestError("Turn has no display anchor", {
+        code: API_REQUEST_ERROR_CODE.NOT_FOUND,
+        serverErrorCode: SESSION_ERROR_CODE.SESSION_DETAIL_TURN_NOT_FOUND,
+        status: 404,
+      }),
+    );
+    const { actions, notify } = createHarness({
+      sessions: remoteSessions(),
+      activeSessionId,
+      fetchSessionDetail,
+      fetchRoutedSessionDetail,
+    });
+
+    await expect(actions.fetchSessions("s-route", { silent: true })).resolves.toBe(false);
+    expect(notify).toHaveBeenCalledWith({ type: "error", message: "Turn has no display anchor" });
+    expect(fetchSessionDetail).not.toHaveBeenCalled();
+    expect(activeSessionId.value).toBe("");
   });
 });

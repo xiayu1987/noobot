@@ -18,6 +18,12 @@ import { journalTestLimits } from "../helpers/partition-journal-cases.js";
 import { initializePartitionSession } from "../helpers/partition-session-cases.js";
 import { createTestSessionServices } from "../helpers/session-services.js";
 import { initializeUserWorkspace } from "../helpers/user-workspace.js";
+import { withWorkspaceExecutionLocations } from "../../src/session/partition-storage/workspace-execution-location-store.js";
+import {
+  EXECUTION_LOCATION_COLLECTIONS,
+  executionLocationClaimKey,
+  executionLocationSelectors,
+} from "@noobot/session-protocol/execution-location-index";
 
 test("agent scope discovery uses partition placement metadata and keeps damaged authority visible as an error", async (t) => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "partition-agent-discovery-"));
@@ -83,6 +89,28 @@ test("agent scope discovery uses partition placement metadata and keeps damaged 
     parentSessionId,
   );
   await cold.close();
+  const sessionDirectory = `${allowedRoot}/${sessionId}`;
+  const key = executionLocationClaimKey(sessionDirectory, "root");
+  const claim = {
+    sessionDirectory,
+    sessionId,
+    epoch: cold.head.epoch,
+    turnScopeId: "root",
+    executionId: "agent:root",
+    parentExecutionId: "",
+    rootExecutionId: "agent:root",
+  };
+  await withWorkspaceExecutionLocations(pathResolver.resolveBasePath(userId), (store) =>
+    store.commit([
+      { collection: EXECUTION_LOCATION_COLLECTIONS.claims, key, type: "insert", value: claim },
+      ...executionLocationSelectors(claim).map(([collection, selector]) => ({
+        collection,
+        key: selector,
+        type: "insert",
+        value: [key],
+      })),
+    ]),
+  );
   await writeFile(join(sessionDir, "CURRENT"), "invalid published head");
   const broken = new FileSystemSessionRepository({
     pathResolver,
@@ -109,8 +137,8 @@ test("agent scope discovery uses partition placement metadata and keeps damaged 
     const result = await queries[method]({ userId, executionId: "agent:root" });
     assert.equal(result.found, false);
     assert.equal(result.reason, "execution_query_incomplete");
-    assert.equal(result.scopeDiscoveryFailure.code, "SESSION_STORAGE_CORRUPT");
-    assert.equal(Object.hasOwn(result, "unreadableSessions"), false);
+    assert.equal(result.unreadableSessions[0].code, "SESSION_STORAGE_CORRUPT");
+    assert.equal(result.unreadableSessions[0].sessionId, sessionId);
   }
 });
 

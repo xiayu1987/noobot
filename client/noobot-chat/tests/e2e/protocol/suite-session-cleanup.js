@@ -7,10 +7,12 @@ import fs from "node:fs/promises";
 import { clientFilePath as path } from "@noobot/client-shared/path-resolver";
 import { addressPort, resolveRuntimeTopology } from "@noobot/runtime-topology-protocol/ports";
 import { requireWorkspaceRootEnv } from "@noobot/runtime-topology-protocol/workspace-root";
+import { requireSessionsSummaryPayload } from "@noobot/session-protocol/sessions-summary";
+import { splitServerNow } from "@noobot/session-protocol/server-clock";
 import { request as playwrightRequest } from "@playwright/test";
 import { WORKSPACE_LAYOUT } from "@noobot/workspace-protocol/layout";
 import { readE2eCredentials } from "./fixtures/auth.fixture.js";
-import { admissionRetryDelayMs } from "./helpers/http-admission.js";
+import { playwrightRequestWithHttpAdmission } from "./helpers/http-admission.js";
 import { withNativeDesktop } from "./helpers/native-desktop.js";
 import { e2eRunId, runOpsWorkdir, runOpsWorkdirPath } from "./helpers/run-ops-workdir.js";
 import { text } from "@noobot/shared/value";
@@ -25,36 +27,52 @@ function registryPath() {
 }
 
 async function connectForCleanup(context, credentials) {
-  for (;;) {
-    const response = await context.post("/api/internal/connect", { data: credentials });
-    const payload = await response.json();
-    if (response.ok() && payload?.ok === true && payload?.apiKey) return payload.apiKey;
-    if (response.status() !== 429) {
-      throw new Error(`Suite Session cleanup authentication failed (${response.status()})`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, admissionRetryDelayMs(response, payload)));
-  }
+  const response = await playwrightRequestWithHttpAdmission(() =>
+    context.post("/api/internal/connect", { data: credentials }),
+  );
+  const payload = await response.json();
+  if (response.ok() && payload?.ok === true && payload?.apiKey) return payload.apiKey;
+  throw new Error(`Suite Session cleanup authentication failed (${response.status()})`);
 }
 
-async function deleteSessionWithAdmissionRetry(context, { userId, sessionId, apiKey }) {
-  const endpoint = `/api/internal/session/${encodeURIComponent(userId)}/${encodeURIComponent(sessionId)}`;
-  for (;;) {
-    const response = await context.delete(endpoint, { headers: { "x-api-key": apiKey } });
-    const payload = await response.json();
-    if (response.ok() && payload?.ok === true) return;
-    if (response.status() !== 429) {
-      throw new Error(
-        `Suite Session cleanup failed (${response.status()}): ${String(payload?.error || "unknown error")}`,
-      );
-    }
-    await new Promise((resolve) => setTimeout(resolve, admissionRetryDelayMs(response, payload)));
+async function readPersistedSessionIds(context, endpoint, headers) {
+  const response = await playwrightRequestWithHttpAdmission(() =>
+    context.get(endpoint, { headers }),
+  );
+  const { document } = splitServerNow(await response.json());
+  if (!response.ok() || document.ok !== true) {
+    throw new Error(`Suite Session inventory failed (${response.status()})`);
   }
+  const { sessions } = requireSessionsSummaryPayload(document);
+  return new Set(sessions.map(({ sessionId }) => sessionId));
+}
+
+async function deletePersistedSessions(context, endpoint, headers, sessionIds) {
+  const response = await playwrightRequestWithHttpAdmission(() =>
+    context.post(`${endpoint}/delete`, { headers, data: { sessionIds } }),
+  );
+  const payload = await response.json();
+  if (!response.ok() || payload?.ok !== true || !Array.isArray(payload.deletedSessionIds)) {
+    throw new Error(`Suite Session cleanup failed (${response.status()}): invalid deletion result`);
+  }
+  const deleted = new Set(payload.deletedSessionIds);
+  if (sessionIds.some((sessionId) => !deleted.has(sessionId))) {
+    throw new Error("Suite Session deletion result omitted registered sessions");
+  }
+  const remaining = await readPersistedSessionIds(context, endpoint, headers);
+  for (const sessionId of deleted) {
+    if (remaining.has(sessionId)) throw new Error(`Suite Session still exists: ${sessionId}`);
+  }
+  process.stdout.write(
+    `[suite-session-cleanup] verified deletion of ${deleted.size} persisted sessions\n`,
+  );
 }
 
 async function readRegistry() {
   try {
     const records = JSON.parse(await fs.readFile(registryPath(), "utf8"));
-    return Array.isArray(records) ? records : [];
+    if (!Array.isArray(records)) throw new Error("Invalid suite Session registry");
+    return records;
   } catch (error) {
     if (error?.code === "ENOENT") return [];
     throw error;
@@ -76,15 +94,24 @@ export async function registerSuiteSession(record) {
   await fs.writeFile(target, `${JSON.stringify(records, null, 2)}\n`, { mode: 0o600 });
 }
 
-async function deleteRegisteredSessions(records, credentials) {
+export async function deleteRegisteredSessions(records, credentials) {
+  if (records.some((record) => record.userId !== credentials.userId || !text(record.sessionId))) {
+    throw new Error(
+      "Suite Session cleanup requires valid session IDs and credentials for each owner",
+    );
+  }
   const topology = resolveRuntimeTopology(process.env);
   const defaultBaseUrl = `http://${topology.loopbackHost}:${addressPort(topology.clientAddr)}`;
   const baseURL = String(process.env.NOOBOT_E2E_BASE_URL || defaultBaseUrl).replace(/\/$/, "");
   const context = await playwrightRequest.newContext({ baseURL });
   try {
     const apiKey = await connectForCleanup(context, credentials);
-    for (const { userId, sessionId } of records) {
-      await deleteSessionWithAdmissionRetry(context, { userId, sessionId, apiKey });
+    const headers = { "x-api-key": apiKey };
+    const endpoint = `/api/internal/sessions/${encodeURIComponent(credentials.userId)}`;
+    const persisted = await readPersistedSessionIds(context, endpoint, headers);
+    const targets = records.map(({ sessionId }) => sessionId).filter((id) => persisted.has(id));
+    if (targets.length) {
+      await deletePersistedSessions(context, endpoint, headers, targets);
     }
   } finally {
     await context.dispose();
@@ -188,9 +215,6 @@ export default class SuiteSessionCleanupReporter {
     if (result.status !== "passed") {
       if (records.length > 0) await this.preserveFailureEvidence(credentials.userId);
       return;
-    }
-    if (records.some((record) => record.userId !== credentials.userId)) {
-      throw new Error("Suite Session cleanup requires credentials for every registered owner");
     }
     try {
       await waitForModelRequestLogs(this.requestLogsRoot);

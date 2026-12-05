@@ -141,6 +141,7 @@ const {
   notify: notifyUi,
   onConnected: async () => {
     const route = parsePseudoRouteFromLocation();
+    applyRoutedTurn({ sessionId: route.sessionId, turnScopeId: route.turn });
     await fetchSessions(route.sessionId || "", {
       forceCurrentSessionRerender: true,
     });
@@ -240,6 +241,8 @@ const {
   isImageMime,
   requestTurnNavigation,
   requestSessionNavigation,
+  resolveNavigationTurnScopeId: (sessionId) =>
+    requireChatMessageNavigatorPanel().resolveNavigationTurnScopeId(sessionId),
   notify: notifyUi,
   clearUploadSelection: () => composerRef.value.clearUploadSelection(),
 });

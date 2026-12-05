@@ -85,8 +85,15 @@ function errorChainReports(error, matches, seen = new Set()) {
 }
 
 export class PartitionJournal {
-  static async create({ root, durableAncestor, sessionId, limits, publication }) {
-    const owner = new PartitionJournal(root);
+  static async create({
+    root,
+    durableAncestor,
+    sessionId,
+    limits,
+    publication,
+    coordinatePublication,
+  }) {
+    const owner = new PartitionJournal(root, coordinatePublication);
     owner.head = createPartitionJournalHead({
       sessionId,
       epoch: randomBytes(partitionEpochOctets).toString("hex"),
@@ -109,8 +116,8 @@ export class PartitionJournal {
     return owner;
   }
 
-  static async open({ root, sessionId, expectedSessionLimits }) {
-    const owner = new PartitionJournal(root);
+  static async open({ root, sessionId, expectedSessionLimits, coordinatePublication }) {
+    const owner = new PartitionJournal(root, coordinatePublication);
     await owner.#recoverPublication({ sessionId, expectedSessionLimits });
     return owner;
   }
@@ -139,9 +146,12 @@ export class PartitionJournal {
     });
   }
 
-  constructor(root) {
+  constructor(root, coordinatePublication = (publish) => publish()) {
     if (typeof root !== "string" || !root) throw new TypeError("Journal root is required");
+    if (!isFunction(coordinatePublication))
+      throw new TypeError("Journal publication coordinator must be a function");
     this.root = path.resolve(root);
+    this.coordinatePublication = coordinatePublication;
     this.lockPath = path.join(this.root, PARTITION_JOURNAL_PUBLICATION_LOCK);
     this.work = createWorkCounters();
     this.receipts = null;

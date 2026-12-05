@@ -6,7 +6,6 @@
 
 const MODEL_STATE_TYPE_NAMES = Object.freeze({
   0: "StateNodeState",
-  1: "CompositeNodeState",
   2: "ActionNodeState",
   3: "StepState",
   4: "FlowtoState",
@@ -14,7 +13,6 @@ const MODEL_STATE_TYPE_NAMES = Object.freeze({
 
 const MODEL_STATE_TYPE_DESCRIPTIONS = Object.freeze({
   0: "State node instance state.",
-  1: "Composite node (child process) instance state.",
   2: "Action node instance state.",
   3: "Step state under an action node.",
   4: "Flowto instance state.",
@@ -22,7 +20,6 @@ const MODEL_STATE_TYPE_DESCRIPTIONS = Object.freeze({
 
 var EModelStateType = {
   StateNodeState: 0,
-  CompositeNodeState: 1,
   ActionNodeState: 2,
   StepState: 3,
   FlowtoState: 4,

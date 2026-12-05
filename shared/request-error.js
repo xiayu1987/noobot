@@ -26,12 +26,36 @@ function isNonNegativeInteger(value) {
   return Number.isInteger(value) && value >= 0;
 }
 
-function readRetryAfterMs(response) {
-  const seconds = Number(response.headers.get("retry-after"));
+function readRetryAfterMs(value) {
+  const seconds = Number(value);
   if (!isPositiveInteger(seconds)) {
     throw new TypeError("api 429 response violates contract: retry-after seconds required");
   }
   return seconds * SECOND_MS;
+}
+
+export async function requestWithHttpAdmission(
+  send,
+  { maxRetries, maxDelayMs, minDelayMs, isStale, statusOf, retryAfterOf },
+) {
+  let response = await send();
+  for (let attempt = 0; attempt < maxRetries; attempt += 1) {
+    if (statusOf(response) !== HTTP_TOO_MANY_REQUESTS) break;
+    const delayMs = Math.max(minDelayMs, readRetryAfterMs(retryAfterOf(response)));
+    if (delayMs > maxDelayMs) break;
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    if (isStale?.()) return null;
+    response = await send();
+  }
+  return response;
+}
+
+export function fetchWithHttpAdmission(send, policy) {
+  return requestWithHttpAdmission(send, {
+    ...policy,
+    statusOf: (response) => response.status,
+    retryAfterOf: (response) => response.headers.get("retry-after"),
+  });
 }
 
 export class ApiRequestError extends Error {
@@ -107,7 +131,9 @@ async function readFailureEnvelope(response) {
 export async function readApiResponseEnvelope(response) {
   if (!response.ok) {
     const retryAfterMs =
-      response.status === HTTP_TOO_MANY_REQUESTS ? readRetryAfterMs(response) : undefined;
+      response.status === HTTP_TOO_MANY_REQUESTS
+        ? readRetryAfterMs(response.headers.get("retry-after"))
+        : undefined;
     const { error, errorCode, currentVersion } = await readFailureEnvelope(response);
     throw new ApiRequestError(error, {
       code:

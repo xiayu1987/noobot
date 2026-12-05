@@ -3,7 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   iterateModelInvocationTraces,
   waitForModelInvocationTraces,
@@ -15,34 +15,54 @@ import { clientFilePath as path } from "@noobot/client-shared/path-resolver";
 import { MODEL_CONTEXT_TRACE } from "@noobot/model-protocol";
 import { auditModelObservation } from "../../e2e/protocol/fixtures/noobot.fixture.js";
 
-const { exportSession, listExecutionSessionScopes } = vi.hoisted(() => ({
+const { exportSession, getTree, requireSessionScope } = vi.hoisted(() => ({
   exportSession: vi.fn(),
-  listExecutionSessionScopes: vi.fn(async () => []),
+  getTree: vi.fn(),
+  requireSessionScope: vi.fn(),
 }));
+const openReader = async () => ({ exportSession, [Symbol.asyncDispose]: async () => {} });
+vi.mock("@noobot/workspace-protocol/session-store", async (importOriginal) => {
+  const protocol = await importOriginal();
+  return {
+    ...protocol,
+    readWorkspaceSessionDeletionState: async ({ file }) =>
+      protocol.parseWorkspaceSessionDeletionState({ file, raw: null }),
+  };
+});
 vi.mock("../../e2e/protocol/helpers/session-audit-runtime.js", () => ({
   openSessionAuditRuntime: async () => ({
     scopedSessionRoots: [],
     repositories: {
+      sessionTreeRepository: { getTree },
       sessionRepository: {
-        listExecutionSessionScopes,
-        requireSessionScope: async (_userId, sessionId) =>
-          (await listExecutionSessionScopes()).find((scope) => scope.sessionId === sessionId),
+        listDeclaredSessionScopes: async () => new Map(),
+        resolveSessionPersistenceContext: () => ({}),
+        requireSessionScope,
         treePersistenceContext: () => ({}),
-        requireSessionReader: async () => ({
-          exportSession,
-          [Symbol.asyncDispose]: async () => {},
-        }),
+        requireSessionReader: openReader,
       },
     },
     [Symbol.asyncDispose]: async () => {},
   }),
 }));
 
+beforeEach(() => {
+  vi.stubEnv("NOOBOT_WORKSPACE_ROOT", os.tmpdir());
+  getTree.mockResolvedValue({ nodes: {} });
+});
+
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   exportSession.mockReset();
-  listExecutionSessionScopes.mockReset().mockResolvedValue([]);
+  getTree.mockReset();
+  requireSessionScope.mockReset();
 });
+
+function registerSessionReader(sessionDir) {
+  getTree.mockResolvedValue({ nodes: { s1: { parentSessionId: "" } } });
+  requireSessionScope.mockResolvedValue({ sessionDir });
+}
 
 async function withExecutionSegment(contents, run) {
   const sessionDir = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-observation-stream-"));
@@ -54,7 +74,7 @@ async function withExecutionSegment(contents, run) {
       JSON.stringify({ turns: [{ dialogProcessId: "d1" }] }),
     );
     await fs.writeFile(path.join(turnDir, "segment-0001.jsonl"), contents);
-    listExecutionSessionScopes.mockResolvedValue([{ sessionId: "s1", sessionDir }]);
+    registerSessionReader(sessionDir);
     await run(sessionDir);
   } finally {
     await fs.rm(sessionDir, { recursive: true, force: true });
@@ -203,7 +223,7 @@ it("reads traces committed between the initial event scan and the persisted term
         authority: MODEL_CONTEXT_TRACE.INVOKE_AUTHORITY,
       },
     };
-    listExecutionSessionScopes.mockResolvedValue([{ sessionId: "s1", sessionDir }]);
+    registerSessionReader(sessionDir);
     exportSession.mockImplementation(async () => {
       await fs.writeFile(path.join(turnDir, "segment-0001.jsonl"), `${JSON.stringify(trace)}\n`);
       return { turnLifecycle: { turns: { t1: { state: "completed" } } } };

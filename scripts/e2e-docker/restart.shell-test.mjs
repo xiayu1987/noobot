@@ -66,6 +66,7 @@ printf 'curl %s\\n' "$*" >> "$TEST_DOCKER_LOG"
         NOOBOT_E2E_MYSQL_USER: "fixture-reader",
         NOOBOT_E2E_MYSQL_PASSWORD: "fixture-password",
         NOOBOT_E2E_MYSQL_DATABASE: "fixture-db",
+        NOOBOT_E2E_MYSQL_SERVER_PUBLIC_KEY: "fixture-pinned-public-key",
       },
     });
     const calls = (await readFile(dockerLog, "utf8")).trim().split("\n");
@@ -83,9 +84,10 @@ printf 'curl %s\\n' "$*" >> "$TEST_DOCKER_LOG"
     assert.ok(starts[1].includes(`${path.join(directory, "workspace")}:`));
     assert.ok(starts[1].includes(`${path.join(directory, "results")}:`));
     const testCall = calls.find((call) => call.includes("test:e2e:protocol:full"));
-    for (const field of ["HOST", "PORT", "USER", "PASSWORD", "DATABASE"]) {
+    for (const field of ["HOST", "PORT", "USER", "PASSWORD", "DATABASE", "SERVER_PUBLIC_KEY"]) {
       assert.ok(testCall.includes(`-e NOOBOT_E2E_MYSQL_${field}`));
     }
     assert.ok(!testCall.includes("fixture-password"));
+    assert.ok(!testCall.includes("fixture-pinned-public-key"));
   });
 }

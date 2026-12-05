@@ -3,7 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,10 +14,7 @@ import { TURN_EVENT, TURN_PHASE } from "@noobot/session-protocol";
 import { SESSION_CALLER } from "@noobot/shared/session-caller";
 import { createRuntimeConfigService } from "../services/runtime-config-service.js";
 import { createServiceBotAccess } from "../services/service-bot-access.js";
-import {
-  prepareWorkspaceLayout,
-  resolveWorkspaceBackupBase,
-} from "../../agent/src/workspace-lifecycle/sections.js";
+import { initializeUserWorkspace } from "../../agent/__tests__/helpers/user-workspace.js";
 import { journalTestLimits } from "../../agent/__tests__/helpers/partition-journal-cases.js";
 import { createAcceptedAgentExecution } from "../../agent/__tests__/helpers/accepted-run-identity.js";
 
@@ -44,16 +41,7 @@ export function firstSend(sessionIdentity = identity) {
   };
 }
 
-export async function provisionPartitionTestWorkspace(workspaceRoot, userId) {
-  const base = join(workspaceRoot, userId);
-  await mkdir(base);
-  await prepareWorkspaceLayout({
-    base,
-    backupBase: resolveWorkspaceBackupBase(base),
-    created: true,
-    resetSections: [],
-  });
-}
+export { initializeUserWorkspace as provisionPartitionTestWorkspace };
 
 export async function createPartitionBotFixture(
   t,
@@ -62,7 +50,7 @@ export async function createPartitionBotFixture(
   const workspaceRoot = await mkdtemp(join(tmpdir(), "partition-bot-assembly-"));
   const fixture = createPartitionBotRuntime(t, { workspaceRoot, assemble, pluginRootDir });
   t.after(() => rm(workspaceRoot, { recursive: true, force: true }));
-  await provisionPartitionTestWorkspace(workspaceRoot, identity.userId);
+  await initializeUserWorkspace(workspaceRoot, identity.userId);
   return fixture;
 }
 

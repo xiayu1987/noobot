@@ -23,8 +23,10 @@ import {
   requireRetainedDisplayRow,
   requireRetainedSessionDisplayPageRequest,
   requireRetainedSessionDisplayPageResponse,
+  requireSessionDisplayOlderBoundary,
 } from "../session-display-page.js";
 import { createMessageReadBudget, messageReadJsonBytes } from "../message-read-budget.js";
+import { isCanonicalTurnScopeId } from "../identity/turn-scope-identity.js";
 
 export {
   requireRetainedDisplayRow,
@@ -41,17 +43,75 @@ export function requireSessionDetailStartRequest(request) {
     !Object.hasOwn(request, "reconcileTurnScopeIds")
   )
     throw detailInvalid("detail start requires an explicit lifecycle selection");
-  const { terminalLimit, reconcileTurnScopeIds, ...page } = request;
+  const { terminalLimit, reconcileTurnScopeIds, navigationTurnScopeId, ...page } = request;
   requireRetainedSessionDisplayPageRequest(page);
   if (page.cursor !== null) throw detailInvalid("detail start cannot continue an existing page");
+  if (
+    Object.hasOwn(request, "navigationTurnScopeId")
+      ? !isCanonicalTurnScopeId(navigationTurnScopeId) || page.direction !== "forward"
+      : page.direction !== "backward"
+  )
+    throw detailInvalid("invalid display navigation turn selection");
   return {
     page,
+    navigationTurnScopeId,
     lifecycle: requireTurnLifecycleSourceSelection({ terminalLimit, reconcileTurnScopeIds }),
   };
 }
 
+export function resolveSessionDetailNavigationTurn(navigationTurnScopeId, activeTurnScopeId) {
+  return navigationTurnScopeId ?? (activeTurnScopeId === "" ? undefined : activeTurnScopeId);
+}
+
+export function matchesSessionDetailNavigation(snapshot, navigationTurnScopeId) {
+  const anchor = snapshot?.navigation === undefined ? undefined : snapshot.messages[0];
+  return (
+    anchor?.turnScopeId ===
+    resolveSessionDetailNavigationTurn(
+      navigationTurnScopeId,
+      anchor === undefined || navigationTurnScopeId !== undefined
+        ? ""
+        : snapshot.turnLifecycleSnapshot.activeTurnScopeId,
+    )
+  );
+}
+
+export function sessionDetailTurnNotFound(turnScopeId) {
+  return Object.assign(new Error(`Turn has no display anchor: ${turnScopeId}`), {
+    code: SESSION_ERROR_CODE.SESSION_DETAIL_TURN_NOT_FOUND,
+    statusCode: 404,
+  });
+}
+
+function requireDetailDisplayWindow(page, selection, navigation, turnScopeId) {
+  if (turnScopeId === undefined) {
+    if (navigation !== undefined) throw detailInvalid("unexpected navigation window");
+    requireRetainedSessionDisplayPageResponse(page, selection);
+    return;
+  }
+  if (
+    !isPlainObject(navigation) ||
+    collectExactFieldErrors(navigation, ["rank", "olderCursor"]).length ||
+    !Number.isSafeInteger(navigation.rank) ||
+    navigation.rank < 0
+  )
+    throw detailInvalid("invalid navigation window");
+  requireRetainedSessionDisplayPageResponse(
+    page,
+    { ...selection, direction: "forward" },
+    navigation.rank,
+  );
+  requireSessionDisplayOlderBoundary(page, navigation.rank, navigation.olderCursor);
+  if (page.messages[0]?.turnScopeId !== turnScopeId)
+    throw detailInvalid("navigation window must start at the selected turn");
+}
+
 export function requireSessionDetailStartResponse(response, request) {
-  const { page: selection, lifecycle } = requireSessionDetailStartRequest(request);
+  const {
+    page: selection,
+    lifecycle,
+    navigationTurnScopeId,
+  } = requireSessionDetailStartRequest(request);
   if (!isPlainObject(response)) throw detailInvalid("detail start must be an object");
   const {
     caller,
@@ -61,13 +121,18 @@ export function requireSessionDetailStartResponse(response, request) {
     turnTimings,
     turnLifecycleSnapshot,
     replayPresentations,
+    navigation,
     ...page
   } = response;
-  requireRetainedSessionDisplayPageResponse(page, selection);
   if (!isSessionCaller(caller) || ![createdAt, updatedAt, title].every(isCanonicalText))
     throw detailInvalid("invalid detail metadata");
   const errors = collectTurnLifecycleSnapshotErrors(response);
   if (errors.length) throw detailInvalid(errors.join(","), errors);
+  const target = resolveSessionDetailNavigationTurn(
+    navigationTurnScopeId,
+    turnLifecycleSnapshot.activeTurnScopeId,
+  );
+  requireDetailDisplayWindow(page, selection, navigation, target);
   const { unchanged, activeTurn, recentTerminalTurns, replacedTurns } = turnLifecycleSnapshot;
   const requested = new Set(lifecycle.reconcileTurnScopeIds);
   if (activeTurn !== null) requested.add(activeTurn.turnScopeId);

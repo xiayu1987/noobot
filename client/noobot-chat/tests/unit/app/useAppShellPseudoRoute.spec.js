@@ -108,6 +108,7 @@ describe("useAppShellPseudoRoute initial Session activation", () => {
     expect(selectSession).toHaveBeenCalledTimes(1);
     expect(selectSession).toHaveBeenCalledWith("persisted-session", {
       force: true,
+      requireFresh: true,
       silent: true,
     });
   });
@@ -157,6 +158,7 @@ describe("useAppShellPseudoRoute initial Session activation", () => {
       createRouteHarness();
     const turn = "client-turn:00000000-0000-4000-8000-000000000009";
 
+    window.history.replaceState({}, "", `/?session=persisted-session&turn=${turn}`);
     await route.applyInitialPseudoRoute({ sessionId: "persisted-session", panel: "", turn });
 
     expect(applyRoutedTurn).toHaveBeenCalledWith({
@@ -165,18 +167,34 @@ describe("useAppShellPseudoRoute initial Session activation", () => {
     });
     expect(applyRoutedTurn).toHaveBeenCalledBefore(selectSession);
 
-    expect(requestSessionNavigation).not.toHaveBeenCalled();
+    expect(requestSessionNavigation).toHaveBeenCalledWith("persisted-session");
     expect(new URL(window.location.href).searchParams.get("turn")).toBe(turn);
   });
 
-  it("requests Session navigation when the routed Session is already active", async () => {
-    const { route, selectSession, requestSessionNavigation } = createRouteHarness();
+  it("reuses an active Session only when it has the requested turn window", async () => {
+    const { route, activeSession, selectSession, requestSessionNavigation } = createRouteHarness();
     const turn = "client-turn:00000000-0000-4000-8000-000000000010";
+    activeSession.value.displaySnapshot = {
+      navigation: { rank: 0, olderCursor: null },
+      messages: [{ turnScopeId: turn }],
+    };
 
     await route.applyInitialPseudoRoute({ sessionId: "local-session", panel: "", turn });
 
     expect(selectSession).not.toHaveBeenCalled();
     expect(requestSessionNavigation).toHaveBeenCalledWith("local-session");
+  });
+
+  it("preserves a deep link when the requested turn window cannot be loaded", async () => {
+    const { route, selectSession, requestSessionNavigation } = createRouteHarness();
+    selectSession.mockResolvedValue(undefined);
+    const target = "/?session=absent-session&turn=requested-turn";
+    window.history.replaceState({}, "", target);
+
+    await route.applyInitialPseudoRoute();
+
+    expect(window.location.pathname + window.location.search).toBe(target);
+    expect(requestSessionNavigation).not.toHaveBeenCalled();
   });
 
   it("restores the quarantine drawer from its URL and keeps the routed session and turn", async () => {

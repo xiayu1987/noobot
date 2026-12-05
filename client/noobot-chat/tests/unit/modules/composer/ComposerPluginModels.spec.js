@@ -33,6 +33,7 @@ describe("composer plugin model registration", () => {
   it("refreshes an already selected plugin after async registration and registry replacement", async () => {
     const wrapper = mount(ComposerMoreOptions, {
       props: {
+        streamOutput: true,
         selectedPluginKeySet: new Set(["harness"]),
         pluginModelConfig: { workflow: { model: "keep" } },
         resolveScenarioLabel: (item) => item.key,

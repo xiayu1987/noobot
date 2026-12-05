@@ -64,12 +64,11 @@ function createHarness({ activeTurnScopeId = "" } = {}) {
       replacePseudoRoute: vi.fn(),
     }),
   );
-  async function load() {
-    activeSession.value = { sessionId: "session-1", loaded: true, messages: MESSAGES };
-    await nextTick();
+  async function load(displaySnapshot) {
+    await setMessages(MESSAGES, displaySnapshot);
   }
-  async function setMessages(messages) {
-    activeSession.value = { sessionId: "session-1", loaded: true, messages };
+  async function setMessages(messages, displaySnapshot) {
+    activeSession.value = { sessionId: "session-1", loaded: true, messages, displaySnapshot };
     await nextTick();
   }
   return {
@@ -142,31 +141,45 @@ describe("useChatMessageNavigatorPanel navigation", () => {
     expect(harness.pushPseudoRoute).not.toHaveBeenCalled();
   });
 
-  it("navigates to the running turn when the URL has no turn", async () => {
+  it("uses the server's active turn anchor without writing a URL turn, including when re-requested", async () => {
     harness = createHarness({ activeTurnScopeId: TURN_1 });
     harness.panel.requestSessionNavigation("session-1");
-    await harness.load();
+    await harness.load({
+      navigation: { rank: 0, olderCursor: null },
+      messages: [MESSAGES[0]],
+      turnLifecycleSnapshot: { activeTurnScopeId: TURN_1 },
+    });
 
-    expect(harness.messageListPanel.scrollToMessageAnchor).toHaveBeenCalledWith(anchorOf(0));
+    harness.panel.requestSessionNavigation("session-1");
+    await nextTick();
+    expect(harness.messageListPanel.scrollToMessageAnchor.mock.calls).toEqual([
+      [anchorOf(0)],
+      [anchorOf(0)],
+    ]);
+    expect(harness.panel.routedTurnScopeId.value).toBe("");
+    expect(harness.pushPseudoRoute).not.toHaveBeenCalled();
   });
 
-  it("prefers the URL turn over the running turn", async () => {
+  it("waits for the URL turn's authoritative window before scrolling", async () => {
     harness = createHarness({ activeTurnScopeId: TURN_2 });
     harness.panel.applyRoutedTurn({ sessionId: "session-1", turnScopeId: TURN_1 });
     harness.panel.requestSessionNavigation("session-1");
     await harness.load();
+    expect(harness.messageListPanel.scrollToMessageAnchor).not.toHaveBeenCalled();
+    await harness.load({ navigation: { rank: 0, olderCursor: null }, messages: MESSAGES });
 
     expect(harness.messageListPanel.scrollToMessageAnchor).toHaveBeenCalledWith(anchorOf(0));
   });
 
-  it("falls back to the running turn when the URL turn is not in the session", async () => {
+  it("does not scroll or clear a missing URL turn", async () => {
     harness = createHarness({ activeTurnScopeId: TURN_1 });
     harness.panel.applyRoutedTurn({ sessionId: "session-1", turnScopeId: TURN_MISSING });
     harness.panel.requestSessionNavigation("session-1");
     await harness.load();
 
-    expect(harness.messageListPanel.scrollToMessageAnchor).toHaveBeenCalledWith(anchorOf(0));
-    expect(harness.panel.routedTurnScopeId.value).toBe("");
+    expect(harness.messageListPanel.scrollToMessageAnchor).not.toHaveBeenCalled();
+    expect(harness.panel.routedTurnScopeId.value).toBe(TURN_MISSING);
+    expect(harness.pushPseudoRoute).not.toHaveBeenCalled();
   });
 
   it("navigates a turn request to the start of that turn", async () => {

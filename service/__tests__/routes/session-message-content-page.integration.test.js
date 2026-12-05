@@ -146,7 +146,7 @@ test("a terminal display page decodes only its selected body version through the
         userId: identity.userId,
         request: {
           sessionId: identity.sessionId,
-          direction: "forward",
+          direction: "backward",
           cursor: null,
           limit: 1,
           maxBytes: 4096,

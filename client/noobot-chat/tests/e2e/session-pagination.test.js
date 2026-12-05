@@ -5,11 +5,15 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { TRANSFER_VERSION } from "@noobot/semantic-transfer-protocol";
 import { isSessionPageSnapshotExpired } from "@noobot/session-protocol/message-read-budget";
-import { createTestViteServer } from "./helpers/vite-server.js";
+import { resolveMessageViewKey } from "@noobot/event-protocol/message-event";
+import {
+  formatAttachmentIdentityRef,
+  projectAttachmentIdentity,
+} from "@noobot/attachment-protocol";
+import { createSessionPaginationFixture } from "./helpers/session-pagination-fixture.js";
 import { partitionRepositoryPerformanceFixture } from "../../../../agent/__tests__/helpers/partition-repository-performance-fixture.js";
 import { repositoryMessage } from "../../../../agent/__tests__/helpers/session-repository-message.js";
 import {
@@ -18,125 +22,86 @@ import {
 } from "../../../../service/__tests__/routes/session-routes.helpers.js";
 import { canonicalMessageEvent } from "../unit/modules/chat/helpers/messageEventFixture.js";
 
-const fixture = `<!doctype html><div id="app"></div><script type="module">
-import { createApp, h, ref, computed, inject, nextTick, provide } from 'vue';
-import { createPinia } from 'pinia';
-import { ElButton, ElScrollbar } from 'element-plus';
-import 'element-plus/dist/index.css';
-import '/src/shared/styles/style.css';
-import ChatMessageListPanel from '/src/modules/chat/components/navigation/ChatMessageListPanel.vue';
-import { activateRuntimeParams, createDefaultRuntimeParamsDocument } from '@noobot/shared/runtime-params';
-import { useChatList } from '/src/modules/chat/composables/useChatList.js';
-import { createTurnRuntimeRegistryState } from '/src/modules/chat/runtime/run-state-machine/turnRuntimeRegistry.js';
-import { createTurnRuntimeStoreActions } from '/src/modules/chat/stores/chatStoreTurnRuntime.js';
-import { SESSION_DISPLAY_CONTROLLER } from '/src/modules/session/model/list/sessionDisplayController.js';
-import { renderActiveSessionBeforeReplay } from '/src/modules/chat/runtime/reconnect/hydrationReplay.js';
-import { applyReconnectEnvelopeToTargetMessage } from '/src/modules/chat/runtime/reconnect/batchReplay.js';
-import { buildViewMessage } from '/src/modules/chat/model/messageModel.js';
-import { getSessionsApi } from '/src/infrastructure/api/chat/chatApi.js';
-import { resolveMessageViewKey } from '@noobot/event-protocol/message-event';
-import { resolveLinkedResource } from '@noobot/path-resolver/resource-link';
-activateRuntimeParams(createDefaultRuntimeParamsDocument());
-const renderRows = new URLSearchParams(location.search).has('renderRows');
-let controller, app;
-const sessions = ref([]), activeSessionId = ref('');
-const activeSession = computed(() => sessions.value.find(s => s.sessionId === activeSessionId.value));
-const errors = [];
-const Child = { props: ['loadingSessionDetail'], setup(props) {
-  controller = inject(SESSION_DISPLAY_CONTROLLER);
-  const unused = () => {};
-  return () => [
-    h(ChatMessageListPanel, {
-      activeSession: activeSession.value ?? null, shouldRenderMessageInChat: () => renderRows,
-      style: renderRows ? { height: '100dvh' } : undefined,
-      loadingSessionDetail: props.loadingSessionDetail,
-      userId: 'u1', renderMarkdown: text => text, formatTime: () => '', formatFileSize: unused, isImageMime: unused,
-      stopExecution: unused, fetchExecutionReport: unused,
-    }),
-    renderRows ? null : h('ol', activeSession.value?.messages.map(m => h('li', { 'data-key': resolveMessageViewKey(m) }, m.contentState === 'loaded' ? JSON.stringify(m.content) : m.contentReference))),
-  ];
-}};
-const Root = { setup() {
-  const registry = ref(createTurnRuntimeRegistryState());
-  const chatStore = createTurnRuntimeStoreActions(registry, { onTurnCommitted() {}, onTurnEvaluated() {} });
-  const chatList = useChatList({
-    userId: ref('u1'), connected: ref(true), ensureConnected: () => true,
-    authFetch: (url, options) => fetch(url, options), sessions, activeSessionId,
-    loadingSessions: ref(false), turnRuntimeRegistry: registry, chatStore,
-    createConnectorPanelState: () => ({ selectedConnectorIds: [], connectors: [] }),
-    generateSessionId: () => 'local', getSessionsApi,
-    deleteSessionApi: () => { throw new Error('Unexpected delete'); },
-    renameSessionApi: () => { throw new Error('Unexpected rename'); },
-    makeViewMessage: (m, { sessionId }) => buildViewMessage(m, { sessionId, userId: 'u1' }),
-    refreshSessionConnectorsAsync() {}, clearUploads() {},
-    notify: error => errors.push(error), onSessionDetailApplied() {},
-  });
-  provide(SESSION_DISPLAY_CONTROLLER, chatList.sessionDisplay);
-  let hydration = null;
-  window.actions = {
-    async initial() { await chatList.fetchSessions('s1'); await nextTick(); },
-    async openRoute(sessionId) { return chatList.fetchSessions(sessionId); },
-    async refresh() { await chatList.fetchSessions('s1', { forceCurrentSessionRerender: true }); await nextTick(); },
-    async reconnect() {
-      await renderActiveSessionBeforeReplay({ activeSession, chatList,
-        getReplayHydrationPromise: () => hydration,
-        setReplayHydrationPromise: value => { hydration = value; },
+test(
+  "browser restores an active turn outside the latest page without adding a URL turn",
+  { timeout: 45000 },
+  async (t) => {
+    const storage = await partitionRepositoryPerformanceFixture(t);
+    await storage.commit({
+      messages: [1, 2].map((i) => repositoryMessage("many-turns", i)),
+      turnTransition: {
+        sessionId: "s1",
+        dialogProcessId: "d2",
+        turnScopeId: "t2",
+        commandId: "accept-t2",
+        causationId: "accept-t2",
+        eventType: "turn.action_accepted",
+        phase: "action",
+        action: "send",
+        presentationMessageId: "presentation-2",
+        executionId: "agent:t2",
+        executionKind: "agent",
+        rootExecutionId: "agent:t2",
+      },
+    });
+    for (let offset = 3; offset <= 103; offset += 20) {
+      await storage.commit({
+        messages: Array.from({ length: 20 }, (_, index) =>
+          repositoryMessage("many-turns", offset + index),
+        ),
       });
-      await nextTick();
-    },
-    applyFinal(envelope) {
-      applyReconnectEnvelopeToTargetMessage({ envelope,
-        findMessagesByPresentationId: (sessionId, id) => activeSession.value.messages.filter(m =>
-          m.sessionId === sessionId && m.role === 'assistant' && m.presentationMessageId === id),
-      });
-      const view = activeSession.value.messages.find(m => m.role === 'assistant');
-      return { content: view.content, state: view.contentState, placeholder: view.turnPlaceholder };
-    },
-    async applyLiveArtifacts({ transfer, write, nextWrite }) {
-      const session = activeSession.value;
-      session.messages = session.messages.map(message => message.role !== 'assistant' ? message : {
-        ...message, transferEnvelopes: [transfer], toolTimeline: [write, nextWrite].map(ref => ({
-          key: 'call:' + ref.mutationId, toolCallId: ref.mutationId, tool: 'write_file',
-          success: true, status: 'completed', resultEvent: { mutationRefs: [ref] },
-        })),
-      });
-      await nextTick();
-    },
-    async older() { await controller.loadOlder(); await nextTick(); },
-    async content() { await Promise.all(activeSession.value.messages.map(m => controller.readMessageContent(m))); await nextTick(); },
-    async body(id) {
-      const message = activeSession.value.messages.find(m => m.messageUid === id);
-      await controller.readMessageContent(message);
-      return message.content;
-    },
-    async resources(id = 'm600') {
-      const message = activeSession.value.messages.find(m => m.messageUid === id);
-      await controller.readMessageContent(message);
-      const resource = await controller.readResources(message, 'u1');
-      if (resource === null) return null;
-      return { attachments: [...resource.attachmentRefIndex.keys()],
-        link: resolveLinkedResource('report.txt', resource.linkSnapshots, {
-          messageIndex: resource.messageIndex, workspaceRootDirectory: null,
-        }) };
-    },
-    async dispose() { app.unmount(); await chatList.disposeSessionDisplay(); await nextTick(); },
-    state: () => ({ errors, count: activeSession.value.messages.length,
-      total: activeSession.value.messageCount, older: activeSession.value.hasOlderMessages,
-      generation: activeSession.value.displaySnapshot.generation,
-      snapshotToken: activeSession.value.displaySnapshot.snapshotCursor.token,
-      keys: activeSession.value.messages.map(resolveMessageViewKey),
-      messageUids: activeSession.value.messages.map(m => m.messageUid),
-    }),
-  };
-  return () => h(Child, { loadingSessionDetail: chatList.loadingSessionDetail.value });
-}};
-app = createApp(Root);
-app.use(createPinia());
-app.component('el-scrollbar', ElScrollbar);
-app.component('el-button', ElButton);
-app.mount('#app');
-window.ready = true;
-</script>`;
+    }
+    const app = createSessionApp({ json: true, bot: { session: storage.services.session } });
+    await withTestServer(app, async (baseUrl) => {
+      const server = await createSessionPaginationFixture(t, baseUrl);
+      await server.listen(0);
+      const browser = await chromium.launch();
+      try {
+        const page = await browser.newPage();
+        const url = `${server.resolvedUrls.local[0]}__pagination?renderRows&session=s1`;
+        async function verify(action, target, turn) {
+          await page.waitForFunction(() => window.ready, undefined, { timeout: 10000 });
+          const [start] = await Promise.all([
+            page.waitForResponse((res) => res.url().endsWith("/s1/detail-start")),
+            page.evaluate((name) => window.actions[name](), action),
+          ]);
+          assert.equal(start.status(), 200);
+          assert.equal(start.request().postDataJSON().navigationTurnScopeId, turn ?? undefined);
+          const { page: detail } = await start.json();
+          assert.equal(detail.turnLifecycleSnapshot.activeTurnScopeId, "t2");
+          assert.equal(detail.messages[0].turnScopeId, target);
+          assert.ok(detail.stats.displayMessageCount > detail.messages.length);
+          await page.waitForFunction(
+            (messageKey) => {
+              const anchor = window.actions.navigationAnchor();
+              if (anchor?.messageKey !== messageKey) return false;
+              const row = document.querySelector(
+                '[data-chat-message-anchor="' + CSS.escape(anchor.id) + '"]',
+              );
+              const wrap = row?.closest(".el-scrollbar__wrap");
+              return (
+                wrap &&
+                Math.abs(row.getBoundingClientRect().top - wrap.getBoundingClientRect().top) <= 16
+              );
+            },
+            resolveMessageViewKey(detail.messages[0]),
+            { timeout: 5000 },
+          );
+          assert.equal(new URL(page.url()).searchParams.get("turn"), turn);
+        }
+        await page.goto(url);
+        await verify("initial", "t2", null);
+        await page.reload();
+        await verify("initial", "t2", null);
+        await page.goto(`${url}&turn=t3`);
+        await verify("initial", "t3", "t3");
+        await page.evaluate(() => window.actions.dispose());
+      } finally {
+        await browser.close();
+      }
+    });
+  },
+);
 
 test(
   "long-history browser entry points retain bounded pages and release old snapshots",
@@ -150,20 +115,17 @@ test(
       snapshotTime += snapshots.limits.idleMs;
       await snapshots.expire();
     };
-    const referenceContent =
-      "[report](report.txt) ![image](attachment:v1:s1/user/cross-page-image)";
+    const [attachment] = await storage.services.runtime.attachmentService.ingest({
+      userId: "u1",
+      sessionId: "s1",
+      attachmentSource: "user",
+      attachments: [{ name: "report-source.txt", mimeType: "text/plain", contentBase64: "YQ==" }],
+    });
+    const attachmentRef = formatAttachmentIdentityRef(projectAttachmentIdentity(attachment));
+    const referenceContent = `[report](report.txt) [source](${attachmentRef})`;
     const historyMessage = (sequence) => {
       const message = repositoryMessage("many-turns", sequence);
-      if (sequence === 1)
-        message.attachments = [
-          {
-            attachmentId: "cross-page-image",
-            sessionId: "s1",
-            attachmentSource: "user",
-            name: "image.png",
-            mimeType: "image/png",
-          },
-        ];
+      if (sequence === 1) message.attachments = [attachment];
       if (sequence === 1 || sequence === 599)
         message.mutationRefs = [
           {
@@ -201,19 +163,7 @@ test(
       },
     });
     await withTestServer(app, async (baseUrl) => {
-      const server = await createTestViteServer(t, {
-        root: fileURLToPath(new URL("../..", import.meta.url)),
-        appType: "custom",
-        server: {
-          host: "127.0.0.1",
-          port: 0,
-          proxy: { "/api": { target: baseUrl, rewrite: (path) => path.slice(4) } },
-        },
-      });
-      server.middlewares.use("/__pagination", async (_req, res) => {
-        res.setHeader("Content-Type", "text/html");
-        res.end(await server.transformIndexHtml("/__pagination", fixture));
-      });
+      const server = await createSessionPaginationFixture(t, baseUrl);
       await server.listen(0);
       const browser = await chromium.launch();
       t.after(() => browser.close());
@@ -285,9 +235,12 @@ test(
       const firstPageError = page.getByText("First history page unavailable", { exact: true });
       await firstPageError.waitFor();
       assert.equal(await page.locator(".msg-list .empty-state p").count(), 0);
-      const retryStart = page.waitForResponse("**/detail-start");
-      await page.getByRole("button", { name: "Refresh history" }).click();
-      assert.equal((await retryStart).status(), 200);
+      const retry = page.getByRole("button", { name: "Refresh history" });
+      const [retryStart] = await Promise.all([
+        page.waitForResponse("**/detail-start"),
+        retry.click({ timeout: 3000 }),
+      ]);
+      assert.equal(retryStart.status(), 200);
       await firstPageError.waitFor({ state: "hidden" });
       await page.getByRole("button", { name: "Load older messages" }).waitFor();
       const initial = await state();
@@ -535,6 +488,10 @@ test(
         await narrow.goto(`${server.resolvedUrls.local[0]}__pagination?renderRows`);
         await narrow.waitForFunction(() => window.ready);
         await narrow.evaluate(() => window.actions.initial());
+        await narrow.locator(".msg-virtual-row.is-last").waitFor({ timeout: 10000 });
+        await narrow.locator(".el-scrollbar__wrap").evaluate((wrap) => {
+          wrap.scrollTop = 0;
+        });
         const first = narrow.locator('.msg-virtual-row[data-index="0"]');
         const status = first.getByRole("status");
         const bounds = await status.evaluate(
@@ -696,19 +653,7 @@ test(
     await storage.reopen();
     const app = createSessionApp({ json: true, bot: { session: storage.services.session } });
     await withTestServer(app, async (baseUrl) => {
-      const server = await createTestViteServer(t, {
-        root: fileURLToPath(new URL("../..", import.meta.url)),
-        appType: "custom",
-        server: {
-          host: "127.0.0.1",
-          port: 0,
-          proxy: { "/api": { target: baseUrl, rewrite: (path) => path.slice(4) } },
-        },
-      });
-      server.middlewares.use("/__pagination", async (_req, res) => {
-        res.setHeader("Content-Type", "text/html");
-        res.end(await server.transformIndexHtml("/__pagination", fixture));
-      });
+      const server = await createSessionPaginationFixture(t, baseUrl);
       await server.listen(0);
       const browser = await chromium.launch();
       t.after(() => browser.close());

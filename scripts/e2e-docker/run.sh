@@ -213,7 +213,7 @@ cmd_test() {
     -e NOOBOT_E2E_MYSQL_HOST -e NOOBOT_WORKSPACE_ROOT -e NOOBOT_E2E_CONNECT_CODE
   )
   local name key
-  for name in PORT USER DATABASE; do
+  for name in PORT USER PASSWORD DATABASE SERVER_PUBLIC_KEY; do
     key="NOOBOT_E2E_MYSQL_${name}"
     if [[ -n "${!key:-}" ]]; then
       env_args+=(-e "$key")
@@ -221,9 +221,6 @@ cmd_test() {
   done
   if [[ "$suite" == perf* ]]; then
     env_args+=(-e NOOBOT_E2E_PERF -e NOOBOT_E2E_PERF_MODE -e NOOBOT_E2E_STREAM_OUTPUT=true)
-  fi
-  if [[ -n "${NOOBOT_E2E_MYSQL_PASSWORD:-}" ]]; then
-    env_args+=(-e NOOBOT_E2E_MYSQL_PASSWORD)
   fi
   docker exec "${env_args[@]}" -w "$ROOT_DIR" "$CONTAINER" \
     npm --prefix "$ROOT_DIR/client/noobot-chat" run "test:e2e:protocol:${suite}" -- "$@"

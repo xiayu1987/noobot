@@ -221,7 +221,7 @@ export function loadUiPreferences() {
       readStorageValue(UI_PREFERENCE_STORAGE_KEYS.safeConfirmLevel, SECURITY_RISK_LEVEL.LOW),
     ),
     sanitizeOutput: loadBooleanPreference(UI_PREFERENCE_STORAGE_KEYS.sanitizeOutput, true),
-    streamOutput: loadBooleanPreference(UI_PREFERENCE_STORAGE_KEYS.streamOutput, false),
+    streamOutput: loadBooleanPreference(UI_PREFERENCE_STORAGE_KEYS.streamOutput, true),
     botScenario,
     selectedModel: readSelectedModelPreference(botScenario),
     selectedModelByScenario,

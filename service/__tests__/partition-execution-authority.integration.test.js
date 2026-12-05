@@ -352,7 +352,7 @@ for (const allowedRoot of [
   AGENT_SCOPED_SESSION_ROOTS[0],
   resolvePluginDataRelativePath("workflow", "session"),
 ]) {
-  test(`execution discovery excludes recorded deletion directories before reading authority: ${allowedRoot}`, async (t) => {
+  test(`execution queries exclude tombstoned scoped owners before reading authority: ${allowedRoot}`, async (t) => {
     const { service, workspaceRoot } = await createPartitionBotFixture(t, {
       pluginRootDir: fileURLToPath(new URL("../../plugin/", import.meta.url)),
     });
@@ -387,9 +387,15 @@ for (const allowedRoot of [
     await writeFile(join(sessionDir, "CURRENT"), "broken head");
     const { bot: restarted } = await service.rebuildRuntimeConfig();
     const selection = { userId: identity.userId, executionId: first.executionId };
-    const incomplete = await restarted.session.getExecution(selection);
+    const point = await restarted.session.getExecution(selection);
+    assert.equal(point.found, true);
+    assert.equal(point.execution.sessionId, first.sessionId);
+    const incomplete = await restarted.session.getExecutionTree(selection);
     assert.equal(incomplete.reason, "execution_query_incomplete");
-    assert.equal(incomplete.scopeDiscoveryFailure.code, "SESSION_STORAGE_CORRUPT");
+    assert.deepEqual(
+      incomplete.unreadableSessions.map(({ sessionId, code }) => ({ sessionId, code })),
+      [{ sessionId, code: "SESSION_STORAGE_CORRUPT" }],
+    );
     await restarted.sessionRuntime.repositories.sessionRepository.recordSessionBranchDeletion(
       identity.userId,
       sessionBranchDeletionKey([sessionId]),
