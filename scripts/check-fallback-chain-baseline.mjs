@@ -108,7 +108,7 @@ export const CHECK = defineCheck({
     },
   ],
   baseline: {
-    fallbackChain: 228,
+    fallbackChain: 226,
     inlineTrim: 45,
     typeCheck: 0,
     rawTypeof: 368,

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { createTestViteServer } from "./helpers/vite-server.js";
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 
 test(
   "startup component styles preserve forms, select poppers and shared model drawers",
@@ -285,6 +285,26 @@ test(
             content:
               "*, *::before, *::after { transition: none !important; animation: none !important; }",
           });
+          const tabHeaders = page.locator(".setup-form .noobot-tabs > .el-tabs__header");
+          await expect(tabHeaders).toHaveCount(2);
+          for (const header of await tabHeaders.all()) {
+            const selected = header.getByRole("tab", { selected: true });
+            await expect(selected).toHaveCSS("border-bottom-width", "2px");
+            await expect(selected).not.toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
+            const nav = header.getByRole("tablist");
+            await expect(nav).toHaveCSS("flex-wrap", "wrap");
+            assert.ok(await nav.evaluate((el) => el.scrollWidth <= el.clientWidth));
+            await expect(header.locator(".el-tabs__active-bar")).toHaveCSS("display", "none");
+          }
+          if (width === 1200) {
+            const inner = tabHeaders.nth(1);
+            const innerRoot = inner.locator("..");
+            await innerRoot.evaluate((el) => el.classList.remove("noobot-tabs--wrap"));
+            await expect(inner.getByRole("tablist")).toHaveCSS("flex-wrap", "nowrap");
+            await expect(inner.locator(".el-tabs__active-bar")).not.toHaveCSS("display", "none");
+            await expect(tabHeaders.first().getByRole("tablist")).toHaveCSS("flex-wrap", "wrap");
+            await innerRoot.evaluate((el) => el.classList.add("noobot-tabs--wrap"));
+          }
           assert.equal(
             await page.locator(".supplier-option.is-selected .supplier-brand-name").innerText(),
             "Google",
@@ -311,7 +331,19 @@ test(
               path: `${process.env.NOOBOT_VISUAL_DIR}/setup-${width}-${theme}.png`,
             });
           }
-          await page.getByRole("tab", { name: messages.otherParams, exact: true }).click();
+          const builtinTab = page.getByRole("tab", { name: messages.builtinParams, exact: true });
+          const customTab = page.getByRole("tab", { name: messages.customParams, exact: true });
+          const modelTab = page.getByRole("tab", { name: messages.modelParams, exact: true });
+          const otherTab = page.getByRole("tab", { name: messages.otherParams, exact: true });
+          await builtinTab.press("ArrowRight");
+          await expect(customTab).toBeFocused();
+          await expect(customTab).toHaveAttribute("aria-selected", "true");
+          await customTab.press("ArrowLeft");
+          await expect(builtinTab).toBeFocused();
+          await modelTab.press("ArrowRight");
+          await expect(otherTab).toBeFocused();
+          await expect(otherTab).toHaveAttribute("aria-selected", "true");
+          await expect(otherTab).not.toHaveCSS("box-shadow", "none");
           assert.equal(await page.locator(".supplier-options").isVisible(), false);
           await page.getByRole("tab", { name: messages.customParams, exact: true }).click();
           assert.equal(

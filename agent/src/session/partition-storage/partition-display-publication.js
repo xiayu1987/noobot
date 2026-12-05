@@ -31,6 +31,7 @@ import { PARTITION_MESSAGE_COLLECTIONS } from "@noobot/session-protocol/partitio
 import { checkMessage, readTurnPosition } from "./partition-message-reader.js";
 import { buildLifecycleTurnPresentations } from "../session-summary-builders/turn-artifact-projection.js";
 import { bindDisplayThinking, projectDisplayThinkingFacets } from "./partition-display-thinking.js";
+import { readPartitionMessagePreview } from "./partition-message-content.js";
 
 const collection = "metadata";
 const statisticsKey = "display:statistics";
@@ -203,12 +204,14 @@ async function describePartitionDisplayRow(
   if (record.sessionOrdinal !== sessionOrdinal)
     throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Display message position mismatch");
   const { message } = record;
+  const { content: contentPreview } = await readPartitionMessagePreview(read, record);
   return describeSessionDisplayMessageRow(row, {
     message:
       message.role === "assistant"
         ? projectTurnMessage(message, await readTurnState(message.turnScopeId))
         : message,
     ...(message.role === "assistant" ? await readThinkingFacets(message.turnScopeId) : {}),
+    contentPreview,
     contentReference: record.contentVersion,
     contentBytes: record.contentBytes,
   });

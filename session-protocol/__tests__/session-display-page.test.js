@@ -39,12 +39,23 @@ const counts = {
   attachmentCount: 4,
 };
 const stats = createSessionDisplayStats(counts);
-const firstMessage = { messageUid: "m1", contentReference: "v1", contentBytes: 2 };
+const firstMessage = {
+  messageUid: "m1",
+  contentReference: "v1",
+  contentBytes: 2,
+  contentPreview: "",
+};
 const window = {
   ...scope,
   after: 1,
   messages: [
-    { messageUid: "m2", contentReference: "v2", contentBytes: 6, label: "\u{1F642}" },
+    {
+      messageUid: "m2",
+      contentReference: "v2",
+      contentBytes: 6,
+      contentPreview: "\u{1F642}",
+      label: "\u{1F642}",
+    },
     { turnPlaceholder: true, content: "" },
   ],
 };
@@ -69,6 +80,7 @@ for (const direction of ["forward", "backward"]) {
       messageUid: `m${index}`,
       contentReference: `v${index}`,
       contentBytes: 2,
+      contentPreview: "",
       label: "\u{1F642}".repeat(40),
     }));
     const statistics = {
@@ -349,6 +361,9 @@ test("retained display pages require the authoritative aggregate version across 
     { ...firstMessage, content: "inline" },
     { ...firstMessage, contentReference: null },
     { ...firstMessage, contentBytes: 1 },
+    { ...firstMessage, contentPreview: undefined },
+    { ...firstMessage, contentPreview: "x".repeat(1024) },
+    { turnPlaceholder: true, content: "", contentPreview: "" },
     { ...firstMessage, turnPlaceholder: true, content: "" },
   ]) {
     assert.throws(

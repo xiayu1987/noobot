@@ -22,16 +22,13 @@ export function resolveChatMessageNavRoleLabelKey(role) {
 }
 
 export function normalizeChatMessageNavContent(messageItem) {
-  if (
-    messageItem.content === null &&
-    Object.hasOwn(messageItem, "contentReference") &&
-    ["unloaded", "loading", "error"].includes(messageItem.contentState)
-  )
-    return "";
-  if (typeof messageItem.content !== "string") {
+  const content = Object.hasOwn(messageItem, "contentReference")
+    ? messageItem.contentPreview
+    : messageItem.content;
+  if (typeof content !== "string") {
     throw new TypeError("chat_message_nav_content_not_string");
   }
-  return messageItem.content.replace(/\s+/g, " ").trim();
+  return content.replace(/\s+/g, " ").trim();
 }
 
 export function buildChatMessageNavItem({ messageItem, messageIndex, translate }) {

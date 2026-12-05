@@ -11,8 +11,6 @@ import {
   sessionLogClientMock,
   wsClientMock,
 } from "./useChatSession.test-helpers.js";
-import { rejectUnexpectedRequest } from "../../../helpers/jsonResponse.js";
-import { useChatSession } from "../../../../../src/modules/chat/composables/useChatSession.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deriveAgentExecutionId } from "@noobot/session-protocol/execution-lifecycle";
 import { createPinia, setActivePinia } from "pinia";
@@ -492,21 +490,7 @@ describe("useChatSession reconnect replay", () => {
       }),
     }));
 
-    const session = useChatSession({
-      userId: ref("u-1"),
-      apiKey: ref(""),
-      allowUserInteraction: ref(true),
-      safeConfirm: ref(true),
-      botScenario: ref(""),
-      connected: ref(true),
-      ensureConnected: vi.fn(() => true),
-      authFetch,
-      requestTurnNavigation: vi.fn(),
-      requestSessionNavigation: vi.fn(),
-      isImageMime: () => false,
-      notify: vi.fn(),
-      clearUploadSelection: vi.fn(),
-    });
+    const session = createChatSession({ authFetch });
 
     await session.handleReconnect();
 
@@ -551,22 +535,7 @@ describe("useChatSession reconnect replay", () => {
     ];
     store.activeSessionId = "s-reconnect-user";
 
-    const session = useChatSession({
-      userId: ref("u-reconnect"),
-      apiKey: ref(""),
-      allowUserInteraction: ref(true),
-      safeConfirm: ref(true),
-      streamOutput: ref(true),
-      botScenario: ref(""),
-      connected: ref(true),
-      ensureConnected: vi.fn(() => true),
-      authFetch: vi.fn(rejectUnexpectedRequest),
-      requestTurnNavigation: vi.fn(),
-      requestSessionNavigation: vi.fn(),
-      isImageMime: () => false,
-      notify: vi.fn(),
-      clearUploadSelection: vi.fn(),
-    });
+    const session = createChatSession({ userId: ref("u-reconnect") });
 
     await session.handleReconnect();
 
@@ -744,22 +713,7 @@ describe("useChatSession reconnect replay", () => {
       const authFetch = vi.fn();
       const notify = vi.fn();
 
-      const session = useChatSession({
-        userId: ref(refresherId),
-        apiKey: ref(""),
-        allowUserInteraction: ref(true),
-        safeConfirm: ref(true),
-        streamOutput: ref(true),
-        botScenario: ref(""),
-        connected: ref(true),
-        ensureConnected: vi.fn(() => true),
-        authFetch,
-        requestTurnNavigation: vi.fn(),
-        requestSessionNavigation: vi.fn(),
-        isImageMime: () => false,
-        notify,
-        clearUploadSelection: vi.fn(),
-      });
+      const session = createChatSession({ userId: ref(refresherId), authFetch, notify });
 
       await session.handleReconnect();
 

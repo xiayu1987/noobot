@@ -557,6 +557,7 @@ test("partition thinking detail reads only the selected turn and skips ordinary 
     assert.equal(detail.page.count, 1);
     assert.equal(detail.page.nextCursor, null);
     assert.equal(detail.messageItem.presentationMessageId, "pm_fx12");
+    assert.equal(detail.page.presentationMessageId, detail.messageItem.presentationMessageId);
     assert.equal(detail.messageItem.toolTimeline.length, 1);
     await using reader = await partitionReaderAccess.openArtifact({ sessionDir });
     await assert.rejects(

@@ -82,6 +82,7 @@ test("the display row uses the retained message facts and references its version
     ...identity,
     sessionOrdinal: 1,
     content: "obsolete",
+    contentPreview: "obsolete",
     summarized: false,
     hasThinkingDetails: true,
     ts: "obsolete",
@@ -90,6 +91,7 @@ test("the display row uses the retained message facts and references its version
   const descriptor = describeSessionDisplayMessageRow(published, {
     message: { ...identity, sessionId: "session-1", summarized: true, ts: "retained-time" },
     hasThinkingDetails: true,
+    contentPreview: content,
     contentReference: "version-1",
     contentBytes: Buffer.byteLength(JSON.stringify(content)),
   });
@@ -97,6 +99,7 @@ test("the display row uses the retained message facts and references its version
     ...identity,
     sessionId: "session-1",
     sessionOrdinal: 1,
+    contentPreview: content,
     contentReference: "version-1",
     contentBytes: Buffer.byteLength(JSON.stringify(content)),
     summarized: true,

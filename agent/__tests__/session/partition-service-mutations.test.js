@@ -187,7 +187,7 @@ for (const operation of ["deleteFromMessage", "replaceTurn"]) {
     assert.equal(published.generation, detail.generation);
     assert.deepEqual(published.stats, detail.stats);
     assert.equal(published.messages.length, 1);
-    const [{ contentReference, contentBytes, ...metadata }] = published.messages;
+    const [{ contentReference, contentBytes, contentPreview, ...metadata }] = published.messages;
     assert.equal(Object.hasOwn(metadata, "content"), false);
     const bodySelection = {
       messageUid: metadata.messageUid,
@@ -198,6 +198,7 @@ for (const operation of ["deleteFromMessage", "replaceTurn"]) {
     const bodyPage = await after.readMessageContentPage(bodySelection);
     const { bytes } = decodeMessageContentPage(bodyPage, bodySelection, contentBytes);
     const content = JSON.parse(new TextDecoder().decode(bytes));
+    assert.equal(contentPreview, content);
     assert.deepEqual(
       [{ ...metadata, content }],
       detail.messages.slice(-1).map((message) => ({ ...message, sessionId: identity.sessionId })),

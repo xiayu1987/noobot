@@ -18,6 +18,10 @@ import {
 } from "@noobot/session-protocol/partition-session-messages";
 import { partitionJournalError } from "@noobot/session-protocol/partition-journal";
 import { createMessageContentPage } from "@noobot/session-protocol/message-read-budget";
+import {
+  decodeSessionMessagePreview,
+  sessionMessagePreviewLimits,
+} from "@noobot/session-protocol/message-preview";
 
 const contentCollection = PARTITION_MESSAGE_COLLECTIONS.content;
 
@@ -174,6 +178,22 @@ async function copyContentRanges(read, record, { bytes, byteOffset, position, bo
     if (ordinal > record.lastChunk) corrupt("Incomplete message content range");
     range = await readRange(read, record, ordinal);
     if (range.byteOffset !== position) corrupt("Discontinuous message content range");
+  }
+}
+
+export async function readPartitionMessagePreview(read, record) {
+  const bytes = await readPartitionContentRange(read, record, {
+    byteOffset: 0,
+    maxBytes: sessionMessagePreviewLimits().jsonBytes,
+  });
+  try {
+    return decodeSessionMessagePreview(bytes, record.contentBytes);
+  } catch (cause) {
+    if (!(cause instanceof TypeError) && !(cause instanceof SyntaxError)) throw cause;
+    throw Object.assign(
+      partitionJournalError("SESSION_STORAGE_CORRUPT", "Invalid message content preview"),
+      { cause },
+    );
   }
 }
 

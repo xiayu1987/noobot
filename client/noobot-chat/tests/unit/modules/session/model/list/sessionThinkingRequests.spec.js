@@ -3,8 +3,8 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ref } from "vue";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { effectScope, ref } from "vue";
 import { SESSION_ERROR_CODE } from "@noobot/session-protocol";
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { buildThinkingDetailPayload } from "@noobot/event-protocol/thinking-detail-projection";
@@ -27,12 +27,16 @@ function response(payload, { status = 200 } = {}) {
   });
 }
 function createRequests() {
-  return createSessionDetailRequests({
+  const scope = effectScope();
+  onTestFinished(() => scope.stop());
+  const params = {
     sessions: ref([]),
+    activeSessionId: ref(""),
     userId: ref("admin"),
     authFetch: vi.fn(),
     resolveReconcileTurnScopeIds: () => [],
-  });
+  };
+  return scope.run(() => createSessionDetailRequests(params));
 }
 describe("session thinking detail requests", () => {
   beforeEach(() => {

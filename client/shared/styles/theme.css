@@ -7,4 +7,5 @@
 @import "./tokens/core/panel.css";
 @import "./tokens/theme/light/surface.css";
 @import "./tokens/theme/light/panel.css";
+@import "./base.css";
 @import "./scrollbars.css";

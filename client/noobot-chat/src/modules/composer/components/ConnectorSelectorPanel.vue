@@ -76,6 +76,7 @@ const selectedConnectorIds = computed(() => props.connectorPanelState.selectedCo
   overflow-wrap: anywhere;
 }
 .connector-name {
+  color: var(--noobot-text-main);
   font-weight: var(--noobot-font-weight-semibold);
 }
 .connector-kind {

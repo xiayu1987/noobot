@@ -163,6 +163,7 @@ export function displayStartFixture(entry) {
       sessionId: entry.sessionId,
       messageUid: message.messageUid ?? `fixture-${entry.sessionId}-${index}`,
       contentReference: `fixture-content-${index}`,
+      contentPreview: content,
       contentBytes: new TextEncoder().encode(JSON.stringify(content)).length,
     })),
   };

@@ -36,7 +36,7 @@ describe("chatMessageNavItemsState", () => {
   });
 
   it.each(["unloaded", "loading", "error"])(
-    "keeps a deferred message navigable while its content is %s",
+    "uses the retained preview while the body is %s",
     (contentState) => {
       const message = reactive(
         buildViewMessage(
@@ -45,6 +45,7 @@ describe("chatMessageNavItemsState", () => {
             messageUid: "message-1",
             turnScopeId: "client-turn:00000000-0000-4000-8000-000000000001",
             contentReference: "content-version-1",
+            contentPreview: " hello\n  world ",
             contentBytes: 32,
             ts: "2026-12-04T00:00:00.000Z",
             attachments: [],
@@ -65,10 +66,10 @@ describe("chatMessageNavItemsState", () => {
       expect(items.value).toHaveLength(1);
       const anchor = items.value[0].id;
       expect(anchor).toBe(getMessageAnchorId(message, 0));
-      expect(items.value[0].content).toBe("");
+      expect(items.value[0].preview).toBe("hello world");
       expect(resolveChatMessageNavTarget(items.value, message.turnScopeId).id).toBe(anchor);
 
-      Object.assign(message, { contentState: "loaded", content: " hello\n  world " });
+      Object.assign(message, { contentState: "loaded", content: "hello world and more" });
       expect(items.value[0]).toMatchObject({
         id: anchor,
         content: "hello world",

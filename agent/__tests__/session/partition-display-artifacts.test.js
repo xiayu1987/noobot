@@ -278,6 +278,7 @@ test("display artifact counts track distinct calls and reassign when the present
   {
     await using reopened = await open(cold);
     const ambiguous = await page(reopened);
+    const displayContentReads = contentRecordsRead;
     const artifactPage = await reopened.readDisplayArtifactPage({
       lookupKey: scope,
       cursor: null,
@@ -293,14 +294,14 @@ test("display artifact counts track distinct calls and reassign when the present
     const { messageUid, contentReference, contentBytes } = artifactPage.records[0].message;
     assert.equal(messageUid, "newer-result");
     assert.ok(contentBytes > 4096);
-    assert.equal(contentRecordsRead, 0);
+    assert.equal(contentRecordsRead, displayContentReads);
     await reopened.readMessageContentPage({
       messageUid,
       expectedContentReference: contentReference,
       byteOffset: 0,
       maxBytes: 64,
     });
-    assert.ok(contentRecordsRead > 0);
+    assert.ok(contentRecordsRead > displayContentReads);
     assert.equal(ambiguous.stats.displayToolLogCount, 0);
     assert.equal(ambiguous.stats.unassignedToolArtifactCount, 2);
     assert.ok(ambiguous.messages.every((row) => !Object.hasOwn(row, "toolTimeline")));

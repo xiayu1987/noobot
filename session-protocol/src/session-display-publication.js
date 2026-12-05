@@ -18,6 +18,7 @@ import {
   createSessionDisplayStats,
   emptySessionDisplayRowCounts,
   requireSessionDisplayStats,
+  requireRetainedDisplayRow,
   sessionDisplayRowContribution,
 } from "./session-display-page.js";
 
@@ -27,6 +28,7 @@ function corrupt(message) {
 
 const retainedMessageFields = new Set([
   "content",
+  "contentPreview",
   "contentReference",
   "contentBytes",
   "summarized",
@@ -75,6 +77,7 @@ export function describeSessionDisplayMessageRow(
   row,
   {
     message,
+    contentPreview,
     contentReference,
     contentBytes,
     hasThinkingDetails,
@@ -105,9 +108,11 @@ export function describeSessionDisplayMessageRow(
     ...(latestTaskCheck === undefined ? {} : { latestTaskCheck }),
     ...(message.pending === undefined ? {} : { pending: message.pending }),
     ...(text(message.ts) ? { ts: text(message.ts) } : {}),
+    contentPreview,
     contentReference,
     contentBytes,
   };
+  requireRetainedDisplayRow(withFacts);
   return { jsonBytes: messageReadJsonBytes(withFacts), read: () => withFacts };
 }
 

@@ -8,7 +8,7 @@ import {
   readPartitionSessionMessageCount,
   requirePartitionVisibleMessageTurnOwnership,
 } from "@noobot/session-protocol/partition-session-messages";
-import { readPartitionMessagePreview } from "./partition-list-reader.js";
+import { readPartitionMessagePreview } from "./partition-message-content.js";
 import {
   readFirstPartitionTitleCandidate,
   updatePartitionTitleCandidates,

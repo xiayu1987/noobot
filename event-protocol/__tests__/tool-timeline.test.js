@@ -14,6 +14,7 @@ import {
   requireCanonicalToolTimelineIdentity,
   resolveCanonicalToolTimelineStatus,
 } from "../src/tool-timeline.js";
+import { projectThinkingEventTimeline } from "../src/thinking-detail-projection.js";
 import { projectCanonicalActivityTimelineEvent } from "../src/activity-timeline.js";
 import { createEventEnvelope } from "../src/envelope.js";
 import { EVENT_FAMILY, getEventFamily } from "../src/event-registry.js";
@@ -57,6 +58,25 @@ function event(eventType, sequence, extra = {}) {
     },
   });
 }
+
+test("thinking projection merges call facets without moving an existing timeline entry", () => {
+  const calls = [
+    { key: "call:one", toolCallId: "one", args: { path: "file.txt" }, status: "pending" },
+    { key: "call:two", toolCallId: "two", status: "pending" },
+  ];
+  const result = { key: "call:one", toolCallId: "one", status: "success" };
+  const { toolTimeline } = projectThinkingEventTimeline([
+    { toolTimeline: calls },
+    { toolTimeline: [result] },
+  ]);
+
+  assert.deepEqual(toolTimeline, [{ ...calls[0], status: "success" }, calls[1]]);
+  assert.equal(calls[0].status, "pending");
+  assert.throws(
+    () => projectThinkingEventTimeline([{ toolTimeline: [{ ...result, key: "wrong" }] }]),
+    /requires key call:<toolCallId>/,
+  );
+});
 
 test("canonical tool timeline keeps failed terminal state across call and result order", () => {
   let timeline = reduceCanonicalToolTimeline(

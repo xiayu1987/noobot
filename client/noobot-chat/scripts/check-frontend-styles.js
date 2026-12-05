@@ -68,7 +68,11 @@ const formContractFiles = [
   },
   {
     filePath: path.join(repoRoot, "client/shared/styles/integrations/element-plus-tabs.css"),
-    selectors: [".noobot-tabs", ".el-tabs__item:focus-visible"],
+    selectors: [
+      ".noobot-tabs > .el-tabs__header .el-tabs__item:focus-visible",
+      ".noobot-tabs--wrap > .el-tabs__header .el-tabs__nav",
+      ".noobot-tabs--contained > .el-tabs__content",
+    ],
   },
   {
     filePath: path.join(repoRoot, "client/shared/styles/integrations/element-plus-mobile.css"),
@@ -345,7 +349,7 @@ function inspectFile(filePath) {
     !sourceRoots.some((root) => isInside(root, filePath))
   )
     return;
-  inspectDropdownContracts(filePath, source);
+  inspectElementPlusStyleContracts(filePath, source);
   inspectRichContentContract(filePath, source);
 }
 
@@ -381,27 +385,32 @@ function inspectIconButtonVariants(filePath, source) {
   }
 }
 
-function inspectDropdownContracts(filePath, source) {
-  const dropdownContracts = [
+function inspectElementPlusStyleContracts(filePath, source) {
+  const contracts = [
     [
       /<el-select(?=[\s>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/g,
-      "noobot-select-popper",
+      /noobot-select-popper/,
       "el-select must use the shared select popper",
     ],
     [
       /<el-dropdown(?=[\s>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/g,
-      "noobot-dropdown-popper",
+      /noobot-dropdown-popper/,
       "el-dropdown must use the shared dropdown popper",
     ],
+    [
+      /<(?:el-tabs|ElTabs)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/g,
+      /\sclass\s*=\s*(?<quote>["'])(?:[^"']*\s)?noobot-tabs(?=\s|\k<quote>)/,
+      "el-tabs must use the shared noobot-tabs class",
+    ],
   ];
-  for (const [pattern, requiredClass, message] of dropdownContracts) {
-    inspectDropdownContract(filePath, source, { pattern, requiredClass, message });
+  for (const [pattern, requiredClass, message] of contracts) {
+    inspectElementPlusStyleContract(filePath, source, { pattern, requiredClass, message });
   }
 }
 
-function inspectDropdownContract(filePath, source, { pattern, requiredClass, message }) {
+function inspectElementPlusStyleContract(filePath, source, { pattern, requiredClass, message }) {
   for (const match of source.matchAll(pattern)) {
-    if (match[0].includes(requiredClass)) continue;
+    if (requiredClass.test(match[0])) continue;
     const lineNumber = source.slice(0, match.index).split(/\r?\n/).length;
     violations.push(`${path.relative(repoRoot, filePath)}:${lineNumber}: ${message}`);
   }
@@ -457,6 +466,6 @@ if (violations.length) {
   process.exitCode = 1;
 } else {
   console.log(
-    "[frontend-styles] ok: tokens, transitions, dropdown poppers and form controls use the shared style contract",
+    "[frontend-styles] ok: tokens, transitions, tabs, dropdown poppers and form controls use the shared style contract",
   );
 }

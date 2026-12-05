@@ -170,7 +170,11 @@ async function openCompactPreview(mutation) {
           :value="index"
         />
       </el-select>
-      <el-tabs :model-value="activeTab" class="noobot-tabs" @tab-change="changeTab">
+      <el-tabs
+        :model-value="activeTab"
+        class="noobot-tabs noobot-tabs--contained"
+        @tab-change="changeTab"
+      >
         <el-tab-pane :label="translate('message.mutationPreviewFile')" :name="tabs.FILE">
           <MutationFileContent
             v-if="activeTab === tabs.FILE && selectedMutation"
@@ -238,28 +242,14 @@ async function openCompactPreview(mutation) {
   min-width: 0;
   overflow: hidden;
 }
-.file-mutation-preview > .noobot-tabs {
+.file-mutation-preview > .noobot-tabs > :deep(.el-tabs__content) {
   display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
 }
-.file-mutation-preview :deep(.el-tabs__header) {
-  flex-shrink: 0;
-}
-.file-mutation-preview :deep(.el-tabs__content) {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-.file-mutation-preview :deep(.el-tab-pane) {
+.file-mutation-preview > .noobot-tabs > :deep(.el-tabs__content > .el-tab-pane) {
   display: flex;
   flex-direction: column;
   width: 100%;
   min-width: 0;
-  min-height: 0;
   overflow: auto;
 }
 .mutation-select {

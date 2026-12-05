@@ -32,6 +32,7 @@ import "element-plus/es/components/input/style/css";
 import "element-plus/es/components/option/style/css";
 import "element-plus/es/components/select/style/css";
 import "element-plus/es/components/tag/style/css";
+import "element-plus/es/components/tabs/style/css";
 import "@noobot/client-shared/theme";
 import "@noobot/client-shared/styles/theme.css";
 import "@noobot/client-shared/styles/element-plus.css";

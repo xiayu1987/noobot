@@ -99,20 +99,6 @@
   padding: var(--noobot-workspace-empty-padding);
 }
 
-.thinking-details-tabs {
-  box-sizing: border-box;
-  color: var(--noobot-text-main);
-}
-
-.thinking-details-tabs .el-tabs__header {
-  background: transparent;
-}
-
-.thinking-details-tabs .el-tabs__content,
-.thinking-details-tabs .el-tab-pane {
-  min-height: 0;
-}
-
 .thinking-details-tabs .base-meta-label {
   font-size: var(--noobot-msg-meta-font-size);
   color: var(--noobot-text-secondary);

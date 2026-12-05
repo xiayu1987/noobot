@@ -211,10 +211,11 @@ test("partition display projection matches business rules across pages, pinned s
     for (const entry of expected.messages) entry.sessionOrdinal = 1;
     assert.deepEqual(before, expected);
     const page = await reader.readDisplayPage(selection);
-    const [{ contentReference, contentBytes, ...facts }] = page.messages;
+    const [{ contentReference, contentBytes, contentPreview, ...facts }] = page.messages;
     const [{ content, ...expectedFacts }] = expected.messages;
     assert.ok(contentReference);
     assert.equal(contentBytes, messageReadJsonBytes(content));
+    assert.equal(contentPreview, content);
     assert.deepEqual(facts, { ...expectedFacts, sessionId });
     assert.deepEqual(page.stats, expected.stats);
     const counts = { messageCount: 3, injectedMessageCount: 0, toolLogCount: 1 };
@@ -267,13 +268,13 @@ test("partition display projection matches business rules across pages, pinned s
   });
 });
 
-test("display pages expose each retained content version without reading body chunks", async (t) => {
-  const { journal, sessionId, root } = await createMessageCase(t);
+test("display pages expose a bounded preview of each retained content version", async (t) => {
+  const { journal, sessionId, root } = await createMessageCase(t, { transactionBytes: 16 * 1024 });
   const messages = openTestMessages(journal, sessionId);
   const selection = { cursor: null, direction: "forward", limit: 1, maxBytes: 4096 };
   const options = { journal, sessionId, parentSessionId: "" };
   const initial = message(sessionId, "visible");
-  const suffix = ' "\\\n\u{1F642}'.repeat(48);
+  const suffix = ' "\\\n\u{1F642}'.repeat(48) + "x".repeat(3 * 1024);
   const created = await messages.commit(
     await prepare(journal, messages, "seed-body", { messages: [initial] }),
   );
@@ -297,6 +298,7 @@ test("display pages expose each retained content version without reading body ch
     const retainedPage = await retained.readDisplayPage(selection);
     assert.equal(retainedPage.messages[0].contentReference, contentReference);
     assert.equal(retainedPage.messages[0].contentBytes, messageReadJsonBytes(initial.content));
+    assert.equal(retainedPage.messages[0].contentPreview, initial.content);
     await using current = await openPartitionSessionReader(options);
     appendedPage = await current.readDisplayPage(selection);
     assert.equal(
@@ -308,6 +310,9 @@ test("display pages expose each retained content version without reading body ch
       messageReadJsonBytes(initial.content + suffix),
     );
     assert.equal(Object.hasOwn(appendedPage.messages[0], "content"), false);
+    const { contentPreview } = appendedPage.messages[0];
+    assert.ok(contentPreview.length > 0 && contentPreview.length <= 256);
+    assert.ok((initial.content + suffix).startsWith(contentPreview));
     assert.deepEqual(appendedPage.stats, retainedPage.stats);
   }
   await journal.close();
@@ -326,12 +331,12 @@ test("display pages expose each retained content version without reading body ch
   await assert.rejects(reader.readDisplayPage({ ...selection, maxBytes: exactBytes - 1 }), {
     code: "SESSION_MESSAGE_READ_BUDGET_EXCEEDED",
   });
-  assert.equal(contentRecords, 0);
+  assert.equal(contentRecords, 2);
   assert.deepEqual(
     await reader.readDisplayPage({ ...selection, maxBytes: exactBytes }),
     appendedPage,
   );
-  assert.equal(contentRecords, 0);
+  assert.equal(contentRecords, 2);
 });
 
 test("a retained display presentation owner rejects reuse by another turn after cold reopen", async (t) => {
@@ -694,10 +699,11 @@ test("partition display derives pending presentations and plugin artifacts from 
       assert.equal(second.generation, reader.generation);
       const [head, tail] = direction === "forward" ? [first, second] : [second, first];
       const [published, placeholder] = [...head.messages, ...tail.messages];
-      const { contentReference, contentBytes, ...facts } = published;
+      const { contentReference, contentBytes, contentPreview, ...facts } = published;
       const [{ content, ...expectedFacts }, expectedPlaceholder] = expected.messages;
       assert.ok(contentReference);
       assert.equal(contentBytes, messageReadJsonBytes(content));
+      assert.equal(contentPreview, content);
       assert.deepEqual(facts, { ...expectedFacts, sessionId });
       assert.deepEqual(placeholder, { ...expectedPlaceholder, sessionId });
       assert.deepEqual(first.stats, expected.stats);

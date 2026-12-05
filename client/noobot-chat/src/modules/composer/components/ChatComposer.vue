@@ -478,6 +478,7 @@ defineExpose({
   flex-direction: column;
   gap: var(--noobot-space-sm);
   width: 100%;
+  background: var(--noobot-panel-bg);
   border: 1px solid var(--noobot-panel-border);
   border-radius: var(--noobot-radius-lg);
   box-shadow: var(--noobot-shadow-raised);

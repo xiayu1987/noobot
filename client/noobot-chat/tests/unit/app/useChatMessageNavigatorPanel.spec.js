@@ -93,7 +93,7 @@ afterEach(() => {
 });
 
 describe("useChatMessageNavigatorPanel navigation", () => {
-  it("navigates a retained message before content loading and updates its preview afterward", async () => {
+  it("shows the retained preview and navigates before the message body loads", async () => {
     harness = createHarness();
     const retained = reactive(
       buildViewMessage(
@@ -102,6 +102,7 @@ describe("useChatMessageNavigatorPanel navigation", () => {
           messageUid: "retained-message",
           turnScopeId: TURN_1,
           contentReference: "content-version-1",
+          contentPreview: "消息预览",
           contentBytes: 16,
           ts: "2026-12-04T00:00:00.000Z",
           attachments: [],
@@ -113,15 +114,19 @@ describe("useChatMessageNavigatorPanel navigation", () => {
     await harness.setMessages([retained]);
 
     const anchor = getMessageAnchorId(retained, 0);
-    expect(harness.panel.chatMessageNavItems.value[0]).toMatchObject({ id: anchor, content: "" });
+    expect(retained.content).toBeNull();
+    expect(harness.panel.chatMessageNavItems.value[0]).toMatchObject({
+      id: anchor,
+      preview: "消息预览",
+    });
     expect(harness.messageListPanel.scrollToMessageAnchor).toHaveBeenCalledWith(anchor);
 
     Object.assign(retained, { contentState: "loaded", content: "loaded message" });
     await nextTick();
     expect(harness.panel.chatMessageNavItems.value[0]).toMatchObject({
       id: anchor,
-      content: "loaded message",
-      preview: "loaded message",
+      content: "消息预览",
+      preview: "消息预览",
     });
   });
 

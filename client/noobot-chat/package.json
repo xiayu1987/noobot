@@ -25,7 +25,7 @@
     "test:e2e:protocol": "node tests/e2e/protocol/run-suite.js all",
     "test:e2e:settings": "node ../../scripts/run-with-isolated-tmp.mjs node --test tests/e2e/system-config.test.js",
     "test:e2e:file-preview": "node ../../scripts/run-with-isolated-tmp.mjs node --test tests/e2e/file-preview.test.js tests/e2e/drawer-loading.test.js",
-    "test:e2e:styles": "node ../../scripts/run-with-isolated-tmp.mjs node --test tests/e2e/shared-buttons.test.js tests/e2e/startup-styles.test.js tests/e2e/loading-status.test.js tests/e2e/thinking-sweep.test.js tests/e2e/session-theme.test.js tests/e2e/drawer-content.test.js tests/e2e/artifact-list.test.js tests/e2e/scrollbars.test.js",
+    "test:e2e:styles": "node ../../scripts/run-with-isolated-tmp.mjs node --test tests/e2e/shared-buttons.test.js tests/e2e/startup-styles.test.js tests/e2e/composer-styles.test.js tests/e2e/loading-status.test.js tests/e2e/thinking-sweep.test.js tests/e2e/thinking-details-layout.test.js tests/e2e/session-theme.test.js tests/e2e/drawer-content.test.js tests/e2e/artifact-list.test.js tests/e2e/scrollbars.test.js",
     "test:e2e:protocol:smoke": "node tests/e2e/protocol/run-suite.js smoke",
     "test:e2e:protocol:core": "node tests/e2e/protocol/run-suite.js core",
     "test:e2e:protocol:full": "node tests/e2e/protocol/run-suite.js full",

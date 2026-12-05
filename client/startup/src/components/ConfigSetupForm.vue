@@ -8,9 +8,9 @@
     <p class="config-intro">
       {{ messages.config.intro }}
     </p>
-    <el-tabs v-model="activeTab" class="config-category-tabs">
+    <el-tabs v-model="activeTab" class="config-category-tabs noobot-tabs noobot-tabs--wrap">
       <el-tab-pane :label="messages.config.builtinParams" name="builtin">
-        <el-tabs v-model="builtinTab" class="config-builtin-tabs">
+        <el-tabs v-model="builtinTab" class="noobot-tabs noobot-tabs--wrap">
           <el-tab-pane v-if="suppliers.length" :label="messages.config.modelParams" name="model">
             <section class="config-param-group">
               <div class="supplier-heading">{{ messages.config.supplier }}</div>
@@ -95,8 +95,6 @@ import { computed, ref, watch } from "vue";
 import ConfigParamField from "./ConfigParamField.vue";
 import SupplierBrand from "@noobot/client-shared/ui/supplier-brand";
 import { ElTabs, ElTabPane } from "element-plus";
-import "element-plus/es/components/tabs/style/css";
-import "element-plus/es/components/tab-pane/style/css";
 
 const props = defineProps({
   requiredParams: { type: Array, default: () => [] },

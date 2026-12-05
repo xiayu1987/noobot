@@ -32,6 +32,7 @@ function buildMessageContentFacet(canonicalMessage = {}) {
     ...(referenced
       ? {
           content: null,
+          contentPreview: canonicalMessage.contentPreview,
           contentReference: canonicalMessage.contentReference,
           contentBytes: canonicalMessage.contentBytes,
           contentState: "unloaded",

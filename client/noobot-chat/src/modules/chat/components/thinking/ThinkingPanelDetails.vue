@@ -291,7 +291,9 @@ watch(
       />
     </div>
     <BaseEmptyHint v-if="pageError" role="alert" :text="pageError.message" />
-    <el-tabs v-model="activeDetailTab" class="thinking-details-tabs noobot-tabs"
+    <el-tabs
+      v-model="activeDetailTab"
+      class="thinking-details-tabs noobot-tabs noobot-tabs--contained"
       ><el-tab-pane
         :label="translate('message.executionRecords', { count: rendererProjection.length })"
         :name="DETAIL_TAB.EXECUTION"
@@ -421,24 +423,14 @@ watch(
   overflow: hidden;
 }
 .thinking-details-tabs {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+  box-sizing: border-box;
+  color: var(--noobot-text-main);
 }
-.thinking-details-tabs :deep(.el-tabs__header) {
-  flex: 0 0 auto;
+.thinking-details-tabs > :deep(.el-tabs__header) {
   z-index: 1;
 }
-.thinking-details-tabs :deep(.el-tabs__content) {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: hidden;
-}
-.thinking-details-tabs :deep(.el-tab-pane) {
+.thinking-details-tabs > :deep(.el-tabs__content > .el-tab-pane) {
   height: 100%;
-  min-height: 0;
 }
 .thinking-details-scroll-body {
   height: 100%;
@@ -448,8 +440,5 @@ watch(
   overflow-anchor: none;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-}
-.thinking-details-content-body :deep(.base-note-block__content) {
-  font-size: var(--noobot-msg-caption-font-size);
 }
 </style>

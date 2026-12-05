@@ -183,11 +183,6 @@ watch(
   border-color: var(--noobot-panel-border);
 }
 
-.interaction-form :deep(.el-input) {
-  --el-input-text-color: var(--noobot-text-main);
-  --el-input-placeholder-color: var(--noobot-text-secondary);
-}
-
 .interaction-actions {
   display: flex;
   flex: 0 0 auto;

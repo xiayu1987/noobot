@@ -9,19 +9,18 @@ import {
   readContextMessageValue,
   resolveContextMessageRole,
   resolveContextMessageSummarized,
+  resolveContextToolCallDeclarationId,
   resolveContextToolResultCallId,
   resolveContextToolCalls,
 } from "@noobot/context-protocol/message/codec";
 import { MESSAGE_ROLE } from "../../../bot/config/constants.js";
 import { toLangChainToolCalls } from "../../../models/adapters/langchain/context-message-adapter.js";
-import { resolveToolContextPolicy } from "@noobot/context-protocol/tool/context-policy";
 import {
   buildHumanMessageContent,
   buildHumanMessagesForUser,
   shouldBuildUserMetaForHistoryMessage,
   isDerivedUserMetaMessage,
 } from "./user-meta.js";
-import { text } from "@noobot/shared/value";
 
 function buildAssistantAdditionalKwargs(msg = {}) {
   const metadata = projectContextMessageModelMetadata(msg);
@@ -36,32 +35,38 @@ function resolveAssistantModelContent(msg = {}) {
     : msg.content || "";
 }
 
-function collectHistoryToolCalls(messages) {
+function indexToolCallDeclarations(toolCalls, byId) {
+  for (const toolCall of toolCalls) {
+    const id = resolveContextToolCallDeclarationId(toolCall);
+    if (id) byId.set(id, toolCall);
+  }
+}
+
+function prepareHistoryToolCalls(messages) {
+  const toolCallsByMessage = new Map();
   const historyToolCallsById = new Map();
   for (const msg of messages) {
     if (resolveContextMessageSummarized(msg)) continue;
     if (resolveContextMessageRole(msg) !== MESSAGE_ROLE.ASSISTANT) continue;
-    const normalizedToolCalls = toLangChainToolCalls(resolveContextToolCalls(msg));
-    for (const toolCall of normalizedToolCalls) {
-      const toolCallId = text(toolCall?.id);
-      if (!toolCallId) continue;
-      historyToolCallsById.set(toolCallId, toolCall);
-    }
+    const toolCalls = toLangChainToolCalls(resolveContextToolCalls(msg));
+    toolCallsByMessage.set(msg, toolCalls);
+    indexToolCallDeclarations(toolCalls, historyToolCallsById);
   }
-  return historyToolCallsById;
+  return { toolCallsByMessage, historyToolCallsById };
 }
 
 function buildHistoryToolMessages(msg, historyToolCallsById) {
   const toolCallId = resolveContextToolResultCallId(msg);
-  if (!toolCallId || !historyToolCallsById.has(toolCallId)) return [];
-  const declaredContextPolicy = resolveToolContextPolicy(historyToolCallsById.get(toolCallId));
+  const declaration = historyToolCallsById.get(toolCallId);
+  if (!declaration) return [];
+  const { contextPolicy } = declaration;
   return [
     new ToolMessage({
       tool_call_id: toolCallId,
       content: msg.content,
       additional_kwargs: {
         ...projectContextMessageModelMetadata(msg),
-        ...(declaredContextPolicy ? { contextPolicy: declaredContextPolicy } : {}),
+        ...(contextPolicy ? { contextPolicy } : {}),
       },
     }),
   ];
@@ -69,7 +74,8 @@ function buildHistoryToolMessages(msg, historyToolCallsById) {
 
 export function buildHistoryMessages({ effectiveHistoryMessages = [], runtime = {} } = {}) {
   const history = [];
-  const historyToolCallsById = collectHistoryToolCalls(effectiveHistoryMessages);
+  const { toolCallsByMessage, historyToolCallsById } =
+    prepareHistoryToolCalls(effectiveHistoryMessages);
   for (const msg of effectiveHistoryMessages) {
     if (resolveContextMessageSummarized(msg)) continue;
     if (isDerivedUserMetaMessage(msg)) continue;
@@ -84,7 +90,6 @@ export function buildHistoryMessages({ effectiveHistoryMessages = [], runtime = 
       continue;
     }
     if (role === MESSAGE_ROLE.ASSISTANT) {
-      const toolCalls = toLangChainToolCalls(resolveContextToolCalls(msg));
       const modelResponseMetadata = readContextMessageValue(msg, "modelResponseMetadata");
       const responseMetadata = Array.isArray(modelResponseMetadata?.output)
         ? { output: modelResponseMetadata.output }
@@ -92,7 +97,7 @@ export function buildHistoryMessages({ effectiveHistoryMessages = [], runtime = 
       history.push(
         new AIMessage({
           content: resolveAssistantModelContent(msg),
-          tool_calls: toolCalls,
+          tool_calls: toolCallsByMessage.get(msg),
           additional_kwargs: buildAssistantAdditionalKwargs(msg),
           response_metadata: responseMetadata,
         }),

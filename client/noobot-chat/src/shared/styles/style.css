@@ -16,6 +16,5 @@
 @import "./components/workspace-controls.css";
 @import "./components/workspace-panel.css";
 @import "./components/chat.css";
-@import "./components/composer.css";
 @import "@noobot/client-shared/styles/element-plus.css";
 @import "./global/responsive.css";

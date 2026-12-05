@@ -13,28 +13,6 @@ body {
   color: var(--noobot-text-main);
 }
 
-* {
-  box-sizing: border-box;
-}
-
-a,
-button,
-summary,
-[role="button"],
-[role="tab"] {
-  -webkit-tap-highlight-color: transparent;
-}
-
-*::selection {
-  background: color-mix(in srgb, var(--noobot-accent) 24%, transparent);
-  color: var(--noobot-text-strong);
-}
-
-:where(a, button, summary, [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible {
-  outline: var(--noobot-focus-outline);
-  outline-offset: var(--noobot-focus-outline-offset);
-}
-
 .mermaidTooltip {
   position: fixed;
   z-index: var(--noobot-layer-tooltip);

@@ -161,11 +161,6 @@ function onInputKeydown(event) {
   background: transparent;
   font-size: var(--noobot-font-size-lg);
   line-height: var(--noobot-line-height-comfortable);
-  color: var(--noobot-text-main);
-}
-
-.chat-input :deep(.el-textarea__inner::placeholder) {
-  color: var(--noobot-text-secondary);
 }
 
 .composer-icon-btn {

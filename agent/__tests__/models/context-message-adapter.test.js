@@ -73,6 +73,33 @@ test("restored task_check history remains checkpoint evidence after LangChain pr
   assert.deepEqual(collectLatestCheckpointEvidenceMessageIndexes(history), new Set([0, 1]));
 });
 
+test("history associates tool results across message order without retaining orphan results", () => {
+  const source = [
+    { role: "tool", content: "result", messageUid: "result-1", tool_call_id: "call-1" },
+    { role: "tool", content: "orphan", messageUid: "result-2", tool_call_id: "call-2" },
+    {
+      role: "assistant",
+      content: "",
+      messageUid: "assistant-1",
+      tool_calls: [
+        {
+          id: "call-1",
+          function: { name: "task_check", arguments: '{"scope":"current"}' },
+          contextPolicy: checkpointEvidencePolicy,
+        },
+      ],
+    },
+  ];
+  const [result, assistant, ...extra] = buildHistoryMessages({
+    effectiveHistoryMessages: toContext(source),
+  });
+
+  assert.equal(result.tool_call_id, "call-1");
+  assert.deepEqual(resolveContextMessageContextPolicy(result), checkpointEvidencePolicy);
+  assert.deepEqual(assistant.tool_calls[0].args, { scope: "current" });
+  assert.deepEqual(extra, []);
+});
+
 test("restored checkpoint tool results retain policy in history and close summary batches", () => {
   const boundaryPolicy = createFlowControlContextPolicy(FLOW_CONTROL_ROLE.CHECKPOINT_EVIDENCE);
   const evidencePolicy = createFlowControlContextPolicy(FLOW_CONTROL_ROLE.CHECKPOINT_EVIDENCE);

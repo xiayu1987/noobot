@@ -23,21 +23,15 @@ import {
 } from "./thinking-detail-content.js";
 
 function mergeToolTimeline(messages, selectToolTimeline) {
-  const timeline = [];
-  const indexByKey = new Map();
+  const timelineByKey = new Map();
   for (const message of messages) {
     for (const item of selectToolTimeline(message)) {
       const { key } = requireCanonicalToolTimelineIdentity(item);
-      if (!indexByKey.has(key)) {
-        indexByKey.set(key, timeline.length);
-        timeline.push(item);
-      } else {
-        const index = indexByKey.get(key);
-        timeline[index] = { ...timeline[index], ...item };
-      }
+      const previous = timelineByKey.get(key);
+      timelineByKey.set(key, previous === undefined ? item : { ...previous, ...item });
     }
   }
-  return timeline;
+  return [...timelineByKey.values()];
 }
 
 function* activityFacts(messages) {
@@ -121,19 +115,19 @@ export function buildThinkingDetailPayload(turn, { after = 0 } = {}) {
 export function buildThinkingDetailPagePayload(page, selection) {
   if (page.exists === false) return { exists: false };
   const after = selection.cursor === null ? 0 : selection.cursor.after;
+  const detail = buildThinkingDetailPayload(
+    {
+      ...page,
+      contentRevision: JSON.stringify([page.sessionId, page.generation, after]),
+    },
+    { after },
+  );
   return {
-    ...buildThinkingDetailPayload(
-      {
-        ...page,
-        contentRevision: JSON.stringify([page.sessionId, page.generation, after]),
-      },
-      { after },
-    ),
+    ...detail,
     page: {
       generation: page.generation,
       messageCount: page.messageCount,
-      presentationMessageId: requireTurnPartitionIdentity(page.messages, page.lifecycle)
-        .presentationMessageId,
+      presentationMessageId: detail.messageItem.presentationMessageId,
       after,
       count: page.messages.length,
       nextCursor: page.nextCursor,

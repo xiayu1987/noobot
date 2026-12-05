@@ -38,8 +38,7 @@ test(
       import MutationPreview from '/src/modules/chat/components/thinking/FileMutationPreview.vue';
       import ElementPlus from 'element-plus';
       import 'element-plus/dist/index.css';
-      import '/src/shared/styles/components/workspace-panel.css';
-      import '/src/shared/styles/components/preview.css';
+      import '/src/shared/styles/style.css';
       import { activateRuntimeParams, createDefaultRuntimeParamsDocument } from 'fixture-runtime-params';
       activateRuntimeParams(createDefaultRuntimeParamsDocument());
       window.emptyFrames = [];

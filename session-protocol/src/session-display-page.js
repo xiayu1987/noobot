@@ -5,6 +5,7 @@
  */
 import { isCanonicalText, isFunction, isPlainObject } from "@noobot/shared/value";
 import { requireVersionedMessageContentReference } from "./message-content-version.js";
+import { sessionMessagePreviewLimits } from "./message-preview.js";
 import { isSessionAggregateVersion } from "./command/session-command.js";
 import { isInjectedSessionMessageRecord } from "./aggregate/session-message-record.js";
 import { TOOL_CALL_MESSAGE_TYPE, TOOL_RESULT_MESSAGE_TYPE } from "./message-entity-contract.js";
@@ -310,6 +311,7 @@ export function requireRetainedDisplayRow(row) {
   if (row.turnPlaceholder === true) {
     if (
       row.content !== "" ||
+      Object.hasOwn(row, "contentPreview") ||
       Object.hasOwn(row, "contentReference") ||
       Object.hasOwn(row, "contentBytes")
     )
@@ -317,6 +319,11 @@ export function requireRetainedDisplayRow(row) {
     return;
   }
   requireVersionedMessageContentReference(row);
+  if (
+    typeof row.contentPreview !== "string" ||
+    row.contentPreview.length > sessionMessagePreviewLimits().chars
+  )
+    throw new TypeError("Display row requires a bounded message content preview");
 }
 
 export function requireRetainedSessionDisplayPageResponse(page, request) {

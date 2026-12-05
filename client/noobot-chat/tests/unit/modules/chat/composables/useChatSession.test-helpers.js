@@ -3,8 +3,8 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { ref } from "vue";
-import { vi } from "vitest";
+import { effectScope, ref } from "vue";
+import { onTestFinished, vi } from "vitest";
 import { ROOT_PARENT_SESSION_ID } from "@noobot/agent-transport-protocol";
 import { useChatSession } from "../../../../../src/modules/chat/composables/useChatSession.js";
 import { rejectUnexpectedRequest } from "../../../helpers/jsonResponse.js";
@@ -52,7 +52,9 @@ export function createSessionFixture(overrides = {}) {
 }
 
 export function createChatSession(options = {}) {
-  return useChatSession({
+  const scope = effectScope();
+  onTestFinished(() => scope.stop());
+  const params = {
     userId: ref("u-1"),
     apiKey: ref(""),
     allowUserInteraction: ref(true),
@@ -76,7 +78,8 @@ export function createChatSession(options = {}) {
     notify: vi.fn(),
     clearUploadSelection: vi.fn(),
     ...options,
-  });
+  };
+  return scope.run(() => useChatSession(params));
 }
 
 vi.mock("../../../../../src/shared/i18n/useLocale", () => ({

@@ -15,6 +15,29 @@ vi.mock("../../../../../../src/shared/i18n/useLocale.js", () => ({
 
 afterEach(() => vi.useRealTimers());
 
+it("keeps a navigation entry visible and selectable before its body loads", async () => {
+  const entry = { id: "retained-user", role: "user", roleLabel: "Me", preview: "", content: "" };
+  const wrapper = mount(ChatMessageNavigator, {
+    props: { items: [entry] },
+    global: {
+      stubs: {
+        "el-anchor": { template: "<nav><slot /></nav>" },
+        "el-anchor-link": { template: "<a><slot /></a>" },
+        "el-popover": { template: '<span><slot name="reference" /></span>' },
+      },
+    },
+  });
+  try {
+    expect(wrapper.get(".chat-message-navigator__content").text()).toBe("Me");
+    await wrapper.get("a").trigger("click");
+    expect(wrapper.emitted("select")).toEqual([[entry]]);
+    await wrapper.setProps({ items: [{ ...entry, preview: "Loaded preview" }] });
+    expect(wrapper.get(".chat-message-navigator__content").text()).toBe("Loaded preview");
+  } finally {
+    wrapper.unmount();
+  }
+});
+
 it("mounts only the hovered navigation detail and releases it after closing", async () => {
   vi.useFakeTimers();
   const wrapper = mount(ChatMessageNavigator, {

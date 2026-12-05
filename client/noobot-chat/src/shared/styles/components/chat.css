@@ -1,17 +1,3 @@
-.chat-input .el-textarea__inner {
-  color: var(--noobot-text-main);
-  background: transparent;
-  border-color: var(--noobot-panel-border);
-}
-
-.chat-input .el-textarea__inner::placeholder {
-  color: var(--noobot-text-secondary);
-}
-
-.head-sub {
-  color: var(--noobot-text-secondary);
-}
-
 .file-size {
   color: var(--noobot-text-secondary);
 }

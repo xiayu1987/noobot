@@ -51,7 +51,7 @@ useViewportDismiss(() => detailPopover.value?.hide());
           }`"
           :aria-label="`${roleLabel || role}: ${preview || ''}`"
         >
-          <span v-if="preview" class="chat-message-navigator__content">{{ preview }}</span>
+          <span class="chat-message-navigator__content">{{ preview || roleLabel || role }}</span>
         </span>
       </template>
       <div class="chat-nav-popover noobot-navigation-popover__body">

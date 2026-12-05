@@ -49,6 +49,7 @@ test(
           ['link', {type: 'primary', link: true}],
           ['icon', {class: 'noobot-icon-button'}],
         ].map(([id, props]) => h(ElButton, {id, ...props}, () => id)),
+        h('a', { id: 'native-link', href: '#fixture' }, 'Keyboard focus'),
       ]) }).mount('#app');
       </script>`,
       );
@@ -64,6 +65,7 @@ test(
         await page.setViewportSize({ width, height: 800 });
         for (const theme of ["dark", "light"]) {
           const clients = [];
+          const baseStyles = [];
           for (const client of ["startup", "chat"]) {
             await page.goto(`${server.resolvedUrls.local[0]}__buttons?${client}`);
             await page.waitForSelector("#primary.el-button");
@@ -121,8 +123,39 @@ test(
               .locator("#primary")
               .evaluate((element) => getComputedStyle(element).backgroundColor);
             assert.notEqual(hover, styles.primary.background, `${client} hover state`);
+            await page.keyboard.press("Tab");
+            await page.locator("#native-link").focus();
+            const baseStyle = await page.locator("#native-link").evaluate((element) => {
+              const style = getComputedStyle(element);
+              const selection = getComputedStyle(element, "::selection");
+              return {
+                boxSizing: style.boxSizing,
+                tapHighlight: style.webkitTapHighlightColor,
+                focusVisible: element.matches(":focus-visible"),
+                outlineStyle: style.outlineStyle,
+                outlineWidth: style.outlineWidth,
+                outlineColor: style.outlineColor,
+                outlineOffset: style.outlineOffset,
+                selectionBackground: selection.backgroundColor,
+                selectionColor: selection.color,
+              };
+            });
+            assert.equal(baseStyle.boxSizing, "border-box");
+            assert.equal(baseStyle.tapHighlight, "rgba(0, 0, 0, 0)");
+            assert.equal(baseStyle.focusVisible, true);
+            assert.equal(baseStyle.outlineStyle, "solid");
+            assert.equal(baseStyle.outlineWidth, "2px");
+            assert.equal(baseStyle.outlineOffset, "2px");
+            assert.notEqual(baseStyle.selectionBackground, "rgba(0, 0, 0, 0)");
+            baseStyles.push(baseStyle);
+            assert.equal(
+              await page.locator("body").evaluate((element) => getComputedStyle(element).overflowY),
+              client === "chat" ? "hidden" : "visible",
+              "client-specific scrolling stays outside the shared base",
+            );
           }
           assert.deepEqual(clients[0], clients[1], `${theme} ${width}px shared contract`);
+          assert.deepEqual(baseStyles[0], baseStyles[1], `${theme} ${width}px shared base`);
         }
       }
     } finally {
