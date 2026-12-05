@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { describe, expect, it, vi } from "vitest";
+import { computed, reactive } from "vue";
 import {
   buildChatMessageNavItem,
   buildChatMessageNavItems,
@@ -12,6 +13,7 @@ import {
   resolveChatMessageNavTarget,
 } from "../../../src/app/state/chatMessageNavItemsState.js";
 import { getMessageAnchorId } from "../../../src/modules/chat/model/messageAnchor.js";
+import { buildViewMessage } from "../../../src/modules/chat/model/messageModel.js";
 
 const LABELS = Object.freeze({
   "message.me": "我",
@@ -29,6 +31,60 @@ describe("chatMessageNavItemsState", () => {
   it("collapses whitespace of string content and rejects non-string content", () => {
     expect(normalizeChatMessageNavContent({ content: " hello\n  world " })).toBe("hello world");
     expect(() => normalizeChatMessageNavContent({ text: "legacy" })).toThrow(
+      "chat_message_nav_content_not_string",
+    );
+  });
+
+  it.each(["unloaded", "loading", "error"])(
+    "keeps a deferred message navigable while its content is %s",
+    (contentState) => {
+      const message = reactive(
+        buildViewMessage(
+          {
+            role: "user",
+            messageUid: "message-1",
+            turnScopeId: "client-turn:00000000-0000-4000-8000-000000000001",
+            contentReference: "content-version-1",
+            contentBytes: 32,
+            ts: "2026-12-04T00:00:00.000Z",
+            attachments: [],
+          },
+          { sessionId: "session-1", userId: "user-1" },
+        ),
+      );
+      message.contentState = contentState;
+      const items = computed(() =>
+        buildChatMessageNavItems({
+          messages: [message],
+          shouldRenderMessageInChat: () => true,
+          translate,
+        }),
+      );
+
+      expect(message.content).toBeNull();
+      expect(items.value).toHaveLength(1);
+      const anchor = items.value[0].id;
+      expect(anchor).toBe(getMessageAnchorId(message, 0));
+      expect(items.value[0].content).toBe("");
+      expect(resolveChatMessageNavTarget(items.value, message.turnScopeId).id).toBe(anchor);
+
+      Object.assign(message, { contentState: "loaded", content: " hello\n  world " });
+      expect(items.value[0]).toMatchObject({
+        id: anchor,
+        content: "hello world",
+        preview: "hello world",
+      });
+    },
+  );
+
+  it.each([
+    { content: null },
+    { content: null, contentState: "unloaded" },
+    { content: null, contentReference: "ref", contentState: "loaded" },
+    { content: null, contentReference: "ref", contentState: "invalid" },
+    { content: 42, contentReference: "ref", contentState: "loading" },
+  ])("rejects invalid navigation content $contentState", (message) => {
+    expect(() => normalizeChatMessageNavContent(message)).toThrow(
       "chat_message_nav_content_not_string",
     );
   });

@@ -4,19 +4,24 @@
  * SPDX-License-Identifier: MIT
  */
 import { defineComponent, nextTick, reactive } from "vue";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, getActivePinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ChatMessageListPanel from "../../../../../../src/modules/chat/components/navigation/ChatMessageListPanel.vue";
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { RoleEnum } from "../../../../../../src/modules/chat/model/chatConstants.js";
 import { createElementPlusMountOptions } from "../../../../fixtures/elementPlusStubs.js";
+import { SESSION_DISPLAY_CONTROLLER } from "../../../../../../src/modules/session/model/list/sessionDisplayController.js";
 
 const chatMessageItemMock = vi.hoisted(() => ({
   field: "content",
   mounted: null,
   unmounted: null,
   render: null,
+}));
+
+vi.mock("../../../../../../src/modules/chat/components/artifacts/SessionArtifactPanel.vue", () => ({
+  default: { render: () => null },
 }));
 
 vi.mock("../../../../../../src/modules/chat/components/message/ChatMessageItem.vue", async () => {
@@ -135,14 +140,11 @@ function mountPanel(props = {}, options = {}) {
     },
     global: {
       plugins: [getActivePinia()],
+      provide: options.provide,
       ...createElementPlusMountOptions({
         ChatMessageItem: ChatMessageItemStub,
         "chat-message-item": ChatMessageItemStub,
         "el-scrollbar": ScrollbarStub,
-        "el-skeleton": defineComponent({
-          name: "ElSkeletonStub",
-          template: "<div class='el-skeleton-stub'></div>",
-        }),
       }),
     },
   });
@@ -152,8 +154,77 @@ describe("ChatMessageListPanel", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
   });
+  it("runs history actions independently when the previous window request is still pending", async () => {
+    const old = Promise.withResolvers();
+    const loadOlder = vi
+      .fn()
+      .mockReturnValueOnce(old.promise)
+      .mockRejectedValueOnce(new Error("new window failed"));
+    const session = (sessionId) => ({
+      sessionId,
+      displaySnapshot: {},
+      messages: [],
+      hasOlderMessages: true,
+    });
+    const wrapper = mountPanel(
+      { activeSession: session("s-1") },
+      {
+        provide: {
+          [SESSION_DISPLAY_CONTROLLER]: {
+            loadOlder,
+            getSnapshotFailure: () => null,
+            getStartFailure: () => null,
+          },
+        },
+      },
+    );
+    const click = () => wrapper.get(".history-controls .noobot-action-btn").trigger("click");
+    await click();
+    await wrapper.setProps({ activeSession: session("s-2") });
+    await click();
+    await flushPromises();
+    expect(loadOlder).toHaveBeenCalledTimes(2);
+    expect(wrapper.text()).toContain("new window failed");
+    old.resolve(true);
+    await flushPromises();
+    expect(wrapper.text()).toContain("new window failed");
+    wrapper.unmount();
+  });
 
-  it("does not show skeleton when loading detail but messages already exist", () => {
+  it("restarts the window after an operation error even without a recorded snapshot failure", async () => {
+    const loadOlder = vi.fn().mockRejectedValue(new Error("load failed"));
+    const restart = vi.fn().mockResolvedValue(true);
+    const wrapper = mountPanel(
+      { activeSession: { sessionId: "s-1", messages: [], hasOlderMessages: true } },
+      {
+        provide: {
+          [SESSION_DISPLAY_CONTROLLER]: {
+            loadOlder,
+            restart,
+            getSnapshotFailure: () => null,
+            getStartFailure: () => null,
+          },
+        },
+      },
+    );
+    const button = () => wrapper.get(".history-controls .noobot-action-btn");
+    await button().trigger("click");
+    await flushPromises();
+    expect(button().text()).toBe("common.restartHistory");
+    await button().trigger("click");
+    await flushPromises();
+    expect(restart).toHaveBeenCalledOnce();
+    expect(loadOlder).toHaveBeenCalledOnce();
+    expect(button().text()).toBe("common.loadOlderMessages");
+    wrapper.unmount();
+  });
+
+  it("shows the compact status while waiting for the first page", () => {
+    const wrapper = mountPanel({ loadingSessionDetail: true });
+    expect(wrapper.find('[role="status"]').exists()).toBe(true);
+  });
+
+  it("does not show the loading status when messages already exist", () => {
     const wrapper = mountPanel({
       loadingSessionDetail: true,
       activeSession: {
@@ -161,7 +232,7 @@ describe("ChatMessageListPanel", () => {
         messages: [{ role: RoleEnum.USER, content: "hello" }],
       },
     });
-    expect(wrapper.find(".el-skeleton-stub").exists()).toBe(false);
+    expect(wrapper.find('[role="status"]').exists()).toBe(false);
   });
 
   it("marks only messages owned by the latest assistant turn as current", () => {
@@ -251,7 +322,6 @@ describe("ChatMessageListPanel", () => {
       global: {
         ...createElementPlusMountOptions({
           "el-scrollbar": ScrollbarStub,
-          "el-skeleton": true,
         }),
       },
     });
@@ -309,7 +379,6 @@ describe("ChatMessageListPanel", () => {
       global: {
         ...createElementPlusMountOptions({
           "el-scrollbar": ScrollbarStub,
-          "el-skeleton": true,
         }),
       },
     });
@@ -378,7 +447,6 @@ describe("ChatMessageListPanel", () => {
       global: {
         ...createElementPlusMountOptions({
           "el-scrollbar": ScrollbarStub,
-          "el-skeleton": true,
         }),
       },
     });

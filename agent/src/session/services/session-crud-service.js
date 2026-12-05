@@ -94,6 +94,12 @@ export class SessionCrudService {
     });
   }
 
+  async getSessionDisplayResources({ userId, request }) {
+    return this.sessionRepo.readSessionDisplayResources(userId, request, {
+      persistenceContext: this.sessionRepo.treePersistenceContext(userId, request.sessionId),
+    });
+  }
+
   async getSessionDisplayPage({ userId, request }) {
     return this.sessionRepo.readSessionDisplayPage(userId, request, {
       persistenceContext: this.sessionRepo.treePersistenceContext(userId, request.sessionId),
@@ -112,6 +118,16 @@ export class SessionCrudService {
 
   async releaseSessionDisplayArtifactPage({ userId, request }) {
     return this.sessionRepo.releaseSessionDisplayArtifactPage(userId, request);
+  }
+
+  async getSessionArtifactPage({ userId, request }) {
+    return this.sessionRepo.readSessionArtifactPage(userId, request, {
+      persistenceContext: this.sessionRepo.treePersistenceContext(userId, request.sessionId),
+    });
+  }
+
+  async releaseSessionArtifactPage({ userId, request }) {
+    return this.sessionRepo.releaseSessionArtifactPage(userId, request);
   }
 
   async getSessionThinkingDetail({

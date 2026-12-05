@@ -13,6 +13,7 @@ import {
 } from "@noobot/session-protocol/partition-journal";
 import { PARTITION_SESSION_METADATA } from "@noobot/session-protocol/partition-transaction";
 import { PARTITION_TITLE_CANDIDATES_ROOT } from "@noobot/session-protocol/partition-title-index";
+import { sessionDisplayIdentityKey } from "@noobot/session-protocol/session-reader";
 import { WORKSPACE_LAYOUT, WORKSPACE_LAYOUT_VERSION } from "@noobot/workspace-protocol";
 import { normalizeMigrationQuarantinePath } from "@noobot/workspace-protocol/migration-quarantine";
 import { journalPartitionPath } from "../src/session/partition-storage/journal-io.js";
@@ -37,6 +38,7 @@ for (const [format, version, upgradeId] of [
   [95, 47, "session-partition-metadata-v49"],
   [95, 48, "session-partition-metadata-v49"],
   [96, 49, "session-context-injection-index-v50"],
+  [100, 55, "session-query-read-budget-v56"],
 ]) {
   for (const failure of [
     null,
@@ -86,15 +88,29 @@ for (const [format, version, upgradeId] of [
           const metadata = await readEntry(PARTITION_SESSION_METADATA);
           const index = await readEntry(PARTITION_TITLE_CANDIDATES_ROOT);
           return [
+            ...(await Promise.all(
+              [1, 2].map(async (ordinal) => {
+                const key = sessionDisplayIdentityKey({
+                  role: "user",
+                  messageUid: `message-${ordinal}`,
+                });
+                const entry = await readEntry({ collection: "metadata", key });
+                return { collection: "metadata", key, owner: entry.owner, remove: true };
+              }),
+            )),
             {
               ...PARTITION_SESSION_METADATA,
               owner: metadata.owner,
               value: {
                 ...metadata.mutation.value,
                 ...(format === 93 ? { autoTitle: "Old title" } : {}),
-                sessionArtifacts: [{ retired: true }],
-                turnTerminalCommits: { retired: true },
-                shortMemoryCheckpoint: "7",
+                ...(format < 97
+                  ? {
+                      sessionArtifacts: [{ retired: true }],
+                      turnTerminalCommits: { retired: true },
+                      shortMemoryCheckpoint: "7",
+                    }
+                  : {}),
                 ...(failure === "version"
                   ? { version: metadata.mutation.value.aggregateVersion + 1 }
                   : {}),
@@ -156,9 +172,12 @@ for (const [format, version, upgradeId] of [
         result: {},
       });
       await journal.close();
+      const { queryReadBytes, ...legacyLimits } = journal.head.limits;
+      assert.ok(queryReadBytes > 0);
       const legacy = Buffer.from(
         encodePartitionJournalControl({
           ...journal.head,
+          limits: legacyLimits,
           format: `noobot.partition-journal-prototype/${format}`,
         }),
       );
@@ -209,7 +228,7 @@ for (const [format, version, upgradeId] of [
           false,
         );
         const { result } = results.find((result) => result.id === upgradeId);
-        assert.deepEqual(result.upgraded, failure ? [] : [sessionDir]);
+        assert.deepEqual(result.upgraded, failure ? [] : [sessionDir], JSON.stringify(result));
         assert.equal(result.quarantined.length, failure ? 1 : 0);
       } finally {
         setFsAdapter(adapter);
@@ -238,8 +257,10 @@ for (const [format, version, upgradeId] of [
       const reopened = await PartitionJournal.open({ root: sessionDir, sessionId });
       try {
         assert.equal(reopened.head.format, PARTITION_JOURNAL_FORMAT);
+        assert.equal(reopened.head.limits.queryReadBytes, queryReadBytes);
         assert.equal(reopened.head.epoch, epoch);
-        assert.equal(reopened.head.sequence, sequence + 2);
+
+        assert.equal(reopened.head.sequence, sequence + (format < 97 ? 3 : 2));
         const partition = await readFile(journalPartitionPath(sessionDir, 0));
         assert.deepEqual(partition.subarray(0, originalPartition.length), originalPartition);
         await using reader = await openPartitionSessionReader({

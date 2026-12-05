@@ -53,15 +53,37 @@ export function sessionPageMatchesDeletedSessions(identity, { userId, sessionIds
   );
 }
 
+const pageSnapshotErrors = {
+  expired: ["SESSION_PAGE_SNAPSHOT_EXPIRED", 410],
+  capacity: ["SESSION_PAGE_SNAPSHOT_CAPACITY", 503],
+  closed: ["SESSION_READER_CLOSED", 503],
+};
+
+export function isSessionPageSnapshotExpired(error) {
+  const [code, status] = pageSnapshotErrors.expired;
+  return error?.serverErrorCode === code && error.status === status;
+}
+
 export function sessionPageSnapshotError(kind) {
-  const errors = {
-    expired: ["SESSION_PAGE_SNAPSHOT_EXPIRED", 410],
-    capacity: ["SESSION_PAGE_SNAPSHOT_CAPACITY", 503],
-    closed: ["SESSION_READER_CLOSED", 503],
-  };
-  if (!Object.hasOwn(errors, kind)) throw new TypeError("Unknown page snapshot failure");
-  const [code, statusCode] = errors[kind];
+  if (!Object.hasOwn(pageSnapshotErrors, kind))
+    throw new TypeError("Unknown page snapshot failure");
+  const [code, statusCode] = pageSnapshotErrors[kind];
   return Object.assign(new Error(code), { code, statusCode });
+}
+
+export function encodeSessionPageSnapshotHandle(token, scope) {
+  return requireSessionPageSnapshotHandle({ token, scope });
+}
+
+export function requireSessionPageSnapshotHandle(handle) {
+  if (
+    !isPlainObject(handle) ||
+    Object.keys(handle).length !== 2 ||
+    !isCanonicalText(handle.token) ||
+    !isCanonicalText(handle.scope)
+  )
+    throw new TypeError("Invalid retained session snapshot handle");
+  return handle;
 }
 
 export function encodeSessionPageSnapshotCursor(token, cursor) {
@@ -81,6 +103,17 @@ export function decodeSessionPageSnapshotCursor(cursor) {
   if (!Array.isArray(scope) || scope.length !== 2 || !scope.every(isCanonicalText))
     throw new TypeError("Invalid retained session page cursor");
   return { token: scope[0], cursor: { after: cursor.after, scope: scope[1] } };
+}
+
+export function decodeSessionPageReadSelection({ cursor, snapshotCursor, snapshotScope }) {
+  const continuation = cursor === null ? null : decodeSessionPageSnapshotCursor(cursor);
+  if (snapshotCursor === null) return continuation;
+  const handle = requireSessionPageSnapshotHandle(snapshotCursor);
+  if (snapshotScope === null || handle.scope !== snapshotScope)
+    throw new TypeError("Snapshot read requires its declared retained scope");
+  if (continuation !== null && continuation.token !== handle.token)
+    throw sessionPageSnapshotError("expired");
+  return continuation ?? { token: handle.token, cursor: null };
 }
 
 export function requireThinkingDetailReleaseSelection(selection) {
@@ -291,7 +324,7 @@ export function requireRetainedDisplayArtifactPageRelease(request) {
   return request;
 }
 
-function requireDisplayArtifactSummary(summary, pageRecordCount) {
+export function requireDisplayArtifactSummary(summary, pageRecordCount) {
   if (
     !isPlainObject(summary) ||
     !Number.isSafeInteger(summary.toolArtifactCount) ||
@@ -573,6 +606,12 @@ const contentReadErrors = Object.freeze({
   version: { code: "SESSION_MESSAGE_CONTENT_VERSION_CONFLICT", statusCode: 409 },
 });
 
+export function isStaleMessageContentReference(error) {
+  return Object.values(contentReadErrors).some(
+    ({ code, statusCode }) => error?.serverErrorCode === code && error.status === statusCode,
+  );
+}
+
 export function messageContentReadError(kind, message) {
   if (!Object.hasOwn(contentReadErrors, kind))
     throw new TypeError("Unknown message content read error");
@@ -652,15 +691,15 @@ export function requireDialogTurnPage({ dialogProcessId, after, limit, maxBytes 
 }
 
 export function requirePageBounds({ after, limit, maxBytes }) {
+  if (!Number.isSafeInteger(after) || after < 0)
+    throw new TypeError("Message page requires a non-negative cursor");
+  return requirePageBudget({ limit, maxBytes });
+}
+
+export function requirePageBudget({ limit, maxBytes }) {
   const maximum = QUANTITY_THRESHOLDS.sessionStorage.messagePageSize;
-  if (
-    !Number.isSafeInteger(after) ||
-    after < 0 ||
-    !Number.isSafeInteger(limit) ||
-    limit < 1 ||
-    limit > maximum
-  )
-    throw new TypeError(`Message page requires a non-negative cursor and limit 1..${maximum}`);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > maximum)
+    throw new TypeError(`Message page requires limit 1..${maximum}`);
   return createMessageReadBudget(maxBytes);
 }
 

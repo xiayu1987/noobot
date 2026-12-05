@@ -15,7 +15,7 @@ import {
   sessionDisplayAssistantCountKey,
   sessionDisplayDependencyDirectory,
 } from "@noobot/session-protocol/session-reader";
-import { readTurnPosition } from "./partition-message-reader.js";
+import { readOwnedTurn, readTurnPosition } from "./partition-message-reader.js";
 import { hasToolResultArtifacts } from "../session-summary-builders/turn-artifact-projection.js";
 
 export const emptyArtifactState = Object.freeze({ count: 0, conflicts: 0, attachments: 0 });
@@ -60,7 +60,7 @@ export async function readArtifactOwner(
   throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Missing sole display presentation");
 }
 
-async function readIndexedDisplayArtifact({ read, get, identity }, turn, first) {
+export async function readIndexedDisplayArtifact({ read, get, identity }, turn, first) {
   const ordinal = await get(
     "metadata",
     sessionDisplayArtifactResultKey(identity.turnScopeId, first),
@@ -79,22 +79,49 @@ async function readIndexedDisplayArtifact({ read, get, identity }, turn, first) 
   return record;
 }
 
-export async function readPartitionDisplayArtifactPage(read, identity, turn, selection) {
-  const { position, budget, limit } = selection;
+function artifactReadContext(read, turnScopeId) {
   const get = async (collection, key) =>
     (await read({ collection, keys: [key] })).get(key)?.value ?? null;
-  const { turnScopeId } = identity;
   const directory = (kind) =>
     sessionDisplayDependencyDirectory({ get: (key) => get("metadata", key) }, turnScopeId, kind);
-  const order = directory("artifact-order");
-  sessionMessagePageLength(position.after, turn.messageCount, limit);
-  const state = await readArtifactState(get, turnScopeId);
+  return { get, directory };
+}
+
+async function readArtifactSummary({ read, identity, turn, get, directory }, state) {
   const owner = await readArtifactOwner(
     { read, identity, state: { membership: turn, lifecycle: turn.lifecycle }, directory },
     state.count,
-    () => readDisplayAssistantCount(get, turnScopeId),
+    () => readDisplayAssistantCount(get, identity.turnScopeId),
   );
-  const summary = createSessionDisplayArtifactSummary(state, owner);
+  return createSessionDisplayArtifactSummary(state, owner);
+}
+
+export async function readIndexedTurnArtifacts(read, { snapshot, scope, turnScopeId }) {
+  const { get, directory } = artifactReadContext(read, turnScopeId);
+  const state = await readArtifactState(get, turnScopeId);
+  if (state.count === 0) return { summary: createSessionDisplayArtifactSummary(state, null) };
+  const turn = await readOwnedTurn(read, turnScopeId);
+  if (turn === null)
+    throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Missing turn resource ownership");
+  const identity = {
+    snapshot,
+    scope,
+    generation: snapshot.sequence,
+    turnScopeId,
+    dialogProcessId: turn.dialogProcessId,
+  };
+  const summary = await readArtifactSummary({ read, identity, turn, get, directory }, state);
+  return { summary, order: directory("artifact-order"), source: { read, get, identity }, turn };
+}
+
+export async function readPartitionDisplayArtifactPage(read, identity, turn, selection) {
+  const { position, budget, limit } = selection;
+  const { turnScopeId } = identity;
+  const { get, directory } = artifactReadContext(read, turnScopeId);
+  const order = directory("artifact-order");
+  sessionMessagePageLength(position.after, turn.messageCount, limit);
+  const state = await readArtifactState(get, turnScopeId);
+  const summary = await readArtifactSummary({ read, identity, turn, get, directory }, state);
   budget.consume("bytes", messageReadJsonBytes(summary));
   const records = [];
   const source = { read, get, identity };

@@ -18,11 +18,11 @@ import {
   CommittedJournalDamage,
   journalPartitionPath,
   openCommittedJournalFile,
+  readJournalCollectionFrame,
   readJournalFrame,
   readJournalFrameSlots,
 } from "./journal-io.js";
 
-const queryFrames = new WeakMap();
 const recordReaders = new AsyncLocalStorage();
 
 function activeRecordReader(root, head) {
@@ -36,6 +36,7 @@ export function withJournalRecordReader(root, head, operation) {
     root,
     head,
     files: new FileReaders(QUANTITY_THRESHOLDS.partitionStorage.retainedReadFiles),
+    frames: new Map(),
     closed: false,
   };
   return withStorageCleanup(
@@ -66,15 +67,6 @@ async function openRecordBody(file, work) {
   return handle;
 }
 
-function getQueryFrames(readBudget, head) {
-  if (!readBudget) return null;
-  let snapshots = queryFrames.get(readBudget);
-  if (!snapshots) queryFrames.set(readBudget, (snapshots = new WeakMap()));
-  let frames = snapshots.get(head);
-  if (!frames) snapshots.set(head, (frames = new Map()));
-  return frames;
-}
-
 export async function readJournalRecord(options) {
   return readReferencedRecord(options);
 }
@@ -89,15 +81,16 @@ export async function readJournalRecordSlots(options) {
   return readReferencedRecord(options);
 }
 
-async function readReferencedRecord({ root, head, reference, work, readBudget, slots }) {
+async function readReferencedRecord(options) {
+  const { root, head, reference, work, readBudget, slots } = options;
   requireCapturedPartitionJournalSnapshot(head);
   requirePartitionJournalReference(reference, head);
+  if (activeRecordReader(root, head) === null)
+    return withJournalRecordReader(root, head, () => readReferencedRecord(options));
   const { partition, sequence } = reference;
-  const reader = activeRecordReader(root, head);
-  const frameScope = reader ?? readBudget?.frameScope ?? readBudget;
-  const frames = slots ? getQueryFrames(frameScope, head) : null;
-  const key = `${partition}:${sequence}`;
-  const cached = frames?.get(key);
+  const cached = slots
+    ? await readQueryFrame({ root, head, partition, sequence, work, readBudget })
+    : null;
   const entry =
     cached?.entry ?? (await readPartitionEntry({ root, head, partition, work, readBudget }));
   const record = await readRecordInPartition({
@@ -111,10 +104,65 @@ async function readReferencedRecord({ root, head, reference, work, readBudget, s
     cached,
   });
   if (!slots) return record;
-  frames?.set(key, { entry, frame: record.frame, offset: record.offset });
-  const frameLimit = reader ? head.limits.pageRecords : readBudget?.frameLimit;
-  if (frames && frames.size > frameLimit) frames.delete(frames.keys().next().value);
   return record.slotRecords;
+}
+
+async function readQueryFrame(options) {
+  const { root, head, partition, sequence, work, readBudget } = options;
+  const frames = activeRecordReader(root, head).frames;
+  const key = JSON.stringify([root, partition, sequence]);
+  let pending = frames.get(key);
+  if (pending === undefined) {
+    pending = withJournalRecordReader(root, head, async () => {
+      const entry = await readPartitionEntry({ root, head, partition, work, readBudget });
+      const files = activeRecordReader(root, head).files;
+      const offset = await readJournalOffset({
+        root,
+        entry,
+        sequence,
+        work,
+        readBudget,
+        withOffsetFile: (journalRoot, partitionId, operation) =>
+          files.read(
+            journalOffsetsPath(journalRoot, partitionId),
+            () => openJournalOffsetFile(journalRoot, partitionId),
+            operation,
+          ),
+      });
+      const frame = await files.read(
+        journalPartitionPath(root, partition),
+        () => openRecordBody(journalPartitionPath(root, partition), work),
+        (handle) =>
+          readJournalCollectionFrame(handle, {
+            offset,
+            end: entry.committedBytes,
+            limits: head.limits,
+            work,
+            readBudget,
+            remainingBytes: head.limits.transactionBytes,
+          }),
+      );
+      if (frame === null)
+        throw partitionJournalError(
+          "SESSION_QUERY_BUDGET",
+          "Query exceeds journal frame byte budget",
+        );
+      if (
+        (offset + frame.frameBytes === entry.committedBytes) !==
+        (sequence === entry.lastSequence)
+      )
+        throw new CommittedJournalDamage("Record disagrees with partition boundary");
+      return { entry, offset, frame };
+    });
+    frames.set(key, pending);
+    if (frames.size > head.limits.pageRecords) frames.delete(frames.keys().next().value);
+  }
+  try {
+    return await pending;
+  } catch (error) {
+    if (frames.get(key) === pending) frames.delete(key);
+    throw error;
+  }
 }
 
 export async function readJournalSequenceRecord({ root, head, sequence, work }) {

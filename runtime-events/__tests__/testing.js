@@ -133,6 +133,7 @@ export async function persistSession(
           entityProjectionRecords: 64,
           retentionRecords: 16,
           pageBytes: 16 * KiB,
+          queryReadBytes: 64 * MiB,
           pageRecords: 8,
           quotaBytes: 128 * MiB,
           quotaPartitions: 4096,

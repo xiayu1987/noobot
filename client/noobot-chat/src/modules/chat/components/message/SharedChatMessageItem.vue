@@ -8,8 +8,8 @@ import { computed, ref, useId, watch, onBeforeUnmount } from "vue";
 import { ElMessage } from "element-plus";
 import { Paperclip } from "@element-plus/icons-vue";
 import { useMessagePreview } from "../../composables/message/useMessagePreview.js";
-import { useMessageFiles } from "../../composables/message/useMessageFiles.js";
-import { useSessionMessageResources } from "../../composables/message/useSessionMessageResources.js";
+import { useMessageResources } from "../../composables/message/useMessageResources.js";
+import { useRetainedMessageContent } from "../../composables/message/useRetainedMessageContent.js";
 import {
   resolveAttachmentDisplayKey,
   resolveParsedResultRelation,
@@ -64,7 +64,6 @@ import FileMutationPreview from "../thinking/FileMutationPreview.vue";
 import ThinkingPanel from "../thinking/ThinkingPanel.vue";
 import MutationDiffSplit from "../thinking/MutationDiffSplit.vue";
 import MutationFileContent from "../thinking/MutationFileContent.vue";
-import { selectCompletedToolArtifacts } from "../../runtime/engine/toolTimeline.js";
 import { fileMutationPreviewService } from "../../../../infrastructure/api/fileMutation/fileMutationPreviewService.js";
 import { text } from "@noobot/shared/value";
 import "../../../../shared/ui/file-mutation-preview-common.css";
@@ -75,7 +74,11 @@ function getAttachmentRenderKey(attachmentItem = {}) {
   return resolveAttachmentDisplayKey(attachmentItem);
 }
 
-const props = defineProps(chatMessageItemProps);
+const props = defineProps({
+  ...chatMessageItemProps,
+  displayController: { type: Object, default: null },
+});
+const { loadMessageContent, historySnapshotFailed } = useRetainedMessageContent(props);
 
 const {
   attachmentPreviewVisible,
@@ -114,27 +117,28 @@ const postMessageCardRenderers = computed(() =>
 const suppressDefaultAssets = computed(() =>
   postMessageCardRenderers.value.some((renderer = {}) => renderer?.suppressDefaultAssets === true),
 );
-const { displayedAttachments } = useMessageFiles({
-  getMessageItem: () => props.messageItem,
-  getAllMessages: () => props.allMessages,
+const {
+  resources,
+  artifacts,
+  artifactStatus,
+  loading: resourcesLoading,
+  error: resourceError,
+  retry: retryMessageResources,
+} = useMessageResources({
+  getMessage: () => props.messageItem,
+  getUserId: () => props.userId,
+  controller: props.displayController,
 });
-const completedToolArtifacts = computed(() => selectCompletedToolArtifacts(props.messageItem));
-const writeMutations = computed(() => completedToolArtifacts.value.writeMutations);
-const patchMutations = computed(() => completedToolArtifacts.value.patchMutations);
+const displayedAttachments = computed(() => artifacts.value.displayedAttachments);
+const writeMutations = computed(() => artifacts.value.writeMutations);
+const patchMutations = computed(() => artifacts.value.patchMutations);
 const artifactAttachments = computed(() =>
   suppressDefaultAssets.value ? [] : displayedAttachments.value,
 );
 
-const sessionResources = computed(() => useSessionMessageResources(props.allMessages));
-const attachmentRefIndex = computed(() =>
-  sessionResources.value.attachmentRefIndex(
-    props.messageItem,
-    displayedAttachments.value,
-    props.userId,
-  ),
-);
-const linkSnapshots = computed(() => sessionResources.value.linkSnapshots.value);
-const messageIndex = computed(() => sessionResources.value.messageIndex(props.messageItem));
+const attachmentRefIndex = computed(() => resources.value?.attachmentRefIndex);
+const linkSnapshots = computed(() => resources.value?.linkSnapshots);
+const messageIndex = computed(() => resources.value?.messageIndex);
 
 const workspaceRootDirectory = computed(() => props.messageItem.workspaceRootDirectory ?? null);
 
@@ -465,18 +469,32 @@ function handleThinkingPanelVisibility(visible) {
   thinkingPanelVisible.value = visible === true;
 }
 
-function handleCopyAssistantMessageRich() {
-  onCopyMessageMarkdownRich({
-    textContent: props.messageItem.content,
-    attachmentRefIndex: attachmentRefIndex.value,
-    linkSnapshots: linkSnapshots.value,
-    messageIndex: messageIndex.value,
-    workspaceRootDirectory: workspaceRootDirectory.value,
-  });
+async function handleCopyAssistantMessageRich() {
+  const resource = resources.value;
+  if (resource === null) return;
+  try {
+    await onCopyMessageMarkdownRich({
+      textContent: props.messageItem.content,
+      attachmentRefIndex: resource.attachmentRefIndex,
+      linkSnapshots: resource.linkSnapshots,
+      messageIndex: resource.messageIndex,
+      workspaceRootDirectory: workspaceRootDirectory.value,
+    });
+  } catch (error) {
+    ElMessage.error(error.message);
+  }
 }
 
 function handleCopyMessageText() {
   onCopyMessageMarkdownText(props.messageItem.content);
+}
+
+async function retryResources() {
+  try {
+    await retryMessageResources();
+  } catch (error) {
+    if (!historySnapshotFailed.value) ElMessage.error(error.message);
+  }
 }
 
 function toggleAssistantContent() {
@@ -522,9 +540,43 @@ function toggleAssistantContent() {
     />
 
     <BaseMessageErrorAlert :error="messageItem.error" />
+    <BaseLoadingState
+      v-if="messageItem.contentState === 'unloaded' || messageItem.contentState === 'loading'"
+    />
+    <template v-if="messageItem.contentState === 'error' && !historySnapshotFailed">
+      <BaseMessageErrorAlert :error="messageItem.contentError" />
+      <el-button
+        class="noobot-action-btn noobot-flat-soft-btn noobot-wrap-button"
+        @click="loadMessageContent"
+      >
+        {{ translate("startup.retry") }}
+      </el-button>
+    </template>
+    <BaseLoadingState
+      v-if="
+        resourcesLoading &&
+        messageItem.contentState !== 'unloaded' &&
+        messageItem.contentState !== 'loading'
+      "
+    />
+    <template v-if="resourceError !== null && !historySnapshotFailed">
+      <BaseMessageErrorAlert :error="resourceError.message" />
+      <el-button
+        class="noobot-action-btn noobot-flat-soft-btn noobot-wrap-button"
+        @click="retryResources"
+      >
+        {{ translate("startup.retry") }}
+      </el-button>
+    </template>
     <BaseMessageErrorAlert
-      v-if="messageItem.toolArtifactConflict"
-      :error="translate('message.toolArtifactConflict')"
+      v-if="artifactStatus === 'unassigned' || artifactStatus === 'conflicted'"
+      :error="
+        translate(
+          artifactStatus === 'unassigned'
+            ? 'message.toolArtifactUnassigned'
+            : 'message.toolArtifactConflict',
+        )
+      "
     />
 
     <AssistantCopyActions
@@ -533,7 +585,7 @@ function toggleAssistantContent() {
         Boolean(String(messageItem.content || '').trim())
       "
       :translate="translate"
-      :on-copy-rich="handleCopyAssistantMessageRich"
+      :on-copy-rich="resources !== null ? handleCopyAssistantMessageRich : null"
       :on-copy-text="handleCopyMessageText"
       :content-expanded="assistantContentExpanded"
       :on-toggle-content="toggleAssistantContent"
@@ -546,6 +598,8 @@ function toggleAssistantContent() {
 
     <BaseMarkdownContent
       v-if="
+        resources !== null &&
+        typeof messageItem.content === 'string' &&
         !hideMessageMarkdownForInlineEditor &&
         (getMessageRole(messageItem) !== 'assistant' || assistantContentExpanded)
       "

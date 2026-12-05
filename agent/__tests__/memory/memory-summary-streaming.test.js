@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { listenHttpTestServer } from "@noobot/shared/testing/http-test-server";
 import { MemoryManager } from "../../src/memory/index.js";
 
 for (const { streaming, retry } of [
@@ -50,7 +51,7 @@ for (const { streaming, retry } of [
         );
       }
     });
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await listenHttpTestServer(server);
     t.after(
       () =>
         new Promise((resolve) => {

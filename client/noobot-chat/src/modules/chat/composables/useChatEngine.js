@@ -64,7 +64,6 @@ export function useChatEngine({
   upsertCanonicalAssistantMessage,
   makeViewMessage,
   makeViewAttachments,
-  applySessionDetail,
   applySessionMutation,
   deleteSessionMessagesFromApi,
   replaceSessionTurnApi,
@@ -298,7 +297,6 @@ export function useChatEngine({
   const senderConversationDeps = {
     applyConversationState,
     applyAssistantFailureState,
-    applySessionDetail,
     appendMessage,
     findSession,
     findUserMessageForCommit,

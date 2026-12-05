@@ -684,7 +684,7 @@ describe("reduceMessageEvent", () => {
             result: JSON.stringify(patchResult("ignored.txt")),
           },
         ],
-      }).mutations,
+      }).patchMutations,
     ).toEqual([first, second]);
   });
 

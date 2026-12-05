@@ -304,6 +304,12 @@ test("display artifact counts track distinct calls and reassign when the present
     assert.equal(ambiguous.stats.displayToolLogCount, 0);
     assert.equal(ambiguous.stats.unassignedToolArtifactCount, 2);
     assert.ok(ambiguous.messages.every((row) => !Object.hasOwn(row, "toolTimeline")));
+    const projection = await reopened.readDisplayProjection();
+    assert.deepEqual(projection.stats, ambiguous.stats);
+    assert.deepEqual(
+      projection.messages.map((row) => row.turnArtifactStatus),
+      [artifactPage.summary.status, artifactPage.summary.status],
+    );
   }
   const coldRepository = openTestMessages(cold, sessionId);
   await coldRepository.commit(
@@ -318,7 +324,7 @@ test("display artifact counts track distinct calls and reassign when the present
 });
 
 test("artifact transfer conflicts retire and restore distinct attachments without changing retained snapshots", async (t) => {
-  const { journal, sessionId } = await createMessageCase(t);
+  const { journal, sessionId } = await createMessageCase(t, { transactionBytes: 8192 });
   const repository = openTestMessages(journal, sessionId);
   const open = () => openPartitionSessionReader({ journal, sessionId, parentSessionId: "" });
   const page = (reader) =>
@@ -364,7 +370,7 @@ test("artifact transfer conflicts retire and restore distinct attachments withou
     presentationMessageId: answer.presentationMessageId,
     tool_call_id: callId,
     toolName: "read_file",
-    content: "{}",
+    content: JSON.stringify({ ok: true, path: { view: "workspace", path: `${messageUid}.txt` } }),
     attachments: [],
     ts: committedAt,
     transferEnvelopes: [envelope],
@@ -414,11 +420,25 @@ test("artifact transfer conflicts retire and restore distinct attachments withou
     status: "conflicted",
     assignedAttachmentCount: 0,
   });
+  const conflictProjection = await conflicted.readDisplayProjection();
+  assert.deepEqual(conflictProjection.stats, conflict.stats);
+  assert.equal(conflictProjection.messages[0].turnArtifactStatus, conflictFirst.summary.status);
+  assert.equal(Object.hasOwn(conflictProjection.messages[0], "toolTimeline"), false);
 
   await commit("resolve-conflict", [result("resolved", "call-1", shared)]);
   await using restored = await open();
-  assert.deepEqual(stats(await page(restored)), [2, 0, 2]);
+  const restoredPage = await page(restored);
+  assert.deepEqual(restoredPage.stats, {
+    ...initial.stats,
+    messageCount: initial.stats.messageCount + 2,
+    toolLogCount: initial.stats.toolLogCount + 2,
+  });
   assert.deepEqual((await artifacts(restored)).summary, first.summary);
+  const restoredProjection = await restored.readDisplayProjection();
+  assert.deepEqual(restoredProjection.stats, restoredPage.stats);
+  assert.equal(Object.hasOwn(restoredProjection.messages[0], "turnArtifactStatus"), false);
+  assert.equal(restoredProjection.messages[0].toolTimeline.length, first.summary.toolArtifactCount);
+  assert.deepEqual(await conflicted.readDisplayProjection(), conflictProjection);
   for (const [reader, previous] of [
     [assigned, first],
     [conflicted, conflictFirst],

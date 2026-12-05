@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { shallowRef } from "vue";
 import { BotManager } from "#agent/bot";
 import {
   createSessionPersistenceScope,
@@ -27,10 +28,9 @@ import { createConfiguredSessionRuntime } from "../bootstrap/create-app-dependen
 import { createPluginServicePorts } from "../services/plugin-service-ports.js";
 import {
   deleteSessionMessagesFromApi,
-  getSessionDetailApi,
   replaceSessionTurnApi,
 } from "../../client/noobot-chat/src/infrastructure/api/chat/chatApi.js";
-import { createSessionDetailApplicator } from "../../client/noobot-chat/src/modules/session/model/list/sessionDetailApply.js";
+import { createSessionDisplayApplicator } from "../../client/noobot-chat/src/modules/session/model/list/sessionDisplayApply.js";
 import { createSessionDetailRequests } from "../../client/noobot-chat/src/modules/session/model/list/sessionDetailRequests.js";
 import { createSessionMutationApplicator } from "../../client/noobot-chat/src/modules/session/model/list/sessionMutationApply.js";
 import { express, registerSessionRoutes, withTestServer } from "./routes/session-routes.helpers.js";
@@ -207,11 +207,19 @@ test("real partition Bot exposes published display pages through tree and scoped
       request: { ...request, cursor },
     });
   const startRequest = { ...request, terminalLimit: 1, reconcileTurnScopeIds: [] };
-  const { nextCursor: treeCursor, ...tree } = await bot.session.getSessionDetailStart({
+  const {
+    nextCursor: treeCursor,
+    snapshotCursor: treeSnapshot,
+    ...tree
+  } = await bot.session.getSessionDetailStart({
     userId,
     request: startRequest,
   });
-  const { nextCursor: scopedCursor, ...scoped } = await bot.session.readScopedDetailStart({
+  const {
+    nextCursor: scopedCursor,
+    snapshotCursor: scopedSnapshot,
+    ...scoped
+  } = await bot.session.readScopedDetailStart({
     userId,
     authoritySessionId,
     sessionDir,
@@ -224,6 +232,7 @@ test("real partition Bot exposes published display pages through tree and scoped
   assert.ok(treeCursor);
   assert.ok(scopedCursor);
   assert.notDeepEqual(scopedCursor, treeCursor);
+  assert.notDeepEqual(scopedSnapshot, treeSnapshot);
   await assert.rejects(readTree(scopedCursor), { code: "SESSION_PAGE_SNAPSHOT_EXPIRED" });
   await assert.rejects(readScoped(treeCursor), { code: "SESSION_PAGE_SNAPSHOT_EXPIRED" });
   await assert.rejects(
@@ -231,15 +240,15 @@ test("real partition Bot exposes published display pages through tree and scoped
       userId,
       authoritySessionId,
       sessionDir,
-      request: { sessionId, cursor: treeCursor },
+      request: { sessionId, cursor: treeSnapshot },
     }),
     { code: "SESSION_PAGE_SNAPSHOT_EXPIRED" },
   );
   assert.equal(tree.aggregateVersion, await bot.session.readSessionAggregateVersion(identity));
-  const { nextCursor: releaseCursor } = await readScoped(null);
+  const { nextCursor: releaseCursor, snapshotCursor: releaseSnapshot } = await readScoped(null);
   const {
     messages: [row],
-    nextCursor: contentSelectionCursor,
+    snapshotCursor: contentSelectionCursor,
   } = await bot.session.getSessionDisplayPage({
     userId,
     request: { ...request, direction: "forward" },
@@ -276,9 +285,15 @@ test("real partition Bot exposes published display pages through tree and scoped
   assert.equal(current.stats.messageCount, 0);
   assert.equal(current.stats.displayMessageCount, 0);
   assert.equal(current.nextCursor, null);
-  assert.deepEqual(await readScoped(null), current);
-  const tail = await readTree(treeCursor);
-  assert.deepEqual(await readScoped(scopedCursor), tail);
+  const { snapshotCursor: currentSnapshot, ...currentProjection } = current;
+  const { snapshotCursor: scopedCurrentSnapshot, ...scopedCurrent } = await readScoped(null);
+  assert.notDeepEqual(scopedCurrentSnapshot, currentSnapshot);
+  assert.deepEqual(scopedCurrent, currentProjection);
+  const { snapshotCursor: tailSnapshot, ...tail } = await readTree(treeCursor);
+  const { snapshotCursor: scopedTailSnapshot, ...scopedTail } = await readScoped(scopedCursor);
+  assert.deepEqual(tailSnapshot, treeSnapshot);
+  assert.deepEqual(scopedTailSnapshot, scopedSnapshot);
+  assert.deepEqual(scopedTail, tail);
   assert.equal(tail.generation, tree.generation);
   assert.equal(tail.aggregateVersion, tree.aggregateVersion);
   assert.deepEqual(tail.stats, tree.stats);
@@ -290,7 +305,7 @@ test("real partition Bot exposes published display pages through tree and scoped
       userId,
       authoritySessionId,
       sessionDir,
-      request: { sessionId, cursor: releaseCursor },
+      request: { sessionId, cursor: releaseSnapshot },
     }),
     { released: true },
   );
@@ -367,7 +382,7 @@ test("real partition Bot isolates a failed page snapshot release by workspace", 
   await bot.session.applyTurnLifecycleEvent(firstSend(other));
   const { userId, sessionId } = identity;
   const request = { sessionId, cursor: null, limit: 1, maxBytes: 4096, direction: "backward" };
-  const { nextCursor: cursor } = await bot.session.getSessionDisplayPage({ userId, request });
+  const { snapshotCursor: cursor } = await bot.session.getSessionDisplayPage({ userId, request });
   assert.ok(cursor);
   const { sessionDir } = await bot.session.locateSessionScope(identity);
   const failure = new Error("page snapshot release failed");
@@ -399,7 +414,7 @@ test("real partition Bot isolates a failed page snapshot release by workspace", 
   assert.ok((await bot.session.getSessionDisplayPage({ userId, request })).nextCursor);
 });
 
-test("real partition Bot reclaims a failed single-page reader without a release cursor", async (t) => {
+test("real partition Bot reclaims a single-page reader after explicit release fails", async (t) => {
   const { service } = await createPartitionBotFixture(t);
   const { bot } = await service.rebuildRuntimeConfig();
   await bot.session.applyTurnLifecycleEvent(firstSend());
@@ -422,7 +437,16 @@ test("real partition Bot reclaims a failed single-page reader without a release 
   );
   const expected = { code: "SESSION_SNAPSHOT_RELEASE_UNCERTAIN", cause: failure };
   try {
-    await assert.rejects(read(), expected);
+    const page = await read();
+    assert.equal(page.nextCursor, null);
+    assert.equal(page.messages.length, 2);
+    await assert.rejects(
+      bot.session.releaseSessionDisplayPage({
+        userId,
+        request: { sessionId, cursor: page.snapshotCursor },
+      }),
+      expected,
+    );
     await assert.rejects(read(), expected);
     assert.equal(snapshots.entries.size, 1);
   } finally {
@@ -434,6 +458,11 @@ test("real partition Bot reclaims a failed single-page reader without a release 
   const page = await read();
   assert.equal(page.messages.length, 2);
   assert.equal(page.nextCursor, null);
+  assert.equal(snapshots.entries.size, 1);
+  await bot.session.releaseSessionDisplayPage({
+    userId,
+    request: { sessionId, cursor: page.snapshotCursor },
+  });
   assert.equal(snapshots.entries.size, 0);
 });
 
@@ -518,7 +547,7 @@ test("plugin session port reads a versioned body only under its committed parent
   });
   const {
     messages: [row],
-    nextCursor,
+    snapshotCursor,
   } = await bot.session.readScopedDisplayPage({
     userId,
     authoritySessionId,
@@ -529,7 +558,7 @@ test("plugin session port reads a versioned body only under its committed parent
     userId,
     authoritySessionId,
     sessionDir,
-    request: { sessionId, cursor: nextCursor },
+    request: { sessionId, cursor: snapshotCursor },
   });
   assert.equal(row.messageUid, accepted.userMessage.messageUid);
   const sessions = createPluginServicePorts({ bot, translateText: (key) => key }).sessions;
@@ -691,33 +720,34 @@ for (const replace of [false, true]) {
         knownGeneration: null,
         aggregateVersion: 0,
         messages: [],
-        sessionDocs: [],
       };
-      const sessions = { value: [session] };
-      const { fetchSessionDetail } = createSessionDetailRequests({
-        sessions,
-        activeSessionId: { value: identity.sessionId },
-        userId: { value: identity.userId },
-        authFetch,
-        getSessionDetailApi,
-        isSameSessionIdentity: (left, right) => left === right,
-      });
-      const { applySessionDetail } = createSessionDetailApplicator({
-        sessions,
+      const sessions = shallowRef([session]);
+      const { applySessionDetail } = createSessionDisplayApplicator({
         chatStore: { applyTurnTimingSnapshot() {} },
         makeViewMessage: (value) => ({ ...value }),
+      });
+      function failDetail(error) {
+        assert.ifError(error);
+      }
+      const { fetchSessionDetail, displayWindow } = createSessionDetailRequests({
+        sessions,
+        userId: shallowRef(identity.userId),
+        activeSessionId: shallowRef(identity.sessionId),
+        authFetch,
+        applySessionDetail,
         onSessionDetailApplied() {},
+        onSessionDetailEffectFailure: failDetail,
+        resolveReconcileTurnScopeIds: () => [],
+        onRetirementFailure: failDetail,
       });
       const applySessionMutation = createSessionMutationApplicator({
         sessions,
-        applySessionDetail,
         fetchSessionDetail,
       });
-      const readDetail = () =>
-        fetchSessionDetail(identity.sessionId, { source: "integration", requireFresh: true });
+      const readDetail = () => fetchSessionDetail(identity.sessionId);
       const initial = await readDetail();
-      applySessionDetail(initial);
-      const before = selectMainSessionDetailEntry(initial);
+      const before = initial.start;
+      assert.equal(session.displaySnapshot, before);
       assert.equal(
         await bot.session.readSessionAggregateVersion(identity),
         before.aggregateVersion,
@@ -741,7 +771,8 @@ for (const replace of [false, true]) {
       assert.equal(committed.deduplicated, false);
       assert.equal(committed.projection.generation, before.generation + 1);
       assert.equal(await applySessionMutation(committed), true);
-      const after = selectMainSessionDetailEntry(await readDetail());
+      const afterWindow = displayWindow.getCurrent();
+      const after = afterWindow.start;
       assert.equal(after.generation, committed.projection.generation);
       assert.equal(after.generation, committed.generation);
       assert.equal(after.aggregateVersion, committed.committedAggregateVersion);
@@ -751,26 +782,33 @@ for (const replace of [false, true]) {
       );
       const expectedMessages = replace ? ["keep", "edited"] : ["keep"];
       assert.deepEqual(
-        after.messages.map(({ content }) => content),
+        await Promise.all(afterWindow.messages.map(displayWindow.readMessageContent)),
         expectedMessages,
       );
       assert.deepEqual(
-        session.messages.map(({ content }) => content),
-        expectedMessages,
+        session.messages.map(({ contentReference }) => contentReference),
+        afterWindow.messages.map(({ contentReference }) => contentReference),
       );
       assert.equal(session.knownGeneration, after.generation);
       assert.equal(session.aggregateVersion, after.aggregateVersion);
-      assert.deepEqual(
-        selectMainSessionDetailEntry({ ...initial, sessions: session.sessionDocs }),
-        after,
-      );
+      assert.deepEqual(session.displaySnapshot, after);
       assert.equal(after.messages[0].messageUid, before.messages[0].messageUid);
       assert.equal(after.stats.messageCount, after.messages.length);
       assert.equal(after.stats.displayMessageCount, after.messages.length);
 
+      await displayWindow.dispose();
       await service.rebuildRuntimeConfig();
       assert.deepEqual(await mutate(), { ...committed, deduplicated: true });
-      assert.deepEqual(selectMainSessionDetailEntry(await readDetail()), after);
+      const reopened = await readDetail();
+      const { snapshotCursor: reopenedSnapshot, ...reopenedFacts } = reopened.start;
+      const { snapshotCursor: previousSnapshot, ...previousFacts } = after;
+      assert.notDeepEqual(reopenedSnapshot, previousSnapshot);
+      assert.deepEqual(reopenedFacts, previousFacts);
+      assert.deepEqual(
+        await Promise.all(reopened.messages.map(displayWindow.readMessageContent)),
+        expectedMessages,
+      );
+      await displayWindow.dispose();
     });
   });
 }

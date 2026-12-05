@@ -10,7 +10,6 @@ import {
   isLoadedRemoteSession,
   mapSummaryEntryToSession,
   reconcileSessionObject,
-  requireLoadedSessionDetail,
 } from "../../../../../../src/modules/session/model/list/sessionRecords.js";
 import {
   availableDetailDocument,
@@ -35,7 +34,7 @@ function mappedSummary({ aggregateVersion, updatedAt }) {
 }
 
 describe("sessionRecords aggregate version reconciliation", () => {
-  it("rejects a loaded remote session without its document collection", () => {
+  it("requires a display snapshot rather than a full document collection", () => {
     const session = {
       sessionId: "s-invalid",
       isLocal: false,
@@ -44,9 +43,7 @@ describe("sessionRecords aggregate version reconciliation", () => {
       knownGeneration: null,
     };
     for (const sessionDocs of [undefined, null, {}]) {
-      expect(() => hasCurrentSessionDetail({ ...session, sessionDocs })).toThrow(
-        /requires sessionDocs/,
-      );
+      expect(hasCurrentSessionDetail({ ...session, sessionDocs })).toBe(false);
     }
     expect(hasCurrentSessionDetail({ ...session, sessionDocs: [] })).toBe(false);
   });
@@ -54,22 +51,21 @@ describe("sessionRecords aggregate version reconciliation", () => {
   it("keeps the applied document version independent of a newer list version", () => {
     const existing = mappedSummary({ aggregateVersion: 2, updatedAt: "2026-07-15T10:01:00.000Z" });
     existing.loaded = true;
-    existing.sessionDocs = availableDetailDocument({
+    existing.displaySnapshot = availableDetailDocument({
       sessionId: "s-refresh",
       title: "refresh",
       aggregateVersion: 2,
       messages: [],
       turnTimings: [],
-    }).sessions;
+    }).sessions[0];
     expect(hasCurrentSessionDetail(existing)).toBe(true);
     reconcileSessionObject(
       mappedSummary({ aggregateVersion: 5, updatedAt: "2026-07-15T10:02:00.000Z" }),
       existing,
     );
     expect(existing.aggregateVersion).toBe(5);
-    expect(existing.sessionDocs[0].aggregateVersion).toBe(2);
+    expect(existing.displaySnapshot.aggregateVersion).toBe(2);
     expect(hasCurrentSessionDetail(existing)).toBe(false);
-    expect(() => requireLoadedSessionDetail(existing)).toThrow(/current remote session detail/);
   });
   it("requires a remote detail read after a local session appears in the server list", () => {
     const existing = createLocalSessionItem({ id: "s-refresh", title: "local", ...helpers });

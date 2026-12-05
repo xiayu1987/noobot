@@ -75,6 +75,42 @@ describe("useApiConnection authentication recovery", () => {
     expect(connection.apiKey.value).toBe("fresh-key");
   });
 
+  it("does not retry a retired account's 401 with the new account or clear its credentials", async () => {
+    const selectedAccount = ref("admin");
+    const connection = useApiConnection({ userId: selectedAccount });
+    const authenticate = async (accountId, apiKey) => {
+      connectApi.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          ok: true,
+          userId: accountId,
+          apiKey,
+          role: "user",
+          toolNameBindings: {},
+        }),
+      });
+      await expect(connection.connectBackend({ silent: true })).resolves.toBe(true);
+    };
+    connection.connectCode.value = "code";
+    await authenticate("admin", "first-key");
+    const delayed = Promise.withResolvers();
+    const fetchMock = vi.fn(() => delayed.promise);
+    vi.stubGlobal("fetch", fetchMock);
+    const request = connection.authFetch("/old-account-snapshot", {}, "admin");
+    selectedAccount.value = "other";
+    connection.connectCode.value = "other-code";
+    await authenticate("other", "second-key");
+    delayed.resolve({ status: 401 });
+    await expect(request).resolves.toMatchObject({ status: 401 });
+    await expect(connection.authFetch("/old-account-snapshot", {}, "admin")).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/old-account-snapshot", {
+      headers: { "x-api-key": "first-key", "x-noobot-locale": "zh-CN" },
+    });
+    expect(connection.apiKey.value).toBe("second-key");
+  });
+
   it("preserves the current credential when background recovery races service downtime", async () => {
     connectApi.mockResolvedValueOnce({
       ok: true,

@@ -64,7 +64,11 @@ async function createPartitionSessionReader(
       },
       readListProjection: () => messages.readListProjection({ snapshot }),
       readDisplaySourceCounts: () => messages.readDisplaySourceCounts({ snapshot }),
-      readDisplayPage: (selection) => messages.readDisplayPage({ snapshot, selection }),
+      readDisplayResources: (request) => messages.readDisplayResources({ snapshot, request }),
+      readDisplayPage: (selection, responseBudget) =>
+        messages.readDisplayPage({ snapshot, selection, responseBudget }),
+      readDisplayPresentations: (turnScopeIds) =>
+        messages.readDisplayPresentations({ snapshot, turnScopeIds }),
       readDisplayProjection: ({ includeThinkingTimeline } = {}) =>
         readPartitionDisplayProjection({
           journal,
@@ -114,6 +118,8 @@ async function createPartitionSessionReader(
       readAttachmentBindingTarget: (options) =>
         messages.readAttachmentBindingTarget({ ...options, snapshot }),
       readPluginArtifact: (identity) => messages.readPluginArtifact({ ...identity, snapshot }),
+      readSessionArtifactPage: (selection, responseBudget) =>
+        messages.readSessionArtifactPage({ snapshot, selection, responseBudget }),
       readOutboxPage: (options) => messages.readOutboxPage({ ...options, snapshot }),
       readOutboxEvent: (eventId) => messages.readOutboxEvent({ snapshot, eventId }),
       readEventSequence: (domain, scopeId) => state.readEventSequence(snapshot, domain, scopeId),

@@ -10,6 +10,8 @@ import { isInjectedSessionMessageRecord } from "./aggregate/session-message-reco
 import { TOOL_CALL_MESSAGE_TYPE, TOOL_RESULT_MESSAGE_TYPE } from "./message-entity-contract.js";
 import {
   decodeSessionPageSnapshotCursor,
+  encodeSessionPageSnapshotHandle,
+  requireSessionPageSnapshotHandle,
   messageReadJsonBytes,
   nextSessionMessagePageCursor,
   requirePageBounds,
@@ -18,6 +20,29 @@ import {
   sessionPageCursorConflict,
   sessionMessagePageWindow,
 } from "./message-read-budget.js";
+
+export const SESSION_DISPLAY_SNAPSHOT_SCOPE = "display-snapshot";
+
+export function sessionDisplayContinuationHandle(cursor) {
+  return cursor === null
+    ? null
+    : encodeSessionPageSnapshotHandle(
+        decodeSessionPageSnapshotCursor(cursor).token,
+        SESSION_DISPLAY_SNAPSHOT_SCOPE,
+      );
+}
+
+export const SESSION_DISPLAY_PAGE_OWNERSHIP = Object.freeze({
+  fromRequest: () => null,
+  fromResponse: (page, { cursor }) => (cursor === null ? page?.snapshotCursor : null),
+});
+
+export function requireSessionDisplaySnapshotCursor(cursor) {
+  const decoded = requireSessionPageSnapshotHandle(cursor);
+  if (decoded.scope !== SESSION_DISPLAY_SNAPSHOT_SCOPE)
+    throw new TypeError("Invalid display snapshot cursor");
+  return decoded;
+}
 
 const countFields = [
   "messageCount",
@@ -139,6 +164,12 @@ function collectDisplayRowShapeErrors(messages) {
   if (!Array.isArray(messages)) return ["invalid_messages"];
   for (const message of messages) {
     if (!isPlainObject(message)) return ["invalid_messages"];
+    if (
+      Object.hasOwn(message, "turnArtifactStatus") &&
+      (message.role !== "assistant" ||
+        !["unassigned", "conflicted"].includes(message.turnArtifactStatus))
+    )
+      return ["invalid_turn_artifact_status"];
   }
   return [];
 }
@@ -209,7 +240,7 @@ export function requireRetainedSessionDisplayPageRequest(request) {
 export function requireSessionDisplayPageRelease(request) {
   if (!hasExactFields(request, ["sessionId", "cursor"]) || !isCanonicalText(request.sessionId))
     throw new TypeError("Display page release requires a session identity and cursor");
-  decodeSessionPageSnapshotCursor(request.cursor);
+  requireSessionDisplaySnapshotCursor(request.cursor);
   return request;
 }
 
@@ -275,7 +306,7 @@ export function requireSessionDisplayPageTransition(page, request, previous) {
   return page;
 }
 
-function requireRetainedDisplayRow(row) {
+export function requireRetainedDisplayRow(row) {
   if (row.turnPlaceholder === true) {
     if (
       row.content !== "" ||
@@ -290,7 +321,9 @@ function requireRetainedDisplayRow(row) {
 
 export function requireRetainedSessionDisplayPageResponse(page, request) {
   requireRetainedSessionDisplayPageRequest(request);
-  requireRetainedDisplayPageIdentity(page, request.sessionId);
+  const { snapshotCursor, ...projection } = page;
+  const snapshot = requireSessionDisplaySnapshotCursor(snapshotCursor);
+  requireRetainedDisplayPageIdentity(projection, request.sessionId);
   const stats = requireSessionDisplayStats(page.stats);
   const current = request.cursor === null ? null : decodeSessionPageSnapshotCursor(request.cursor);
   const after =
@@ -305,10 +338,20 @@ export function requireRetainedSessionDisplayPageResponse(page, request) {
     limit: request.limit,
     direction: request.direction,
   });
-  if (collectSessionDisplayRowErrors(page.messages, length).length) throw invalidDisplayWindow();
+  if (
+    collectDisplayRowShapeErrors(page.messages).length ||
+    page.messages.length > length ||
+    (length > 0 && page.messages.length === 0)
+  )
+    throw invalidDisplayWindow();
   for (const row of page.messages) requireRetainedDisplayRow(row);
-  const end = after + length;
+  const end = after + page.messages.length;
   const next = page.nextCursor === null ? null : decodeSessionPageSnapshotCursor(page.nextCursor);
+  if (
+    (current !== null && current.token !== snapshot.token) ||
+    (next !== null && next.token !== snapshot.token)
+  )
+    throw new TypeError("Display continuation changed its retained snapshot handle");
   if (
     end === count
       ? next !== null
@@ -333,7 +376,7 @@ function requireDisplaySnapshot(scope, source) {
     throw new TypeError("Display projection source does not belong to the retained snapshot");
 }
 
-function resolveDisplayPage(scope, { direction, limit }, statistics, { position, budget }) {
+function resolveDisplayPage(scope, { direction, limit }, statistics, { position }) {
   requireDisplaySnapshot(scope, statistics);
   const stats = requireSessionDisplayStats(statistics.stats);
 
@@ -349,7 +392,7 @@ function resolveDisplayPage(scope, { direction, limit }, statistics, { position,
     length,
     position.after + length < count,
   );
-  return { after, length, stats, nextCursor, budget };
+  return { after, length, stats, nextCursor, position, direction };
 }
 
 export function planSessionDisplayPage(scope, selection, statistics) {
@@ -362,23 +405,28 @@ export function createSessionDisplayPage(scope, selection, { window, statistics 
   const bounds = requireSessionDisplayPageSelection(scope, selection);
   return materializeDisplayPage(
     scope,
+    selection,
     window,
     resolveDisplayPage(scope, selection, statistics, bounds),
   );
 }
 
-export async function readSessionDisplayPage(scope, selection, { readStatistics, readWindow }) {
+export async function readSessionDisplayPage(
+  scope,
+  selection,
+  { readStatistics, readWindow, measurePage = messageReadJsonBytes },
+) {
   const retainedScope = { ...scope };
   const bounds = requireSessionDisplayPageSelection(retainedScope, selection);
   const { direction, limit } = selection;
   const statistics = await readStatistics(retainedScope);
   const plan = resolveDisplayPage(retainedScope, { direction, limit }, statistics, bounds);
-  const { after, length, budget } = plan;
-  const page = createDisplayPageEnvelope(retainedScope, [], plan);
-  budget.consume("bytes", messageReadJsonBytes(page));
+  const { after, length } = plan;
+  const accumulator = createDisplayPageAccumulator(retainedScope, selection, plan, measurePage);
+  const { page } = accumulator;
   if (length === 0) return page;
 
-  const window = await readWindow(retainedScope, { after, length });
+  const window = await readWindow(retainedScope, { after, length, direction });
   requireDisplaySnapshot(retainedScope, window);
   if (window.after !== after || !isFunction(window.messages?.[Symbol.asyncIterator]))
     throw invalidDisplayWindow();
@@ -387,29 +435,63 @@ export async function readSessionDisplayPage(scope, selection, { readStatistics,
     const { jsonBytes, read } = entry;
     if (!Number.isSafeInteger(jsonBytes) || jsonBytes < 2 || !isFunction(read))
       throw invalidDisplayWindow();
-    budget.consume("bytes", Number(page.messages.length > 0));
-    budget.consume("bytes", jsonBytes);
+    if (!accumulator.accept(jsonBytes)) return accumulator.finish();
     const row = await read();
     if (!isPlainObject(row) || messageReadJsonBytes(row) !== jsonBytes)
       throw invalidDisplayWindow();
     page.messages.push(row);
   }
   if (page.messages.length !== length) throw invalidDisplayWindow();
-  return page;
+  return accumulator.finish();
+}
+
+function createDisplayPageAccumulator(scope, selection, plan, measurePage) {
+  const page = createDisplayPageEnvelope(scope, [], { ...plan, nextCursor: null });
+  requireSessionDisplayPageSelection(scope, selection).budget.consume("bytes", measurePage(page));
+  let rowBytes = 0;
+  return {
+    page,
+    accept(jsonBytes) {
+      const length = page.messages.length + 1;
+      const nextCursor = nextSessionMessagePageCursor(
+        plan.position,
+        length,
+        plan.position.after + length < plan.stats.displayMessageCount,
+      );
+      const bytes =
+        measurePage({ ...page, messages: [], nextCursor }) + rowBytes + jsonBytes + length - 1;
+      if (bytes > selection.maxBytes) {
+        if (page.messages.length === 0)
+          requireSessionDisplayPageSelection(scope, selection).budget.consume("bytes", bytes);
+        return false;
+      }
+      rowBytes += jsonBytes;
+      page.nextCursor = nextCursor;
+      return true;
+    },
+    finish() {
+      if (plan.direction === "backward") page.messages.reverse();
+      return page;
+    },
+  };
 }
 
 function invalidDisplayWindow() {
   return new TypeError("Display projection returned an incomplete or mispositioned window");
 }
 
-function materializeDisplayPage(scope, window, plan) {
-  const { after, length, budget } = plan;
+function materializeDisplayPage(scope, selection, window, plan) {
+  const { after, length, direction } = plan;
   requireDisplaySnapshot(scope, window);
   if (window.after !== after || collectSessionDisplayRowErrors(window.messages, length).length)
     throw invalidDisplayWindow();
-  const page = createDisplayPageEnvelope(scope, window.messages, plan);
-  budget.consume("bytes", messageReadJsonBytes(page));
-  return page;
+  const accumulator = createDisplayPageAccumulator(scope, selection, plan, messageReadJsonBytes);
+  const rows = direction === "backward" ? window.messages.toReversed() : window.messages;
+  for (const row of rows) {
+    if (!accumulator.accept(messageReadJsonBytes(row))) break;
+    accumulator.page.messages.push(row);
+  }
+  return accumulator.finish();
 }
 
 function createDisplayPageEnvelope(scope, messages, { stats, nextCursor }) {

@@ -339,6 +339,10 @@ export function createSessionFacade(runtime) {
       return sessionCrudService.getSessionDisplayPage(selection);
     },
 
+    getSessionDisplayResources(selection) {
+      return sessionCrudService.getSessionDisplayResources(selection);
+    },
+
     releaseSessionDisplayPage(selection) {
       return sessionCrudService.releaseSessionDisplayPage(selection);
     },
@@ -349,6 +353,14 @@ export function createSessionFacade(runtime) {
 
     releaseSessionDisplayArtifactPage(selection) {
       return sessionCrudService.releaseSessionDisplayArtifactPage(selection);
+    },
+
+    getSessionArtifactPage(selection) {
+      return sessionCrudService.getSessionArtifactPage(selection);
+    },
+
+    releaseSessionArtifactPage(selection) {
+      return sessionCrudService.releaseSessionArtifactPage(selection);
     },
 
     async getSessionDisplayData(payload = {}) {

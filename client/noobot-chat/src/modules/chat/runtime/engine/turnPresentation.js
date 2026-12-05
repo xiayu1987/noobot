@@ -61,7 +61,7 @@ function isEmptyAssistantPlaceholder(message = {}) {
   return (
     getMessageRole(message) === "assistant" &&
     !isWorkflowPresentationMessage(message) &&
-    !text(message?.content)
+    message.turnPlaceholder === true
   );
 }
 

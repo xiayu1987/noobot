@@ -52,6 +52,7 @@ const {
   normalizeLocale,
   defaultLocale,
   getBot,
+  closeRuntime,
   serviceBotAccess,
   readSessionUserIds,
   workspaceRootPath,
@@ -79,7 +80,7 @@ function closeResources() {
       },
       closeBot: async () => {
         await workspacePreparationSettled;
-        await getBot().close();
+        await closeRuntime();
       },
       releaseConnectors,
       flushEvents: async () => {

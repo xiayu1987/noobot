@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { test, expect } from "../fixtures/noobot.fixture.js";
+import { createSessionThroughUi } from "../fixtures/session.fixture.js";
 import {
   countCanonicalThinkingDetailEvents,
   countCanonicalToolTimelineEvents,
@@ -21,13 +22,9 @@ import {
 import { waitForCommand, waitForLifecycle } from "../helpers/scenario-assertions.js";
 import { stopAfterModelInvocation, uniquePrompt } from "../helpers/turn-scenarios.js";
 import { PROTOCOL_TIMEOUTS } from "../helpers/protocol-timeouts.js";
-import { decodeWebSocketPayload } from "../helpers/websocket-capture.js";
+import { decodeWebSocketPayload, findLifecycleEnvelopes } from "../helpers/websocket-capture.js";
 
-test("@core PBE-013 运行中刷新后执行记录可展开并收敛到终态", async ({
-  noobot,
-  protocolCapture,
-}, testInfo) => {
-  test.setTimeout(PROTOCOL_TIMEOUTS.model + PROTOCOL_TIMEOUTS.audit);
+async function startDelayedReply(noobot, protocolCapture, testInfo) {
   await sendMessage(
     noobot.page,
     uniquePrompt(
@@ -54,6 +51,21 @@ test("@core PBE-013 运行中刷新后执行记录可展开并收敛到终态", 
         record.data?.tool === "execute_script",
     ),
   );
+  return send.identity.turnScopeId;
+}
+
+function finalAssistantText(page) {
+  return page
+    .locator(".base-message-shell.assistant .base-markdown-content")
+    .getByText("CASE013-OK", { exact: true });
+}
+
+test("@core PBE-013 运行中刷新后执行记录可展开并收敛到终态", async ({
+  noobot,
+  protocolCapture,
+}, testInfo) => {
+  test.setTimeout(PROTOCOL_TIMEOUTS.model + PROTOCOL_TIMEOUTS.audit);
+  const turnScopeId = await startDelayedReply(noobot, protocolCapture, testInfo);
   const liveShell = noobot.page.locator(".thinking-realtime-shell").last();
   await expect(liveShell).toBeVisible();
   await expect(liveShell.locator(".thinking-detail-action-button")).toHaveText(/\([1-9]\d*\)$/);
@@ -71,6 +83,14 @@ test("@core PBE-013 运行中刷新后执行记录可展开并收敛到终态", 
       (requestUrl) => new URL(requestUrl).searchParams.get("mode") === "full",
     ),
   ).toEqual([]);
+  await createSessionThroughUi(noobot.page);
+  const originalSession = noobot.page.locator(
+    `.session-item[data-session-id="${noobot.sessionId}"]`,
+  );
+  await expect(originalSession).not.toHaveAttribute("aria-current", "true");
+  await originalSession.click();
+  await expect(originalSession).toHaveAttribute("aria-current", "true");
+  await expect(noobot.page.locator(".stop-float-btn")).toBeVisible();
   const thinkingShell = noobot.page.locator(".thinking-realtime-shell").last();
   await expect(thinkingShell).toBeVisible();
   const thinkingHeader = thinkingShell.locator(".el-collapse-item__header");
@@ -99,22 +119,14 @@ test("@core PBE-013 运行中刷新后执行记录可展开并收敛到终态", 
     page: noobot.page,
     capture: protocolCapture,
     sessionId: noobot.sessionId,
-    turnScopeId: send.identity.turnScopeId,
+    turnScopeId,
     timeoutMs: PROTOCOL_TIMEOUTS.model,
   });
-  await waitForLifecycle(
-    protocolCapture,
-    noobot.sessionId,
-    "turn.completed",
-    0,
-    send.identity.turnScopeId,
-  );
+  await waitForLifecycle(protocolCapture, noobot.sessionId, "turn.completed", 0, turnScopeId);
   await expect(thinkingShell).not.toHaveClass(/is-running/);
   const persistedAssistants = (
     await readSessionTurnMessages(noobot.userId, noobot.sessionId)
-  ).filter(
-    (message) => message.role === "assistant" && message.turnScopeId === send.identity.turnScopeId,
-  );
+  ).filter((message) => message.role === "assistant" && message.turnScopeId === turnScopeId);
   const persistedTools = persistedAssistants.flatMap((message) => message.toolTimeline || []);
   const persistedDetailCount = persistedAssistants.reduce(
     (count, message) => count + countCanonicalThinkingDetailEvents(message),
@@ -128,6 +140,9 @@ test("@core PBE-013 运行中刷新后执行记录可展开并收敛到终态", 
   );
   await noobot.page.keyboard.press("Escape");
   await expect(detailsDrawer.locator(".thinking-details-panel")).toBeHidden();
+  const finalText = finalAssistantText(noobot.page);
+  await expect(finalText).toHaveCount(1);
+  await expect(finalText).toBeVisible();
   if ((await thinkingHeader.getAttribute("aria-expanded")) !== "true") {
     await thinkingHeader.click();
   }
@@ -141,6 +156,40 @@ test("@core PBE-013 运行中刷新后执行记录可展开并收敛到终态", 
     await expect(line.locator(".base-thinking-log-line__detail")).not.toBeEmpty();
   }
   expect(protocolCapture.websockets.length).toBeGreaterThanOrEqual(2);
+});
+
+test("@core PBE-060 刷新并切走后，后台完成的最终正文在切回时可见", async ({
+  noobot,
+  protocolCapture,
+}, testInfo) => {
+  test.setTimeout(PROTOCOL_TIMEOUTS.model + PROTOCOL_TIMEOUTS.audit);
+  const { page, sessionId } = noobot;
+  const turnScopeId = await startDelayedReply(noobot, protocolCapture, testInfo);
+  await reloadAndWaitForReconnect(page, protocolCapture);
+  await expect(page.locator(".stop-float-btn")).toBeVisible();
+
+  const originalSession = page.locator(`.session-item[data-session-id="${sessionId}"]`);
+  await createSessionThroughUi(page);
+  await expect(originalSession).not.toHaveAttribute("aria-current", "true");
+  const completionOffset = protocolCapture.websocketReceived.length;
+  await protocolCapture.waitForReceivedFrame(
+    (frame) =>
+      findLifecycleEnvelopes([frame]).find(
+        (event) =>
+          event.sessionId === sessionId &&
+          event.turnScopeId === turnScopeId &&
+          event.eventType === "turn.completed",
+      ),
+    PROTOCOL_TIMEOUTS.model,
+    completionOffset,
+  );
+  await expect(originalSession).not.toHaveAttribute("aria-current", "true");
+
+  await originalSession.click();
+  await expect(originalSession).toHaveAttribute("aria-current", "true");
+  const finalText = finalAssistantText(page);
+  await expect(finalText).toHaveCount(1);
+  await expect(finalText).toBeVisible();
 });
 
 test("@core PBE-014 reconnect 与新 Continue 并发", async ({

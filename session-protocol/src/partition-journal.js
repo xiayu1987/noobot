@@ -60,6 +60,7 @@ import {
   requirePartitionJournalLimits,
 } from "./partition-journal-budget.js";
 export {
+  partitionCollectionReadMinimumBytes,
   requirePartitionJournalLimits,
   requirePartitionSessionStorageBudget,
 } from "./partition-journal-budget.js";
@@ -86,7 +87,7 @@ export {
   requiresImmediatePartitionProjection,
 } from "./partition-journal-capacity.js";
 
-export const PARTITION_JOURNAL_FORMAT = "noobot.partition-journal-prototype/100";
+export const PARTITION_JOURNAL_FORMAT = "noobot.partition-journal-prototype/102";
 
 const partitionFormatUpgrades = new Map(
   [
@@ -96,9 +97,11 @@ const partitionFormatUpgrades = new Map(
     [97, { rebuildTitles: false, migrateMetadata: false, rebuildContext: false }],
     [98, { rebuildTitles: false, migrateMetadata: false, rebuildContext: false }],
     [99, { rebuildTitles: false, migrateMetadata: false, rebuildContext: false }],
+    [100, { rebuildTitles: false, migrateMetadata: false, rebuildContext: false }],
+    [101, { rebuildTitles: false, migrateMetadata: false, rebuildContext: false }],
   ].map(([version, steps]) => [
     `noobot.partition-journal-prototype/${version}`,
-    Object.freeze({ ...steps, rebuildActivityOrder: version < 98 }),
+    Object.freeze({ ...steps, rebuildActivityOrder: version < 98, rebuildDisplayResources: true }),
   ]),
 );
 

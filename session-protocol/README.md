@@ -296,6 +296,11 @@ directory is retired, the same selection reports `SESSION_NOT_FOUND`; the reader
 does not infer a session ID from a path. Reads recheck deletion
 authority before and after reading the page; the admission fence is not held
 while reading or retaining a page.
+A retained read that observes an authoritative `SESSION_DELETED` revokes and
+drains its local snapshot before reporting that error, including when the read
+borrows a snapshot owned by another request. Subsequent use of that snapshot
+reports `SESSION_PAGE_SNAPSHOT_EXPIRED`; a new read still checks deletion
+authority independently.
 An unpublished session or a target/parent mismatch reports `SESSION_NOT_FOUND`
 without reading from another scope. Retained cursors can only be continued or
 released under their original selection. A report requires a published session;

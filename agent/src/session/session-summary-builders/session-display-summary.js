@@ -70,11 +70,13 @@ function buildTurnLifecycleSnapshot({ session, sessionId, lifecycle }) {
 }
 
 export function buildSessionDisplayProjection(session, options) {
-  return buildSessionDisplayProjectionFromEntries(
+  const messages = buildSessionDisplayRows(session, options).map(({ row }) => row);
+  const stats = projectDisplayArtifacts(
     session,
     countSessionDisplaySources(session.messages),
-    buildSessionDisplayRows(session, options),
+    messages,
   );
+  return buildSessionDisplayProjectionFromEntries(session, messages, stats);
 }
 
 function buildSessionDisplayRows(session, options) {
@@ -102,11 +104,9 @@ function projectDisplayArtifacts(session, sourceCounts, displayMessages) {
   return buildSessionDisplayStats({ sourceCounts, displayMessages, ...toolArtifactStats });
 }
 
-export function buildSessionDisplayProjectionFromEntries(session, sourceCounts, entries) {
+export function buildSessionDisplayProjectionFromEntries(session, messages, stats) {
   const context = createDisplaySummaryContext(session);
   const { turnTimings, sessionId } = context;
-  const messages = entries.map(({ row }) => row);
-  const stats = projectDisplayArtifacts(session, sourceCounts, messages);
   const summary = {
     sessionId,
     parentSessionId: session.parentSessionId,

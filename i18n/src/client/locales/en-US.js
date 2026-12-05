@@ -21,6 +21,12 @@ export const enUSMessages = {
     MODEL_REFERENCE_CAPABILITY_MISMATCH: "Model capability mismatch (requires {requirement})",
   },
   common: {
+    loadOlderMessages: "Load older messages",
+    restartHistory: "Refresh history",
+    historySnapshotExpired: "This history view has expired. Refresh history to continue.",
+    historyContentChanged:
+      "Messages in this history view have changed. Refresh history to continue.",
+    historyStart: "Beginning of conversation",
     loading: "Loading…",
     session: "Session",
     sessionArtifacts: "Session artifacts",
@@ -287,6 +293,7 @@ export const enUSMessages = {
     entityProjectionRecords: "Maximum entity projection records",
     retentionRecords: "Retained records",
     pageBytes: "Maximum page size (bytes)",
+    queryReadBytes: "Maximum cumulative query reads (bytes)",
     pageRecords: "Maximum page records",
     quotaBytes: "Storage quota (bytes)",
     quotaPartitions: "Partition quota",
@@ -475,7 +482,6 @@ export const enUSMessages = {
   },
   chat: {
     newSession: "New Session",
-    sessionNotFound: "Session not found",
     uploadHint: "Parse attachment content.",
     interactionPayloadMissing: "Interaction data is missing. Please retry.",
     unknownError: "Unknown error",
@@ -560,8 +566,9 @@ export const enUSMessages = {
     mutationDiffServiceUnavailable: "File change preview service is unavailable",
     mutationFileServiceUnavailable: "File preview service is unavailable",
     mutationLoadFailed: "Failed to load file preview",
-    toolArtifactConflict:
-      "Tool artifact records for this message conflict, so its tool details and attachments are hidden",
+    toolArtifactConflict: "Historical tool artifacts are hidden because their records conflict.",
+    toolArtifactUnassigned:
+      "Historical tool artifacts cannot be assigned to a single message in this turn.",
     mutationOperationType: {
       create: "Create",
       replace: "Replace",

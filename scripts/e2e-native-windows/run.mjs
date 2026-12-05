@@ -64,8 +64,15 @@ async function prepareRun() {
     assert(fs.statSync(values[key]).isFile(), `--${key} must name a file`);
   }
   const repo = fileURLToPath(new URL("../../", import.meta.url));
-  const suite = path.join(repo, "client/noobot-chat/tests/e2e/protocol/run-suite.js");
-  const suiteArgs = [suite, "full", "--project=chromium-protocol", "--retries=0", "--workers=1"];
+  const suiteRunner = path.join(repo, "client/noobot-chat/tests/e2e/protocol/run-suite.js");
+  const suite = values.grep ? "all" : "full";
+  const suiteArgs = [
+    suiteRunner,
+    suite,
+    "--project=chromium-protocol",
+    "--retries=0",
+    "--workers=1",
+  ];
   if (values.grep) suiteArgs.push("--grep", values.grep);
   if (values.list) {
     const result = spawnSync(process.execPath, [...suiteArgs, "--list"], {
@@ -107,7 +114,7 @@ async function prepareRun() {
     platform: process.platform,
     executable: values.executable,
     fixture: root,
-    suite: "full",
+    suite,
     filtered: Boolean(values.grep),
     model: { alias, model: model.model },
     state: "preparing",

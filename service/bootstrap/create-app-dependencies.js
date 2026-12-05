@@ -183,7 +183,7 @@ export async function createAppDependencies({
     },
     connectorAccessPort,
   });
-  const { rebuildRuntimeConfig } = runtimeConfigService;
+  const { rebuildRuntimeConfig, closeRuntime } = runtimeConfigService;
 
   await rebuildRuntimeConfig();
 
@@ -206,6 +206,7 @@ export async function createAppDependencies({
     resolveAuthByApiKey,
     workspaceRootPath,
     getBot: () => bot,
+    closeRuntime,
     serviceBotAccess,
     getGlobalConfig: () => globalConfig,
     readSessionUserIds,

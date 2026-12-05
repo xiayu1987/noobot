@@ -128,7 +128,6 @@ export function createSessionMessageView({ sessions, activeSession, activeSessio
       }),
     );
     activeSession.value.messages.push(msg);
-    activeSession.value.messageCount = (activeSession.value.messageCount || 0) + 1;
     activeSession.value.lastMessage = findVisibleLastMessage(activeSession.value.messages);
     return msg;
   }
@@ -136,7 +135,11 @@ export function createSessionMessageView({ sessions, activeSession, activeSessio
   function upsertCanonicalAssistantMessage(presentationMessageId, identity) {
     const existing = findMessageByViewKey(identity.sessionId, presentationMessageId);
     if (existing) return existing;
-    return appendMessage(RoleEnum.ASSISTANT, "", [], { ...identity, presentationMessageId });
+    return appendMessage(RoleEnum.ASSISTANT, "", [], {
+      ...identity,
+      presentationMessageId,
+      turnPlaceholder: true,
+    });
   }
 
   function materializeTurnPresentation(envelope) {
@@ -158,13 +161,13 @@ export function createSessionMessageView({ sessions, activeSession, activeSessio
             (field) => [field, existing[field]],
           ),
         );
+        delete existing.turnPlaceholder;
         Object.assign(existing, canonical, runtime);
       } else {
         messages.push(canonical);
         createdCount += 1;
       }
     }
-    targetSession.messageCount = messages.length;
     targetSession.lastMessage = findVisibleLastMessage(messages);
     targetSession.updatedAt = envelope.occurredAt;
     return { applied: true, createdCount };

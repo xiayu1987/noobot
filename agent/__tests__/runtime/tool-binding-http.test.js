@@ -5,6 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { listenHttpTestServer } from "@noobot/shared/testing/http-test-server";
 import { AIMessage, ToolMessage, HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { structuredTool } from "../../src/tools/core/structured-tool.js";
 import { tool as externalTool } from "@langchain/core/tools";
@@ -93,7 +94,7 @@ async function createFixture(t, { bindingName = "nb_read", strict = false } = {}
       }),
     );
   });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await listenHttpTestServer(server);
   t.after(
     () =>
       new Promise((resolve) => {

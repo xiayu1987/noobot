@@ -5,7 +5,7 @@
  */
 import express from "express";
 import { createServer } from "node:http";
-import { listenHttpTestServer } from "./http-test-server.js";
+import { listenHttpTestServer } from "@noobot/shared/testing/http-test-server";
 export { express };
 export default express;
 

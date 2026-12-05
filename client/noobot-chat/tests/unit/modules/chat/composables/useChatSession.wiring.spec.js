@@ -9,9 +9,9 @@ import { RoleEnum } from "../../../../../src/modules/chat/model/chatConstants.js
 import { createChatSession } from "./useChatSession.test-helpers.js";
 import { jsonResponse } from "../../../helpers/jsonResponse.js";
 import {
-  availableDetailDocument,
+  availableDetailEntry,
   availableSummaryEntry,
-  detailResponse,
+  displayStartResponse,
   sessionsSummaryResponse,
 } from "../../../helpers/sessionDetailFixture.js";
 
@@ -38,8 +38,8 @@ function createAuthFetch() {
       });
     }
     if (String(url).startsWith(`/api/internal/session/u-1/${SESSION_ID}`)) {
-      return detailResponse(
-        availableDetailDocument({
+      return displayStartResponse(
+        availableDetailEntry({
           sessionId: SESSION_ID,
           title: SESSION_ID,
           aggregateVersion: 1,
@@ -83,7 +83,11 @@ describe("useChatSession production wiring", () => {
     ).resolves.toBe(true);
 
     expect(notify).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
-    expect(authFetch).toHaveBeenCalledWith(`/api/internal/session/u-1/${SESSION_ID}`);
+    expect(authFetch).toHaveBeenCalledWith(
+      `/api/internal/session/u-1/${SESSION_ID}/detail-start`,
+      expect.objectContaining({ method: "POST" }),
+      "u-1",
+    );
     expect(
       chatSession.turnRuntimeRegistry.value.sessions[SESSION_ID].turns[TURN_SCOPE_ID],
     ).toMatchObject({ timing: { thinkingFinishedAt: "2026-07-15T10:00:05.000Z" } });

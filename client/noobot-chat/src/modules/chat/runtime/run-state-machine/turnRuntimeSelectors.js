@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { text } from "@noobot/shared/value";
+import { TURN_SNAPSHOT_TERMINAL_LIMIT } from "@noobot/session-protocol/turn-lifecycle";
 import {
   requireCanonicalTurnScopeId,
   requireOptionalCanonicalTurnScopeId,
@@ -37,6 +38,15 @@ export function turnRuntimeDisplayState(turn = null) {
 
 export function selectSessionRuntimeBucket(registry, sessionId) {
   return registry.sessions[text(sessionId)] || null;
+}
+
+export function selectReconcileTurnScopeIds(registry, sessionId) {
+  const bucket = selectSessionRuntimeBucket(registry, sessionId);
+  if (bucket === null) return [];
+  const turns = Object.values(bucket.turns).filter((turn) => !turn.terminal);
+  if (turns.length > TURN_SNAPSHOT_TERMINAL_LIMIT.MAX)
+    throw new RangeError("Unreconciled turns exceed the lifecycle snapshot limit");
+  return turns.map((turn) => requireCanonicalTurnScopeId(turn.turnScopeId));
 }
 
 function latestObservedTurn(bucket) {

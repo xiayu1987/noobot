@@ -27,7 +27,6 @@ export const useChatStore = defineStore("chat", () => {
   const sessions = ref([]);
   const activeSessionId = ref("");
   const loadingSessions = ref(false);
-  const loadingSessionDetail = ref(false);
   const pendingInteractionRequest = ref(null);
   const pendingInteractionRequests = ref([]);
   const interactionSubmitting = ref(false);
@@ -96,7 +95,6 @@ export const useChatStore = defineStore("chat", () => {
     sessions.value = [];
     activeSessionId.value = "";
     loadingSessions.value = false;
-    loadingSessionDetail.value = false;
     pendingInteractionRequest.value = null;
     pendingInteractionRequests.value = [];
     interactionSubmitting.value = false;
@@ -112,7 +110,6 @@ export const useChatStore = defineStore("chat", () => {
     activeSessionId,
     activeSession,
     loadingSessions,
-    loadingSessionDetail,
     pendingInteractionRequest,
     pendingInteractionRequests,
     interactionSubmitting,

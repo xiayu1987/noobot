@@ -4,15 +4,45 @@
  * SPDX-License-Identifier: MIT
  */
 import { useLocale } from "../../../shared/i18n/useLocale.js";
-import { createSessionDetailApplicator } from "../../session/model/list/sessionDetailApply.js";
+import { computed, toRaw } from "vue";
+import { createSessionDisplayController } from "../../session/model/list/sessionDisplayController.js";
+import { createSessionDisplayApplicator } from "../../session/model/list/sessionDisplayApply.js";
+import { createSessionArtifactReader } from "../../session/model/list/sessionArtifactReader.js";
+import { createSessionResourceAccess } from "../../session/model/list/sessionResourceSnapshot.js";
+import {
+  getSessionArtifactPageApi,
+  releaseSessionArtifactPageApi,
+} from "../../../infrastructure/api/chat/chatApi.js";
+import { selectReconcileTurnScopeIds } from "../runtime/run-state-machine/turnRuntimeSelectors.js";
 import { createSessionDetailRequests } from "../../session/model/list/sessionDetailRequests.js";
 import { createSessionMutationApplicator } from "../../session/model/list/sessionMutationApply.js";
 import { createSessionListActions } from "../../session/model/list/sessionListActions.js";
-import { createSessionIdentityHelpers } from "../../session/model/list/sessionIdentity.js";
 import {
   createLocalSessionItem,
+  hasCurrentSessionDetail,
   revokeMessagePreviewUrls,
 } from "../../session/model/list/sessionRecords.js";
+
+function createArtifactReader({ sessionId, ownerId, authFetch, notify }) {
+  const fetcher = (url, options) => authFetch(url, options, ownerId);
+  return createSessionArtifactReader({
+    sessionId,
+    readPage: (request, previous) =>
+      getSessionArtifactPageApi({ userId: ownerId, request, previous }, { fetcher }),
+    release: async (request) => {
+      try {
+        return await releaseSessionArtifactPageApi({ userId: ownerId, request }, { fetcher });
+      } catch (error) {
+        notify({ type: "error", message: error.message });
+        throw error;
+      }
+    },
+  });
+}
+
+function releaseSessionPreviews(sessions) {
+  for (const session of sessions) revokeMessagePreviewUrls(session.messages);
+}
 
 export function useChatList({
   userId,
@@ -22,13 +52,11 @@ export function useChatList({
   sessions,
   activeSessionId,
   loadingSessions,
-  loadingSessionDetail,
   turnRuntimeRegistry,
   chatStore,
   createConnectorPanelState,
   generateSessionId,
   getSessionsApi,
-  getSessionDetailApi,
   deleteSessionApi,
   renameSessionApi,
   makeViewMessage,
@@ -38,7 +66,6 @@ export function useChatList({
   onSessionDetailApplied,
 }) {
   const { translate } = useLocale();
-  const { isSameSessionIdentity } = createSessionIdentityHelpers({ sessions });
 
   function createLocalSession() {
     const id = generateSessionId();
@@ -52,31 +79,63 @@ export function useChatList({
     refreshSessionConnectorsAsync(id);
   }
 
-  function newSession() {
-    createLocalSession();
-  }
-
-  const { applySessionDetail } = createSessionDetailApplicator({
-    sessions,
+  const applicator = createSessionDisplayApplicator({
     chatStore,
     makeViewMessage,
-    onSessionDetailApplied,
   });
 
-  const { fetchSessionDetail, fetchThinkingDetail, releaseThinkingDetail } =
-    createSessionDetailRequests({
-      sessions,
-      userId,
-      authFetch,
-      getSessionDetailApi,
-      isSameSessionIdentity,
-    });
+  const {
+    fetchSessionDetail,
+    fetchRoutedSessionDetail,
+    fetchThinkingDetail,
+    releaseThinkingDetail,
+    displayWindow,
+    disposeSessionDisplay,
+    isStarting,
+    getStartFailure,
+  } = createSessionDetailRequests({
+    userId,
+    authFetch,
+    sessions,
+    activeSessionId,
+    applySessionDetail: applicator.applySessionDetail,
+    onSessionDetailApplied,
+    onSessionDetailEffectFailure: (error) => notify({ type: "error", message: error.message }),
+    resolveReconcileTurnScopeIds: (sessionId) =>
+      selectReconcileTurnScopeIds(turnRuntimeRegistry.value, sessionId),
+    onRetirementFailure: (error) => notify({ type: "error", message: error.message }),
+  });
+
+  function ownsReadableSnapshot(session) {
+    const window = displayWindow.getCurrent();
+    return (
+      window !== null &&
+      window.start === toRaw(session.displaySnapshot) &&
+      window.snapshotFailure === null &&
+      hasCurrentSessionDetail(session)
+    );
+  }
+
+  const displayController = createSessionDisplayController({
+    displayWindow,
+    sessions,
+    activeSessionId,
+    makeViewMessage,
+    ...createSessionResourceAccess({ userId, activeSessionId, authFetch }),
+  });
+  const sessionDisplay = {
+    ...displayController,
+    getStartFailure,
+    createArtifactReader(sessionId) {
+      return createArtifactReader({ sessionId, ownerId: userId.value, authFetch, notify });
+    },
+    restart: async () => (await fetchSessionDetail(activeSessionId.value)) !== null,
+  };
 
   const { fetchSessions, selectSession, deleteSession, renameSession } = createSessionListActions({
     sessions,
     activeSessionId,
     loadingSessions,
-    loadingSessionDetail,
     turnRuntimeRegistry,
     userId,
     authFetch,
@@ -86,19 +145,17 @@ export function useChatList({
     renameSessionApi,
     createConnectorPanelState,
     fetchSessionDetail,
-    applySessionDetail,
+    fetchRoutedSessionDetail,
+    ownsReadableSnapshot,
     createLocalSession,
     refreshSessionConnectorsAsync,
-    onSessionDetailApplied,
     translate,
     notify,
   });
 
   function releaseAllPreviewUrls() {
     clearUploads();
-    for (const sessionItem of sessions.value) {
-      revokeMessagePreviewUrls(sessionItem.messages || []);
-    }
+    releaseSessionPreviews(sessions.value);
   }
 
   function initSessionsAfterMount(options = {}) {
@@ -109,13 +166,15 @@ export function useChatList({
 
   const applySessionMutation = createSessionMutationApplicator({
     sessions,
-    applySessionDetail,
     fetchSessionDetail,
   });
 
   return {
+    sessionDisplay,
+    disposeSessionDisplay,
+    loadingSessionDetail: computed(() => isStarting(activeSessionId.value)),
     createLocalSession,
-    newSession,
+    newSession: createLocalSession,
     deleteSession,
     renameSession,
     fetchSessions,
@@ -123,7 +182,6 @@ export function useChatList({
     fetchSessionDetail,
     fetchThinkingDetail,
     releaseThinkingDetail,
-    applySessionDetail,
     releaseAllPreviewUrls,
     applySessionMutation,
     initSessionsAfterMount,

@@ -5,13 +5,13 @@
 -->
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from "vue";
+import LoadingStatus from "@noobot/client-shared/ui/loading-status";
 import {
   CircleCheckFilled,
   CircleCloseFilled,
   Connection,
   Delete,
   Link,
-  Loading,
   Plus,
   RefreshLeft,
   SwitchButton,
@@ -237,14 +237,18 @@ watch(() => [props.connected, props.userId], refresh);
           <strong>{{ connector.name }}</strong>
           <small class="connector-meta">
             <span>{{ connector.type }} / {{ connector.subType }}</span>
+            <LoadingStatus
+              v-if="connector.status === 'connecting'"
+              :text="translate('connectors.status.connecting')"
+            />
             <el-icon
+              v-else
               class="connector-status-icon"
               :class="`is-${connector.status}`"
               :title="translate(`connectors.status.${connector.status}`)"
               :aria-label="translate(`connectors.status.${connector.status}`)"
             >
               <CircleCheckFilled v-if="connector.status === 'connected'" />
-              <Loading v-else-if="connector.status === 'connecting'" class="is-loading" />
               <WarningFilled v-else-if="connector.status === 'error'" />
               <CircleCloseFilled v-else />
             </el-icon>
@@ -443,6 +447,7 @@ watch(() => [props.connected, props.userId], refresh);
 }
 .connector-identity .connector-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--noobot-space-2xs);
 }
@@ -452,9 +457,6 @@ watch(() => [props.connected, props.userId], refresh);
 }
 .connector-status-icon.is-connected {
   color: var(--noobot-status-success);
-}
-.connector-status-icon.is-connecting {
-  color: var(--noobot-text-accent);
 }
 .connector-status-icon.is-error {
   color: var(--noobot-status-error);

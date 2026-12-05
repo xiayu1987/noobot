@@ -14,6 +14,7 @@ import { upgradeMemoryText } from "../src/workspace-lifecycle/memory-text-upgrad
 import { upgradeWorkspaceLayout } from "../src/workspace-lifecycle/sections.js";
 import { withTemp } from "./helpers/temporary-directory.js";
 import { TEST_STORAGE_SERVICE as storageService } from "./helpers/storage-service.js";
+import { createTestPartitionStorageBudget } from "./helpers/partition-journal-cases.js";
 
 async function fixture(base) {
   const state = path.join(base, WORKSPACE_LAYOUT.LAYOUT_STATE_FILE);
@@ -22,7 +23,17 @@ async function fixture(base) {
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(state, JSON.stringify({ version: 53 }));
   await writeFile(file, "原文");
-  return { state, file, options: { base, created: false, storageService } };
+  return {
+    state,
+    file,
+    options: {
+      base,
+      created: false,
+      storageService,
+      scopedSessionRoots: [],
+      targetStorageBudget: createTestPartitionStorageBudget(),
+    },
+  };
 }
 
 async function version(state) {
@@ -36,6 +47,10 @@ test("v54 workspace upgrade consolidates parts numerically before advancing the 
       await writeFile(`${file}.part${index}`, `${index}😀`);
     const report = await upgradeWorkspaceLayout(options);
     assert.equal(report[0].id, "memory-single-text-v54");
+    assert.ok(
+      report.every((step) => !step.failed),
+      JSON.stringify(report),
+    );
     assert.equal(report[0].result.consolidatedFiles, 1);
     assert.equal(
       await readFile(file, "utf8"),

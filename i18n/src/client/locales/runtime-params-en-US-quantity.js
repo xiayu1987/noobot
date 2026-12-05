@@ -11,6 +11,10 @@ export default {
     },
   },
   sessionStorage: {
+    resourceSnapshotPageSize: {
+      name: "Resource snapshot opening page size",
+      description: "Messages read when opening a short-lived snapshot for resource lookup.",
+    },
     messagePageSize: {
       name: "Maximum message page size",
       description: "Maximum messages read in one storage page.",

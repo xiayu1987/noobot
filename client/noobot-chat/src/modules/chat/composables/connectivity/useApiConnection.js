@@ -210,9 +210,15 @@ export function useApiConnection({ userId, onConnected = async () => {}, notify 
     return false;
   }
 
-  async function authFetch(url, options = {}) {
+  async function authFetch(url, options = {}, accountId = apiKeyUserId.value) {
     const requestApiKey = String(apiKey.value || "");
     const runFetch = async () => {
+      if (apiKeyUserId.value !== accountId) {
+        throw new ApiRequestError(translate("infra.inputUserAndCodeFirst"), {
+          code: API_REQUEST_ERROR_CODE.HTTP,
+          status: 401,
+        });
+      }
       try {
         return await fetch(url, {
           ...options,
@@ -232,11 +238,15 @@ export function useApiConnection({ userId, onConnected = async () => {}, notify 
     };
     const res = await fetchWithAdmissionRetry(runFetch);
     if (res.status !== 401) return res;
+    const ownsAuthentication = () =>
+      apiKeyUserId.value === accountId && text(userId.value) === accountId;
+    if (!ownsAuthentication()) return res;
     const refreshed =
       apiKey.value && apiKey.value !== requestApiKey ? true : await refreshAuthentication();
+    if (!ownsAuthentication()) return res;
     if (refreshed && apiKey.value && apiKey.value !== requestApiKey) {
       const retryResponse = await fetchWithAdmissionRetry(runFetch);
-      if (retryResponse.status === 401) clearApiAuth();
+      if (retryResponse.status === 401 && ownsAuthentication()) clearApiAuth();
       return retryResponse;
     }
     clearApiAuth();

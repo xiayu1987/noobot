@@ -87,6 +87,8 @@ test("@full PBE-048 导入勾选 GLB 后工具生成权威动画并渲染唯一�
   );
   await expect(selected).toBeChecked();
   await closeComposerOptions(page);
+  const artifactPanel = page.getByTestId("session-artifact-panel");
+  await expect(artifactPanel).toHaveCount(0);
 
   await sendMessage(
     page,
@@ -164,7 +166,6 @@ test("@full PBE-048 导入勾选 GLB 后工具生成权威动画并渲染唯一�
     },
   ]);
 
-  const artifactPanel = page.getByTestId("session-artifact-panel");
   await expect
     .poll(
       () =>

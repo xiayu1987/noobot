@@ -6,7 +6,7 @@
 import { turnRecordFixture } from "../helpers/turnRecordFixture.js";
 import { ref } from "vue";
 import { describe, expect, it, vi } from "vitest";
-import { createSessionDetailApplicator } from "../../../../../src/modules/session/model/list/sessionDetailApply.js";
+import { createSessionDisplayApplicator } from "../../../../../src/modules/session/model/list/sessionDisplayApply.js";
 import { createSessionDetailRequests } from "../../../../../src/modules/session/model/list/sessionDetailRequests.js";
 import { createSessionListActions } from "../../../../../src/modules/session/model/list/sessionListActions.js";
 import { renderActiveSessionBeforeReplay } from "../../../../../src/modules/chat/runtime/reconnect/hydrationReplay.js";
@@ -24,13 +24,15 @@ import {
   AGENT_CHANNEL_STATE,
   SESSION_RUN_EVENT,
 } from "../../../../../src/modules/chat/runtime/run-state-machine/constants.js";
-import { SESSION_ERROR_CODE, createTurnTerminalResolution } from "@noobot/session-protocol";
+import { createTurnTerminalResolution } from "@noobot/session-protocol";
+import { requireSessionDetailStartResponse } from "@noobot/session-protocol/session-detail";
+import { jsonResponse } from "../../../helpers/jsonResponse.js";
 import { terminalStatusFixture } from "../helpers/terminalStatusFixture.js";
 import {
-  availableDetailDocument,
+  availableDisplayWindow,
   availableDetailEntry,
-  detailResponse,
-  unavailableDetailDocument,
+  displayStartFixture,
+  displayStartResponse,
 } from "../../../helpers/sessionDetailFixture.js";
 
 const FIXTURE_USER_ID = "u-1";
@@ -48,13 +50,10 @@ function createTurnRuntimeStore() {
   return { turnRuntimeRegistry, chatStore };
 }
 
-function createApplicator({ sessions, turnRuntimeRegistry, chatStore }) {
-  return createSessionDetailApplicator({
-    sessions,
-    turnRuntimeRegistry,
+function createApplicator({ chatStore }) {
+  return createSessionDisplayApplicator({
     chatStore,
     makeViewMessage: (message, { sessionId }) => viewMessage(message, sessionId),
-    onSessionDetailApplied: vi.fn(),
   });
 }
 
@@ -68,7 +67,7 @@ function createApplySessionDetailHarness({ sessionId, messages }) {
   };
   const sessions = ref([activeSession]);
   const { turnRuntimeRegistry, chatStore } = createTurnRuntimeStore();
-  const { applySessionDetail } = createApplicator({ sessions, turnRuntimeRegistry, chatStore });
+  const { applySessionDetail } = createApplicator({ chatStore });
   return { activeSession: sessions.value[0], sessions, applySessionDetail, turnRuntimeRegistry };
 }
 
@@ -83,10 +82,11 @@ describe("useChatEngine.session-detail", () => {
       turnScopeId,
       dialogProcessId: "dp-timing-race",
     };
-    const { applySessionDetail, turnRuntimeRegistry } = createApplySessionDetailHarness({
-      sessionId: "s-timing-race",
-      messages: [{ ...assistant }],
-    });
+    const { activeSession, applySessionDetail, turnRuntimeRegistry } =
+      createApplySessionDetailHarness({
+        sessionId: "s-timing-race",
+        messages: [{ ...assistant }],
+      });
     applyTurnTimingSnapshot(turnRuntimeRegistry.value, {
       sessionId: "s-timing-race",
       turnTimings: [
@@ -99,7 +99,8 @@ describe("useChatEngine.session-detail", () => {
     });
 
     applySessionDetail(
-      availableDetailDocument({
+      activeSession,
+      availableDisplayWindow({
         sessionId: "s-timing-race",
         title: "fixture title",
         aggregateVersion: 1,
@@ -115,13 +116,15 @@ describe("useChatEngine.session-detail", () => {
 
   it("keys a persisted timing by its canonical turnScopeId", () => {
     const turnScopeId = "client-turn:hydrated-timing";
-    const { applySessionDetail, turnRuntimeRegistry } = createApplySessionDetailHarness({
-      sessionId: "s-hydrated-timing",
-      messages: [],
-    });
+    const { activeSession, applySessionDetail, turnRuntimeRegistry } =
+      createApplySessionDetailHarness({
+        sessionId: "s-hydrated-timing",
+        messages: [],
+      });
 
     applySessionDetail(
-      availableDetailDocument({
+      activeSession,
+      availableDisplayWindow({
         sessionId: "s-hydrated-timing",
         title: "fixture title",
         aggregateVersion: 1,
@@ -163,7 +166,8 @@ describe("useChatEngine.session-detail", () => {
     });
 
     applySessionDetail(
-      availableDetailDocument({
+      activeSession,
+      availableDisplayWindow({
         sessionId: "s-renamed",
         title: "Renamed from server",
         aggregateVersion: 1,
@@ -198,7 +202,7 @@ describe("useChatEngine.session-detail", () => {
     });
     activeSession.aggregateVersion = 9;
     const detailAt = (aggregateVersion, content) =>
-      availableDetailDocument({
+      availableDisplayWindow({
         sessionId: "s-apply-version",
         title: "fixture title",
         aggregateVersion,
@@ -214,10 +218,10 @@ describe("useChatEngine.session-detail", () => {
         turnTimings: [],
       });
 
-    applySessionDetail(detailAt(7, "stale"));
+    applySessionDetail(activeSession, detailAt(7, "stale"));
     expect(activeSession.aggregateVersion).toBe(9);
 
-    applySessionDetail(detailAt(10, "fresh"));
+    applySessionDetail(activeSession, detailAt(10, "fresh"));
     expect(activeSession.aggregateVersion).toBe(10);
   });
 
@@ -319,10 +323,11 @@ describe("useChatEngine.session-detail", () => {
       onTurnCommitted: vi.fn(() => null),
       onTurnEvaluated: vi.fn(),
     });
-    const { applySessionDetail } = createApplicator({ sessions, turnRuntimeRegistry, chatStore });
+    const { applySessionDetail } = createApplicator({ chatStore });
 
     applySessionDetail(
-      availableDetailDocument({
+      sessions.value[0],
+      availableDisplayWindow({
         sessionId,
         title: "fixture title",
         aggregateVersion: 1,
@@ -394,7 +399,8 @@ describe("useChatEngine.session-detail", () => {
     });
 
     applySessionDetail(
-      availableDetailDocument({
+      activeSession,
+      availableDisplayWindow({
         sessionId: "s-apply-same-scope-completed",
         title: "fixture title",
         aggregateVersion: 1,
@@ -452,7 +458,8 @@ describe("useChatEngine.session-detail", () => {
     });
 
     applySessionDetail(
-      availableDetailDocument({
+      activeSession,
+      availableDisplayWindow({
         sessionId: "s-apply-empty-snapshot",
         title: "fixture title",
         aggregateVersion: 1,
@@ -500,26 +507,10 @@ describe("useChatEngine.session-detail", () => {
         },
       ],
     });
-    activeSession.detailMessages = [
-      {
-        messageUid: "user_previous_resend",
-        userMessageId: "user_previous_resend",
-        ts: "2026-01-01T00:00:00.000Z",
-        role: RoleEnum.USER,
-        content: "question",
-        turnScopeId: "client-turn:previous-resend",
-      },
-      {
-        presentationMessageId: "msg_previous_resend",
-        ts: "2026-01-01T00:00:00.000Z",
-        role: RoleEnum.ASSISTANT,
-        content: "stale answer",
-        turnScopeId: "client-turn:previous-resend",
-      },
-    ];
 
     applySessionDetail(
-      availableDetailDocument({
+      activeSession,
+      availableDisplayWindow({
         sessionId,
         title: "fixture title",
         aggregateVersion: 1,
@@ -547,7 +538,7 @@ describe("useChatEngine.session-detail", () => {
     );
 
     expect(activeSession.messages).toHaveLength(2);
-    expect(activeSession.detailMessages).toHaveLength(2);
+    expect(activeSession).not.toHaveProperty("detailMessages");
     expect(activeSession.messages.filter((message) => message.role === RoleEnum.ASSISTANT)).toEqual(
       [
         expect.objectContaining({
@@ -565,7 +556,6 @@ describe("useChatEngine.session-detail", () => {
   });
 
   it("replaces stale pre-resend detail history with an authoritative empty response", () => {
-    const previousTurnScopeId = "client-turn:before-resend";
     const deletedTurnScopeId = "client-turn:deleted-resend";
     const { activeSession, applySessionDetail } = createApplySessionDetailHarness({
       sessionId: "s-delete-after-second-stop",
@@ -584,23 +574,10 @@ describe("useChatEngine.session-detail", () => {
         },
       ],
     });
-    activeSession.detailMessages = [
-      {
-        ts: "2026-01-01T00:00:00.000Z",
-        role: RoleEnum.USER,
-        content: "same question",
-        turnScopeId: previousTurnScopeId,
-      },
-      {
-        ts: "2026-01-01T00:00:00.000Z",
-        role: RoleEnum.ASSISTANT,
-        content: "first stopped",
-        turnScopeId: previousTurnScopeId,
-      },
-    ];
 
     applySessionDetail(
-      availableDetailDocument({
+      activeSession,
+      availableDisplayWindow({
         sessionId: "s-delete-after-second-stop",
         title: "fixture title",
         aggregateVersion: 1,
@@ -610,35 +587,32 @@ describe("useChatEngine.session-detail", () => {
     );
 
     expect(activeSession.messages).toEqual([]);
-    expect(activeSession.detailMessages).toEqual([]);
+    expect(activeSession).not.toHaveProperty("detailMessages");
     expect(activeSession).not.toHaveProperty("turnTimings");
   });
 
   it("rejects an available session entry without turnTimings through the detail protocol", () => {
-    const { applySessionDetail } = createApplySessionDetailHarness({
-      sessionId: "s-no-timings",
-      messages: [],
-    });
-    const { turnTimings: _omittedTurnTimings, ...entry } = availableDetailEntry({
-      sessionId: "s-no-timings",
-      title: "fixture title",
-      aggregateVersion: 1,
-      messages: [],
-      turnTimings: [],
-    });
+    const { turnTimings: _omittedTurnTimings, ...entry } = displayStartFixture(
+      availableDetailEntry({
+        sessionId: "s-no-timings",
+        title: "fixture title",
+        aggregateVersion: 1,
+        messages: [],
+        turnTimings: [],
+      }),
+    );
 
     expect(() =>
-      applySessionDetail({ exists: true, sessionId: "s-no-timings", sessions: [entry] }),
-    ).toThrow(expect.objectContaining({ code: SESSION_ERROR_CODE.SESSION_DETAIL_PAYLOAD_INVALID }));
+      requireSessionDetailStartResponse(entry, {
+        sessionId: "s-no-timings",
+        reconcileTurnScopeIds: [],
+      }),
+    ).toThrow();
   });
 
-  it.each([
-    { childUnavailable: false, retryOptions: {} },
-    { childUnavailable: false, retryOptions: { force: true } },
-    { childUnavailable: true, retryOptions: {} },
-  ])(
-    "retries unavailable detail without changing list availability (%j)",
-    async ({ childUnavailable, retryOptions }) => {
+  it.each([{}, { force: true }])(
+    "retries a failed display request without changing list availability (%j)",
+    async (retryOptions) => {
       const sessionId = "s-unavailable";
       const unavailableReason = {
         code: "ATTACHMENT_METADATA_MISSING",
@@ -648,7 +622,7 @@ describe("useChatEngine.session-detail", () => {
         createApplySessionDetailHarness({ sessionId, messages: [] });
       Object.assign(activeSession, { availability: "available", isUnavailable: false });
       const activeSessionId = ref(sessionId);
-      const detail = availableDetailDocument({
+      const detail = availableDisplayWindow({
         sessionId,
         title: "current",
         aggregateVersion: 1,
@@ -664,38 +638,33 @@ describe("useChatEngine.session-detail", () => {
         ],
         turnTimings: [],
       });
-      const unavailable = unavailableDetailDocument({
-        sessionId: childUnavailable ? "s-child" : sessionId,
-        unavailableReason,
-      });
-      const blockedDetail = childUnavailable
-        ? {
-            ...detail,
-            sessions: [
-              ...detail.sessions,
-              { ...unavailable.sessions[0], parentSessionId: sessionId },
-            ],
-          }
-        : unavailable;
-      const getSessionDetailApi = vi
+      const authFetch = vi
         .fn()
-        .mockResolvedValueOnce(detailResponse(blockedDetail))
-        .mockResolvedValueOnce(detailResponse(detail));
+        .mockResolvedValueOnce(
+          jsonResponse(
+            { ok: false, error: unavailableReason.message, errorCode: unavailableReason.code },
+            { status: 503 },
+          ),
+        )
+        .mockResolvedValueOnce(displayStartResponse(detail.start));
       const { fetchSessionDetail } = createSessionDetailRequests({
         sessions,
         activeSessionId,
         userId: ref(FIXTURE_USER_ID),
-        authFetch: vi.fn(),
-        getSessionDetailApi,
-        isSameSessionIdentity: (left, right) => left === right,
+        authFetch,
+        applySessionDetail,
+        onSessionDetailApplied: vi.fn(),
+        onSessionDetailEffectFailure: vi.fn(),
+        onRetirementFailure: vi.fn(),
+        resolveReconcileTurnScopeIds: () => [],
       });
       const { selectSession } = createSessionListActions({
         sessions,
         activeSessionId,
         turnRuntimeRegistry,
-        loadingSessionDetail: ref(false),
         fetchSessionDetail,
-        applySessionDetail,
+        fetchRoutedSessionDetail: vi.fn(),
+        ownsReadableSnapshot: vi.fn(() => false),
         ensureConnected: vi.fn(),
         getSessionsApi: vi.fn(),
         deleteSessionApi: vi.fn(),
@@ -703,55 +672,45 @@ describe("useChatEngine.session-detail", () => {
         createConnectorPanelState: vi.fn(),
         createLocalSession: vi.fn(),
         refreshSessionConnectorsAsync: vi.fn(),
-        onSessionDetailApplied: vi.fn(),
         translate: vi.fn(),
         notify: vi.fn(),
       });
-      expect(applySessionDetail(detail)).toBe(true);
+      expect(applySessionDetail(activeSession, detail)).toBe(true);
       expect(activeSession.messages).toHaveLength(1);
       await selectSession(sessionId, { force: true });
-      expect(getSessionDetailApi).toHaveBeenCalledTimes(1);
-      expect(activeSession).toMatchObject({
-        loaded: false,
-        availability: "available",
-        isUnavailable: false,
-        detailUnavailableReason: unavailableReason,
-        messages: [],
-        detailMessages: [],
-        sessionDocs: [],
-      });
-      expect(activeSession).not.toHaveProperty("lastMessage");
-
-      await selectSession(sessionId, retryOptions);
-      expect(getSessionDetailApi).toHaveBeenCalledTimes(2);
+      expect(authFetch).toHaveBeenCalledTimes(1);
       expect(activeSession).toMatchObject({
         loaded: true,
         availability: "available",
         isUnavailable: false,
       });
-      expect(activeSession).not.toHaveProperty("detailUnavailableReason");
+      expect(activeSession.messages).toHaveLength(1);
+
+      await selectSession(sessionId, { ...retryOptions, requireFresh: true });
+      expect(authFetch).toHaveBeenCalledTimes(2);
+      expect(activeSession).toMatchObject({
+        loaded: true,
+        availability: "available",
+        isUnavailable: false,
+      });
       expect(activeSession.messages).toHaveLength(1);
     },
   );
 
-  it("does not report replay hydration success for an unavailable detail document", async () => {
+  it("does not report replay hydration success for a retired display request", async () => {
     const sessionId = "s-replay-unavailable";
-    const { activeSession, applySessionDetail } = createApplySessionDetailHarness({
+    const { activeSession } = createApplySessionDetailHarness({
       sessionId,
       messages: [],
-    });
-    const detail = unavailableDetailDocument({
-      sessionId,
-      unavailableReason: { code: "ATTACHMENT_METADATA_UNREADABLE", message: "metadata unreadable" },
     });
     await expect(
       renderActiveSessionBeforeReplay({
         activeSession: ref(activeSession),
-        chatList: { fetchSessionDetail: vi.fn().mockResolvedValue(detail), applySessionDetail },
+        chatList: { fetchSessionDetail: vi.fn().mockResolvedValue(null) },
         getReplayHydrationPromise: () => null,
         setReplayHydrationPromise: vi.fn(),
       }),
     ).resolves.toBe(false);
-    expect(activeSession.loaded).toBe(false);
+    expect(activeSession.loaded).not.toBe(true);
   });
 });

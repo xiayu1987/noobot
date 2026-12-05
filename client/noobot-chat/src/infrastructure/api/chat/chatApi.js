@@ -6,6 +6,11 @@
 import { createSessionCommand, SESSION_COMMAND } from "@noobot/session-protocol";
 import { GLOBAL_CONFIG_DOCUMENT_API } from "@noobot/agent-config-protocol";
 import {
+  SESSION_DISPLAY_PAGE_OWNERSHIP,
+  requireSessionDisplayResourceRequest,
+  requireSessionDisplayResourceResponse,
+} from "@noobot/session-protocol/session-reader";
+import {
   requireRetainedSessionDisplayPageRequest,
   requireSessionDetailStartRequest,
   requireSessionDetailStartResponse,
@@ -20,13 +25,21 @@ import {
   requireRetainedDisplayArtifactPageRequest,
   requireSessionPageReleaseResult,
 } from "@noobot/session-protocol/message-read-budget";
+import {
+  requireRetainedSessionArtifactPageRequest,
+  requireRetainedSessionArtifactPageRelease,
+  requireSessionArtifactPageTransition,
+} from "@noobot/session-protocol/session-artifact-events";
 import { requireServerNow } from "@noobot/session-protocol/server-clock";
 import { projectAttachmentAccessRequest } from "@noobot/attachment-protocol";
 import { WORKSPACE_FILE_ROUTE } from "@noobot/shared/resource-access";
 import { FILE_TRACE_ID_HEADER } from "@noobot/shared/runtime-events-config";
 import { text } from "@noobot/shared/value";
 import { readApiResponseEnvelope } from "@noobot/shared/request-error";
-import { readRetainedSessionPage } from "@noobot/session-protocol/retained-session-page";
+import {
+  readRetainedSessionPage,
+  SESSION_PAGE_CURSOR_OWNERSHIP,
+} from "@noobot/session-protocol/retained-session-page";
 function requireFetcher(fetcher) {
   if (typeof fetcher !== "function") throw new Error("authenticated fetcher is required");
   return fetcher;
@@ -137,13 +150,6 @@ export async function renameSessionApi({ userId = "", sessionId = "", title = ""
   );
 }
 
-export async function getSessionDetailApi({ userId = "", sessionId = "" }, { fetcher }) {
-  const runFetch = requireFetcher(fetcher);
-  return runFetch(
-    `/api/internal/session/${encodeURIComponent(userId)}/${encodeURIComponent(sessionId)}`,
-  );
-}
-
 async function requestSessionPage({ userId, request, fetcher, signal, path, method }) {
   const { sessionId, ...selection } = request;
   const response = await requireFetcher(fetcher)(
@@ -179,9 +185,19 @@ export async function getSessionMessageContentPageApi(
   return decodeMessageContentPage(page, selection, row.contentBytes);
 }
 
-function requestRetainedDisplayPage({ userId, request, fetcher, signal, path, validate, release }) {
+function requestRetainedDisplayPage({
+  userId,
+  request,
+  fetcher,
+  signal,
+  path,
+  validate,
+  release,
+  ownership = SESSION_PAGE_CURSOR_OWNERSHIP,
+}) {
   return readRetainedSessionPage({
-    cursor: request.cursor,
+    cursor: ownership.fromRequest(request),
+    ownedCursor: (page) => ownership.fromResponse(page, request),
     receive: () => requestSessionPage({ userId, request, fetcher, signal, path, method: "POST" }),
     accept(page, { serverNow }) {
       requireServerNow(serverNow);
@@ -197,6 +213,20 @@ function displayPageRelease({ userId, request: { sessionId }, fetcher }) {
     releaseSessionDisplayPageApi({ userId, request: { sessionId, cursor } }, { fetcher });
 }
 
+export async function getSessionDisplayResourcesApi({ userId, request }, { fetcher, signal }) {
+  requireSessionDisplayResourceRequest(request);
+  const { page, serverNow } = await requestSessionPage({
+    userId,
+    request,
+    fetcher,
+    signal,
+    path: "display-resources",
+    method: "POST",
+  });
+  requireServerNow(serverNow);
+  return requireSessionDisplayResourceResponse(page, request);
+}
+
 export async function getSessionDetailStartApi({ userId, request }, { fetcher, signal }) {
   requireSessionDetailStartRequest(request);
   return requestRetainedDisplayPage({
@@ -205,6 +235,7 @@ export async function getSessionDetailStartApi({ userId, request }, { fetcher, s
     fetcher,
     signal,
     path: "detail-start",
+    ownership: SESSION_DISPLAY_PAGE_OWNERSHIP,
     validate: (page) => requireSessionDetailStartResponse(page, request),
     release: displayPageRelease({ userId, request, fetcher }),
   });
@@ -218,6 +249,7 @@ export async function getSessionDisplayPageApi({ userId, request, previous }, { 
     fetcher,
     signal,
     path: "display-page",
+    ownership: SESSION_DISPLAY_PAGE_OWNERSHIP,
     validate: (page) => requireSessionDisplayPageTransition(page, request, previous),
     release: displayPageRelease({ userId, request, fetcher }),
   });
@@ -238,6 +270,33 @@ async function releaseRetainedDisplayPage({ userId, request, fetcher, path }) {
 export async function releaseSessionDisplayPageApi({ userId, request }, { fetcher }) {
   requireSessionDisplayPageRelease(request);
   return releaseRetainedDisplayPage({ userId, request, fetcher, path: "display-page" });
+}
+
+const SESSION_ARTIFACT_PAGE_PATH = "artifact-page";
+
+export async function getSessionArtifactPageApi(
+  { userId, request, previous },
+  { fetcher, signal },
+) {
+  requireRetainedSessionArtifactPageRequest(request);
+  return requestRetainedDisplayPage({
+    userId,
+    request,
+    fetcher,
+    signal,
+    path: SESSION_ARTIFACT_PAGE_PATH,
+    validate: (page) => requireSessionArtifactPageTransition(page, request, previous),
+    release: (cursor) =>
+      releaseSessionArtifactPageApi(
+        { userId, request: { sessionId: request.sessionId, cursor } },
+        { fetcher },
+      ),
+  });
+}
+
+export async function releaseSessionArtifactPageApi({ userId, request }, { fetcher }) {
+  requireRetainedSessionArtifactPageRelease(request);
+  return releaseRetainedDisplayPage({ userId, request, fetcher, path: SESSION_ARTIFACT_PAGE_PATH });
 }
 
 const DISPLAY_ARTIFACT_PAGE_PATH = "display-artifact-page";

@@ -13,7 +13,7 @@ import {
 } from "../helpers/partition-journal-cases.js";
 
 for (const large of [false, true]) {
-  test(`original entity transactions share directory and frame read budget, oversized=${large}`, async (t) => {
+  test(`original entity transactions share directory and frame read budget, large=${large}`, async (t) => {
     const { journal, root, sessionId } = await createTransactionCase(t, {
       pageBytes: 4096,
       transactionBytes: 4096,
@@ -44,13 +44,10 @@ for (const large of [false, true]) {
         collection: "commands",
         key: "original",
       });
-      if (large) await assert.rejects(read, { code: "SESSION_QUERY_BUDGET" });
-      else {
-        const original = await read;
-        assert.equal(original.generation, committed.generation);
-        assert.deepEqual(original.transaction.mutations, mutations);
-      }
-      assert.ok(reopened.work.readBytes - before <= snapshot.limits.pageBytes);
+      const original = await read;
+      assert.equal(original.generation, committed.generation);
+      assert.deepEqual(original.transaction.mutations, mutations);
+      assert.ok(reopened.work.readBytes - before <= snapshot.limits.queryReadBytes);
       assert.equal(
         await reader.readEntityTransaction({ snapshot, collection: "commands", key: "absent" }),
         null,

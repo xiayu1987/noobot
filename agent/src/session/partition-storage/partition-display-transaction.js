@@ -22,6 +22,7 @@ import {
 import { calculatePartitionDisplaySourceCounts } from "./partition-display-source-counts.js";
 import { projectPartitionDisplayTurnTransition } from "./partition-display-turn.js";
 import { createPartitionIndexMutations } from "./partition-index-mutations.js";
+import { stageDisplayRowResources } from "./partition-display-resources.js";
 
 function conflict() {
   throw new PartitionAdmissionRejection(
@@ -93,25 +94,6 @@ function groupDisplayTransitions(transitions) {
   return groups;
 }
 
-async function stagePresentationOwners(plan, previous, next) {
-  for (const id of new Set([...previous.keys(), ...next.keys()])) {
-    const before = previous.get(id);
-    const after = next.get(id);
-    if (before === after) continue;
-    const collection = "metadata";
-    const key = `display:presentation:${JSON.stringify(id)}`;
-    const stored = await plan.get(collection, key);
-    if (before !== undefined && stored !== before)
-      throw partitionJournalError(
-        "SESSION_STORAGE_CORRUPT",
-        "Display presentation ownership mismatch",
-      );
-    if (before === undefined && stored !== null) conflict();
-    if (after === undefined) plan.remove(collection, key);
-    else plan.set(collection, key, after);
-  }
-}
-
 const artifactFields = {
   displayToolLogCount: "assignedToolArtifactCount",
   unassignedToolArtifactCount: "unassignedToolArtifactCount",
@@ -171,7 +153,7 @@ export async function preparePartitionDisplayTransaction({
     if (isDeepStrictEqual(oldRow, row)) continue;
     changes.push({ order: (after ?? before).order, existed: before !== undefined, row });
   }
-  await stagePresentationOwners(plan, previousIds, nextIds);
+  await stageDisplayRowResources(plan, [...previous.values()], [...next.values()]);
   await stagePartitionDisplayPublication(plan, {
     changes,
     sourceStatistics,

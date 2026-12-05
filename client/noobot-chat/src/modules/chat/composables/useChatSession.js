@@ -13,7 +13,6 @@ import {
   deleteSessionApi,
   deleteSessionMessagesFromApi,
   getSessionConnectorsApi,
-  getSessionDetailApi,
   getSessionsApi,
   putSessionConnectorSelectionApi,
   replaceSessionTurnApi,
@@ -115,7 +114,6 @@ export function useChatSession({
     activeSessionId,
     activeSession,
     loadingSessions,
-    loadingSessionDetail,
   } = storeToRefs(chatStore);
   const conversationStateSnapshot = ref({});
   const conversationStateTimeline = ref([]);
@@ -259,19 +257,14 @@ export function useChatSession({
     }
   }
 
-  function hydrateStoppedRunStateFromSessionDetail({
-    detail = {},
-    sessionItem = null,
-    mainSessionDoc = {},
-  } = {}) {
+  function hydrateStoppedRunStateFromSessionDetail({ sessionItem, snapshot }) {
     const sessionId = text(sessionItem?.sessionId);
     const isCurrentSession = Boolean(sessionId && sessionId === resolveActiveSessionIdentity());
     if (!isCurrentSession) return;
     hydrateSessionDetailExtensions(
       {
-        detail,
         sessionItem,
-        mainSessionDoc,
+        snapshot,
       },
       {
         applyWorkflowRuntimeEvent: chatStore.applyWorkflowRuntimeEvent,
@@ -438,13 +431,11 @@ export function useChatSession({
     sessions,
     activeSessionId,
     loadingSessions,
-    loadingSessionDetail,
     turnRuntimeRegistry,
     chatStore,
     createConnectorPanelState,
     generateSessionId,
     getSessionsApi,
-    getSessionDetailApi,
     deleteSessionApi,
     renameSessionApi,
     deleteSessionMessagesFromApi,
@@ -486,7 +477,6 @@ export function useChatSession({
     upsertCanonicalAssistantMessage,
     makeViewMessage,
     makeViewAttachments,
-    applySessionDetail: chatList.applySessionDetail,
     applySessionMutation: chatList.applySessionMutation,
     deleteSessionMessagesFromApi,
     replaceSessionTurnApi,
@@ -580,7 +570,7 @@ export function useChatSession({
     activeSessionId,
     activeSession,
     loadingSessions,
-    loadingSessionDetail,
+    loadingSessionDetail: chatList.loadingSessionDetail,
     newSession: chatList.newSession,
     deleteSession: chatList.deleteSession,
     renameSession: chatList.renameSession,
@@ -606,6 +596,8 @@ export function useChatSession({
     shouldRenderMessageInChat,
     closeMobileSidebarOnSelect,
     releaseAllPreviewUrls: chatList.releaseAllPreviewUrls,
+    sessionDisplay: chatList.sessionDisplay,
+    disposeSessionDisplay: chatList.disposeSessionDisplay,
     initSessionsAfterMount: chatList.initSessionsAfterMount,
     chatWebSocketClient,
     sessionLogWebSocketClient,

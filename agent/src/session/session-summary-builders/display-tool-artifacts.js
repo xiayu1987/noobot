@@ -10,6 +10,7 @@ import {
   mergeTransferEnvelopes,
 } from "@noobot/semantic-transfer-protocol";
 import { text } from "@noobot/shared/value";
+import { partitionJournalError } from "@noobot/session-protocol/partition-journal";
 
 function indexArtifactPresentations(displayMessages, sessionId, timelineByRoute) {
   const presentations = new Map();
@@ -105,4 +106,53 @@ export function attachSessionToolArtifacts(session, displayMessages, sessionId) 
     unassignedToolArtifactCount,
     conflictedToolArtifactCount,
   };
+}
+
+export function attachIndexedToolArtifacts(sessionId, messages, summaries, artifactMessages) {
+  const { timelineByRoute } = buildToolArtifactTimelineProjection({
+    sessionId,
+    messages: artifactMessages,
+  });
+  const candidates = Map.groupBy(
+    messages.filter(({ role }) => role === "assistant"),
+    (row) => row.turnScopeId,
+  );
+  const counts = {
+    assignedToolArtifactCount: 0,
+    unassignedToolArtifactCount: 0,
+    conflictedToolArtifactCount: 0,
+  };
+  for (const [turnScopeId, summary] of summaries) {
+    const rows = candidates.get(turnScopeId) ?? [];
+    const { status, ownerPresentationMessageId, toolArtifactCount } = summary;
+    if (status === "unassigned") {
+      rows.forEach((row) => {
+        row.turnArtifactStatus = status;
+      });
+      counts.unassignedToolArtifactCount += toolArtifactCount;
+      continue;
+    }
+    const [owner, duplicate] = rows.filter(
+      (row) => row.presentationMessageId === ownerPresentationMessageId,
+    );
+    if (owner === undefined || duplicate !== undefined)
+      throw partitionJournalError(
+        "SESSION_STORAGE_CORRUPT",
+        "Published artifact owner is not unique in the display",
+      );
+    if (status === "conflicted") {
+      owner.turnArtifactStatus = status;
+      counts.conflictedToolArtifactCount += toolArtifactCount;
+      continue;
+    }
+    const timeline = timelineByRoute.get(`${sessionId}::${turnScopeId}`);
+    if (timeline?.length !== toolArtifactCount)
+      throw partitionJournalError(
+        "SESSION_STORAGE_CORRUPT",
+        "Published artifact winners disagree with the display",
+      );
+    mergeArtifactTimeline(owner, timeline);
+    counts.assignedToolArtifactCount += toolArtifactCount;
+  }
+  return counts;
 }

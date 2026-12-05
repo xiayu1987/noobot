@@ -27,6 +27,7 @@ import {
   createPartitionCollectionSlotBudget,
   requirePartitionCollectionQuery,
   requireSessionCollectionQuery,
+  requireSessionCollectionReadQuery,
   requireSessionCollectionOwnerQuery,
   partitionCollectionResultBytes,
 } from "@noobot/session-protocol/partition-collection-query";
@@ -95,8 +96,6 @@ function collectionQueryReads(snapshot, reads, consumeOperationBytes) {
     ...reads,
     budget: {
       consume: createPartitionCollectionReadBudget(snapshot, consumeOperationBytes).consume,
-      frameScope: reads.budget,
-      frameLimit: snapshot.limits.pageRecords,
     },
   };
 }
@@ -151,6 +150,23 @@ function selectRecordBatch(batch, { cache, snapshot, latest, collection, select 
   }
 }
 
+function groupRecordReferences(entries, snapshot, values) {
+  const groups = new Map();
+  for (const [key, entry] of entries) {
+    if (entry === null) {
+      values.set(key, null);
+      continue;
+    }
+    const { reference, owner } = entry;
+    requirePartitionEntityReference(reference, snapshot);
+    const { record, slot } = reference;
+    const identity = `${record.epoch}:${record.partition}:${record.sequence}`;
+    if (!groups.has(identity)) groups.set(identity, { record, entries: [] });
+    groups.get(identity).entries.push([key, slot, owner]);
+  }
+  return groups;
+}
+
 export class PartitionTransactions {
   constructor(journal) {
     this.journal = journal;
@@ -200,7 +216,7 @@ export class PartitionTransactions {
           requireSessionCollectionQuery({ snapshot, collection, keys }),
           staged,
           readState,
-          true,
+          { includeOwner: true },
         );
       return Object.freeze({
         generation,
@@ -233,7 +249,7 @@ export class PartitionTransactions {
             requireSessionCollectionOwnerQuery({ snapshot, collection, entities }),
             staged,
             collectionQueryReads(snapshot, reads),
-            true,
+            { includeOwner: true },
           ),
       });
     };
@@ -325,13 +341,21 @@ export class PartitionTransactions {
   async withCollectionReader(snapshot, operation, { consumeReadBytes } = {}) {
     return this.journal.withRecordReader(snapshot, () => {
       const reads = createCollectionReadState(snapshot);
-      const read = async ({ collection, keys, includeOwner = false }) => {
-        const query = requireSessionCollectionQuery({ snapshot, collection, keys });
+      const read = async ({ collection, keys, includeOwner = false, window = false }) => {
+        const query = requireSessionCollectionReadQuery({
+          snapshot,
+          collection,
+          keys,
+          includeOwner,
+          window,
+        });
+        if (window && consumeReadBytes)
+          throw new TypeError("Operation-metered readers cannot open collection windows");
 
         const queryReads = consumeReadBytes
           ? collectionQueryReads(snapshot, reads, consumeReadBytes)
           : reads;
-        const entries = await this.#readLatest(query, null, queryReads, includeOwner);
+        const entries = await this.#readLatest(query, null, queryReads, query);
         if (!includeOwner)
           for (const [key, mutation] of entries)
             entries.set(key, projectVisiblePartitionMutation(mutation));
@@ -412,7 +436,7 @@ export class PartitionTransactions {
     });
   }
 
-  async #readLatest(query, stagedEntities, reads, includeOwner = false) {
+  async #readLatest(query, stagedEntities, reads, { includeOwner = false, window = false } = {}) {
     return this.journal.withSnapshot(query.snapshot, async () => {
       const readBudget = reads?.budget ?? createPartitionCollectionReadBudget(query.snapshot);
       const { entries, staged } = await this.#resolveEntries(query, {
@@ -427,6 +451,7 @@ export class PartitionTransactions {
         readBudget,
         staged,
         includeOwner,
+        window,
         latest: true,
       });
     });
@@ -460,44 +485,55 @@ export class PartitionTransactions {
     readBudget,
     staged,
     includeOwner,
+    window = false,
     latest = false,
   }) {
     const { snapshot, collection } = query;
     const cache = getJournalMutations(this.journal, snapshot);
     const values = new Map();
-    const transactions = new Map();
-    const consumeSlotBytes = createPartitionCollectionSlotBudget(snapshot);
+    const consumeSlotBytes = createPartitionCollectionSlotBudget(
+      snapshot,
+      window ? readBudget.exceedWindow : undefined,
+    );
     const select = (key, { mutation, encodedBytes }, owner) => {
       consumeSlotBytes(encodedBytes);
       const value = copyJournalJson(mutation);
       values.set(key, includeOwner ? { owner: copyJournalJson(owner), mutation: value } : value);
     };
-    for (const [key, entry] of staged ?? []) select(key, entry, entry.owner);
-    for (const [key, entry] of directoryEntries) {
-      if (entry === null) {
-        values.set(key, null);
-        continue;
+    const load = async (keys) => {
+      const entries = keys.map((key) => [key, directoryEntries.get(key)]);
+      for (const key of keys) {
+        const entry = staged?.get(key);
+        if (entry !== undefined) select(key, entry, entry.owner);
       }
-      const { reference, owner } = entry;
-      requirePartitionEntityReference(reference, snapshot);
-      const { record, slot } = reference;
-      const identity = `${record.epoch}:${record.partition}:${record.sequence}`;
-      if (!transactions.has(identity)) transactions.set(identity, { record, entries: [] });
-      transactions.get(identity).entries.push([key, slot, owner]);
-    }
-    await readStorageBatches({
-      entries: [...transactions],
-      concurrency: QUANTITY_THRESHOLDS.partitionStorage.recordReadConcurrency,
-      read: async ([identity, group]) => {
-        const slots = await this.#loadRecordSlots(
-          { snapshot, collection, identity, ...group, readBudget },
-          cache,
-        );
-        return { identity, ...group, slots };
-      },
-      accept: (batch) => selectRecordBatch(batch, { cache, snapshot, latest, collection, select }),
-    });
-    return new Map(query.keys.map((key) => [key, values.get(key)]));
+      const groups = groupRecordReferences(
+        entries.filter(([key]) => !staged?.has(key)),
+        snapshot,
+        values,
+      );
+      await readStorageBatches({
+        entries: [...groups],
+        concurrency: QUANTITY_THRESHOLDS.partitionStorage.recordReadConcurrency,
+        read: async ([identity, group]) => {
+          const slots = await this.#loadRecordSlots(
+            { snapshot, collection, identity, ...group, readBudget },
+            cache,
+          );
+          return { ...group, slots };
+        },
+        accept: (batch) =>
+          selectRecordBatch(batch, { cache, snapshot, latest, collection, select }),
+      });
+    };
+    const keys = window
+      ? await readBudget.readWindow(query.keys.length, async (index) => {
+          const key = query.keys[index];
+          await load([key]);
+          return key;
+        })
+      : query.keys;
+    if (!window) await load(keys);
+    return new Map(keys.map((key) => [key, values.get(key)]));
   }
 
   async readEntityTransaction({ snapshot, collection, key, creation = false }) {

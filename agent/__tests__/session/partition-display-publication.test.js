@@ -212,7 +212,10 @@ for (const published of [false, true]) {
       const current = (length) =>
         cold.usingSnapshot((snapshot) => readProjection(recovered, snapshot, length));
       const empty = { stats: stats(0), messages: [] };
-      const full = { stats: stats(2, 1), messages: [row, later] };
+      const full = {
+        stats: stats(2, 1),
+        messages: [row, later].map((message) => ({ ...message, sessionId })),
+      };
       assert.deepEqual(await current(2), published ? full : empty);
       const receipt = await commit(recovered);
       assert.equal(receipt.generation, request.expectedGeneration + 1);
@@ -243,7 +246,7 @@ for (const published of [false, true]) {
           });
         });
         const next = await readWindow(recovered, first, 1, { cursor });
-        assert.deepEqual(next.messages, [later]);
+        assert.deepEqual(next.messages, [{ ...later, sessionId }]);
         assert.equal(next.nextCursor, null);
       });
     });

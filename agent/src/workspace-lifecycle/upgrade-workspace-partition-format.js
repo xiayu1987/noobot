@@ -66,23 +66,27 @@ const publisher = createDurableFilePublisher((file) => `${file}.format-upgrade.t
   exclusiveStage: true,
 });
 
-function requireUpgradeHead(head) {
+function requireUpgradeHead(head, queryReadBytes) {
   if (planPartitionJournalFormatUpgrade(head.format))
-    return requirePartitionJournalHead({ ...head, format: PARTITION_JOURNAL_FORMAT });
+    return requirePartitionJournalHead({
+      ...head,
+      format: PARTITION_JOURNAL_FORMAT,
+      limits: { ...head.limits, queryReadBytes },
+    });
   return requirePartitionJournalHead(head);
 }
 
-function readUpgradeHead(root) {
+function readUpgradeHead(root, queryReadBytes) {
   return readJournalHead(root, { readBytes: 0 }, (bytes) => {
     const source = decodePartitionJournalControl(bytes.toString("utf8"));
-    requireUpgradeHead(source);
+    requireUpgradeHead(source, queryReadBytes);
     return source;
   });
 }
 
-function decodeLegacyRetention(serialized) {
+function decodeLegacyRetention(serialized, queryReadBytes) {
   const record = decodePartitionJournalControl(serialized);
-  return { ...record, head: requireUpgradeHead(record.head) };
+  return { ...record, head: requireUpgradeHead(record.head, queryReadBytes) };
 }
 
 async function listJournalDirectory(directory) {
@@ -148,12 +152,16 @@ function journalPublication(root) {
   return { root, work: { readBytes: 0, controlWriteBytes: 0, publications: 0 } };
 }
 
-async function prepareUpgradeStage(root, stage, source, signal) {
+async function prepareUpgradeStage({ root, stage, source, queryReadBytes, signal }) {
   const receiptFile = path.join(stage, "READY");
   const receipt = await readUpgradeReceipt(receiptFile);
   if (receipt !== null) {
     const target = await readJournalHead(stage, { readBytes: 0 });
-    if (!isDeepStrictEqual(source, receipt.source) || !isDeepStrictEqual(target, receipt.target))
+    if (
+      !isDeepStrictEqual(source, receipt.source) ||
+      !isDeepStrictEqual(target, receipt.target) ||
+      target.limits.queryReadBytes !== queryReadBytes
+    )
       throw partitionJournalError(
         "SESSION_STORAGE_UPGRADE_BLOCKED",
         "Partition format upgrade stage disagrees with journal",
@@ -174,7 +182,7 @@ async function prepareUpgradeStage(root, stage, source, signal) {
     stage,
     path.join(stage, PARTITION_JOURNAL_PUBLICATION_LOCK),
   );
-  await publishJournalHead(journalPublication(stage), requireUpgradeHead(source));
+  await publishJournalHead(journalPublication(stage), requireUpgradeHead(source, queryReadBytes));
   const journal = await PartitionJournal.open({ root: stage, sessionId: source.sessionId });
   try {
     await upgradePartitionFormatSession(
@@ -194,10 +202,12 @@ async function prepareUpgradeStage(root, stage, source, signal) {
   return target;
 }
 
-async function upgradeJournalFormat(root, stage, source, signal) {
-  const normalized = requireUpgradeHead(source);
-  await drainJournalRetentions(journalPublication(root), normalized, decodeLegacyRetention);
-  const target = await prepareUpgradeStage(root, stage, source, signal);
+async function upgradeJournalFormat({ root, stage, source, queryReadBytes, signal }) {
+  const normalized = requireUpgradeHead(source, queryReadBytes);
+  await drainJournalRetentions(journalPublication(root), normalized, (serialized) =>
+    decodeLegacyRetention(serialized, queryReadBytes),
+  );
+  const target = await prepareUpgradeStage({ root, stage, source, queryReadBytes, signal });
 
   await copyJournalData(stage, root, signal);
   signal?.throwIfAborted();
@@ -220,11 +230,21 @@ async function upgradeSessionFormat(sessionDir, limits, signal) {
       path.join(root, PARTITION_JOURNAL_PUBLICATION_LOCK),
       async () => {
         const { head } = await readPartitionAuthorityPublication(migration, () =>
-          readUpgradeHead(root),
+          readUpgradeHead(root, limits.queryReadBytes),
         );
-        assertPartitionSessionJournalPolicy(head, limits);
+        assertPartitionSessionJournalPolicy(
+          requireUpgradeHead(head, limits.queryReadBytes),
+          limits,
+        );
         const needsUpgrade = head.format !== PARTITION_JOURNAL_FORMAT;
-        if (needsUpgrade) await upgradeJournalFormat(root, stage, head, signal);
+        if (needsUpgrade)
+          await upgradeJournalFormat({
+            root,
+            stage,
+            source: head,
+            queryReadBytes: limits.queryReadBytes,
+            signal,
+          });
         await syncStorageDirectory(root);
         await fsRm(stage, { recursive: true, force: true });
         await syncStorageDirectory(root);

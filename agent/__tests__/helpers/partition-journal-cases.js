@@ -11,6 +11,7 @@ import {
   createPartitionTransactionRequest,
 } from "@noobot/session-protocol/partition-transaction";
 import { isFunction } from "@noobot/shared/value";
+import { partitionCollectionReadMinimumBytes } from "@noobot/session-protocol/partition-journal";
 import { PartitionJournal } from "../../src/session/partition-storage/partition-journal.js";
 import { entityDirectoryPath } from "../../src/session/partition-storage/entity-directory-io.js";
 import { journalRetentionsDirectory } from "../../src/session/partition-storage/journal-io.js";
@@ -61,7 +62,7 @@ export async function observeDirectoryPageReads(operation, onOpen = () => {}) {
 }
 
 export function journalTestLimits(overrides = {}) {
-  return {
+  const limits = {
     partitionBytes: 64 * 1024,
     partitionRecords: 128,
     transactionBytes: 4 * 1024,
@@ -82,6 +83,10 @@ export function journalTestLimits(overrides = {}) {
     reserveBytes: 64 * 1024,
     reserveInodes: 16,
     ...overrides,
+  };
+  return {
+    ...limits,
+    queryReadBytes: overrides.queryReadBytes ?? partitionCollectionReadMinimumBytes(limits),
   };
 }
 

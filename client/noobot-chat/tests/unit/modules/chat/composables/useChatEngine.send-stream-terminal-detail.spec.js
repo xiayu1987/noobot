@@ -7,7 +7,7 @@ import { ref } from "vue";
 import { describe, expect, it, vi } from "vitest";
 import { AGENT_COMMAND } from "@noobot/agent-transport-protocol";
 import { createHarness, emitChannelState } from "../helpers/useChatEngineHarness.js";
-import { createSessionDetailApplicator } from "../../../../../src/modules/session/model/list/sessionDetailApply.js";
+import { createSessionDisplayApplicator } from "../../../../../src/modules/session/model/list/sessionDisplayApply.js";
 import { createTurnRuntimeStoreActions } from "../../../../../src/modules/chat/stores/chatStoreTurnRuntime.js";
 import { RoleEnum } from "../../../../../src/modules/chat/model/chatConstants.js";
 
@@ -42,7 +42,7 @@ describe("useChatEngine.send-stream terminal detail", () => {
     });
     const harness = createHarness({ sessionId: "local-stop-detail-preserve", stream });
     const sessions = ref([harness.activeSession.value]);
-    const { applySessionDetail } = createSessionDetailApplicator({
+    const { applySessionDetail } = createSessionDisplayApplicator({
       sessions,
       turnRuntimeRegistry: harness.turnRuntimeRegistry,
       chatStore: createTurnRuntimeStoreActions(harness.turnRuntimeRegistry, {

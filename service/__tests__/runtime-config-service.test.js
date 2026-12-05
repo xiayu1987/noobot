@@ -19,6 +19,12 @@ import { SESSION_CALLER } from "@noobot/shared/session-caller";
 import { initializeUserWorkspace } from "../../agent/__tests__/helpers/user-workspace.js";
 import { journalTestLimits } from "../../agent/__tests__/helpers/partition-journal-cases.js";
 import { TEST_SCOPED_SESSION_ROOTS } from "../../agent/__tests__/helpers/scoped-session-roots.js";
+import { partitionRepositoryPerformanceFixture } from "../../agent/__tests__/helpers/partition-repository-performance-fixture.js";
+import { repositoryMessage } from "../../agent/__tests__/helpers/session-repository-message.js";
+import {
+  getSessionDetailStartApi,
+  getSessionMessageContentPageApi,
+} from "../../client/noobot-chat/src/infrastructure/api/chat/chatApi.js";
 
 async function fixture(t, previous = null) {
   const pluginRootDir = await mkdtemp(join(tmpdir(), "runtime-rebuild-"));
@@ -121,6 +127,29 @@ test("replacement waits for old runtime release and serializes concurrent rebuil
   assert.equal(f.candidates[0].closes, 1);
   assert.equal(f.state.bot, two.bot);
   assert.equal(f.state.raw.revision, 2);
+});
+
+test("shutdown serializes behind an admitted rebuild and prevents a later replacement", async (t) => {
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const f = await fixture(t, {
+    async close() {
+      entered.resolve();
+      await release.promise;
+    },
+  });
+  const rebuilding = f.service.rebuildRuntimeConfig();
+  await entered.promise;
+  const closing = f.service.closeRuntime();
+  try {
+    await assert.rejects(f.service.rebuildRuntimeConfig(), /service is closing/);
+  } finally {
+    release.resolve();
+    await closing;
+  }
+  assert.equal((await rebuilding).bot.closes, 1);
+  assert.equal(f.state.bot, null);
+  assert.equal(f.builds, 1);
 });
 
 test("failed retirement keeps configuration unpublished, cleans the candidate and allows retry", async (t) => {
@@ -237,3 +266,86 @@ test("runtime replacement waits for a real partition reader before publishing", 
   assert.equal(f.state.bot, result.bot);
   assert.notEqual(f.state.bot, old);
 });
+
+test(
+  "shutdown drains a disconnected HTTP body-page handler before closing the real journal",
+  { timeout: 10000 },
+  async (t) => {
+    const storage = await partitionRepositoryPerformanceFixture(t);
+    await storage.commit({ messages: [repositoryMessage("many-turns", 1)] });
+    const { session, runtime } = storage.services;
+    const entered = Promise.withResolvers();
+    const disconnected = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const read = Promise.withResolvers();
+    let closed = false;
+    const f = await fixture(t, {
+      session: {
+        ...session,
+        async getSessionMessageContentPage(selection) {
+          entered.resolve();
+          await release.promise;
+          const reading = session.getSessionMessageContentPage(selection);
+          read.resolve(reading);
+          return reading;
+        },
+      },
+      async close() {
+        closed = true;
+        await runtime.close();
+      },
+    });
+    const app = express();
+    app.use(express.json(), (req, res, next) => {
+      if (req.path.endsWith("/message-content-page")) res.once("close", disconnected.resolve);
+      next();
+    });
+    registerSessionRoutes(app, { bot: f.access, runBotOperation: f.access.runOperation });
+    const scope = { userId: "u1", sessionId: "s1" };
+    const controller = new AbortController();
+    let closing;
+    try {
+      await withTestServer(app, async (baseUrl) => {
+        const fetcher = (path, options) => fetch(`${baseUrl}${path.slice(4)}`, options);
+        const { page } = await getSessionDetailStartApi(
+          {
+            userId: scope.userId,
+            request: {
+              sessionId: scope.sessionId,
+              cursor: null,
+              direction: "backward",
+              limit: 1,
+              maxBytes: 4096,
+              terminalLimit: 1,
+              reconcileTurnScopeIds: [],
+            },
+          },
+          { fetcher },
+        );
+        const body = getSessionMessageContentPageApi(
+          { ...scope, row: page.messages[0], byteOffset: 0, maxBytes: 4096 },
+          { fetcher: (path, options) => fetcher(path, { ...options, signal: controller.signal }) },
+        );
+        const aborted = assert.rejects(body, { name: "AbortError" });
+        await entered.promise;
+        controller.abort();
+        await disconnected.promise;
+        await aborted;
+      });
+      closing = f.service.closeRuntime();
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(closed, false);
+      await assert.rejects(
+        f.access.runOperation(() => assert.fail("new operation admitted")),
+        { code: "RUNTIME_CLOSED" },
+      );
+    } finally {
+      controller.abort();
+      release.resolve();
+      await closing;
+    }
+    assert.equal((await read.promise).messageUid, "m1");
+    assert.equal(closed, true);
+    assert.equal(f.state.bot, null);
+  },
+);

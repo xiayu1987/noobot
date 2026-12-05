@@ -131,7 +131,7 @@ test(
         "connector-list",
         "connector-add",
       ];
-      for (const width of [1280, 390]) {
+      for (const width of [1280, 320]) {
         await page.setViewportSize({ width, height: 800 });
         for (const kind of cases) {
           await page.goto(`${base}/__drawers`);
@@ -150,54 +150,27 @@ test(
           );
           assert.equal(await loading.count(), 1, `${kind} has one loading state at ${width}px`);
           assert.equal(await drawer.locator(".el-loading-mask").count(), 0);
+          assert.equal(await drawer.locator(".el-skeleton").count(), 0);
           const bounds = await loading.evaluate((node) => {
             const rect = node.getBoundingClientRect();
             const body = node.closest(".el-drawer__body").getBoundingClientRect();
-            const skeleton = node.querySelector(".el-skeleton").getBoundingClientRect();
-            const items = [...node.querySelectorAll(".el-skeleton__item")].map((item) =>
-              item.getBoundingClientRect(),
-            );
+            const status = node.querySelector('[role="status"]');
+            const row = status.getBoundingClientRect();
             return {
-              gap: Math.min(
-                skeleton.left - rect.left,
-                rect.right - skeleton.right,
-                skeleton.top - rect.top,
-              ),
-              bodyGap: Math.min(
-                skeleton.left - body.left,
-                body.right - skeleton.right,
-                skeleton.top - body.top,
-              ),
-              width: skeleton.width,
-              padding: ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft"].map(
-                (property) => Number.parseFloat(getComputedStyle(node)[property]),
-              ),
-              overflow: getComputedStyle(node).overflow,
-              contained: items.every(
-                (item) =>
-                  item.left >= rect.left &&
-                  item.right <= rect.right + 1 &&
-                  item.bottom <= rect.bottom + 1,
-              ),
+              width: row.width,
+              height: row.height,
+              inset: Math.min(row.left - rect.left, rect.right - row.right, row.top - rect.top),
+              contained: row.bottom <= rect.bottom + 1 && row.right <= body.right + 1,
               horizontalOverflow: node.scrollWidth > node.clientWidth + 1,
-              label: node.getAttribute("aria-label"),
+              label: status.textContent.trim(),
             };
           });
-          assert.deepEqual(bounds.padding, [10, 10, 10, 10]);
-          assert.ok(
-            Number(bounds.gap.toFixed(6)) >= 10,
-            `${kind} loading padding at ${width}px: ${JSON.stringify(bounds)}`,
-          );
-          assert.ok(
-            Number(bounds.bodyGap.toFixed(6)) >= 10,
-            `${kind} drawer padding at ${width}px`,
-          );
-          assert.ok(bounds.width <= 512.5, `${kind} skeleton has a maximum width`);
-          assert.equal(bounds.overflow, "hidden");
-          assert.equal(bounds.contained, true, `${kind} skeleton fits its host`);
+          assert.ok(bounds.inset > 0, `${kind} loading inset at ${width}px`);
+          assert.ok(bounds.width <= width && bounds.height <= 40, `${kind} status is compact`);
+          assert.equal(bounds.contained, true, `${kind} status fits its host`);
           assert.equal(bounds.horizontalOverflow, false);
           assert.ok(bounds.label);
-          const item = loading.locator(".el-skeleton__item").first();
+          const item = loading.locator(".noobot-loading-indicator");
           assert.notEqual(
             await item.evaluate((node) => getComputedStyle(node).animationName),
             "none",

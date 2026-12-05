@@ -4,7 +4,8 @@
   SPDX-License-Identifier: MIT
 -->
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from "vue";
+import { ref, computed, onMounted, onBeforeUnmount, provide } from "vue";
+import { SESSION_DISPLAY_CONTROLLER } from "../../modules/session/model/list/sessionDisplayController.js";
 import noobotLogo from "../../shared/assets/noobot.svg";
 import AppShellDrawers from "./AppShellDrawers.vue";
 import AppShellLayout from "./AppShellLayout.vue";
@@ -207,6 +208,8 @@ const {
   shouldRenderMessageInChat,
   closeMobileSidebarOnSelect,
   releaseAllPreviewUrls,
+  sessionDisplay,
+  disposeSessionDisplay,
   initSessionsAfterMount,
   chatWebSocketClient,
   sessionLogWebSocketClient,
@@ -240,6 +243,7 @@ const {
   notify: notifyUi,
   clearUploadSelection: () => composerRef.value.clearUploadSelection(),
 });
+provide(SESSION_DISPLAY_CONTROLLER, sessionDisplay);
 
 const showConversationStateDebugPanel = computed(
   () => frontendConfig.debug.showConversationStatePanel,
@@ -468,6 +472,9 @@ function onAppUnmounted() {
   removePseudoRoutePopStateListener();
   unbindChatMessageScrollSync();
   releaseAllPreviewUrls();
+  void disposeSessionDisplay().catch((error) =>
+    notifyUi({ type: "error", message: error.message }),
+  );
   unsubscribeTransportClosed();
   chatWebSocketClient.dispose();
   sessionLogWebSocketClient.dispose();

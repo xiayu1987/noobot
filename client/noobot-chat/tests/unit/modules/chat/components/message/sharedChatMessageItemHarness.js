@@ -113,7 +113,7 @@ vi.mock("../../../../../../src/shared/i18n/useLocale", () => ({
   }),
 }));
 
-export function mountItem(props = {}) {
+export function mountItem(props = {}, { displayController = null } = {}) {
   const { storeSetup, ...componentProps } = props;
   const pinia = createPinia();
   setActivePinia(pinia);
@@ -143,6 +143,7 @@ export function mountItem(props = {}) {
       stopExecution: async () => true,
       fetchExecutionReport: async () => null,
       ...componentProps,
+      displayController,
       messageItem,
       allMessages: componentProps.allMessages || [messageItem],
     },

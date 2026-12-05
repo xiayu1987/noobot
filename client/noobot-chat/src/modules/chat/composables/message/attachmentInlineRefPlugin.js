@@ -15,6 +15,7 @@ import {
   mutationLinkRef,
   RESOURCE_LINK_STATUS,
   resolveLinkedResource,
+  resourceLinkLocatorKeys,
 } from "@noobot/path-resolver/resource-link";
 import { text } from "@noobot/shared/value";
 import {
@@ -63,6 +64,39 @@ export function buildAttachmentRefIndex(attachmentItems, { userId }) {
     });
   }
   return index;
+}
+
+function collectMessageResourceSelections(tokens, workspaceRootDirectory) {
+  const keys = new Set();
+  function attachment(ref) {
+    const identity = resolveIdentity(ref);
+    if (identity !== null) keys.add(`attachment:${attachmentIdentityKey(identity)}`);
+  }
+  function collectHref(href) {
+    if (href.startsWith(ATTACHMENT_IDENTITY_REF_PREFIX)) attachment(href);
+    else if (isFileLinkHref(href))
+      for (const key of resourceLinkLocatorKeys(href, workspaceRootDirectory) ?? [])
+        keys.add(`locator:${key}`);
+  }
+  function collectToken(token) {
+    if (token.type === "link_open" || token.type === "image") {
+      const href = String(token.attrGet(token.type === "image" ? "src" : "href") ?? "");
+      collectHref(href);
+    }
+    if (token.type === "text") {
+      let cursor = 0;
+      while ((cursor = token.content.indexOf(ATTACHMENT_IDENTITY_REF_PREFIX, cursor)) !== -1) {
+        attachment(readRefAtPosition(token.content, cursor));
+        cursor += ATTACHMENT_IDENTITY_REF_PREFIX.length;
+      }
+    }
+    if (token.children) visit(token.children);
+  }
+  function visit(children) {
+    for (const token of children) collectToken(token);
+  }
+  visit(tokens);
+  return keys;
 }
 
 function lookupAttachment(env, identity) {
@@ -167,6 +201,7 @@ function splitTextTokenByRef(state, textToken) {
 }
 
 function rewriteAttachmentTextTokens(state) {
+  if (state.env.resourceSelections instanceof Set) return;
   for (const blockToken of state.tokens || []) {
     if (blockToken.type !== "inline" || !Array.isArray(blockToken.children)) continue;
     rewriteTextChildren(state, blockToken.children);
@@ -213,6 +248,15 @@ function resolveLinkTarget(href, env) {
 }
 
 function rewriteAttachmentLinkTokens(state) {
+  if (state.env.resourceSelections instanceof Set) {
+    for (const key of collectMessageResourceSelections(
+      state.tokens,
+      state.env.workspaceRootDirectory,
+    )) {
+      state.env.resourceSelections.add(key);
+    }
+    return;
+  }
   for (const blockToken of state.tokens || []) {
     if (blockToken.type !== "inline" || !Array.isArray(blockToken.children)) continue;
     rewriteLinkChildren(state, blockToken.children);

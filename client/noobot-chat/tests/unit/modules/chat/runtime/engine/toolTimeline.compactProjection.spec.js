@@ -86,7 +86,6 @@ describe("toolTimeline compact projection", () => {
     };
     expect(selectCompletedToolArtifacts({ toolTimeline: [entry] })).toEqual({
       resultCount: 1,
-      mutations: [],
       writeMutations: [],
       patchMutations: [],
     });

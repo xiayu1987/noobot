@@ -40,7 +40,10 @@ test("deleting a partition tree session revokes and drains an in-flight display 
   await bot.session.applyTurnLifecycleEvent(firstSend());
   const { userId, sessionId } = identity;
   const request = { sessionId, cursor: null, limit: 1, maxBytes: 4096, direction: "backward" };
-  const { nextCursor } = await bot.session.getSessionDisplayPage({ userId, request });
+  const { nextCursor, snapshotCursor } = await bot.session.getSessionDisplayPage({
+    userId,
+    request,
+  });
   assert.ok(nextCursor);
   const snapshots = bot.sessionRuntime.sessionCrudService.sessionRepo.pageSnapshots;
   assert.equal(snapshots.entries.size, 1);
@@ -48,10 +51,10 @@ test("deleting a partition tree session revokes and drains an in-flight display 
   const pageRead = Promise.withResolvers();
   const resumePage = Promise.withResolvers();
   const revoking = Promise.withResolvers();
-  const read = snapshots.read.bind(snapshots);
+  const borrow = snapshots.borrow.bind(snapshots);
   const releaseDeletedSessions = snapshots.releaseDeletedSessions.bind(snapshots);
-  t.mock.method(snapshots, "read", (options) =>
-    read({
+  t.mock.method(snapshots, "borrow", (options) =>
+    borrow({
       ...options,
       async read(...args) {
         const page = await options.read(...args);
@@ -96,7 +99,7 @@ test("deleting a partition tree session revokes and drains an in-flight display 
   assert.deepEqual(
     await bot.session.releaseSessionDisplayPage({
       userId,
-      request: { sessionId, cursor: nextCursor },
+      request: { sessionId, cursor: snapshotCursor },
     }),
     { released: false },
   );

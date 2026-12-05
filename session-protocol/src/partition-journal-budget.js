@@ -3,7 +3,11 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { partitionEntityPageCapacity } from "./partition-entity-page-budget.js";
+import {
+  PARTITION_ENTITY_DIRECTORY,
+  partitionEntityEncodedPageMaximumBytes,
+  partitionEntityPageCapacity,
+} from "./partition-entity-page-budget.js";
 import { partitionJournalHasCapacity } from "./partition-journal-capacity.js";
 import { exactObject, positive } from "./partition-journal-fields.js";
 import { PARTITION_JOURNAL_FRAME } from "./partition-journal-frame-layout.js";
@@ -22,6 +26,7 @@ export const PARTITION_JOURNAL_LIMIT_FIELDS = Object.freeze([
   "entityProjectionRecords",
   "retentionRecords",
   "pageBytes",
+  "queryReadBytes",
   "pageRecords",
   "quotaBytes",
   "quotaPartitions",
@@ -47,11 +52,32 @@ export function requirePartitionJournalLimits(limits) {
     limits.batchBytes > limits.queueBytes ||
     limits.transactionBytes > limits.receiptBytes ||
     limits.transactionBytes > limits.pageBytes ||
+    !Number.isSafeInteger(partitionCollectionReadMinimumBytes(limits)) ||
+    limits.queryReadBytes < partitionCollectionReadMinimumBytes(limits) ||
     limits.transactionBytes > limits.entityProjectionBytes ||
     !partitionJournalHasCapacity(emptyJournalState(limits))
   )
     throw new TypeError("Inconsistent partition journal budgets");
   return Object.freeze({ ...limits });
+}
+
+export function partitionCollectionReadMinimumBytes(limits) {
+  const directoryPaths = 3;
+  const pagesPerNode = 2;
+  const slotReads = 9;
+  const directoryBytes =
+    directoryPaths *
+    Math.min(
+      (PARTITION_ENTITY_DIRECTORY.maxLevel + 1) *
+        pagesPerNode *
+        partitionEntityEncodedPageMaximumBytes(limits),
+      limits.quotaBytes,
+    );
+  const recordBytes =
+    2 * PARTITION_JOURNAL_FRAME.directoryBytes +
+    PARTITION_JOURNAL_FRAME.offsetBytes +
+    limits.transactionBytes;
+  return Math.max(limits.pageBytes, slotReads * (directoryBytes + recordBytes));
 }
 
 export function requireCollectionPageCapacity(limits) {

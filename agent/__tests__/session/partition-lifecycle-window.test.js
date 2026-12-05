@@ -148,12 +148,6 @@ for (const [pageBytes, cold] of [
         );
       },
     );
-    if (cold && pageBytes === 16 * 1024) {
-      await assert.rejects(reader.readLifecycleSource({ terminalLimit: 9 }), {
-        code: "SESSION_QUERY_BUDGET",
-      });
-      return;
-    }
     const result = await reader.readLifecycleSource({ terminalLimit: 9 });
     assert.deepEqual(result.messageTurnScopeIds, expected);
     assert.deepEqual(Object.keys(result.turnLifecycle.turns), [

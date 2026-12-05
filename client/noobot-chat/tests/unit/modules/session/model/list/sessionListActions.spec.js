@@ -17,7 +17,6 @@ import { ROOT_PARENT_SESSION_ID } from "@noobot/agent-transport-protocol";
 import {
   availableDetailDocument,
   availableSummaryEntry,
-  missingDetailDocument,
   sessionsSummaryResponse,
 } from "../../../../helpers/sessionDetailFixture.js";
 
@@ -44,13 +43,14 @@ function listEntry({ sessionId, title, updatedAt }) {
 }
 
 function detailDocument(sessionId) {
-  return availableDetailDocument({
+  const start = availableDetailDocument({
     sessionId,
     title: sessionId,
     aggregateVersion: 1,
     messages: [],
     turnTimings: [],
-  });
+  }).sessions[0];
+  return { start: { ...start, replayPresentations: [] }, messages: [], page: { nextCursor: null } };
 }
 
 function createHarness(overrides = {}) {
@@ -86,10 +86,10 @@ function createHarness(overrides = {}) {
     renameSessionApi,
     createConnectorPanelState: vi.fn(() => ({})),
     fetchSessionDetail,
-    applySessionDetail: vi.fn(),
+    fetchRoutedSessionDetail: vi.fn(),
+    ownsReadableSnapshot: vi.fn(() => true),
     createLocalSession: vi.fn(),
     refreshSessionConnectorsAsync: vi.fn(),
-    onSessionDetailApplied: vi.fn(),
     translate: (key) => key,
     notify,
     ...overrides,
@@ -129,29 +129,26 @@ describe("createSessionListActions.fetchSessions identity reconciliation", () =>
     const activeSessionId = ref("old-local");
     let completeDetail;
     const detailStarted = Promise.withResolvers();
-    const fetchSessionDetail = vi.fn(() => {
+    const fetchRoutedSessionDetail = vi.fn(() => {
       detailStarted.resolve();
       return new Promise((resolve) => {
         completeDetail = resolve;
       });
     });
-    const applySessionDetail = vi.fn();
     const { actions } = createHarness({
       sessions,
       activeSessionId,
       getSessionsApi: vi.fn().mockResolvedValue(listResponse([])),
-      fetchSessionDetail,
-      applySessionDetail,
+      fetchRoutedSessionDetail,
     });
     const loading = actions.fetchSessions("requested-session");
     await detailStarted.promise;
     sessions.value.unshift({ sessionId: "new-local", isLocal: true, messages: [] });
     activeSessionId.value = "new-local";
-    completeDetail(detailDocument("requested-session"));
+    completeDetail(null);
     await expect(loading).resolves.toBe(true);
     expect(activeSessionId.value).toBe("new-local");
-    expect(applySessionDetail).not.toHaveBeenCalled();
-    expect(sessions.value.map((session) => session.sessionId)).toContain("requested-session");
+    expect(sessions.value.map((session) => session.sessionId)).toEqual(["new-local", "old-local"]);
   });
 
   it("reconciles an optimistic Session by its preallocated identity", async () => {
@@ -207,16 +204,18 @@ describe("createSessionListActions.fetchSessions identity reconciliation", () =>
 
     await expect(actions.selectSession("session-1")).resolves.toBeUndefined();
 
-    expect(fetchSessionDetail).toHaveBeenCalledWith("session-1", {
-      source: "selectSession",
-      force: false,
-      requireFresh: false,
-      allowLoadedSnapshot: true,
-    });
+    expect(fetchSessionDetail).toHaveBeenCalledExactlyOnceWith("session-1");
   });
 });
 
 describe("createSessionListActions.selectSession freshness", () => {
+  it("reopens an already selected session when its snapshot is no longer readable", async () => {
+    const { actions, fetchSessionDetail } = createHarness({
+      ownsReadableSnapshot: vi.fn(() => false),
+    });
+    await actions.selectSession("s1");
+    expect(fetchSessionDetail).toHaveBeenCalledExactlyOnceWith("s1");
+  });
   it.each(["s1", "another-session"])(
     "fetches fresh details for a loaded session when active session is %s",
     async (activeId) => {
@@ -226,33 +225,22 @@ describe("createSessionListActions.selectSession freshness", () => {
           sessionId: "s1",
           isLocal: false,
           loaded: true,
-          sessionDocs: detail.sessions,
+          displaySnapshot: detail.start,
           messages: [],
         },
       ]);
-      const applySessionDetail = vi.fn();
-      const onSessionDetailApplied = vi.fn();
       const { actions, fetchSessionDetail } = createHarness({
         sessions,
         activeSessionId: ref(activeId),
-        applySessionDetail,
-        onSessionDetailApplied,
       });
 
       await actions.selectSession("s1", { requireFresh: true });
 
-      expect(fetchSessionDetail).toHaveBeenCalledWith("s1", {
-        source: "selectSession",
-        force: false,
-        requireFresh: true,
-        allowLoadedSnapshot: true,
-      });
-      expect(applySessionDetail).toHaveBeenCalledWith(detail);
-      expect(onSessionDetailApplied).not.toHaveBeenCalled();
+      expect(fetchSessionDetail).toHaveBeenCalledExactlyOnceWith("s1");
     },
   );
 
-  it("reuses loaded presentation messages when freshness is not requested", async () => {
+  it("reopens a bounded snapshot when switching back to a previously loaded session", async () => {
     const detail = detailDocument("s1");
     const messages = [{ role: "assistant", content: "streaming response" }];
     const sessionItem = {
@@ -261,7 +249,7 @@ describe("createSessionListActions.selectSession freshness", () => {
       knownGeneration: 10,
       isLocal: false,
       loaded: true,
-      sessionDocs: detail.sessions,
+      displaySnapshot: detail.start,
       messages,
     };
     const onSessionDetailApplied = vi.fn();
@@ -273,13 +261,8 @@ describe("createSessionListActions.selectSession freshness", () => {
 
     await actions.selectSession("s1");
 
-    expect(fetchSessionDetail).not.toHaveBeenCalled();
-    expect(onSessionDetailApplied).toHaveBeenCalledWith({
-      detail,
-      sessionItem,
-      mainSessionDoc: detail.sessions[0],
-      normalizedDetailMessages: messages,
-    });
+    expect(fetchSessionDetail).toHaveBeenCalledOnce();
+    expect(onSessionDetailApplied).not.toHaveBeenCalled();
   });
 });
 
@@ -409,7 +392,7 @@ describe("createSessionListActions.selectSession error classification", () => {
     ]);
   }
 
-  it("notifies request failures without applying a detail", async () => {
+  it("does not apply a failed detail or duplicate the request owner's inline error", async () => {
     const applySessionDetail = vi.fn();
     const fetchSessionDetail = vi.fn().mockRejectedValue(
       new ApiRequestError("detail unavailable", {
@@ -425,7 +408,7 @@ describe("createSessionListActions.selectSession error classification", () => {
 
     await actions.selectSession("s2");
 
-    expect(notify).toHaveBeenCalledWith({ type: "error", message: "detail unavailable" });
+    expect(notify).not.toHaveBeenCalled();
     expect(applySessionDetail).not.toHaveBeenCalled();
   });
 
@@ -433,10 +416,7 @@ describe("createSessionListActions.selectSession error classification", () => {
     const contractError = new TypeError("requires turnTimings array");
     const { actions, notify } = createHarness({
       sessions: remoteSessions(),
-      fetchSessionDetail: vi.fn().mockResolvedValue(detailDocument("s2")),
-      applySessionDetail: vi.fn(() => {
-        throw contractError;
-      }),
+      fetchSessionDetail: vi.fn().mockRejectedValue(contractError),
     });
 
     await expect(actions.selectSession("s2")).rejects.toBe(contractError);
@@ -628,17 +608,17 @@ describe("createSessionListActions requested session detail", () => {
 
   it("keeps the authoritative list when the requested session does not exist", async () => {
     const sessions = remoteSessions();
-    const fetchSessionDetail = vi
-      .fn()
-      .mockResolvedValue(missingDetailDocument({ sessionId: "s-missing" }));
-    const { actions, notify } = createHarness({ sessions, fetchSessionDetail });
+    const fetchRoutedSessionDetail = vi.fn().mockRejectedValue(
+      new ApiRequestError("Session not found", {
+        code: API_REQUEST_ERROR_CODE.NOT_FOUND,
+        status: 404,
+      }),
+    );
+    const { actions, notify } = createHarness({ sessions, fetchRoutedSessionDetail });
 
     await expect(actions.fetchSessions("s-missing", { silent: true })).resolves.toBe(true);
 
-    expect(fetchSessionDetail).toHaveBeenCalledWith(
-      "s-missing",
-      expect.objectContaining({ source: "explicitSessionRoute" }),
-    );
+    expect(fetchRoutedSessionDetail).toHaveBeenCalledWith("s-missing", expect.any(Function));
     expect(notify).not.toHaveBeenCalled();
     expect(sessions.value.map((session) => session.sessionId)).toEqual(["s1"]);
   });

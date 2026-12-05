@@ -7,18 +7,16 @@
   <div class="hero">
     <el-tag class="brand-badge" effect="dark" round>Noobot Desktop</el-tag>
     <h1>{{ messages.hero.title }}</h1>
-    <div class="status-line">
-      <el-icon class="status-spinner"><Loading /></el-icon>
-      <p>{{ message }}</p>
-    </div>
+    <LoadingStatus :text="message" :busy="busy" />
   </div>
 </template>
 
 <script setup>
-import { Loading } from "@element-plus/icons-vue";
+import LoadingStatus from "@noobot/client-shared/ui/loading-status";
 
 defineProps({
   message: { type: String, default: "" },
+  busy: { type: Boolean, required: true },
   messages: { type: Object, required: true },
 });
 </script>

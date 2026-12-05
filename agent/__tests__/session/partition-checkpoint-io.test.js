@@ -109,19 +109,20 @@ test("@performance cold checkpoint window and historical point reads stay within
   assert.ok(costs[1] <= costs[0] * 1.25 + 16 * 1024);
 });
 
-test("checkpoint window budget exhaustion rejects without a partial state or snapshot invalidation", async (t) => {
+test("checkpoint window reads can exceed directory page bytes without invalidating the snapshot", async (t) => {
   const limit = QUANTITY_THRESHOLDS.contextProtocol.turnSummaryCheckpointReceiptLimit;
   const { root, sessionId } = await seed(t, limit + 10, 16 * 1024);
   const journal = await PartitionJournal.open({ root, sessionId });
   t.after(() => journal.close());
   const reader = openTestMessages(journal, sessionId);
   await journal.usingSnapshot(async (snapshot) => {
-    const { work } = await observeStorageIo(root, () =>
-      assert.rejects(reader.readCheckpointState({ snapshot, turnScopeId: scope.turnScopeId }), {
-        code: "SESSION_QUERY_BUDGET",
-      }),
+    const { result, work } = await observeStorageIo(root, () =>
+      reader.readCheckpointState({ snapshot, turnScopeId: scope.turnScopeId }),
     );
-    assert.ok(work.readBytes <= snapshot.limits.pageBytes);
+    assert.equal(result.checkpointRevision, limit + 10);
+    assert.equal(result.receipts.length, limit);
+    assert.ok(work.readBytes > snapshot.limits.pageBytes);
+    assert.ok(work.readBytes <= snapshot.limits.queryReadBytes);
     assert.equal(work.writeBytes, 0);
     const receipt = await reader.readCheckpoint({
       snapshot,

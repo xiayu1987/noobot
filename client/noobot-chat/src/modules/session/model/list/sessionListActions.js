@@ -10,11 +10,9 @@ import {
   resolveSessionPrimaryId as resolveSessionPrimaryIdInList,
 } from "../../../chat/model/sessionIdentity.js";
 import {
-  hasCurrentSessionDetail,
-  mapDetailEntryToSession,
+  mapDisplaySnapshotToSession,
   mapSummaryEntryToSession,
   reconcileSessionObject,
-  requireLoadedSessionDetail,
   revokeMessagePreviewUrls,
 } from "./sessionRecords.js";
 import {
@@ -29,17 +27,12 @@ import {
   compareSessionSummaries,
   requireSessionsSummaryPayload,
 } from "@noobot/session-protocol/sessions-summary";
-import {
-  selectMainSessionDetailEntry,
-  selectSessionDetailBlockingEntry,
-} from "@noobot/session-protocol/session-detail";
 import { observeServerClock } from "../../../chat/model/serverClock.js";
 
 export function createSessionListActions({
   sessions,
   activeSessionId,
   loadingSessions,
-  loadingSessionDetail,
   turnRuntimeRegistry,
   userId,
   authFetch,
@@ -49,10 +42,10 @@ export function createSessionListActions({
   renameSessionApi,
   createConnectorPanelState,
   fetchSessionDetail,
-  applySessionDetail,
+  fetchRoutedSessionDetail,
+  ownsReadableSnapshot,
   createLocalSession,
   refreshSessionConnectorsAsync,
-  onSessionDetailApplied,
   translate,
   notify,
 }) {
@@ -63,16 +56,16 @@ export function createSessionListActions({
     renameSessionApi,
     createConnectorPanelState,
     fetchSessionDetail,
-    applySessionDetail,
+    fetchRoutedSessionDetail,
+    ownsReadableSnapshot,
     createLocalSession,
     refreshSessionConnectorsAsync,
-    onSessionDetailApplied,
     translate,
     notify,
   });
 
   async function selectSession(sessionId, options = {}) {
-    const { force = false, requireFresh = false, silent = false } = options;
+    const { force = false, requireFresh = false } = options;
     if (!sessionId) return;
     const target = findSessionByAnyIdInList(sessions.value, sessionId);
     if (!target) return;
@@ -85,7 +78,7 @@ export function createSessionListActions({
     if (
       canReuseListState &&
       targetPrimaryId === activeSessionId.value &&
-      !target.detailUnavailableReason
+      (target.isLocal || ownsReadableSnapshot(target))
     )
       return;
     activeSessionId.value = targetPrimaryId;
@@ -93,39 +86,14 @@ export function createSessionListActions({
       refreshSessionConnectorsAsync(targetPrimaryId);
       return;
     }
-    if (canReuseListState && hasCurrentSessionDetail(target)) {
-      const detail = requireLoadedSessionDetail(target);
-      onSessionDetailApplied({
-        detail,
-        sessionItem: target,
-        mainSessionDoc: selectMainSessionDetailEntry(detail),
-        normalizedDetailMessages: target.messages,
-      });
-      refreshSessionConnectorsAsync(targetPrimaryId);
-      return;
-    }
-
-    if (!silent) loadingSessionDetail.value = true;
     let detail;
     try {
-      detail = await fetchSessionDetail(targetPrimaryId, {
-        source: "selectSession",
-        force,
-        requireFresh,
-        allowLoadedSnapshot: true,
-      });
+      detail = await fetchSessionDetail(targetPrimaryId);
     } catch (error) {
       if (!isApiRequestError(error)) throw error;
-      notify({ type: "error", message: error.message });
-      return;
-    } finally {
-      if (!silent) loadingSessionDetail.value = false;
-    }
-    if (!detail.exists) {
-      notify({ type: "error", message: translate("chat.sessionNotFound") });
       return;
     }
-    applySessionDetail(detail);
+    if (detail === null || activeSessionId.value !== targetPrimaryId) return;
     refreshSessionConnectorsAsync(targetPrimaryId);
   }
 
@@ -169,7 +137,7 @@ export function createSessionListActions({
     const retainedLocalSessions = sessions.value.filter(
       (session) => session.isLocal === true && !persistedSessionIds.has(session.sessionId),
     );
-    return { nextSessions: [...nextSessions, ...retainedLocalSessions], persistedSessionIds };
+    return [...nextSessions, ...retainedLocalSessions];
   }
 
   function revokeReplacedSessionPreviews(existingSessionsById) {
@@ -181,36 +149,28 @@ export function createSessionListActions({
     }
   }
 
-  async function resolveRequestedSessionDetail(requestedSessionId, nextSessions) {
-    if (!requestedSessionId || findSessionByAnyIdInList(nextSessions, requestedSessionId)) {
+  async function resolveRequestedSessionDetail(requestedSessionId, initialActiveId) {
+    if (
+      !requestedSessionId ||
+      activeSessionId.value !== initialActiveId ||
+      findSessionByAnyIdInList(sessions.value, requestedSessionId)
+    ) {
       return { status: "skipped" };
     }
     let detail;
     try {
-      detail = await fetchSessionDetail(requestedSessionId, {
-        source: "explicitSessionRoute",
-        requireFresh: true,
-      });
+      detail = await fetchRoutedSessionDetail(requestedSessionId, createRouteTarget);
     } catch (error) {
       if (!isApiRequestError(error)) throw error;
+      if (error.status === 404) return { status: "skipped" };
       return { status: "failed", failure: reportSessionListRequestFailure(error) };
     }
-    if (!detail.exists) {
-      return { status: "missing" };
-    }
-    const blockingEntry = selectSessionDetailBlockingEntry(detail);
-    if (blockingEntry !== null) {
-      return {
-        status: "failed",
-        failure: reportSessionListRequestFailure(blockingEntry.unavailableReason),
-      };
-    }
-    return {
-      status: "loaded",
-      detail,
-      resolvedSessionId: detail.sessionId,
-      requestedSessionDoc: selectMainSessionDetailEntry(detail),
-    };
+    if (detail === null) return { status: "skipped" };
+    return { status: "loaded", resolvedSessionId: detail.start.sessionId };
+  }
+
+  function createRouteTarget(snapshot) {
+    return mapDisplaySnapshotToSession(snapshot, { createConnectorPanelState });
   }
 
   function resolveInitialSessionId(data, nextSessions) {
@@ -225,15 +185,7 @@ export function createSessionListActions({
     return runningSummary === undefined ? nextSessions[0].sessionId : runningSummary.sessionId;
   }
 
-  function insertRequestedSession(requestedSessionDoc, persistedSessionIds) {
-    const requestedSession = mapDetailEntryToSession(requestedSessionDoc, {
-      createConnectorPanelState,
-    });
-    sessions.value.unshift(requestedSession);
-    persistedSessionIds.add(requestedSession.sessionId);
-  }
-
-  async function loadSessionList(preferredActiveId, { silent, forceCurrentSessionRerender }) {
+  async function loadSessionList(preferredActiveId, { forceCurrentSessionRerender }) {
     const initialActiveId = activeSessionId.value;
     const requestedSessionId = text(preferredActiveId);
 
@@ -241,30 +193,31 @@ export function createSessionListActions({
     if (listResult.status === "failed") return listResult.failure;
 
     const existingSessionsById = buildSessionIdentityMap(sessions.value);
-    const { nextSessions, persistedSessionIds } = buildNextSessionList({
+    const optimisticSelection = existingSessionsById.get(activeSessionId.value);
+    const wasLocal = optimisticSelection?.isLocal === true;
+    const nextSessions = buildNextSessionList({
       data: listResult.data,
       existingSessionsById,
     });
     sessions.value.splice(0, sessions.value.length, ...nextSessions);
     revokeReplacedSessionPreviews(existingSessionsById);
 
-    const requestedResult = await resolveRequestedSessionDetail(requestedSessionId, nextSessions);
+    const requestedResult = await resolveRequestedSessionDetail(
+      requestedSessionId,
+      initialActiveId,
+    );
     if (requestedResult.status === "failed") return requestedResult.failure;
 
     if (requestedResult.status === "loaded") {
-      insertRequestedSession(requestedResult.requestedSessionDoc, persistedSessionIds);
+      if (activeSessionId.value === requestedResult.resolvedSessionId)
+        refreshSessionConnectorsAsync(requestedResult.resolvedSessionId);
+      return true;
     }
     if (!sessions.value.length) {
       createLocalSession();
       return true;
     }
     const selectionChanged = activeSessionId.value !== initialActiveId;
-    if (requestedResult.status === "loaded" && !selectionChanged) {
-      activeSessionId.value = requestedResult.resolvedSessionId;
-      applySessionDetail(requestedResult.detail);
-      refreshSessionConnectorsAsync(requestedResult.resolvedSessionId);
-      return true;
-    }
 
     const selectionId = selectionChanged
       ? activeSessionId.value
@@ -272,11 +225,17 @@ export function createSessionListActions({
     const retainedPrimaryId = findSessionByAnyIdInList(sessions.value, selectionId)
       ? resolveSessionPrimaryIdInList(sessions.value, selectionId)
       : "";
+    if (
+      !forceCurrentSessionRerender &&
+      wasLocal &&
+      retainedPrimaryId === activeSessionId.value &&
+      findSessionByAnyIdInList(sessions.value, retainedPrimaryId) === optimisticSelection
+    )
+      return true;
     await selectSession(
       retainedPrimaryId || resolveInitialSessionId(listResult.data, nextSessions),
       {
         force: forceCurrentSessionRerender,
-        silent,
         requireFresh: forceCurrentSessionRerender,
       },
     );
@@ -289,7 +248,6 @@ export function createSessionListActions({
     if (!silent) loadingSessions.value = true;
     try {
       return await loadSessionList(preferredActiveId, {
-        silent,
         forceCurrentSessionRerender,
       });
     } finally {

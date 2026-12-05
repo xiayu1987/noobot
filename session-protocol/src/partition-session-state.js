@@ -8,8 +8,12 @@ import { requireAuthorityEventSequenceFloor } from "@noobot/event-protocol/outbo
 import { readSessionEventSequenceFloor, requireTurnLifecycleHeader } from "./turn-lifecycle.js";
 import { isCanonicalCommandReceipt } from "./command/command-receipt.js";
 import { partitionJournalError } from "./partition-journal.js";
+import { requireSessionCollectionQuery } from "./partition-collection-query.js";
 import { PARTITION_LIFECYCLE_HEADER, requirePartitionOutboxTail } from "./partition-transaction.js";
-import { requirePartitionMessageTurnOwnership } from "./partition-session-messages.js";
+import {
+  requirePartitionMessageTurnOwnership,
+  requirePartitionTurnTimingRecord,
+} from "./partition-session-messages.js";
 import {
   readPartitionTurnMembershipAnchors,
   readPartitionTurnMembershipVisibility,
@@ -138,21 +142,37 @@ export async function readPartitionLifecycleHeader(read) {
 }
 
 export async function readPartitionTurnState(read, turnScopeId, header, checkMessage) {
-  const states = await readPartitionTurnStates(read, [turnScopeId], header, checkMessage);
+  const { states } = await readPartitionTurnMembershipAndStates(read, [turnScopeId], {
+    header,
+    checkMessage,
+  });
   return states.get(turnScopeId) ?? null;
 }
 
-export async function readPartitionTurnStates(read, turnScopeIds, header, checkMessage) {
-  return (await readPartitionTurnMembershipAndStates(read, turnScopeIds, header, checkMessage))
-    .states;
+export async function readPartitionTurnStateWindow(
+  read,
+  snapshot,
+  turnScopeIds,
+  { header, checkMessage },
+) {
+  const { keys } = requireSessionCollectionQuery({
+    snapshot,
+    collection: "lifecycle",
+    keys: turnScopeIds,
+  });
+  if (!keys.every(isCanonicalText)) throw new TypeError("Turn state requires canonical scope IDs");
+  const { states, visibility } = await readPartitionTurnMembershipAndStates(read, keys, {
+    header,
+    checkMessage,
+    window: true,
+  });
+  return [...visibility.keys()].map((key) => states.get(key) ?? null);
 }
 
 export async function readPartitionTurnMembershipAndStates(
   read,
   turnScopeIds,
-  header,
-  checkMessage,
-  { requireVisibleAnchors = false } = {},
+  { header, checkMessage, requireVisibleAnchors = false, window = false },
 ) {
   if (!turnScopeIds.every(isCanonicalText))
     throw new TypeError("Turn state requires a canonical scope ID");
@@ -164,12 +184,13 @@ export async function readPartitionTurnMembershipAndStates(
   for (const [key, entry] of lifecycle) {
     if (entry !== null && entry.sequence > header.sequence)
       throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Turn state exceeds lifecycle head");
-    if (entry !== null || requireVisibleAnchors) candidates.set(key, turns.get(key));
+    if (entry !== null || requireVisibleAnchors || window) candidates.set(key, turns.get(key));
   }
   const { visibility, anchors } = await readPartitionTurnMembershipAnchors(
     read,
     candidates,
     checkMessage,
+    { window },
   );
   const states = new Map();
   for (const [key, visible] of visibility) {
@@ -180,7 +201,69 @@ export async function readPartitionTurnMembershipAndStates(
       );
     if (visible && lifecycle.get(key) !== null) states.set(key, lifecycle.get(key));
   }
-  return { turns, states, anchors };
+  return { turns, states, anchors, visibility };
+}
+
+export function readPartitionTurnTimingWindow(read, snapshot, turnScopeIds, checkMessage) {
+  const { keys } = requireSessionCollectionQuery({
+    snapshot,
+    collection: "timings",
+    keys: turnScopeIds,
+  });
+  if (!keys.every(isCanonicalText)) throw new TypeError("Turn timing requires canonical scope IDs");
+  return read.readWindow(keys.length, async (index) => {
+    const key = keys[index];
+    const stored = (await read({ collection: "timings", keys: [key] })).get(key);
+    if (stored === null) return null;
+    return readVisibleTurnTiming(read, key, stored, checkMessage);
+  });
+}
+
+async function readVisibleTurnTiming(read, key, stored, checkMessage) {
+  const ownership = await requirePartitionMessageTurnOwnership(read, [{ turnScopeId: key }]);
+  const visible = await readPartitionTurnMembershipVisibility(read, ownership.turns, checkMessage);
+  return visible.get(key) ? requirePartitionTurnTimingRecord(stored.value, key, ownership) : null;
+}
+
+export async function readPartitionLifecycleTurnWindow(
+  read,
+  snapshot,
+  turnScopeIds,
+  { header, checkMessage },
+) {
+  const { keys } = requireSessionCollectionQuery({
+    snapshot,
+    collection: "lifecycle",
+    keys: turnScopeIds,
+  });
+  if (!keys.every(isCanonicalText)) throw new TypeError("Turn state requires canonical scope IDs");
+  const membership = await readPartitionTurnMembershipAndStates(read, keys, {
+    header,
+    checkMessage,
+    window: true,
+  });
+  const retained = [...membership.visibility.keys()];
+  const timings = await read({ collection: "timings", keys: retained });
+  return retained.map((key) => {
+    const turn = membership.states.get(key);
+    if (!turn)
+      throw partitionJournalError(
+        "SESSION_STORAGE_CORRUPT",
+        "Lifecycle window references a missing turn",
+      );
+    const stored = timings.get(key);
+    return {
+      turn,
+      firstMessageOrdinal: membership.anchors.get(key)?.sessionOrdinal ?? null,
+      timing:
+        stored === null
+          ? null
+          : requirePartitionTurnTimingRecord(stored.value, key, {
+              turns: membership.turns,
+              lifecycle: membership.states,
+            }),
+    };
+  });
 }
 
 export async function readPartitionTurnDescriptor(read, turnScopeId, checkMessage) {

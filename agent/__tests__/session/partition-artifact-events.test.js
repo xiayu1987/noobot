@@ -13,6 +13,8 @@ import { PartitionSessionMessages } from "../../src/session/partition-storage/pa
 import { createTransactionCase } from "../helpers/partition-journal-cases.js";
 import { initializePartitionSession } from "../helpers/partition-session-cases.js";
 import { message } from "./partition-session-messages.test-helpers.js";
+import { openPartitionSessionReader } from "../../src/session/partition-storage/partition-session-reader.js";
+import { messageReadJsonBytes } from "@noobot/session-protocol/message-read-budget";
 import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 
 const committedAt = "2026-11-20T00:00:00.000Z";
@@ -80,6 +82,70 @@ async function seed(context) {
     }),
   );
 }
+
+test("artifact history pages retain delivered events, committed order and snapshot boundaries", async (t) => {
+  const context = await fixture(t);
+  const { journal, repository, sessionId } = context;
+  await seed(context);
+  const metadata = await journal.usingSnapshot((snapshot) => repository.readMetadata({ snapshot }));
+  const first = artifact(sessionId, metadata.aggregateVersion + 1);
+  const second = artifact(sessionId, metadata.aggregateVersion + 2, 2);
+  await repository.commit(
+    await prepare(journal, repository, "history-first", { artifactEvents: [first] }),
+  );
+  await repository.commit(
+    await prepare(journal, repository, "history-second", { artifactEvents: [second] }),
+  );
+  await repository.commit(
+    await prepare(journal, repository, "history-delivered", {
+      deliveries: [
+        {
+          type: "acknowledge",
+          eventId: first.eventId,
+          consumerId,
+          deliveredAt: committedAt,
+          orderingDomain: first.envelope.ordering.domain,
+          orderingScopeId: first.envelope.ordering.scopeId,
+          sequence: first.envelope.ordering.sequence,
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(
+    (await page(journal, repository)).events.map(({ eventId }) => eventId),
+    [second.eventId],
+  );
+  await using reader = await openPartitionSessionReader({
+    journal,
+    sessionId,
+    parentSessionId: "",
+  });
+  const selection = { cursor: null, limit: 1, maxBytes: 4096 };
+  const older = await reader.readSessionArtifactPage(selection);
+  assert.equal(older.events[0].envelope.identity.eventId, first.eventId);
+  assert.equal(older.events[0].envelope.ordering.authorityPosition, 1);
+  assert.equal(older.scannedThrough, 1);
+  await repository.commit(
+    await prepare(journal, repository, "history-third", {
+      artifactEvents: [artifact(sessionId, metadata.aggregateVersion + 3, 3)],
+    }),
+  );
+  const newer = await reader.readSessionArtifactPage({ ...selection, cursor: older.nextCursor });
+  assert.equal(newer.committedThrough, 2);
+  assert.equal(newer.events[0].envelope.identity.eventId, second.eventId);
+  assert.equal(newer.nextCursor, null);
+  assert.equal(newer.generation, older.generation);
+  await using fresh = await openPartitionSessionReader({ journal, sessionId, parentSessionId: "" });
+  await assert.rejects(fresh.readSessionArtifactPage({ ...selection, cursor: older.nextCursor }), {
+    code: "SESSION_PAGE_CURSOR_CONFLICT",
+  });
+  await assert.rejects(
+    reader.readSessionArtifactPage({ ...selection, maxBytes: messageReadJsonBytes(older) - 1 }),
+    {
+      code: "SESSION_MESSAGE_READ_BUDGET_EXCEEDED",
+    },
+  );
+});
 
 test("partition artifacts publish versions, projection and delivery atomically and replay cold", async (t) => {
   const context = await fixture(t);
@@ -215,6 +281,22 @@ test("an existing lifecycle-only turn accepts artifacts without requiring a mess
   );
   assert.equal((await readArtifact(journal, repository)).revision, 1);
   assert.equal((await page(journal, repository)).events.length, 2);
+  await using reader = await openPartitionSessionReader({
+    journal,
+    sessionId,
+    parentSessionId: "",
+  });
+  const empty = await reader.readSessionArtifactPage({ cursor: null, limit: 1, maxBytes: 4096 });
+  assert.deepEqual(empty.events, []);
+  assert.equal(empty.scannedThrough, 1);
+  assert.notEqual(empty.nextCursor, null);
+  const next = await reader.readSessionArtifactPage({
+    cursor: empty.nextCursor,
+    limit: 1,
+    maxBytes: 4096,
+  });
+  assert.equal(next.events[0].envelope.identity.eventId, event.eventId);
+  assert.equal(next.nextCursor, null);
 });
 
 test("whole-turn replacement retires its artifact in the same publication and preserves the old snapshot", async (t) => {
@@ -261,6 +343,20 @@ test("whole-turn replacement retires its artifact in the same publication and pr
     assert.equal((await repository.readPluginArtifact({ snapshot: old, ...identity })).revision, 1);
     assert.equal(await readArtifact(journal, repository), null);
     assert.equal((await page(journal, repository)).events.length, 0);
+    await using reader = await openPartitionSessionReader({
+      journal,
+      sessionId,
+      parentSessionId: "",
+    });
+    const retired = await reader.readSessionArtifactPage({
+      cursor: null,
+      limit: 1,
+      maxBytes: 4096,
+    });
+    assert.deepEqual(retired.events, []);
+    assert.equal(retired.scannedThrough, 1);
+    assert.equal(retired.scannedThrough, retired.committedThrough);
+    assert.equal(retired.nextCursor, null);
   });
 });
 

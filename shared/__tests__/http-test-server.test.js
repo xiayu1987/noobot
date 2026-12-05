@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
-import { listenHttpTestServer } from "./http-test-server.js";
+import { listenHttpTestServer } from "@noobot/shared/testing/http-test-server";
 
 test("HTTP test servers bind a Fetch-accessible dynamic port", async (t) => {
   const server = await listenHttpTestServer(

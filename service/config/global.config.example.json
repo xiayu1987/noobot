@@ -18,6 +18,7 @@
       "entityProjectionRecords": 256,
       "retentionRecords": 64,
       "pageBytes": 1048576,
+      "queryReadBytes": 67108864,
       "pageRecords": 64,
       "quotaBytes": 2147483648,
       "quotaPartitions": 1024,

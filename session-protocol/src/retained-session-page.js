@@ -4,11 +4,22 @@
  * SPDX-License-Identifier: MIT
  */
 
-export async function readRetainedSessionPage({ cursor, receive, accept, release }) {
+export const SESSION_PAGE_CURSOR_OWNERSHIP = Object.freeze({
+  fromRequest: (request) => request.cursor ?? null,
+  fromResponse: (page) => page?.nextCursor,
+});
+
+export async function readRetainedSessionPage({
+  cursor,
+  receive,
+  accept,
+  release,
+  ownedCursor = SESSION_PAGE_CURSOR_OWNERSHIP.fromResponse,
+}) {
   let releaseCursor = cursor;
   try {
     const { page, ...metadata } = await receive();
-    releaseCursor ??= page?.nextCursor;
+    releaseCursor ??= ownedCursor(page);
     return await accept(page, metadata);
   } catch (error) {
     if (releaseCursor != null) await releaseFailedPage(release, releaseCursor, error);

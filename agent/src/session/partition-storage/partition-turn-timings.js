@@ -61,23 +61,3 @@ export async function preparePartitionTimings({ view, mutations, timings, snapsh
     mutations.push({ collection: "timings", key, value, owner: record?.owner ?? null });
   }
 }
-
-export async function readPartitionTurnTiming(read, turnScopeId, snapshot, scope) {
-  const stored = (await read({ collection: "timings", keys: [turnScopeId] })).get(turnScopeId);
-  if (!stored) return null;
-  const ownership = await requirePartitionMessageTurnOwnership(read, [{ turnScopeId }]);
-  const visible = await readPartitionTurnMembershipVisibility(
-    read,
-    ownership.turns,
-    (record, messageUid) =>
-      checkPartitionMessageStorage(record, {
-        snapshot,
-        scope,
-        messageUid,
-        generation: snapshot.sequence,
-      }),
-  );
-  return visible.get(turnScopeId)
-    ? requirePartitionTurnTimingRecord(stored.value, turnScopeId, ownership)
-    : null;
-}

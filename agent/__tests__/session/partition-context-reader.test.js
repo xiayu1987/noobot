@@ -539,8 +539,12 @@ test("context materializes bodies independently within a small collection byte b
   });
   const messages = [0, 1].map((index) => ({
     ...message(sessionId, `m${index}`),
-    content: "x".repeat(2304),
+    content: "x".repeat(2048),
   }));
+  assert.ok(
+    messages.reduce((bytes, entry) => bytes + Buffer.byteLength(JSON.stringify(entry.content)), 0) >
+      journal.head.limits.pageBytes,
+  );
   for (const entry of messages) await commit(`create-${entry.messageUid}`, { messages: [entry] });
   await journal.close();
   const cold = await PartitionJournal.open({ root, sessionId });

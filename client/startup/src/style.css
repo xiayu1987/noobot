@@ -49,25 +49,6 @@ p {
   color: var(--noobot-text-secondary);
   line-height: var(--noobot-line-height-body);
 }
-.status-line {
-  display: flex;
-  gap: var(--noobot-space-lg);
-  align-items: center;
-  min-height: 28px;
-  max-width: 100%;
-}
-.status-line p {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.status-spinner {
-  color: var(--noobot-status-running);
-  font-size: var(--noobot-font-size-lg);
-  animation: spin var(--noobot-duration-pulse) var(--noobot-ease-in-out) infinite;
-}
 .content {
   padding: var(--noobot-space-2xl) var(--noobot-space-3xl) var(--noobot-space-3xl);
 }
@@ -329,11 +310,6 @@ pre {
   font-size: var(--noobot-font-size-xs);
   line-height: var(--noobot-line-height-body);
   scrollbar-color: var(--noobot-text-secondary) transparent;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 @media (max-width: 768px) {
   .startup-shell {

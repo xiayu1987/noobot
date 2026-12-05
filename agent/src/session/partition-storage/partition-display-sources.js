@@ -19,6 +19,7 @@ import { PartitionTransactions } from "./partition-transactions.js";
 import { checkMessage, materializeMessage } from "./partition-message-reader.js";
 import { requiresDisplayMessageContent } from "../session-summary-builders/message-summary-projection.js";
 import { hasToolResultArtifacts } from "../session-summary-builders/turn-artifact-projection.js";
+import { readIndexedTurnArtifacts } from "./partition-display-artifacts.js";
 
 const selectContent = (message) =>
   requiresDisplayMessageContent(message) || hasToolResultArtifacts(message);
@@ -48,19 +49,19 @@ async function collectDisplayDirectoryOrdinals(directory, selection) {
   const { kind, selected, artifactKeys, thinkingTurns, turnScopeId } = selection;
   for await (const ordinal of directory.ordinals()) {
     if (kind === "timeline") thinkingTurns.add(turnScopeId);
-    selected.add(ordinal);
     if (kind === "artifact-order")
       artifactKeys.push([sessionDisplayArtifactResultKey(turnScopeId, ordinal), ordinal]);
+    else selected.add(ordinal);
   }
 }
 
-async function collectDisplayArtifactOrdinals(read, page, selected) {
+async function collectDisplayArtifactOrdinals(read, page, winners, messageCount) {
   const results = await read({ collection: "metadata", keys: page.map(([key]) => key) });
   for (const [key, ordinal] of page) {
     const last = results.get(key)?.value;
-    if (!Number.isSafeInteger(last) || last < ordinal)
+    if (!Number.isSafeInteger(last) || last < ordinal || last > messageCount || winners.has(last))
       throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Invalid display artifact dependency");
-    selected.add(last);
+    winners.add(last);
   }
 }
 
@@ -69,7 +70,7 @@ async function markThinkingTurn(directory, thinkingTurns, turnScopeId) {
 }
 
 async function readTurnDisplayOrdinals(read, selection) {
-  const { snapshot, turnScopeId, includeThinkingTimeline, thinkingTurns } = selection;
+  const { snapshot, scope, turnScopeId, includeThinkingTimeline, thinkingTurns } = selection;
   const get = async (key) =>
     (await read({ collection: "metadata", keys: [key] })).get(key)?.value ?? null;
   const selected = new Set();
@@ -88,13 +89,38 @@ async function readTurnDisplayOrdinals(read, selection) {
       turnScopeId,
     });
   }
-  for (let offset = 0; offset < artifactKeys.length; offset += snapshot.limits.pageRecords)
+  const { summary, turn } = await readIndexedTurnArtifacts(read, { snapshot, scope, turnScopeId });
+  if (artifactKeys.length !== summary.toolArtifactCount)
+    throw partitionJournalError(
+      "SESSION_STORAGE_CORRUPT",
+      "Artifact order and published count disagree",
+    );
+  const winners = new Set();
+  const assignedKeys = summary.status === "assigned" ? artifactKeys : [];
+  for (let offset = 0; offset < assignedKeys.length; offset += snapshot.limits.pageRecords)
     await collectDisplayArtifactOrdinals(
       read,
-      artifactKeys.slice(offset, offset + snapshot.limits.pageRecords),
-      selected,
+      assignedKeys.slice(offset, offset + snapshot.limits.pageRecords),
+      winners,
+      turn.messageCount,
     );
-  return [...selected].sort((a, b) => a - b);
+  return {
+    summary,
+    winners,
+    ordinals: [...new Set([...selected, ...winners])].sort((a, b) => a - b),
+  };
+}
+
+function collectPublishedArtifactMessages(rows, winners) {
+  const byWinner = new Map(
+    rows.filter(({ winner }) => winner !== null).map(({ winner, message }) => [winner, message]),
+  );
+  return Array.from(winners, (winner) => {
+    const message = byWinner.get(winner);
+    if (message === undefined || !hasToolResultArtifacts(message))
+      throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Missing published artifact source");
+    return message;
+  });
 }
 
 export async function readPartitionDisplaySources({
@@ -109,20 +135,31 @@ export async function readPartitionDisplaySources({
     collections.turns,
   ]);
   const records = [];
+  const artifacts = new Map();
+  const artifactMessages = [];
   for (const turnScopeId of keys.get(collections.turns)) {
-    const ordinals = await transactions.read(snapshot, (read) =>
+    const { ordinals, winners, summary } = await transactions.read(snapshot, (read) =>
       readTurnDisplayOrdinals(read, {
         snapshot,
+        scope,
         turnScopeId,
         includeThinkingTimeline,
         thinkingTurns,
       }),
     );
-    records.push(
-      ...(await readTurnSources({ transactions, snapshot, scope, turnScopeId, ordinals })),
-    );
+    const rows = await readTurnSources({
+      transactions,
+      snapshot,
+      scope,
+      turnScopeId,
+      ordinals,
+      winners,
+    });
+    artifactMessages.push(...collectPublishedArtifactMessages(rows, winners));
+    if (summary.status !== "empty") artifacts.set(turnScopeId, summary);
+    records.push(...rows);
   }
-  return records.sort((a, b) => a.ordinal - b.ordinal);
+  return { records: records.sort((a, b) => a.ordinal - b.ordinal), artifacts, artifactMessages };
 }
 
 async function readTurnSources(context) {
@@ -139,7 +176,7 @@ async function readTurnSources(context) {
 }
 
 async function readBoundedTurnSources(context, { offset, length }) {
-  const { transactions, snapshot, scope, turnScopeId, ordinals } = context;
+  const { transactions, snapshot, scope, turnScopeId, ordinals, winners } = context;
   try {
     return await transactions.read(snapshot, async (read) => {
       const positions = ordinals.slice(offset, offset + length);
@@ -172,7 +209,11 @@ async function readBoundedTurnSources(context, { offset, length }) {
           budget,
           selectContent,
         });
-        return { ordinal: record.sessionOrdinal, message };
+        return {
+          ordinal: record.sessionOrdinal,
+          message,
+          winner: winners.has(record.turnOrdinal) ? record.turnOrdinal : null,
+        };
       });
     });
   } catch (error) {

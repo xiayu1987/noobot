@@ -263,8 +263,8 @@ describe("AppShell chat message navigator", () => {
       ),
       "utf8",
     );
-    const sessionDetailApplySource = readFileSync(
-      path.resolve(__dirname, "../../../src/modules/session/model/list/sessionDetailApply.js"),
+    const sessionDisplayApplySource = readFileSync(
+      path.resolve(__dirname, "../../../src/modules/session/model/list/sessionDisplayApply.js"),
       "utf8",
     );
     const batchReplaySource = readFileSync(
@@ -276,7 +276,7 @@ describe("AppShell chat message navigator", () => {
     expect(messageProjectionRouterSource).not.toContain("locateSendingStartedMessageOnce");
     expect(useChatEngineSource).toContain("if (turnTerminalNavigatedKeys.has(key)) return;");
     expect(useChatEngineSource).not.toContain("locateDoneMessage");
-    expect(sessionDetailApplySource).not.toContain("navigateToLastMessage");
+    expect(sessionDisplayApplySource).not.toContain("navigateToLastMessage");
     expect(batchReplaySource).not.toContain("navigateToLastMessage");
   });
 

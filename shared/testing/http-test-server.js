@@ -6,6 +6,7 @@
 import { randomInt } from "node:crypto";
 import { once } from "node:events";
 
+// Bind within the high dynamic range so Fetch never rejects an OS-assigned low port.
 const FIRST_DYNAMIC_PORT = 49152;
 const PORT_LIMIT = 65536;
 const MAX_BIND_ATTEMPTS = 16;

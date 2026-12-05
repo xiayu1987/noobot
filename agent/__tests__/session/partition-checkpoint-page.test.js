@@ -378,7 +378,7 @@ test("cold checkpoint pages bound physical reads as history grows", async (t) =>
   assert.ok(costs[1] <= costs[0] * 1.25 + 16 * 1024);
 });
 
-test("exhausted checkpoint page budget rejects atomically and allows retry with the original cursor", async (t) => {
+test("checkpoint pages separate physical I/O from result bytes and preserve the cursor on rejection", async (t) => {
   const limit = QUANTITY_THRESHOLDS.contextProtocol.turnSummaryCheckpointReceiptLimit;
   const { journal, root, reader } = await seedCheckpoints(t, limit + 10, 16 * 1024);
   await journal.usingSnapshot(async (snapshot) => {
@@ -389,10 +389,10 @@ test("exhausted checkpoint page budget rejects atomically and allows retry with 
       limit,
       maxBytes: snapshot.limits.pageBytes,
     };
-    const { work } = await observeStorageIo(root, () =>
-      assert.rejects(reader.readCheckpointPage(options), { code: "SESSION_QUERY_BUDGET" }),
-    );
-    assert.ok(work.readBytes <= snapshot.limits.pageBytes);
+    const { result, work } = await observeStorageIo(root, () => reader.readCheckpointPage(options));
+    assert.equal(result.receipts.length, limit);
+    assert.ok(work.readBytes > snapshot.limits.pageBytes);
+    assert.ok(work.readBytes <= snapshot.limits.queryReadBytes);
     assert.equal(work.writeBytes, 0);
     assert.equal(options.cursor, null);
     const page = await reader.readCheckpointPage({ ...options, limit: 1 });

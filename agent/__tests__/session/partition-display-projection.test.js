@@ -80,10 +80,13 @@ test("retained display continuation reads the original partition and releases it
   );
   assert.equal(last.nextCursor, null);
   assert.equal(opens, 1);
-  assert.deepEqual(await release(first.nextCursor), { released: false });
+  assert.deepEqual(last.snapshotCursor, first.snapshotCursor);
+  assert.equal(snapshots.entries.size, 1);
+  assert.deepEqual(await release(first.snapshotCursor), { released: true });
+  assert.deepEqual(await release(last.snapshotCursor), { released: false });
   const fresh = await read(null);
   assert.equal(fresh.stats.displayMessageCount, 3);
-  assert.deepEqual(await release(fresh.nextCursor), { released: true });
+  assert.deepEqual(await release(fresh.snapshotCursor), { released: true });
   await assert.rejects(read(fresh.nextCursor), { code: "SESSION_PAGE_SNAPSHOT_EXPIRED" });
 });
 
@@ -102,8 +105,22 @@ test("detail start and continuation share a reader and the start charges its com
   const open = async () => {
     const reader = await openPartitionSessionReader({ journal, sessionId, parentSessionId: "" });
     readers.push(reader);
-    const { readDisplayPage, readLifecycleSource, readMetadata, generation, close } = reader;
-    return { readDisplayPage, readLifecycleSource, readMetadata, generation, close };
+    const {
+      readDisplayPage,
+      readDisplayPresentations,
+      readLifecycleSource,
+      readMetadata,
+      generation,
+      close,
+    } = reader;
+    return {
+      readDisplayPage,
+      readDisplayPresentations,
+      readLifecycleSource,
+      readMetadata,
+      generation,
+      close,
+    };
   };
   const request = { sessionId, cursor: null, direction: "backward", limit: 1, maxBytes: 4096 };
   const access = { pageSnapshots, identity: ["owner", sessionId], open };
@@ -130,7 +147,7 @@ test("detail start and continuation share a reader and the start charges its com
   await releaseRetainedSessionDisplayPage({
     pageSnapshots,
     identity: access.identity,
-    request: { sessionId, cursor: exact.nextCursor },
+    request: { sessionId, cursor: exact.snapshotCursor },
   });
   await messages.commit(
     await prepare(journal, messages, "latest", { messages: [message(sessionId, "latest")] }),
@@ -147,6 +164,12 @@ test("detail start and continuation share a reader and the start charges its com
   );
   assert.equal(next.nextCursor, null);
   assert.equal(readers.length, 3);
+  assert.equal((await readers[0].readMetadata()).sessionId, sessionId);
+  await releaseRetainedSessionDisplayPage({
+    pageSnapshots,
+    identity: access.identity,
+    request: { sessionId, cursor: next.snapshotCursor },
+  });
   await assert.rejects(readers[0].readMetadata(), { code: "SESSION_READER_CLOSED" });
 });
 
@@ -192,7 +215,7 @@ test("partition display projection matches business rules across pages, pinned s
     const [{ content, ...expectedFacts }] = expected.messages;
     assert.ok(contentReference);
     assert.equal(contentBytes, messageReadJsonBytes(content));
-    assert.deepEqual(facts, expectedFacts);
+    assert.deepEqual(facts, { ...expectedFacts, sessionId });
     assert.deepEqual(page.stats, expected.stats);
     const counts = { messageCount: 3, injectedMessageCount: 0, toolLogCount: 1 };
     assert.deepEqual(await reader.readDisplaySourceCounts(), counts);
@@ -333,7 +356,7 @@ test("a retained display presentation owner rejects reuse by another turn after 
   });
   await assert.rejects(reopened.commit(request), {
     code: "SESSION_TURN_IDENTITY_CONFLICT",
-    message: "Display presentation belongs to multiple turns",
+    message: "Display identity already belongs to a published message",
   });
   assert.equal(cold.head.sequence, before);
   await using reader = await openPartitionSessionReader({
@@ -675,8 +698,8 @@ test("partition display derives pending presentations and plugin artifacts from 
       const [{ content, ...expectedFacts }, expectedPlaceholder] = expected.messages;
       assert.ok(contentReference);
       assert.equal(contentBytes, messageReadJsonBytes(content));
-      assert.deepEqual(facts, expectedFacts);
-      assert.deepEqual(placeholder, expectedPlaceholder);
+      assert.deepEqual(facts, { ...expectedFacts, sessionId });
+      assert.deepEqual(placeholder, { ...expectedPlaceholder, sessionId });
       assert.deepEqual(first.stats, expected.stats);
       assert.deepEqual(second.stats, expected.stats);
       assert.equal(second.nextCursor, null);

@@ -29,6 +29,10 @@ import { PartitionTransactions } from "../session/partition-storage/partition-tr
 import { rebuildPartitionContextCandidates } from "./partition-context-index-upgrade.js";
 import { rebuildPartitionThinkingReferences } from "./partition-thinking-index-upgrade.js";
 import { rebuildPartitionActivityOrder } from "./partition-activity-order-upgrade.js";
+import {
+  rebuildPartitionDisplayResources,
+  verifyPartitionDisplayResources,
+} from "./partition-display-resources-upgrade.js";
 
 async function readSourceMetadata(transactions, journal) {
   return journal.withPublicationSnapshot((snapshot) =>
@@ -187,7 +191,7 @@ async function verifyTitleCandidates(context, signal) {
 export async function upgradePartitionFormatSession(
   journal,
   signal,
-  { rebuildTitles, migrateMetadata, rebuildContext, rebuildActivityOrder },
+  { rebuildTitles, migrateMetadata, rebuildContext, rebuildActivityOrder, rebuildDisplayResources },
 ) {
   if (journal.head.sequence === 0) return;
   const transactions = new PartitionTransactions(journal);
@@ -199,6 +203,7 @@ export async function upgradePartitionFormatSession(
   if (rebuildContext) await rebuildPartitionContextCandidates(context, signal);
   await rebuildPartitionThinkingReferences(context, signal);
   if (rebuildActivityOrder) await rebuildPartitionActivityOrder(context, signal);
+  if (rebuildDisplayResources) await rebuildPartitionDisplayResources(context, signal);
   await verifyUpgradedPartitionSession(journal, signal);
 }
 
@@ -207,6 +212,7 @@ export async function verifyUpgradedPartitionSession(journal, signal) {
   const transactions = new PartitionTransactions(journal);
   const source = await readSourceMetadata(transactions, journal);
   const sessions = new PartitionSessionTransactions(journal, source.scope);
+  await verifyPartitionDisplayResources({ journal, transactions, source }, signal);
   await journal.withPublicationSnapshot((snapshot) => sessions.readMetadata(snapshot));
   const expectedTitle = await verifyTitleCandidates(
     { journal, transactions, source, rebuildTitles: false },

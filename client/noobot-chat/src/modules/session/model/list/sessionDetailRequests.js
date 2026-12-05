@@ -3,228 +3,232 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { nowMs } from "../../../chat/model/timeFields.js";
-import { findSessionByAnyId as findSessionByAnyIdInList } from "../../../chat/model/sessionIdentity.js";
-import { normalizeSessionId } from "./sessionIdentity.js";
-import { hasCurrentSessionDetail, requireLoadedSessionDetail } from "./sessionRecords.js";
 import { thinkingDetailService } from "../../../../infrastructure/api/thinking/thinkingDetailService.js";
-import { logWorkflowDiagnostics } from "../../../debug/loggers/workflowDiagnosticsLogger.js";
+import { createSessionDisplayWindow } from "./sessionDisplayWindow.js";
 import {
-  isSessionDetailEntryCurrent,
-  isAvailableSessionDetailEntry,
-  requireSessionDetailDocument,
-  selectMainSessionDetailEntry,
-  selectSessionDetailBlockingEntry,
-} from "@noobot/session-protocol/session-detail";
-import { readApiResponseEnvelope } from "@noobot/shared/request-error";
+  getSessionDetailStartApi,
+  getSessionDisplayPageApi,
+  getSessionMessageContentPageApi,
+  releaseSessionDisplayPageApi,
+} from "../../../../infrastructure/api/chat/chatApi.js";
 import { observeServerClock } from "../../../chat/model/serverClock.js";
+import { findSessionByAnyId } from "../../../chat/model/sessionIdentity.js";
+import { shallowRef, watch } from "vue";
 
-const RECENT_SESSION_DETAIL_REUSE_MS = 2000;
+function createDisplayAccess(accountId, authFetch) {
+  const apiOptions = { fetcher: (url, options) => authFetch(url, options, accountId) };
+  return {
+    accountId,
+    start: (request) => getSessionDetailStartApi({ userId: accountId, request }, apiOptions),
+    readPage: (request, previous) =>
+      getSessionDisplayPageApi({ userId: accountId, request, previous }, apiOptions),
+    release: (request) => releaseSessionDisplayPageApi({ userId: accountId, request }, apiOptions),
+    readContent: (selection) =>
+      getSessionMessageContentPageApi({ userId: accountId, ...selection }, apiOptions),
+  };
+}
+
+function runCommittedDetailEffect({
+  window,
+  candidate,
+  activeSessionId,
+  sessionItem,
+  apply,
+  report,
+}) {
+  const snapshot = candidate.start;
+  void Promise.resolve()
+    .then(() => {
+      if (window.getCurrent() === candidate && activeSessionId.value === snapshot.sessionId)
+        return apply({ sessionItem, snapshot });
+    })
+    .catch(report);
+}
+
+function sameDisplayRequest(previous, request) {
+  return (
+    previous !== null &&
+    previous.target === request.target &&
+    previous.identity === request.identity &&
+    previous.selection === request.selection &&
+    previous.createRouteTarget === request.createRouteTarget
+  );
+}
 
 export function createSessionDetailRequests({
-  sessions,
   userId,
   authFetch,
-  getSessionDetailApi,
-  isSameSessionIdentity,
+  sessions,
+  activeSessionId,
+  applySessionDetail,
+  onSessionDetailApplied,
+  onSessionDetailEffectFailure,
+  resolveReconcileTurnScopeIds,
+  onRetirementFailure,
 }) {
-  let recentSessionDetail = null;
-  const pendingSessionDetailRequests = new Map();
+  const window = createSessionDisplayWindow({ onRetirementFailure });
+  const pending = shallowRef(null);
+  const failure = shallowRef(null);
+  let selectionRevision = 0;
 
-  function requireSessionDetailRequestId(sessionId) {
-    const normalizedSessionId = normalizeSessionId(sessionId);
-    if (!normalizedSessionId || normalizedSessionId !== sessionId) {
-      throw new TypeError(`fetchSessionDetail requires canonical sessionId: ${sessionId}`);
-    }
-    return normalizedSessionId;
+  function dispose() {
+    pending.value = null;
+    failure.value = null;
+    return window.dispose();
   }
 
-  function requireSessionDetailRequestSource(source) {
-    if (typeof source !== "string" || !source || source.trim() !== source) {
-      throw new TypeError(`fetchSessionDetail requires canonical source: ${source}`);
-    }
-    return source;
+  watch(
+    userId,
+    () => {
+      void dispose().catch(onRetirementFailure);
+    },
+    { flush: "sync" },
+  );
+
+  function fetchSessionDetail(sessionId) {
+    return requestDetail(sessionId, null);
   }
 
-  function createSessionDetailRequestState(sessionId) {
-    const targetSession = findSessionByAnyIdInList(sessions.value, sessionId);
-    const pendingEntry = pendingSessionDetailRequests.get(sessionId);
-    const recentMatches =
-      recentSessionDetail !== null &&
-      isSameSessionIdentity(recentSessionDetail.sessionId, sessionId) &&
-      recentSessionDetail.targetSession === targetSession &&
-      !targetSession?.detailUnavailableReason &&
-      nowMs() - recentSessionDetail.loadedAt <= RECENT_SESSION_DETAIL_REUSE_MS &&
-      (targetSession === null ||
-        isSessionDetailEntryCurrent(
-          selectMainSessionDetailEntry(recentSessionDetail.detail),
-          targetSession,
-        ));
-    return {
-      targetSession,
-      targetLoaded: targetSession !== null && hasCurrentSessionDetail(targetSession),
-      pendingPromise:
-        pendingEntry !== undefined &&
-        pendingEntry.targetSession === targetSession &&
-        pendingEntry.aggregateVersion ===
-          (targetSession === null ? null : targetSession.aggregateVersion) &&
-        pendingEntry.knownGeneration ===
-          (targetSession === null ? null : targetSession.knownGeneration)
-          ? pendingEntry.promise
-          : null,
-      recentDetail: recentMatches ? recentSessionDetail.detail : null,
-    };
+  function fetchRoutedSessionDetail(sessionId, createRouteTarget) {
+    return requestDetail(sessionId, createRouteTarget);
   }
 
-  function arbitrateSessionDetailRequest(sessionId, intent) {
-    const state = createSessionDetailRequestState(sessionId);
-    const source = requireSessionDetailRequestSource(intent.source);
-    const force = intent.force === true;
-    const requireFresh = intent.requireFresh === true;
-    const allowLoadedSnapshot = intent.allowLoadedSnapshot === true;
-    const reuseRecentlyLoaded = intent.reuseRecentlyLoaded === true;
-    if (state.pendingPromise)
-      return { action: "wait", promise: state.pendingPromise, state, source };
-    if (!force && !requireFresh && reuseRecentlyLoaded && state.recentDetail) {
-      return { action: "reuse", detail: state.recentDetail, state, source };
-    }
-    if (!force && !requireFresh && allowLoadedSnapshot && state.targetLoaded) {
-      return {
-        action: "reuse",
-        detail: requireLoadedSessionDetail(state.targetSession),
-        state,
-        source,
-      };
-    }
-    return { action: "fetch", state, source };
-  }
-
-  async function requestSessionDetailData(requestFactory, requestSessionId) {
-    const response = await requestFactory();
-    const { ok: _envelopeOk, ...document } = observeServerClock(
-      await readApiResponseEnvelope(response),
-    );
-    const data = requireSessionDetailDocument(document);
-    if (data.sessionId !== requestSessionId) {
-      throw new TypeError(
-        `session detail identity mismatch: requested ${requestSessionId}, received ${data.sessionId}`,
-      );
-    }
-    return data;
-  }
-
-  async function fetchSessionDetail(sessionId, options) {
-    const requestSessionId = requireSessionDetailRequestId(sessionId);
-    const decision = arbitrateSessionDetailRequest(requestSessionId, options);
-    logWorkflowDiagnostics("frontend.workflowDetail.requestArbitrated", () => ({
-      sessionId: requestSessionId,
-      requestSource: decision.source,
-      action: decision.action,
-      force: options.force === true,
-      requireFresh: options.requireFresh === true,
-    }));
-    if (decision.action === "reuse") return decision.detail;
-    if (decision.action === "wait") return decision.promise;
-
-    const requestPromise = (async () => {
-      const data = await requestSessionDetailData(
-        () =>
-          getSessionDetailApi(
-            { userId: userId.value, sessionId: requestSessionId },
-            { fetcher: authFetch },
-          ),
-        requestSessionId,
-      );
-      const targetSession = findSessionByAnyIdInList(sessions.value, requestSessionId);
-      if (decision.state.targetSession !== targetSession) {
-        throw new TypeError(`session detail request target changed: ${requestSessionId}`);
-      }
-      if (!data.exists) return data;
-      const main = selectMainSessionDetailEntry(data);
-      if (
-        targetSession !== null &&
-        isAvailableSessionDetailEntry(main) &&
-        !isSessionDetailEntryCurrent(main, targetSession)
-      ) {
-        throw new TypeError(
-          `session detail version is stale: ${requestSessionId}, received ${main.aggregateVersion}/${main.generation}, required ${targetSession.aggregateVersion}/${targetSession.knownGeneration}`,
-        );
-      }
-      logWorkflowDiagnostics("frontend.workflowDetail.responseReceived", () => ({
-        sessionId: data.sessionId,
-        requestSource: decision.source,
-        sessionDocCount: data.sessions.length,
-      }));
-      if (selectSessionDetailBlockingEntry(data) === null) {
-        if (targetSession !== null) targetSession.knownGeneration = main.generation;
-        recentSessionDetail = {
-          sessionId: data.sessionId,
-          targetSession,
-          loadedAt: nowMs(),
-          detail: data,
-        };
-      } else if (recentSessionDetail?.sessionId === requestSessionId) {
-        recentSessionDetail = null;
-      }
-      return data;
-    })();
-
-    pendingSessionDetailRequests.set(requestSessionId, {
-      promise: requestPromise,
-      targetSession: decision.state.targetSession,
-      aggregateVersion:
-        decision.state.targetSession === null
-          ? null
-          : decision.state.targetSession.aggregateVersion,
-      knownGeneration:
-        decision.state.targetSession === null ? null : decision.state.targetSession.knownGeneration,
-    });
-    try {
-      return await requestPromise;
-    } finally {
-      if (pendingSessionDetailRequests.get(requestSessionId)?.promise === requestPromise) {
-        pendingSessionDetailRequests.delete(requestSessionId);
-      }
-    }
-  }
-
-  async function fetchThinkingDetail({
-    userId: requestUserId,
-    sessionId,
-    dialogProcessId,
-    turnScopeId,
-    cursor = null,
-    snapshot = null,
-  }) {
-    return thinkingDetailService.getPage({
-      userId: requestUserId,
+  async function requestDetail(sessionId, createRouteTarget) {
+    const accountId = userId.value;
+    const selection = selectionRevision;
+    const target = findSessionByAnyId(sessions.value, sessionId);
+    if (createRouteTarget === null && (activeSessionId.value !== sessionId || target === null))
+      return null;
+    if (createRouteTarget !== null && target !== null) return null;
+    const reconcileTurnScopeIds = resolveReconcileTurnScopeIds(sessionId);
+    const identity = JSON.stringify([
+      accountId,
       sessionId,
-      dialogProcessId,
-      turnScopeId,
-      cursor,
-      snapshot,
+      target?.aggregateVersion,
+      target?.knownGeneration,
+      reconcileTurnScopeIds,
+    ]);
+    const owner = { target, identity, sessionId, selection, createRouteTarget, request: null };
+    if (sameDisplayRequest(pending.value, owner)) return pending.value.request;
+    let published = false;
+    const commitSnapshot = (candidate) => {
+      const snapshot = candidate.start;
+      const observed = findSessionByAnyId(sessions.value, sessionId);
+      if (userId.value !== accountId || selectionRevision !== selection || observed !== target)
+        return null;
+      if (snapshot.sessionId !== sessionId)
+        throw new TypeError("Display session identity mismatch");
+      const sessionItem = observed === null ? createRouteTarget(snapshot) : observed;
+      observeServerClock({ serverNow: candidate.serverNow });
+      if (!applySessionDetail(sessionItem, candidate)) return null;
+      return () => {
+        published = true;
+        failure.value = null;
+        if (observed === null) {
+          sessions.value.unshift(sessionItem);
+          activeSessionId.value = snapshot.sessionId;
+        }
+        runCommittedDetailEffect({
+          window,
+          candidate,
+          activeSessionId,
+          sessionItem,
+          apply: onSessionDetailApplied,
+          report: onSessionDetailEffectFailure,
+        });
+      };
+    };
+    owner.request = window.refresh({
+      sessionId,
+      reconcileTurnScopeIds,
+      commitSnapshot,
+      access: createDisplayAccess(accountId, authFetch),
     });
+    pending.value = owner;
+    try {
+      return await owner.request;
+    } catch (error) {
+      if (
+        !published &&
+        pending.value === owner &&
+        selectionRevision === selection &&
+        findSessionByAnyId(sessions.value, sessionId) === target
+      )
+        failure.value = { target, sessionId, error };
+      throw error;
+    } finally {
+      if (pending.value === owner) pending.value = null;
+    }
   }
 
-  async function releaseThinkingDetail({
+  async function retireOtherSession(sessionId) {
+    selectionRevision += 1;
+    if (failure.value !== null && failure.value.sessionId !== sessionId) failure.value = null;
+    if (
+      (pending.value !== null && pending.value.sessionId !== sessionId) ||
+      (window.getCurrent() !== null && window.getCurrent().start.sessionId !== sessionId)
+    ) {
+      await dispose();
+    }
+  }
+
+  watch(
+    activeSessionId,
+    (sessionId) => void retireOtherSession(sessionId).catch(onRetirementFailure),
+    { flush: "sync" },
+  );
+
+  function getStartFailure(sessionId) {
+    const failed = failure.value;
+    return failed !== null &&
+      failed.sessionId === sessionId &&
+      failed.target === findSessionByAnyId(sessions.value, sessionId)
+      ? failed.error
+      : null;
+  }
+
+  return {
+    fetchSessionDetail,
+    fetchRoutedSessionDetail,
+    fetchThinkingDetail,
+    releaseThinkingDetail,
+    displayWindow: window,
+    disposeSessionDisplay: dispose,
+    isStarting: (sessionId) => pending.value?.sessionId === sessionId,
+    getStartFailure,
+  };
+}
+
+async function fetchThinkingDetail({
+  userId: requestUserId,
+  sessionId,
+  dialogProcessId,
+  turnScopeId,
+  cursor = null,
+  snapshot = null,
+}) {
+  return thinkingDetailService.getPage({
     userId: requestUserId,
     sessionId,
     dialogProcessId,
     turnScopeId,
     cursor,
-  }) {
-    return thinkingDetailService.release({
-      userId: requestUserId,
-      sessionId,
-      dialogProcessId,
-      turnScopeId,
-      cursor,
-    });
-  }
+    snapshot,
+  });
+}
 
-  return {
-    fetchSessionDetail,
-    fetchThinkingDetail,
-    releaseThinkingDetail,
-  };
+async function releaseThinkingDetail({
+  userId: requestUserId,
+  sessionId,
+  dialogProcessId,
+  turnScopeId,
+  cursor,
+}) {
+  return thinkingDetailService.release({
+    userId: requestUserId,
+    sessionId,
+    dialogProcessId,
+    turnScopeId,
+    cursor,
+  });
 }

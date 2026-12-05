@@ -12,7 +12,8 @@ const CHARACTER_MESSAGES = Object.freeze({
     character: Object.freeze({
       feature: "角色功能",
       select: "选择角色",
-      animationArtifact: "角色动画",
+      loadMoreArtifacts: "加载更多历史产物",
+      retryArtifacts: "重新读取产物",
       collapse: "收起",
       expand: "展开",
       importGlb: "导入 GLB（自动读取动画和节点）",
@@ -43,7 +44,8 @@ const CHARACTER_MESSAGES = Object.freeze({
     character: Object.freeze({
       feature: "Character",
       select: "Select characters",
-      animationArtifact: "Character animation",
+      loadMoreArtifacts: "Load more historical artifacts",
+      retryArtifacts: "Reload artifacts",
       collapse: "Collapse",
       expand: "Expand",
       importGlb: "Import GLB (read animation clips and nodes)",

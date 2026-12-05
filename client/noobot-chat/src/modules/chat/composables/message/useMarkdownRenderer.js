@@ -89,6 +89,10 @@ function assertRenderContext(renderContext) {
 function renderMarkdownSegment(inputText = "", renderEnv = {}) {
   const content = String(inputText || "");
   if (!content.trim()) return "";
+  if (renderEnv.resourceSelections instanceof Set) {
+    md.parse(normalizeMermaidMarkdown(content), renderEnv);
+    return "";
+  }
   return md.render(normalizeMermaidMarkdown(content), renderEnv);
 }
 
@@ -181,6 +185,12 @@ function renderCollapsibleMarkdown(rawText = "", renderEnv = {}) {
 
   flushPlain();
   return renderedParts.join("\n");
+}
+
+export function messageResourceSelections(content, workspaceRootDirectory) {
+  const resourceSelections = new Set();
+  renderCollapsibleMarkdown(content, { resourceSelections, workspaceRootDirectory });
+  return resourceSelections;
 }
 
 export function useMarkdownRenderer() {

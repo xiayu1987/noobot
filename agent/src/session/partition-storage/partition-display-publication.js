@@ -9,10 +9,13 @@ import {
   emptySessionDisplayOrderPage,
   emptySessionDisplayRowCounts,
   emptySessionDisplaySourceCounts,
+  encodeSessionDisplayOrderKey,
   readSessionDisplayPage,
   readSessionDisplayPublicationWindow,
   requireSessionDisplayStats,
   sessionDisplayDependencyDirectory,
+  resolveSessionDisplayAssistant,
+  sessionDisplayRowOrderKey,
   stageSessionDisplayPublication,
 } from "@noobot/session-protocol/session-reader";
 import { projectTurnMessage } from "@noobot/session-protocol";
@@ -25,13 +28,87 @@ import {
 import { countDisplayRowAttachments } from "../session-summary-builders/display-summary-stats.js";
 import { requireRetainedJournalSnapshotId } from "./session-snapshot-store.js";
 import { PARTITION_MESSAGE_COLLECTIONS } from "@noobot/session-protocol/partition-session-messages";
-import { checkMessage } from "./partition-message-reader.js";
+import { checkMessage, readTurnPosition } from "./partition-message-reader.js";
+import { buildLifecycleTurnPresentations } from "../session-summary-builders/turn-artifact-projection.js";
 import { bindDisplayThinking, projectDisplayThinkingFacets } from "./partition-display-thinking.js";
 
 const collection = "metadata";
 const statisticsKey = "display:statistics";
 const orderKey = (prefix) => `display:order:${prefix}`;
 const rowKey = (key) => `display:row:${key}`;
+
+export async function readPartitionDisplayPresentationOrder(read, identity, turnScopeId) {
+  const header = await readPartitionLifecycleHeader(read);
+  const state = await readPartitionTurnState(read, turnScopeId, header, (record, messageUid) =>
+    checkMessage(record, { ...identity, messageUid, indexed: true }),
+  );
+  if (state === null) return null;
+  const get = async (key) => (await read({ collection, keys: [key] })).get(key)?.value ?? null;
+  const directory = (kind, id) => sessionDisplayDependencyDirectory({ get }, turnScopeId, kind, id);
+  const first = await directory("assistant", state.presentationMessageId).first();
+  const source = async (ordinal) => {
+    if (ordinal === null) return null;
+    return await readTurnPosition(
+      read,
+      { ...identity, turnScopeId, dialogProcessId: state.dialogProcessId },
+      ordinal,
+    );
+  };
+  const firstRecord = await source(first);
+  let lastUser = null;
+  if (firstRecord === null) {
+    for await (const ordinal of directory("user").ordinals()) {
+      lastUser = await source(ordinal);
+      break;
+    }
+  }
+  const [lifecycle = null] = buildLifecycleTurnPresentations({
+    activeTurnScopeId: header.activeTurnScopeId === turnScopeId ? turnScopeId : "",
+    turns: { [turnScopeId]: state },
+  });
+  const entry = resolveSessionDisplayAssistant({
+    firstSource: firstRecord?.message ?? null,
+    latestSource: firstRecord?.message ?? null,
+    canonicalSource: null,
+    lifecycle,
+    lastUser: lastUser?.message ?? null,
+  });
+  if (entry === null) return null;
+  return sessionDisplayRowOrderKey(entry, {
+    sourceOrdinal: (message) =>
+      message === firstRecord?.message ? firstRecord.sessionOrdinal : lastUser.sessionOrdinal,
+  });
+}
+
+export async function readPartitionDisplayPresentations(read, context, turnScopeIds) {
+  if (!Array.isArray(turnScopeIds) || new Set(turnScopeIds).size !== turnScopeIds.length)
+    throw new TypeError("Display presentation lookup requires unique turn IDs");
+  const { snapshot, parentSessionId } = context;
+  const identity = {
+    snapshot,
+    scope: { sessionId: snapshot.sessionId, parentSessionId },
+    generation: snapshot.sequence,
+  };
+  const rows = [];
+  const rowSource = bindPartitionDisplayRowSource(read, context);
+  for (const turnScopeId of turnScopeIds) {
+    const order = await readPartitionDisplayPresentationOrder(read, identity, turnScopeId);
+    if (order === null) continue;
+    const key = rowKey(encodeSessionDisplayOrderKey(order));
+    const row = (await read({ collection, keys: [key] })).get(key)?.value;
+    if (!row)
+      throw partitionJournalError(
+        "SESSION_STORAGE_CORRUPT",
+        "Missing indexed display presentation",
+      );
+    const descriptor = await describePartitionDisplayRow(rowSource, row);
+    const message = await descriptor.read();
+    if (message.role !== "assistant" || message.turnScopeId !== turnScopeId)
+      throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Display presentation owner mismatch");
+    rows.push({ order, message });
+  }
+  return rows;
+}
 
 export function seedPartitionDisplayPublication() {
   const statistics = createSessionDisplayStats({
@@ -105,13 +182,13 @@ function bindDisplayTurnState(read, identity) {
 async function describePartitionDisplayRow(
   { read, identity, readTurnState, readThinkingFacets },
   row,
-  jsonBytes,
 ) {
   if (row.turnPlaceholder === true) {
-    if (row.role !== "assistant") return { jsonBytes, read: () => row };
-    const thinkingFacets = await readThinkingFacets(row.turnScopeId);
-    if (!thinkingFacets.hasThinkingDetails) return { jsonBytes, read: () => row };
-    const message = { ...row, ...thinkingFacets };
+    const message = {
+      ...row,
+      sessionId: identity.scope.sessionId,
+      ...(row.role === "assistant" ? await readThinkingFacets(row.turnScopeId) : {}),
+    };
     return { jsonBytes: messageReadJsonBytes(message), read: () => message };
   }
   const { messageUid, sessionOrdinal } = row;
@@ -137,10 +214,9 @@ async function describePartitionDisplayRow(
   });
 }
 
-export function readPartitionDisplayPublicationPage(
+function bindPartitionDisplayRowSource(
   read,
   { journal, snapshot, parentSessionId, aggregateVersion },
-  selection,
 ) {
   const scope = {
     sessionId: snapshot.sessionId,
@@ -166,9 +242,21 @@ export function readPartitionDisplayPublicationPage(
     }
     return thinkingDetails.get(turnScopeId);
   };
-  const rowSource = { read, identity, readTurnState, readThinkingFacets };
+  return { read, identity, readTurnState, readThinkingFacets };
+}
+
+export function readPartitionDisplayPublicationPage(
+  read,
+  context,
+  selection,
+  { measurePage } = {},
+) {
+  const rowSource = bindPartitionDisplayRowSource(read, context);
+  const { scope } = rowSource.identity;
+  const get = async (key) => (await read({ collection, keys: [key] })).get(key)?.value ?? null;
   let statistics;
   return readSessionDisplayPage(scope, selection, {
+    measurePage,
     async readStatistics(retained) {
       statistics = await readPartitionDisplayStatistics(read);
       return { ...retained, stats: statistics };
@@ -178,7 +266,7 @@ export function readPartitionDisplayPublicationPage(
         {
           getStatistics: () => statistics,
           getRow: (key) => get(rowKey(key)),
-          describeRow: (row, jsonBytes) => describePartitionDisplayRow(rowSource, row, jsonBytes),
+          describeRow: (row) => describePartitionDisplayRow(rowSource, row),
           order: { get: (prefix) => get(orderKey(prefix)) },
         },
         bounds,

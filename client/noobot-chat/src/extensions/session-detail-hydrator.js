@@ -13,11 +13,6 @@ export function hydrateSessionDetailExtensions(payload = {}, context = {}) {
   });
   return hydrators.reduce((count, hydrate) => {
     if (typeof hydrate !== "function") return count;
-    try {
-      return count + Number(hydrate(payload, context) || 0);
-    } catch (error) {
-      console.warn(`[session-detail-hydrator] contribution failed: ${error?.message || error}`);
-      return count;
-    }
+    return count + Number(hydrate(payload, context));
   }, 0);
 }

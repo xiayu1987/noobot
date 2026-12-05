@@ -90,6 +90,7 @@ export function describeSessionDisplayMessageRow(
   const withFacts = {
     ...row,
     ...projectSessionMessageRecordIdentity(message),
+    sessionId: message.sessionId,
     role: message.role,
     turnScopeId: message.turnScopeId,
     dialogProcessId: message.dialogProcessId,
@@ -186,7 +187,10 @@ export async function stageSessionDisplayPublication(
   if (Object.keys(next).some((field) => next[field] !== previous[field])) store.setStatistics(next);
 }
 
-export async function readSessionDisplayPublicationWindow(store, { after, length }) {
+export async function readSessionDisplayPublicationWindow(
+  store,
+  { after, length, direction = "forward" },
+) {
   const stats = await readStatistics(store);
   const keys = await readSessionDisplayOrderWindow(store.order.get, {
     count: stats.displayMessageCount,
@@ -194,7 +198,7 @@ export async function readSessionDisplayPublicationWindow(store, { after, length
     length,
   });
   async function* readRows() {
-    for (const key of keys) {
+    for (const key of direction === "backward" ? keys.toReversed() : keys) {
       const row = requireDisplayRow(await store.getRow(key));
       yield await store.describeRow(row, messageReadJsonBytes(row));
     }

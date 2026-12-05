@@ -7,7 +7,7 @@ import { PARTITION_SESSION_ARTIFACT_EVENTS } from "@noobot/session-protocol/part
 import { partitionJournalError } from "@noobot/session-protocol/partition-journal";
 import {
   readPartitionLifecycleHeader,
-  readPartitionTurnStates,
+  readPartitionTurnStateWindow,
 } from "@noobot/session-protocol/partition-session-state";
 import { checkPartitionMessageStorage } from "./partition-message-record.js";
 import { readPartitionSessionArtifactEventWindow } from "./partition-outbox.js";
@@ -20,17 +20,16 @@ async function readLifecycle(transactions, snapshot, keys) {
   const header = await transactions.read(snapshot, readPartitionLifecycleHeader);
   const turns = new Map();
   const limit = snapshot.limits.pageRecords;
-  for (let offset = 0; offset < keys.length; offset += limit) {
+  for (let offset = 0; offset < keys.length;) {
     const page = await transactions.read(snapshot, (read, scope, { generation }) =>
-      readPartitionTurnStates(
-        read,
-        keys.slice(offset, offset + limit),
+      readPartitionTurnStateWindow(read, snapshot, keys.slice(offset, offset + limit), {
         header,
-        (record, messageUid) =>
+        checkMessage: (record, messageUid) =>
           checkPartitionMessageStorage(record, { snapshot, scope, messageUid, generation }),
-      ),
+      }),
     );
-    for (const [key, value] of page) turns.set(key, value);
+    for (const turn of page.filter((entry) => entry !== null)) turns.set(turn.turnScopeId, turn);
+    offset += page.length;
   }
   if (header.activeTurnScopeId && !turns.has(header.activeTurnScopeId))
     throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Missing active lifecycle turn");
@@ -96,9 +95,14 @@ export async function readPartitionSessionSource({
     );
     if (tombstone !== null) define(replacedTurns, key, tombstone);
   }
-  for (const key of keys.get("timings")) {
-    const timing = await messages.readTurnTiming({ snapshot, turnScopeId: key });
-    if (timing !== null) turnTimings.push(timing);
+  const timingKeys = [...keys.get("timings")];
+  for (let offset = 0; offset < timingKeys.length;) {
+    const page = await messages.readTurnTimingWindow({
+      snapshot,
+      turnScopeIds: timingKeys.slice(offset, offset + snapshot.limits.pageRecords),
+    });
+    offset += page.length;
+    turnTimings.push(...page.filter((timing) => timing !== null));
   }
   const sessionArtifactEvents = await readArtifactEvents(transactions, snapshot, [
     ...keys.get(PARTITION_SESSION_ARTIFACT_EVENTS),

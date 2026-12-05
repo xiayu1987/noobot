@@ -211,6 +211,8 @@ test(
       ${main.slice(0, main.indexOf("import App from"))}
       import { h, ref } from 'vue';
       import ConfigSetupForm from '/src/components/ConfigSetupForm.vue';
+      import StartupHero from '/src/components/StartupHero.vue';
+      import { useStartupBridge } from '/src/composables/useStartupBridge.js';
       import ModelPicker from '@noobot/client-shared/ui/model-picker';
       import { listBuiltinConfigParams } from '@noobot/agent-config-protocol';
       import { startupMessages } from '/src/locales/messages.js';
@@ -223,14 +225,20 @@ test(
       const translate = key => {
         return key.split('.').reduce((value, part) => value[part], startupMessages[language]);
       };
-      const app = createApp({ render: () => h('main', { class: 'startup-shell' }, [
-        h('div', { class: 'startup-card' }, [h('div', { class: 'content' }, [
+      window.noobotDesktop = { onStartupStatus: callback => { window.setStartupStatus = callback; } };
+      const app = createApp({ setup() {
+        const { message, startupBusy } = useStartupBridge();
+        return () => h('main', { class: 'startup-shell' }, [
+        h('div', { class: 'startup-card' }, [
+          h(StartupHero, { message: message.value, messages: startupMessages[language], busy: startupBusy.value }),
+          h('div', { class: 'content' }, [
           h(ConfigSetupForm, { requiredParams: params, values: values.value,
             'onUpdate:values': value => values.value = value, messages: startupMessages[language] }),
           h(ModelPicker, { translate, modelValue: 'OpenAI flagship', drawerSize: innerWidth > 768 ? '600px' : '100%',
             options: [...new Set(params.filter(item => item.group === 'model').map(item => item.supplier))].map(supplier => ({ alias: supplier + ' flagship', model: supplier + '-model', supplier })) }),
         ])]),
-      ]) });
+      ]);
+      } });
       ${main.slice(main.indexOf("for (const component"), main.indexOf("app.mount"))}
       app.mount('#app');
       </script>`,
@@ -256,6 +264,19 @@ test(
             .startupMessages[language].config;
           await page.goto(`${server.resolvedUrls.local[0]}__setup?lang=${language}`);
           await page.getByRole("tab", { name: messages.builtinParams, exact: true }).waitFor();
+          if (width === 320) {
+            const startupStatus = page.locator(".hero").getByRole("status");
+            const indicator = startupStatus.locator(".noobot-loading-indicator");
+            await indicator.waitFor();
+            for (const phase of ["dependency-optional", "error", "loading", "ready"]) {
+              await page.evaluate(
+                (value) => window.setStartupStatus({ phase: value, message: value }),
+                phase,
+              );
+              await indicator.waitFor({ state: phase === "loading" ? "visible" : "hidden" });
+              assert.ok((await startupStatus.innerText()).trim());
+            }
+          }
           await page.evaluate(
             (value) => document.documentElement.setAttribute("data-theme", value),
             theme,

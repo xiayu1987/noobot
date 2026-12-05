@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./path-resolver": "./path-resolver.js",
+    "./ui/loading-status": "./ui/LoadingStatus.vue",
     "./ui/model-picker": "./ui/ModelPicker.vue",
     "./ui/supplier-brand": "./ui/SupplierBrand.vue",
     "./theme": "./theme/useTheme.js",

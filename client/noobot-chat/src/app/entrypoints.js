@@ -25,7 +25,6 @@ import {
   ElFormItem,
   ElIcon,
   ElInput,
-  ElLoading,
   ElInputNumber,
   ElOption,
   ElPopover,
@@ -33,7 +32,6 @@ import {
   ElRadioGroup,
   ElScrollbar,
   ElSelect,
-  ElSkeleton,
   ElSlider,
   ElSwitch,
   ElTabPane,
@@ -105,7 +103,6 @@ export function installElementPlusComponents(app) {
   app.use(ElFormItem);
   app.use(ElIcon);
   app.use(ElInput);
-  app.use(ElLoading);
   app.use(ElInputNumber);
   app.use(ElOption);
   app.use(ElPopover);
@@ -113,7 +110,6 @@ export function installElementPlusComponents(app) {
   app.use(ElRadioGroup);
   app.use(ElScrollbar);
   app.use(ElSelect);
-  app.use(ElSkeleton);
   app.use(ElSlider);
   app.use(ElSwitch);
   app.use(ElTabPane);

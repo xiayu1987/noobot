@@ -32,6 +32,13 @@ function corrupt(message) {
   throw partitionJournalError("SESSION_STORAGE_CORRUPT", message);
 }
 
+export async function readOwnedTurn(read, turnScopeId) {
+  const { turns, lifecycle } = await requirePartitionMessageTurnOwnership(read, [{ turnScopeId }]);
+  const stored = turns.get(turnScopeId);
+  if (stored === null || stored.mutation.remove) return null;
+  return { ...stored.mutation.value, lifecycle: lifecycle.get(turnScopeId) };
+}
+
 export function checkMessage(
   record,
   { snapshot, scope, generation, indexed = false, ...identity },

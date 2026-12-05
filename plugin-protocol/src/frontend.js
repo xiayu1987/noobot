@@ -155,8 +155,10 @@ export const EXTENSION_CONTEXT_ERROR_CODE = Object.freeze({
 
 export const SESSION_ARTIFACT_PANEL_CONTEXT_FIELDS = Object.freeze([
   "sessionId",
+  "sessionGeneration",
   "panelResizing",
   "panelResizeRevision",
+  "createArtifactReader",
 ]);
 
 function invalidExtensionContext(point, field) {
@@ -192,16 +194,55 @@ export function requireRuntimeStreamRouteContext(context) {
 
 export function createSessionArtifactPanelContext({
   sessionId,
+  sessionGeneration,
   panelResizing,
   panelResizeRevision,
+  createArtifactReader,
 }) {
   const point = EXTENSION_POINTS.SESSION_ARTIFACT_PANEL;
   if (!isCanonicalText(sessionId)) throw invalidExtensionContext(point, "sessionId");
+  if (
+    sessionGeneration !== null &&
+    (!Number.isSafeInteger(sessionGeneration) || sessionGeneration < 0)
+  )
+    throw invalidExtensionContext(point, "sessionGeneration");
   if (typeof panelResizing !== "boolean") throw invalidExtensionContext(point, "panelResizing");
   if (!Number.isInteger(panelResizeRevision) || panelResizeRevision < 0) {
     throw invalidExtensionContext(point, "panelResizeRevision");
   }
-  return Object.freeze({ sessionId, panelResizing, panelResizeRevision });
+  if (!isFunction(createArtifactReader))
+    throw invalidExtensionContext(point, "createArtifactReader");
+  return Object.freeze({
+    sessionId,
+    sessionGeneration,
+    panelResizing,
+    panelResizeRevision,
+    createArtifactReader,
+  });
+}
+
+export function setupSessionArtifactPanel(contribution, readContext) {
+  const point = EXTENSION_POINTS.SESSION_ARTIFACT_PANEL;
+  if (!isFunction(contribution.setupPanel) || !isFunction(readContext)) {
+    throw invalidExtensionContext(point, "setupPanel");
+  }
+  const panel = contribution.setupPanel(readContext);
+  for (const field of ["isVisible", "resolveProps", "dispose"]) {
+    if (!isPlainObject(panel) || !isFunction(panel[field])) {
+      throw invalidExtensionContext(point, `setupPanel.${field}`);
+    }
+  }
+  return Object.freeze({
+    isVisible() {
+      const visible = panel.isVisible();
+      if (typeof visible !== "boolean") {
+        throw invalidExtensionContext(point, "setupPanel.isVisible result");
+      }
+      return visible;
+    },
+    resolveProps: () => panel.resolveProps(),
+    dispose: () => panel.dispose(),
+  });
 }
 
 function missingHostCapability(name) {

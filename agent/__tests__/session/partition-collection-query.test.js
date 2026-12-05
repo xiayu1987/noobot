@@ -411,11 +411,11 @@ test("sealed and cross-partition queries count index, directory and frame reads"
         reader.getLatestMany({ snapshot, collection: "messages", keys: ["large1", "large2"] }),
         {
           code: "SESSION_QUERY_BUDGET",
-          message: /read byte budget/,
+          message: /result byte budget/,
         },
       ),
     );
-    assert.ok(overBudget.readBytes <= snapshot.limits.pageBytes);
+    assert.ok(overBudget.readBytes <= snapshot.limits.queryReadBytes);
   });
 });
 

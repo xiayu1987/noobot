@@ -101,7 +101,20 @@ export async function readPartitionTurnMembershipVisibility(read, turns, checkMe
   return (await readPartitionTurnMembershipAnchors(read, turns, checkMessage)).visibility;
 }
 
-export async function readPartitionTurnMembershipAnchors(read, turns, checkMessage) {
+function truncateVisibility(visibility, cutoff) {
+  let outside = false;
+  for (const key of visibility.keys()) {
+    if (key === cutoff) outside = true;
+    if (outside) visibility.delete(key);
+  }
+}
+
+export async function readPartitionTurnMembershipAnchors(
+  read,
+  turns,
+  checkMessage,
+  { window = false } = {},
+) {
   const visibility = new Map();
   const anchorsByTurn = new Map();
   const members = [];
@@ -121,12 +134,15 @@ export async function readPartitionTurnMembershipAnchors(read, turns, checkMessa
     return uid;
   });
   const [anchorResult, countResult] = await Promise.allSettled([
-    read({ collection: messages, keys: [...new Set(uids)] }),
+    read({ collection: messages, keys: [...new Set(uids)], window }),
     readPartitionSessionMessageCount(read),
   ]);
   if (anchorResult.status === "rejected") throw anchorResult.reason;
   const stored = anchorResult.value;
-  const anchors = members.map(([turnScopeId, membership], index) => {
+  const retained = window ? uids.findIndex((uid) => !stored.has(uid)) : -1;
+  if (retained !== -1) truncateVisibility(visibility, members[retained][0]);
+  const selected = retained === -1 ? members : members.slice(0, retained);
+  const anchors = selected.map(([turnScopeId, membership], index) => {
     const anchor = checkMessage(stored.get(uids[index])?.value, uids[index]);
     if (
       anchor.turnOrdinal !== 1 ||
@@ -146,7 +162,7 @@ export async function readPartitionTurnMembershipAnchors(read, turns, checkMessa
     countResult.value,
     { records: anchors },
   );
-  for (const [index, [turnScopeId]] of members.entries()) {
+  for (const [index, [turnScopeId]] of selected.entries()) {
     visibility.set(turnScopeId, visible[index]);
     anchorsByTurn.set(turnScopeId, anchors[index]);
   }

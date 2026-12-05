@@ -4,20 +4,18 @@
   SPDX-License-Identifier: MIT
 -->
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
+import { SESSION_DISPLAY_CONTROLLER } from "../../../session/model/list/sessionDisplayController.js";
 import { Box } from "@element-plus/icons-vue";
-import {
-  EXTENSION_POINTS,
-  createSessionArtifactPanelContext,
-} from "@noobot/plugin-protocol/frontend";
-import ExtensionOutlet from "../../../../extensions/components/ExtensionOutlet.vue";
-import { resolveExtensionPoint } from "../../../../extensions/extension-registry.js";
+import { createSessionArtifactPanelContext } from "@noobot/plugin-protocol/frontend";
+import { useSessionArtifactPanels } from "../../composables/useSessionArtifactPanels.js";
 import { useLocale } from "../../../../shared/i18n/useLocale.js";
 
 const props = defineProps({
   sessionId: { type: String, required: true },
 });
 const { translate } = useLocale();
+const displayController = inject(SESSION_DISPLAY_CONTROLLER);
 const expanded = ref(true);
 const panelRef = ref(null);
 const committedSize = ref({ width: 0, height: 0 });
@@ -27,14 +25,14 @@ let resizeSession = null;
 const context = computed(() =>
   createSessionArtifactPanelContext({
     sessionId: props.sessionId,
+    sessionGeneration: displayController.getSessionGeneration(props.sessionId),
     panelResizing: isResizing.value,
     panelResizeRevision: resizeRevision.value,
+    createArtifactReader: displayController.createArtifactReader,
   }),
 );
-const contributions = computed(() =>
-  resolveExtensionPoint(EXTENSION_POINTS.SESSION_ARTIFACT_PANEL, context.value),
-);
-const visible = computed(() => contributions.value.length > 0);
+const panels = useSessionArtifactPanels(context);
+const visible = computed(() => panels.value.length > 0);
 
 const panelStyle = computed(() => {
   if (!expanded.value) return {};
@@ -73,23 +71,6 @@ function applyPreviewSize(width, height) {
   panel.style.maxHeight = "none";
 }
 
-function freezeInnerRenderers() {
-  for (const element of panelRef.value?.querySelectorAll(".imported-character-viewer__canvas") ||
-    []) {
-    const rect = element.getBoundingClientRect();
-    element.style.width = `${rect.width}px`;
-    element.style.height = `${rect.height}px`;
-  }
-}
-
-function releaseInnerRenderers() {
-  for (const element of panelRef.value?.querySelectorAll(".imported-character-viewer__canvas") ||
-    []) {
-    element.style.removeProperty("width");
-    element.style.removeProperty("height");
-  }
-}
-
 function finishResize() {
   if (!resizeSession) return;
   const panel = panelRef.value;
@@ -110,16 +91,13 @@ function finishResize() {
   globalThis.removeEventListener("pointerup", finishResize);
   globalThis.removeEventListener("pointercancel", finishResize);
   resizeRevision.value += 1;
-  nextTick(releaseInnerRenderers);
 }
 
 function handleResizeMove(event) {
   if (!resizeSession) return;
   const bounds = getResizeBounds();
   const width =
-    resizeSession.edge === "left" ||
-    resizeSession.edge === "corner" ||
-    resizeSession.edge === "corner-left"
+    resizeSession.edge === "left" || resizeSession.edge === "corner-left"
       ? clamp(
           resizeSession.startWidth + resizeSession.startX - event.clientX,
           bounds.minWidth,
@@ -127,7 +105,7 @@ function handleResizeMove(event) {
         )
       : resizeSession.startWidth;
   let height =
-    resizeSession.edge === "bottom" || resizeSession.edge === "corner"
+    resizeSession.edge === "bottom"
       ? clamp(
           resizeSession.startHeight + event.clientY - resizeSession.startY,
           bounds.minHeight,
@@ -158,7 +136,6 @@ function startResize(edge, event) {
     height: rect.height,
   };
   isResizing.value = true;
-  freezeInnerRenderers();
   panel.classList.add("is-resizing");
   panel.setPointerCapture?.(event.pointerId);
   globalThis.addEventListener("pointermove", handleResizeMove);
@@ -174,17 +151,13 @@ function resetPanelSize() {
   panel?.style.removeProperty("max-height");
   committedSize.value = { width: 0, height: 0 };
   resizeRevision.value += 1;
-  nextTick(releaseInnerRenderers);
 }
 
-watch(
-  () => [context.value.sessionId, visible.value],
-  ([sessionId, hasArtifacts], [previousSessionId, previousHasArtifacts] = []) => {
-    if (sessionId !== previousSessionId || (hasArtifacts && !previousHasArtifacts)) {
-      expanded.value = hasArtifacts;
-    }
-  },
-);
+watch([() => props.sessionId, visible], () => {
+  finishResize();
+  expanded.value = true;
+});
+watch(() => props.sessionId, resetPanelSize);
 
 onBeforeUnmount(() => {
   finishResize();
@@ -232,10 +205,13 @@ onBeforeUnmount(() => {
       </button>
     </header>
     <div v-if="expanded" class="session-artifact-panel__content">
-      <ExtensionOutlet
-        :point="EXTENSION_POINTS.SESSION_ARTIFACT_PANEL"
-        :context="context"
-        :extra-props="context"
+      <component
+        :is="panel.contribution.component"
+        v-for="panel in panels"
+        :key="panel.contribution.id"
+        v-bind="panel.resolveProps()"
+        :panel-resizing="context.panelResizing"
+        :panel-resize-revision="context.panelResizeRevision"
       />
     </div>
     <span

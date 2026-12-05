@@ -7,6 +7,7 @@
     "test": "node ../scripts/run-with-isolated-tmp.mjs node --test __tests__/*.test.js"
   },
   "exports": {
+    "./testing/http-test-server": "./testing/http-test-server.js",
     "./testing/runtime-params": "./testing/runtime-params.js",
     "./runtime-params": "./runtime-params.js",
     "./runtime-params-node": "./runtime-params-node.js",

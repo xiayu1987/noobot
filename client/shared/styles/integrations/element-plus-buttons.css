@@ -41,6 +41,18 @@ button,
   transform: none;
 }
 
+.el-button.noobot-wrap-button {
+  max-width: 100%;
+  min-width: 0;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.el-button.noobot-wrap-button > span {
+  min-width: 0;
+}
+
 .noobot-icon-button,
 .el-button.noobot-icon-button {
   border-radius: var(--noobot-radius-circle);

@@ -20,12 +20,14 @@ import { isSessionCaller } from "@noobot/shared/session-caller";
 import { collectSessionArtifactEventIdentityErrors } from "./session-artifact-events.js";
 import {
   collectSessionDisplayProjectionErrors,
+  requireRetainedDisplayRow,
   requireRetainedSessionDisplayPageRequest,
   requireRetainedSessionDisplayPageResponse,
 } from "../session-display-page.js";
 import { createMessageReadBudget, messageReadJsonBytes } from "../message-read-budget.js";
 
 export {
+  requireRetainedDisplayRow,
   requireRetainedSessionDisplayPageRequest,
   requireSessionDisplayPageRelease,
   requireSessionDisplayPageTransition,
@@ -51,8 +53,16 @@ export function requireSessionDetailStartRequest(request) {
 export function requireSessionDetailStartResponse(response, request) {
   const { page: selection, lifecycle } = requireSessionDetailStartRequest(request);
   if (!isPlainObject(response)) throw detailInvalid("detail start must be an object");
-  const { caller, createdAt, updatedAt, title, turnTimings, turnLifecycleSnapshot, ...page } =
-    response;
+  const {
+    caller,
+    createdAt,
+    updatedAt,
+    title,
+    turnTimings,
+    turnLifecycleSnapshot,
+    replayPresentations,
+    ...page
+  } = response;
   requireRetainedSessionDisplayPageResponse(page, selection);
   if (!isSessionCaller(caller) || ![createdAt, updatedAt, title].every(isCanonicalText))
     throw detailInvalid("invalid detail metadata");
@@ -60,6 +70,22 @@ export function requireSessionDetailStartResponse(response, request) {
   if (errors.length) throw detailInvalid(errors.join(","), errors);
   const { unchanged, activeTurn, recentTerminalTurns, replacedTurns } = turnLifecycleSnapshot;
   const requested = new Set(lifecycle.reconcileTurnScopeIds);
+  if (activeTurn !== null) requested.add(activeTurn.turnScopeId);
+  if (!Array.isArray(replayPresentations) || replayPresentations.length > requested.size)
+    throw detailInvalid("invalid replay presentations");
+  const seen = new Set();
+  for (const row of replayPresentations) {
+    if (
+      !isPlainObject(row) ||
+      row.sessionId !== page.sessionId ||
+      row.role !== "assistant" ||
+      !requested.has(row.turnScopeId) ||
+      seen.has(row.turnScopeId)
+    )
+      throw detailInvalid("replay presentation owner mismatch");
+    requireRetainedDisplayRow(row);
+    seen.add(row.turnScopeId);
+  }
   if (
     unchanged ||
     recentTerminalTurns.length > lifecycle.terminalLimit ||
@@ -213,30 +239,35 @@ export function isAvailableSessionDetailEntry(entry) {
   return entry.availability === SESSION_SUMMARY_AVAILABILITY.AVAILABLE;
 }
 
-export function isSessionDetailEntryCurrent(
-  entry,
+export function isSessionDisplaySnapshotCurrent(
+  snapshot,
   { sessionId, aggregateVersion, knownGeneration },
 ) {
   if (
     !isCanonicalText(sessionId) ||
     !isSessionAggregateVersion(aggregateVersion) ||
     (knownGeneration !== null && (!Number.isSafeInteger(knownGeneration) || knownGeneration < 1))
-  ) {
-    throw detailInvalid(
-      "current detail requires a session identity, aggregate version and observed generation",
-    );
-  }
-  if (!isPlainObject(entry) || entry.sessionId !== sessionId) return false;
-  if (!isAvailableSessionDetailEntry(entry)) return false;
-  if (!isSessionAggregateVersion(entry.aggregateVersion)) {
-    throw detailInvalid("detail entry has an invalid aggregate version");
-  }
-  if (!Number.isSafeInteger(entry.generation) || entry.generation < 1) {
-    throw detailInvalid("detail entry has an invalid generation");
-  }
+  )
+    throw detailInvalid("display snapshot requires an observed session version and generation");
+  if (snapshot === null || snapshot === undefined) return false;
+  if (
+    !isPlainObject(snapshot) ||
+    !isSessionAggregateVersion(snapshot.aggregateVersion) ||
+    !Number.isSafeInteger(snapshot.generation) ||
+    snapshot.generation < 1
+  )
+    throw detailInvalid("invalid display snapshot identity");
   return (
-    entry.aggregateVersion >= aggregateVersion &&
-    (knownGeneration === null || entry.generation >= knownGeneration)
+    snapshot.sessionId === sessionId &&
+    snapshot.aggregateVersion >= aggregateVersion &&
+    (knownGeneration === null || snapshot.generation >= knownGeneration)
+  );
+}
+
+export function isSessionDetailEntryCurrent(entry, observed) {
+  return isSessionDisplaySnapshotCurrent(
+    isPlainObject(entry) && isAvailableSessionDetailEntry(entry) ? entry : null,
+    observed,
   );
 }
 

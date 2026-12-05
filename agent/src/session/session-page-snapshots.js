@@ -8,9 +8,13 @@ import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
+import { isSessionDeletedError } from "@noobot/session-protocol/errors";
 import {
   decodeSessionPageSnapshotCursor,
+  decodeSessionPageReadSelection,
   encodeSessionPageSnapshotCursor,
+  encodeSessionPageSnapshotHandle,
+  requireSessionPageSnapshotHandle,
   requirePageSnapshotPolicy,
   sessionPageMatchesDeletedSessions,
   sessionPageSnapshotError,
@@ -97,6 +101,15 @@ export class SessionPageSnapshots {
 
   async releaseCursor({ identity, cursor }) {
     const { token } = decodeSessionPageSnapshotCursor(cursor);
+    return this.releaseToken(identity, token);
+  }
+
+  async releaseSnapshot({ identity, cursor }) {
+    const { token } = requireSessionPageSnapshotHandle(cursor);
+    return this.releaseToken(identity, token);
+  }
+
+  async releaseToken(identity, token) {
     const entry = this.entries.get(token);
     if (!entry) return { released: false };
     if (entry.identity.length !== identity.length || !matchesScope(entry.identity, identity))
@@ -152,17 +165,22 @@ export class SessionPageSnapshots {
   withReadAuthority(assertReadAuthority) {
     return {
       read: (selection) => this.read({ ...selection, assertReadAuthority }),
+      borrow: (selection) => this.borrow({ ...selection, assertReadAuthority }),
       releaseCursor: (selection) => this.releaseCursor(selection),
+      releaseSnapshot: (selection) => this.releaseSnapshot(selection),
     };
   }
 
-  async read({ identity, cursor, open, read, validate, assertReadAuthority }) {
-    if (!isFunction(assertReadAuthority))
-      throw new TypeError("Session page reads require a storage authority check");
-    if (this.closing) throw sessionPageSnapshotError("closed");
-    const failure = this.findReleaseFailure(sessionPageWorkspaceScope(identity[0]));
-    if (failure !== null) throw failure.cause;
-    const decoded = cursor === null ? null : decodeSessionPageSnapshotCursor(cursor);
+  read(selection) {
+    return this.#read(selection, false);
+  }
+
+  borrow(selection) {
+    requireSessionPageSnapshotHandle(selection.snapshotCursor);
+    return this.#read(selection, true);
+  }
+
+  #acquireEntry({ decoded, identity, snapshotScope }) {
     const token = decoded === null ? randomUUID() : decoded.token;
     let entry = this.entries.get(token);
     if (
@@ -170,6 +188,7 @@ export class SessionPageSnapshots {
       (!entry ||
         entry.identity.length !== identity.length ||
         !matchesScope(entry.identity, identity) ||
+        entry.snapshotScope !== snapshotScope ||
         entry.retirement !== null ||
         entry.deadline <= this.now() ||
         (entry.active === 0 && entry.expiresAt <= this.now()))
@@ -179,6 +198,7 @@ export class SessionPageSnapshots {
       if (this.entries.size >= this.limits.readers) throw sessionPageSnapshotError("capacity");
       entry = {
         identity: [...identity],
+        snapshotScope,
         reader: null,
         active: 0,
         expiresAt: Infinity,
@@ -191,7 +211,32 @@ export class SessionPageSnapshots {
       this.entries.set(token, entry);
     }
     entry.active += 1;
-    let retained = false;
+    return { token, entry };
+  }
+
+  async #read(
+    {
+      identity,
+      cursor,
+      open,
+      read,
+      validate,
+      assertReadAuthority,
+      snapshotScope = null,
+      snapshotCursor = null,
+    },
+    borrowed,
+  ) {
+    if (snapshotScope !== null && (typeof snapshotScope !== "string" || !snapshotScope))
+      throw new TypeError("Retained snapshots require an explicit scope");
+    if (!isFunction(assertReadAuthority))
+      throw new TypeError("Session page reads require a storage authority check");
+    if (this.closing) throw sessionPageSnapshotError("closed");
+    const failure = this.findReleaseFailure(sessionPageWorkspaceScope(identity[0]));
+    if (failure !== null) throw failure.cause;
+    const decoded = decodeSessionPageReadSelection({ cursor, snapshotCursor, snapshotScope });
+    const { token, entry } = this.#acquireEntry({ decoded, identity, snapshotScope });
+    let retained = borrowed;
     const page = await withStorageCleanup(
       async () => {
         try {
@@ -201,20 +246,40 @@ export class SessionPageSnapshots {
           this.#assertPageReadable(entry);
           await assertReadAuthority(entry.reader);
           this.#assertPageReadable(entry);
-          const response = await read(entry.reader, decoded === null ? null : decoded.cursor);
+          const response = await read(
+            entry.reader,
+            decoded === null ? null : decoded.cursor,
+            (cursor) => (cursor === null ? null : encodeSessionPageSnapshotCursor(token, cursor)),
+            snapshotScope === null ? null : encodeSessionPageSnapshotHandle(token, snapshotScope),
+          );
           this.#assertPageReadable(entry);
           await assertReadAuthority(entry.reader);
           this.#assertPageReadable(entry);
-          if (response === null || response.nextCursor === null) {
+          if (response === null) {
             validate?.(response);
             return response;
           }
-          if (entry.retirement !== null) throw sessionPageSnapshotError("expired");
-          const nextCursor = encodeSessionPageSnapshotCursor(token, response.nextCursor);
-          const page = { ...response, nextCursor };
+          if (entry.retirement !== null && (snapshotScope !== null || response.nextCursor !== null))
+            throw sessionPageSnapshotError("expired");
+          const nextCursor =
+            response.nextCursor === null
+              ? null
+              : encodeSessionPageSnapshotCursor(token, response.nextCursor);
+          const page = {
+            ...response,
+            nextCursor,
+            ...(snapshotScope === null
+              ? {}
+              : {
+                  snapshotCursor: encodeSessionPageSnapshotHandle(token, snapshotScope),
+                }),
+          };
           validate?.(page);
-          retained = true;
+          retained = borrowed || snapshotScope !== null || nextCursor !== null;
           return page;
+        } catch (error) {
+          if (isSessionDeletedError(error)) entry.retirement = "revoked";
+          throw error;
         } finally {
           entry.active -= 1;
           entry.expiresAt = Math.min(entry.deadline, this.now() + this.limits.idleMs);
@@ -222,7 +287,9 @@ export class SessionPageSnapshots {
         }
       },
       async () => {
-        if (!retained) await this.release(token, entry, "draining");
+        if (entry.retirement === "revoked") await this.release(token, entry, "revoked");
+        else if (!retained) await this.release(token, entry, "draining");
+        else this.schedule();
       },
     );
     if (entry.retirement === "revoked") throw sessionPageSnapshotError("expired");
@@ -236,7 +303,6 @@ export class SessionPageSnapshots {
         );
       throw sessionPageSnapshotError("expired");
     }
-    if (retained) this.schedule();
     return page;
   }
 

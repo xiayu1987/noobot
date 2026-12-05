@@ -19,6 +19,11 @@ export const zhCNMessages = {
     MODEL_REFERENCE_CAPABILITY_MISMATCH: "模型能力不匹配（要求：{requirement}）",
   },
   common: {
+    loadOlderMessages: "加载更早消息",
+    restartHistory: "重新加载历史",
+    historySnapshotExpired: "当前历史视图已过期，请重新加载历史后继续。",
+    historyContentChanged: "当前历史视图中的消息已变更，请重新加载历史后继续。",
+    historyStart: "已到会话起点",
     loading: "加载中…",
     session: "会话",
     sessionArtifacts: "Session 产物",
@@ -282,6 +287,7 @@ export const zhCNMessages = {
     entityProjectionRecords: "实体投影记录数上限",
     retentionRecords: "保留记录数",
     pageBytes: "分页大小上限（字节）",
+    queryReadBytes: "查询累计读取上限（字节）",
     pageRecords: "分页记录数上限",
     quotaBytes: "存储配额（字节）",
     quotaPartitions: "分区数量配额",
@@ -468,7 +474,6 @@ export const zhCNMessages = {
   },
   chat: {
     newSession: "新会话",
-    sessionNotFound: "会话不存在",
     uploadHint: "解析附件内容",
     interactionPayloadMissing: "交互数据丢失，请重试",
     unknownError: "未知错误",
@@ -552,7 +557,8 @@ export const zhCNMessages = {
     mutationDiffServiceUnavailable: "文件变更预览服务不可用",
     mutationFileServiceUnavailable: "文件预览服务不可用",
     mutationLoadFailed: "加载文件预览失败",
-    toolArtifactConflict: "这条消息的工具产物记录存在冲突，已暂停展示其工具详情与附件",
+    toolArtifactConflict: "历史工具产物记录存在冲突，未展示这些产物。",
+    toolArtifactUnassigned: "历史工具产物无法归属到本轮的唯一一条消息。",
     mutationOperationType: {
       create: "创建",
       replace: "替换",

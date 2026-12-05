@@ -211,3 +211,84 @@ test(
     }
   },
 );
+
+test(
+  "shared retry controls wrap long labels and errors in narrow panels",
+  { timeout: 60000 },
+  async (t) => {
+    const root = fileURLToPath(new URL("../..", import.meta.url));
+    const server = await createTestViteServer(t, {
+      configFile: false,
+      appType: "custom",
+      root,
+      plugins: [vue()],
+      server: { host: "127.0.0.1", port: 0 },
+    });
+    server.middlewares.use("/__retry-controls", async (_req, res) => {
+      const html = await server.transformIndexHtml(
+        "/__retry-controls",
+        `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+      <div id="app"></div><script type="module">
+      import { createApp, h, ref } from 'vue';
+      import { ElButton, ElIcon } from 'element-plus';
+      import 'element-plus/dist/index.css';
+      import '/src/shared/styles/style.css';
+      import BaseMessageErrorAlert from '/src/shared/ui/BaseMessageErrorAlert.vue';
+      const app = createApp({ setup() {
+        const loading = ref(false);
+        return () => h('section', { id: 'panel', style: 'display:grid;justify-items:start;max-width:100%;width:240px;min-width:0' }, [
+          h(BaseMessageErrorAlert, { error: 'ReadFailed/'.repeat(60) }),
+          h(ElButton, {
+            class: 'noobot-action-btn noobot-flat-soft-btn noobot-wrap-button',
+            loading: loading.value,
+            onClick: () => { loading.value = true; },
+          }, () => 'RetryLoadingPreviousMessages'.repeat(8)),
+        ]);
+      } });
+      app.component('ElIcon', ElIcon).mount('#app');
+      </script>`,
+      );
+      res.setHeader("Content-Type", "text/html");
+      res.end(html);
+    });
+    let browser;
+    try {
+      await server.listen();
+      browser = await chromium.launch();
+      const page = await browser.newPage();
+      for (const width of [320, 390, 1200]) {
+        await page.setViewportSize({ width, height: 800 });
+        for (const theme of ["dark", "light"]) {
+          await page.goto(`${server.resolvedUrls.local[0]}__retry-controls`);
+          await page.locator("#panel .el-button").waitFor();
+          await page.evaluate(
+            (value) => document.documentElement.setAttribute("data-theme", value),
+            theme,
+          );
+          for (const selector of [
+            "[role=alert]",
+            ".base-message-error-text",
+            ".el-button",
+            ".el-button > span",
+          ]) {
+            const metrics = await page.locator(selector).evaluate((element) => ({
+              width: element.clientWidth,
+              scrollWidth: element.scrollWidth,
+              right: element.getBoundingClientRect().right,
+            }));
+            assert.ok(
+              metrics.scrollWidth <= metrics.width + 1,
+              `${selector} wraps at ${width}px (${theme})`,
+            );
+            assert.ok(metrics.right <= width, `${selector} stays within viewport`);
+          }
+          await page.locator(".el-button").focus();
+          await page.keyboard.press("Enter");
+          assert.equal(await page.locator(".el-button.is-loading").count(), 1);
+        }
+      }
+    } finally {
+      await browser?.close();
+    }
+  },
+);

@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import { createServer } from "node:http";
-import { listenHttpTestServer } from "./http-test-server.js";
+import { listenHttpTestServer } from "@noobot/shared/testing/http-test-server";
 import { rateLimit } from "express-rate-limit";
 import { createHttpAdmissionOptions } from "../../security/http-admission.js";
 import { SUPER_ADMIN_ROLE } from "#agent/utils";

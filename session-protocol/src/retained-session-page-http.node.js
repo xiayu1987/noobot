@@ -4,17 +4,32 @@
  * SPDX-License-Identifier: MIT
  */
 import { finished } from "node:stream/promises";
+import { SESSION_PAGE_CURSOR_OWNERSHIP } from "./retained-session-page.js";
 
-export async function sendRetainedSessionPage(res, { cursor, read, send, release }) {
+export async function sendRetainedSessionPage(
+  res,
+  { cursor, read, send, release, ownedCursor = SESSION_PAGE_CURSOR_OWNERSHIP.fromResponse },
+) {
   if (res.destroyed) {
     if (cursor !== null) await release(cursor);
     return;
   }
   const page = await read();
-  await writeRetainedSessionPage(res, page, send, release);
+  await writeRetainedSessionPage(res, page, { send, release, ownedCursor });
 }
 
-async function writeRetainedSessionPage(res, page, send, release) {
+async function releaseFailedResponse(release, cursor, sendFailure) {
+  try {
+    await release(cursor);
+  } catch (error) {
+    if (!sendFailure) throw error;
+    throw new AggregateError([sendFailure.error, error], "Page response and release failed", {
+      cause: sendFailure.error,
+    });
+  }
+}
+
+async function writeRetainedSessionPage(res, page, { send, release, ownedCursor }) {
   let sendFailure;
   try {
     if (!res.destroyed) {
@@ -24,16 +39,9 @@ async function writeRetainedSessionPage(res, page, send, release) {
   } catch (error) {
     sendFailure = { error };
   }
-  const cursor = page?.nextCursor;
+  const cursor = ownedCursor(page);
   if (!res.writableFinished && cursor != null) {
-    try {
-      await release(cursor);
-    } catch (error) {
-      if (!sendFailure) throw error;
-      throw new AggregateError([sendFailure.error, error], "Page response and release failed", {
-        cause: sendFailure.error,
-      });
-    }
+    await releaseFailedResponse(release, cursor, sendFailure);
   }
   if (sendFailure && sendFailure.error?.code !== "ERR_STREAM_PREMATURE_CLOSE")
     throw sendFailure.error;

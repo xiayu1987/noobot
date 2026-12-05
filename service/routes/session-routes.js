@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { sendRetainedSessionPage } from "@noobot/session-protocol/retained-session-page-http";
+import { SESSION_PAGE_CURSOR_OWNERSHIP } from "@noobot/session-protocol/retained-session-page";
 import {
   createBadRequestError,
   createJsonRouteWrapper,
@@ -32,8 +33,14 @@ import { isPlainObject, text } from "@noobot/shared/value";
 import { withServerNow } from "@noobot/session-protocol/server-clock";
 import { requireSessionDetailStartRequest } from "@noobot/session-protocol/session-detail";
 import {
+  requireRetainedSessionArtifactPageRequest,
+  requireRetainedSessionArtifactPageRelease,
+} from "@noobot/session-protocol/session-artifact-events";
+import {
   requireRetainedSessionDisplayPageRequest,
   requireSessionDisplayPageRelease,
+  SESSION_DISPLAY_PAGE_OWNERSHIP,
+  requireSessionDisplayResourceRequest,
 } from "@noobot/session-protocol/session-reader";
 import {
   decodeThinkingDetailPageQuery,
@@ -88,7 +95,12 @@ function releaseDisplayArtifactPage(
   });
 }
 
-function sessionPageRoute(bot, method, validate, release) {
+function sessionPageRoute(
+  bot,
+  method,
+  validate,
+  { release, ownership = SESSION_PAGE_CURSOR_OWNERSHIP } = {},
+) {
   return async (req, res) => {
     if (Object.keys(req.query).length)
       throw createBadRequestError("session page routes do not accept query fields");
@@ -108,7 +120,8 @@ function sessionPageRoute(bot, method, validate, release) {
       return;
     }
     await sendRetainedSessionPage(res, {
-      cursor: request.cursor ?? null,
+      cursor: ownership.fromRequest(request),
+      ownedCursor: (page) => ownership.fromResponse(page, request),
       read,
       send,
       release: (cursor) => release(session, userId, request, cursor),
@@ -173,30 +186,53 @@ export function registerSessionRoutes(
 
   const displayPagePath = "/internal/session/:userId/:sessionId/display-page";
   app.post(
+    "/internal/session/:userId/:sessionId/display-resources",
+    jsonRoute(
+      sessionPageRoute(bot, "getSessionDisplayResources", requireSessionDisplayResourceRequest),
+    ),
+  );
+  app.post(
     "/internal/session/:userId/:sessionId/detail-start",
     jsonRoute(
-      sessionPageRoute(
-        bot,
-        "getSessionDetailStart",
-        requireSessionDetailStartRequest,
-        releaseDisplayPage,
-      ),
+      sessionPageRoute(bot, "getSessionDetailStart", requireSessionDetailStartRequest, {
+        release: releaseDisplayPage,
+        ownership: SESSION_DISPLAY_PAGE_OWNERSHIP,
+      }),
     ),
   );
   app.post(
     displayPagePath,
     jsonRoute(
-      sessionPageRoute(
-        bot,
-        "getSessionDisplayPage",
-        requireRetainedSessionDisplayPageRequest,
-        releaseDisplayPage,
-      ),
+      sessionPageRoute(bot, "getSessionDisplayPage", requireRetainedSessionDisplayPageRequest, {
+        release: releaseDisplayPage,
+        ownership: SESSION_DISPLAY_PAGE_OWNERSHIP,
+      }),
     ),
   );
   app.delete(
     displayPagePath,
     jsonRoute(sessionPageRoute(bot, "releaseSessionDisplayPage", requireSessionDisplayPageRelease)),
+  );
+
+  const sessionArtifactPagePath = "/internal/session/:userId/:sessionId/artifact-page";
+  app.post(
+    sessionArtifactPagePath,
+    jsonRoute(
+      sessionPageRoute(bot, "getSessionArtifactPage", requireRetainedSessionArtifactPageRequest, {
+        release: (session, userId, { sessionId }, cursor) =>
+          session.releaseSessionArtifactPage({ userId, request: { sessionId, cursor } }),
+      }),
+    ),
+  );
+  app.delete(
+    sessionArtifactPagePath,
+    jsonRoute(
+      sessionPageRoute(
+        bot,
+        "releaseSessionArtifactPage",
+        requireRetainedSessionArtifactPageRelease,
+      ),
+    ),
   );
 
   const displayArtifactPagePath = "/internal/session/:userId/:sessionId/display-artifact-page";
@@ -207,7 +243,7 @@ export function registerSessionRoutes(
         bot,
         "getSessionDisplayArtifactPage",
         requireRetainedDisplayArtifactPageRequest,
-        releaseDisplayArtifactPage,
+        { release: releaseDisplayArtifactPage },
       ),
     ),
   );

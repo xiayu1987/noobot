@@ -219,10 +219,7 @@ for (const phase of ["validateScope", "prepare"]) {
     assert.equal(first.status, "fulfilled");
     assert.equal(rejected.status, "rejected");
     assert.equal(rejected.reason.code, "SESSION_QUERY_BUDGET");
-    assert.match(
-      rejected.reason.message,
-      phase === "validateScope" ? /read byte budget/ : /result byte budget/,
-    );
+    assert.match(rejected.reason.message, /result byte budget/);
     assert.equal(last.status, "fulfilled");
     assert.equal(last.value.generation, first.value.generation + 1);
     assert.equal(journal.work.publications - before, 1);

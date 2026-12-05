@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { effectScope, nextTick, ref, shallowRef } from "vue";
+import { effectScope, nextTick, reactive, ref, shallowRef } from "vue";
+import { buildViewMessage } from "../../../src/modules/chat/model/messageModel.js";
 
 vi.mock("../../../src/modules/chat/runtime/engine/turnPresentation.js", () => ({
   selectTurnPresentations: ({ activeSession }) => activeSession.messages,
@@ -92,6 +93,38 @@ afterEach(() => {
 });
 
 describe("useChatMessageNavigatorPanel navigation", () => {
+  it("navigates a retained message before content loading and updates its preview afterward", async () => {
+    harness = createHarness();
+    const retained = reactive(
+      buildViewMessage(
+        {
+          role: "user",
+          messageUid: "retained-message",
+          turnScopeId: TURN_1,
+          contentReference: "content-version-1",
+          contentBytes: 16,
+          ts: "2026-12-04T00:00:00.000Z",
+          attachments: [],
+        },
+        { sessionId: "session-1", userId: "user-1" },
+      ),
+    );
+    harness.panel.requestSessionNavigation("session-1");
+    await harness.setMessages([retained]);
+
+    const anchor = getMessageAnchorId(retained, 0);
+    expect(harness.panel.chatMessageNavItems.value[0]).toMatchObject({ id: anchor, content: "" });
+    expect(harness.messageListPanel.scrollToMessageAnchor).toHaveBeenCalledWith(anchor);
+
+    Object.assign(retained, { contentState: "loaded", content: "loaded message" });
+    await nextTick();
+    expect(harness.panel.chatMessageNavItems.value[0]).toMatchObject({
+      id: anchor,
+      content: "loaded message",
+      preview: "loaded message",
+    });
+  });
+
   it("navigates to the latest turn start only after the session is loaded", async () => {
     harness = createHarness();
     harness.panel.requestSessionNavigation("session-1");

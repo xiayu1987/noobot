@@ -29,6 +29,7 @@ export function createRuntimeConfigService({
   if (!isFunction(withBotRetirement))
     throw new TypeError("createRuntimeConfigService requires withBotRetirement");
   let pending = Promise.resolve();
+  let closing = false;
   async function rebuild() {
     if (!globalConfigBuilder || !isFunction(globalConfigBuilder.build)) {
       throw new Error("[runtime-config-service] globalConfigBuilder.build is required");
@@ -80,8 +81,8 @@ export function createRuntimeConfigService({
     };
   }
 
-  function rebuildRuntimeConfig() {
-    const result = pending.then(rebuild);
+  function enqueue(operation) {
+    const result = pending.then(operation);
     pending = result.then(
       () => undefined,
       () => undefined,
@@ -89,7 +90,24 @@ export function createRuntimeConfigService({
     return result;
   }
 
+  function rebuildRuntimeConfig() {
+    if (closing) return Promise.reject(new Error("Runtime config service is closing"));
+    return enqueue(rebuild);
+  }
+
+  function closeRuntime() {
+    closing = true;
+    return enqueue(() =>
+      withBotRetirement(async () => {
+        const current = getBot();
+        if (current !== null) await current.close();
+        setBot(null);
+      }),
+    );
+  }
+
   return {
     rebuildRuntimeConfig,
+    closeRuntime,
   };
 }

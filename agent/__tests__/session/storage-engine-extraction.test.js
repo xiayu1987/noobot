@@ -15,6 +15,13 @@ import {
 } from "../../src/session/partition-storage/journal-io.js";
 import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { journalRequest } from "../helpers/partition-journal-cases.js";
+import {
+  decodePartitionJournalControl,
+  encodePartitionJournalControl,
+  PARTITION_JOURNAL_FORMAT,
+  partitionCollectionReadMinimumBytes,
+  requirePartitionJournalHead,
+} from "@noobot/session-protocol/partition-journal";
 
 async function restoreFixture(t) {
   const fixture = JSON.parse(
@@ -33,8 +40,36 @@ async function restoreFixture(t) {
   return { root, sessionId: fixture.sessionId, sequence: fixture.sequence };
 }
 
-test("reads pre-extraction bytes, appends, recovers an unpublished tail and replays without duplication", async (t) => {
+async function useCurrentControl(root) {
+  const file = path.join(root, "CURRENT");
+  const source = decodePartitionJournalControl(await readFile(file, "utf8"));
+  const limits = {
+    ...source.limits,
+    queryReadBytes: partitionCollectionReadMinimumBytes(source.limits),
+  };
+  const current = requirePartitionJournalHead({
+    ...source,
+    format: PARTITION_JOURNAL_FORMAT,
+    limits,
+  });
+  await writeFile(file, encodePartitionJournalControl(current));
+}
+
+test("ordinary open rejects the historical control without rewriting the journal", async (t) => {
+  const { root, sessionId } = await restoreFixture(t);
+  const head = await readFile(path.join(root, "CURRENT"));
+  const file = journalPartitionPath(root, 0);
+  const bytes = await readFile(file);
+  await assert.rejects(PartitionJournal.open({ root, sessionId }), {
+    code: "SESSION_STORAGE_CORRUPT",
+  });
+  assert.deepEqual(await readFile(path.join(root, "CURRENT")), head);
+  assert.deepEqual(await readFile(file), bytes);
+});
+
+test("current control reads pre-extraction frames, appends, recovers an unpublished tail and replays without duplication", async (t) => {
   const { root, sessionId, sequence } = await restoreFixture(t);
+  await useCurrentControl(root);
   const originalHead = await readFile(path.join(root, "CURRENT"));
   const journal = await PartitionJournal.open({ root, sessionId });
   t.after(() => journal.close());
@@ -68,8 +103,9 @@ test("reads pre-extraction bytes, appends, recovers an unpublished tail and repl
   }
 });
 
-test("rejects committed corruption in pre-extraction bytes without rewriting the authority", async (t) => {
+test("current control rejects committed corruption in pre-extraction frames without rewriting the authority", async (t) => {
   const { root, sessionId } = await restoreFixture(t);
+  await useCurrentControl(root);
   const head = await readFile(path.join(root, "CURRENT"));
   const file = journalPartitionPath(root, 0);
   const bytes = await readFile(file);

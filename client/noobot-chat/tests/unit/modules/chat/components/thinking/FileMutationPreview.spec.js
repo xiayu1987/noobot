@@ -74,7 +74,7 @@ describe("FileMutationPreview", () => {
     pending[0].reject(new Error("obsolete"));
     pending[1].resolve({ diff: null });
     await flushPromises();
-    expect(wrapper.find("el-skeleton").exists()).toBe(true);
+    expect(wrapper.find('[role="status"]').exists()).toBe(true);
     wrapper.unmount();
     expect(getDiff.mock.calls[2][0].signal.aborted).toBe(true);
     pending[2].reject(new DOMException("Aborted", "AbortError"));
@@ -142,7 +142,7 @@ describe("FileMutationPreview", () => {
       await flushPromises();
       expect(service.getDiff).toHaveBeenCalledOnce();
       expect(wrapper.find("el-alert").exists()).toBe(false);
-      expect(wrapper.find("el-skeleton").exists()).toBe(false);
+      expect(wrapper.find('[role="status"]').exists()).toBe(false);
       expect(wrapper.findComponent(BasePreviewContent).exists()).toBe(false);
       expect(service.getFile.mock.calls[0][0].signal.aborted).toBe(true);
     },
@@ -160,7 +160,7 @@ describe("FileMutationPreview", () => {
     second.resolve({ content: "current file" });
     await flushPromises();
     expect(wrapper.findComponent(BasePreviewContent).props("textContent")).toBe("current file");
-    expect(wrapper.find("el-skeleton").exists()).toBe(false);
+    expect(wrapper.find('[role="status"]').exists()).toBe(false);
   });
 
   it("invalidates a pending request when the selection changes on the metadata tab", async () => {
@@ -173,7 +173,7 @@ describe("FileMutationPreview", () => {
     await flushPromises();
     expect(getFile).toHaveBeenCalledOnce();
     expect(wrapper.find("el-alert").exists()).toBe(false);
-    expect(wrapper.find("el-skeleton").exists()).toBe(false);
+    expect(wrapper.find('[role="status"]').exists()).toBe(false);
   });
 
   it.each([
@@ -186,7 +186,7 @@ describe("FileMutationPreview", () => {
     if (tab === "file")
       expect(wrapper.findComponent(BasePreviewContent).props("error")).toBe(message);
     else expect(wrapper.get("el-alert").attributes("title")).toBe(message);
-    expect(wrapper.find("el-skeleton").exists()).toBe(false);
+    expect(wrapper.find('[role="status"]').exists()).toBe(false);
   });
 
   it.each([

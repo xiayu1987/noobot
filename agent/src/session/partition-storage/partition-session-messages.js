@@ -25,6 +25,7 @@ import {
 import {
   readPartitionLifecycleHeader,
   readPartitionTurnMembershipAndStates,
+  readPartitionTurnTimingWindow,
 } from "@noobot/session-protocol/partition-session-state";
 import {
   createScopedTurnMessagePage,
@@ -47,11 +48,11 @@ import {
   readPartitionCheckpointState,
   readPartitionCheckpointPage,
 } from "./partition-checkpoint-reader.js";
-import { readPartitionTurnTiming } from "./partition-turn-timings.js";
 import {
   readPartitionOutboxPage,
   readPartitionOutboxEvent,
   readPartitionLatestThinking,
+  readPartitionSessionArtifactPage,
 } from "./partition-outbox.js";
 import { readPartitionPluginArtifact } from "./partition-artifact-events.js";
 import { readPartitionMessageDiagnosticPage } from "./partition-message-diagnostics.js";
@@ -64,28 +65,25 @@ import {
   readPartitionSuffixAnchor,
   readMaterializedTurnWindow,
   readTurnWindow,
+  readOwnedTurn,
 } from "./partition-message-reader.js";
 import { readPartitionContentBytes } from "./partition-message-content.js";
+import { checkPartitionMessageStorage } from "./partition-message-record.js";
 import { readPartitionListProjection } from "./partition-list-reader.js";
 import { partitionDisplaySourceCounts } from "./partition-display-source-counts.js";
 import {
   readPartitionDisplayPublicationPage,
+  readPartitionDisplayPresentations,
   readPartitionDisplayStatistics,
 } from "./partition-display-publication.js";
 import { readPartitionDisplayArtifactPage } from "./partition-display-artifacts.js";
+import { readPartitionDisplayResources } from "./partition-display-resources.js";
 import { requireRetainedJournalSnapshotId } from "./session-snapshot-store.js";
 
 import {
   prepareIndexedMessages,
   prepareLiveMessages,
 } from "./partition-message-transaction-plan.js";
-
-async function readOwnedTurn(read, turnScopeId) {
-  const { turns, lifecycle } = await requirePartitionMessageTurnOwnership(read, [{ turnScopeId }]);
-  const stored = turns.get(turnScopeId);
-  if (stored === null || stored.mutation.remove) return null;
-  return { ...stored.mutation.value, lifecycle: lifecycle.get(turnScopeId) };
-}
 
 function projectMessageResult(outcome, mutations) {
   return projectPartitionMessageResult(outcome, mutations, {
@@ -152,12 +150,29 @@ export class PartitionSessionMessages {
     return this.#transactions.readMetadata(snapshot);
   }
 
-  readDisplayPage({ snapshot, selection }) {
+  readDisplayResources({ snapshot, request }) {
+    return this.#transactions.read(snapshot, (read, scope) =>
+      readPartitionDisplayResources(read, { snapshot, scope }, request),
+    );
+  }
+
+  readDisplayPage({ snapshot, selection, responseBudget }) {
     return this.#transactions.read(snapshot, (read, { parentSessionId }, { aggregateVersion }) =>
       readPartitionDisplayPublicationPage(
         read,
         { journal: this.#journal, snapshot, parentSessionId, aggregateVersion },
         selection,
+        responseBudget,
+      ),
+    );
+  }
+
+  readDisplayPresentations({ snapshot, turnScopeIds }) {
+    return this.#transactions.read(snapshot, (read, { parentSessionId }, { aggregateVersion }) =>
+      readPartitionDisplayPresentations(
+        read,
+        { journal: this.#journal, snapshot, parentSessionId, aggregateVersion },
+        turnScopeIds,
       ),
     );
   }
@@ -177,13 +192,12 @@ export class PartitionSessionMessages {
   readTurnWithFirstMessage({ snapshot, turnScopeId, maxBytes }) {
     const budget = requireFirstTurnMessageRead({ turnScopeId, maxBytes });
     return this.#transactions.read(snapshot, async (read, scope, { generation }) => {
-      const { states, anchors } = await readPartitionTurnMembershipAndStates(
-        read,
-        [turnScopeId],
-        await readPartitionLifecycleHeader(read),
-        (record, messageUid) => checkMessage(record, { snapshot, scope, generation, messageUid }),
-        { requireVisibleAnchors: true },
-      );
+      const { states, anchors } = await readPartitionTurnMembershipAndStates(read, [turnScopeId], {
+        header: await readPartitionLifecycleHeader(read),
+        checkMessage: (record, messageUid) =>
+          checkMessage(record, { snapshot, scope, generation, messageUid }),
+        requireVisibleAnchors: true,
+      });
       const current = states.get(turnScopeId) ?? null;
       const record = anchors.get(turnScopeId);
       const firstMessage = record
@@ -298,6 +312,22 @@ export class PartitionSessionMessages {
     );
   }
 
+  readSessionArtifactPage({ snapshot, selection, responseBudget }) {
+    return this.#transactions.read(snapshot, (read, scope) =>
+      readPartitionSessionArtifactPage({
+        read,
+        scope: {
+          ...scope,
+          snapshotId: requireRetainedJournalSnapshotId(this.#journal, snapshot),
+          generation: snapshot.sequence,
+        },
+        snapshot,
+        selection,
+        measurePage: responseBudget?.measurePage,
+      }),
+    );
+  }
+
   readMessageDiagnosticPage({ snapshot, dialogProcessId, ...options }) {
     return this.#transactions.read(snapshot, (read, scope) =>
       readPartitionMessageDiagnosticPage({ read, scope, snapshot, options, dialogProcessId }),
@@ -322,9 +352,21 @@ export class PartitionSessionMessages {
     );
   }
 
-  readTurnTiming({ snapshot, turnScopeId }) {
+  async readTurnTiming({ snapshot, turnScopeId }) {
+    const [timing] = await this.readTurnTimingWindow({ snapshot, turnScopeIds: [turnScopeId] });
+    return timing;
+  }
+
+  readTurnTimingWindow({ snapshot, turnScopeIds }) {
     return this.#transactions.read(snapshot, (read, scope) =>
-      readPartitionTurnTiming(read, turnScopeId, snapshot, scope),
+      readPartitionTurnTimingWindow(read, snapshot, turnScopeIds, (record, messageUid) =>
+        checkPartitionMessageStorage(record, {
+          snapshot,
+          scope,
+          messageUid,
+          generation: snapshot.sequence,
+        }),
+      ),
     );
   }
 

@@ -18,6 +18,7 @@ import { projectToolOperationSummary } from "@noobot/event-protocol/tool-present
 import { normalizeSecurityRiskLevel } from "@noobot/security-assessment-protocol";
 import { createWeakArrayIndex } from "@noobot/timeline-runtime";
 import { LINK_SNAPSHOT_KIND } from "@noobot/path-resolver/resource-link";
+import { projectSessionFileArtifacts } from "@noobot/session-protocol/session-reader";
 import { text } from "@noobot/shared/value";
 
 const toolTimelineIndex = createWeakArrayIndex({
@@ -128,26 +129,15 @@ export function selectThinkingToolEvents(message, detailMessage) {
   });
 }
 
-export function selectCompletedToolArtifacts(message = {}) {
-  const completedEntries = selectMessageToolTimeline(message).filter((item) => item?.resultEvent);
-  const mutationMaps = {
-    all: new Map(),
-    write: new Map(),
-    patch: new Map(),
-  };
-  completedEntries.forEach((item) => {
-    const tool = text(item?.tool);
-    for (const ref of item.resultEvent.mutationRefs ?? []) {
-      mutationMaps.all.set(ref.mutationId, ref);
-      if (tool === "write_file") mutationMaps.write.set(ref.mutationId, ref);
-      if (tool === "patch_file") mutationMaps.patch.set(ref.mutationId, ref);
-    }
-  });
+export function selectCompletedToolArtifacts(message = {}, retainedSources = []) {
+  const liveSources = selectMessageToolTimeline(message).flatMap(({ tool, resultEvent }) =>
+    resultEvent ? [{ toolName: tool, mutationRefs: resultEvent.mutationRefs ?? [] }] : [],
+  );
+  const sources = [...retainedSources, ...liveSources];
+  const files = projectSessionFileArtifacts(sources);
   return {
-    resultCount: completedEntries.length,
-    mutations: [...mutationMaps.all.values()],
-    writeMutations: [...mutationMaps.write.values()],
-    patchMutations: [...mutationMaps.patch.values()],
+    resultCount: liveSources.length,
+    ...files,
   };
 }
 

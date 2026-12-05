@@ -14,6 +14,7 @@ import {
 import { text } from "@noobot/shared/value";
 
 const dependencyPhases = new Set(["dependency", "dependency-missing"]);
+const busyStartupPhases = new Set(["checking", "starting", "loading", "upgrading", "dependency"]);
 const localizedStatusKeys = Object.freeze({
   checking: "checkingService",
   starting: "startingService",
@@ -52,6 +53,8 @@ export function useStartupBridge() {
       ),
   );
   const currentStep = ref("starting");
+  const startupPhase = ref("checking");
+  const startupBusy = computed(() => busyStartupPhases.has(startupPhase.value));
   const requiredParams = ref([]);
   const configValues = reactive({});
   const logEntries = ref([]);
@@ -156,6 +159,7 @@ export function useStartupBridge() {
 
   function renderStatus(status) {
     if (!status) return;
+    startupPhase.value = status.phase;
     if (status.language && !languageSelectedByUser.value) {
       superAdminForm.language = normalizeStartupLanguage(status.language);
     }
@@ -358,6 +362,7 @@ export function useStartupBridge() {
 
   return {
     message,
+    startupBusy,
     messages,
     currentStep,
     requiredParams,

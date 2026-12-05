@@ -4,56 +4,160 @@
  * SPDX-License-Identifier: MIT
  */
 import {
+  SESSION_DISPLAY_SNAPSHOT_SCOPE,
+  sessionDisplayContinuationHandle,
   requireRetainedSessionDisplayPageRequest,
   requireRetainedSessionDisplayPageResponse,
   requireSessionDisplayPageRelease,
+  requireSessionDisplayResourceRequest,
+  requireSessionDisplayResourceResponse,
 } from "@noobot/session-protocol/session-reader";
 import {
   requireRetainedDisplayArtifactPageRelease,
   requireRetainedDisplayArtifactPageRequest,
   requireRetainedDisplayArtifactPageResponse,
   requireSessionPageReleaseResult,
+  messageReadJsonBytes,
 } from "@noobot/session-protocol/message-read-budget";
 import {
   requireSessionDetailStartRequest,
   requireSessionDetailStartResponse,
 } from "@noobot/session-protocol/session-detail";
 import { TURN_RECOVERY_ACTION } from "@noobot/session-protocol/turn-lifecycle";
+import {
+  requireRetainedSessionArtifactPageRequest,
+  requireRetainedSessionArtifactPageResponse,
+  requireRetainedSessionArtifactPageRelease,
+} from "@noobot/session-protocol/session-artifact-events";
 import { resolveSessionTitle } from "@noobot/session-protocol";
 import { createSessionTurnLifecycleSnapshot } from "./session-turn-read-model.js";
+
+export async function readRetainedSessionDisplayResources({ pageSnapshots, identity, request }) {
+  requireSessionDisplayResourceRequest(request);
+  const result = await pageSnapshots.borrow({
+    identity: snapshotIdentity(identity, request.sessionId),
+    snapshotScope: SESSION_DISPLAY_SNAPSHOT_SCOPE,
+    snapshotCursor: request.snapshotCursor,
+    cursor: null,
+    read: async (reader) => ({
+      resources: await reader.readDisplayResources(request),
+      nextCursor: null,
+    }),
+    validate: (page) => requireSessionDisplayResourceResponse(page.resources, request),
+  });
+  return result.resources;
+}
 
 function snapshotIdentity(identity, sessionId) {
   return [...identity, "display", sessionId];
 }
 
+function sessionArtifactIdentity(identity, sessionId) {
+  return [...identity, "session-artifacts", sessionId];
+}
+
+export function readRetainedSessionArtifactPage({ pageSnapshots, identity, open, request }) {
+  const { sessionId, cursor, limit, maxBytes } = requireRetainedSessionArtifactPageRequest(request);
+  return pageSnapshots.read({
+    identity: sessionArtifactIdentity(identity, sessionId),
+    cursor,
+    open,
+    read: (reader, storageCursor, encodeCursor) =>
+      reader.readSessionArtifactPage(
+        { cursor: storageCursor, limit, maxBytes },
+        {
+          measurePage: (page) =>
+            messageReadJsonBytes({ ...page, nextCursor: encodeCursor(page.nextCursor) }),
+        },
+      ),
+    validate: (page) => requireRetainedSessionArtifactPageResponse(page, request),
+  });
+}
+
+export function releaseRetainedSessionArtifactPage({ pageSnapshots, identity, request }) {
+  const { sessionId, cursor } = requireRetainedSessionArtifactPageRelease(request);
+  return pageSnapshots.releaseCursor({
+    identity: sessionArtifactIdentity(identity, sessionId),
+    cursor,
+  });
+}
+
 export async function readRetainedSessionDisplayPage({ pageSnapshots, identity, open, request }) {
   const { sessionId, direction, cursor, limit, maxBytes } =
     requireRetainedSessionDisplayPageRequest(request);
-  return pageSnapshots.read({
+  const snapshotCursor = sessionDisplayContinuationHandle(cursor);
+  const selection = {
     identity: snapshotIdentity(identity, sessionId),
+    snapshotScope: SESSION_DISPLAY_SNAPSHOT_SCOPE,
+    snapshotCursor,
     cursor,
     open,
-    read: (reader, storageCursor) =>
-      reader.readDisplayPage({ direction, cursor: storageCursor, limit, maxBytes }),
+    read: (reader, storageCursor, encodeCursor, snapshotCursor) =>
+      reader.readDisplayPage(
+        { direction, cursor: storageCursor, limit, maxBytes },
+        {
+          measurePage: (page) =>
+            messageReadJsonBytes({
+              ...page,
+              nextCursor: encodeCursor(page.nextCursor),
+              snapshotCursor,
+            }),
+        },
+      ),
     validate: (page) => requireRetainedSessionDisplayPageResponse(page, request),
-  });
+  };
+  return snapshotCursor === null ? pageSnapshots.read(selection) : pageSnapshots.borrow(selection);
 }
 
 export function readRetainedSessionDetailStart({ pageSnapshots, identity, open, request }) {
   const { page: selection, lifecycle } = requireSessionDetailStartRequest(request);
   return pageSnapshots.read({
     identity: snapshotIdentity(identity, selection.sessionId),
+    snapshotScope: SESSION_DISPLAY_SNAPSHOT_SCOPE,
     cursor: null,
     open,
-    async read(reader) {
-      const page = await reader.readDisplayPage({
-        cursor: null,
-        direction: selection.direction,
-        limit: selection.limit,
-        maxBytes: selection.maxBytes,
-      });
+    async read(reader, storageCursor, encodeCursor, snapshotCursor) {
+      if (storageCursor !== null) throw new TypeError("Detail start requires a new snapshot");
       const metadata = await reader.readMetadata({ includeAutoTitle: true });
       const source = await reader.readLifecycleSource(lifecycle);
+      const turnScopeIds = new Set(lifecycle.reconcileTurnScopeIds);
+      if (source.turnLifecycle.activeTurnScopeId)
+        turnScopeIds.add(source.turnLifecycle.activeTurnScopeId);
+      const presentations = await reader.readDisplayPresentations([...turnScopeIds]);
+      const detail = {
+        replayPresentations: presentations.map(({ message }) => message),
+        caller: metadata.caller,
+        createdAt: metadata.createdAt,
+        updatedAt: metadata.updatedAt,
+        title: resolveSessionTitle(metadata),
+        turnTimings: source.turnTimings,
+        turnLifecycleSnapshot: createSessionTurnLifecycleSnapshot({
+          session: source,
+          messageTurnScopeIds: source.messageTurnScopeIds,
+          commandId: `session-summary:${source.sessionId}:${source.turnLifecycle.sequence}`,
+          knownSequence: 0,
+          terminalLimit: lifecycle.terminalLimit,
+          recovery: TURN_RECOVERY_ACTION.NONE,
+          generatedAt: metadata.updatedAt,
+        }),
+      };
+      const page = await reader.readDisplayPage(
+        {
+          cursor: null,
+          direction: selection.direction,
+          limit: selection.limit,
+          maxBytes: selection.maxBytes,
+        },
+        {
+          measurePage: (page) =>
+            messageReadJsonBytes({
+              ...page,
+              ...detail,
+              snapshotCursor,
+              nextCursor: encodeCursor(page.nextCursor),
+            }),
+        },
+      );
       if (
         metadata.sessionId !== page.sessionId ||
         metadata.parentSessionId !== page.parentSessionId ||
@@ -64,23 +168,7 @@ export function readRetainedSessionDetailStart({ pageSnapshots, identity, open, 
         reader.generation !== page.generation
       )
         throw new TypeError("Detail sources do not belong to the retained display snapshot");
-      return {
-        ...page,
-        caller: metadata.caller,
-        createdAt: metadata.createdAt,
-        updatedAt: metadata.updatedAt,
-        title: resolveSessionTitle(metadata),
-        turnTimings: source.turnTimings,
-        turnLifecycleSnapshot: createSessionTurnLifecycleSnapshot({
-          session: source,
-          messageTurnScopeIds: source.messageTurnScopeIds,
-          commandId: `session-summary:${page.sessionId}:${source.turnLifecycle.sequence}`,
-          knownSequence: 0,
-          terminalLimit: lifecycle.terminalLimit,
-          recovery: TURN_RECOVERY_ACTION.NONE,
-          generatedAt: metadata.updatedAt,
-        }),
-      };
+      return { ...page, ...detail };
     },
     validate: (page) => requireSessionDetailStartResponse(page, request),
   });
@@ -88,7 +176,7 @@ export function readRetainedSessionDetailStart({ pageSnapshots, identity, open, 
 
 export function releaseRetainedSessionDisplayPage({ pageSnapshots, identity, request }) {
   const { sessionId, cursor } = requireSessionDisplayPageRelease(request);
-  return pageSnapshots.releaseCursor({ identity: snapshotIdentity(identity, sessionId), cursor });
+  return pageSnapshots.releaseSnapshot({ identity: snapshotIdentity(identity, sessionId), cursor });
 }
 
 function artifactSnapshotIdentity(identity, { sessionId, dialogProcessId, turnScopeId }) {

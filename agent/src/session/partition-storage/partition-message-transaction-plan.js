@@ -35,7 +35,7 @@ import { preparePartitionMessageDiagnostics } from "./partition-message-diagnost
 import { prepareMessageUpdates } from "./partition-message-updates.js";
 import {
   checkMessage,
-  readSessionOrderRecord,
+  readSessionOrderRecords,
   readVisibleMessagePosition,
   readPartitionSuffixAnchor,
 } from "./partition-message-reader.js";
@@ -50,20 +50,36 @@ function set(collection, key, value, owner = null) {
   return { collection, key, value, owner };
 }
 
+async function readSuffixPage(identity, view, endOrdinal, length) {
+  try {
+    const [page] = await view.readWindow(1, (getLatestMany) =>
+      readSessionOrderRecords({
+        ...identity,
+        read: createPartitionMutationReader(getLatestMany),
+        firstOrdinal: endOrdinal - length,
+        count: length,
+        page: { after: 0 },
+        limit: length,
+      }),
+    );
+    return page;
+  } catch (error) {
+    if (error.code !== "SESSION_QUERY_BUDGET" || length === 1) throw error;
+    return readSuffixPage(identity, view, endOrdinal, Math.ceil(length / 2));
+  }
+}
+
 async function* readSuffixPages(identity, view, suffix) {
   let end = suffix.deletedCount;
   while (end > 0) {
-    const page = await view.readWindow(
+    const page = await readSuffixPage(
+      identity,
+      view,
+      suffix.messageSuffix.firstOrdinal + end,
       Math.min(end, view.pageRecords),
-      async (getLatestMany, index) => {
-        return readSessionOrderRecord(
-          { ...identity, read: createPartitionMutationReader(getLatestMany) },
-          suffix.messageSuffix.firstOrdinal + end - index - 1,
-        );
-      },
     );
     end -= page.length;
-    yield page.reverse();
+    yield page;
   }
 }
 

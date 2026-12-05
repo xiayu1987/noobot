@@ -322,6 +322,12 @@ export const WORKSPACE_LAYOUT_UPGRADES = Object.freeze([
     toVersion: 55,
     owner: WORKSPACE_LAYOUT_UPGRADE_OWNER.ATTACHMENT_CATALOG,
   }),
+  Object.freeze({
+    id: "session-query-read-budget-v56",
+    toVersion: 56,
+    owner: WORKSPACE_LAYOUT_UPGRADE_OWNER.SESSION_PARTITION_FORMAT,
+    rebuildSessionTree: true,
+  }),
 ]);
 
 function layoutStateError(message) {

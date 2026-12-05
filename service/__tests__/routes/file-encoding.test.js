@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import { createServer } from "node:http";
-import { listenHttpTestServer } from "./http-test-server.js";
+import { listenHttpTestServer } from "@noobot/shared/testing/http-test-server";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";

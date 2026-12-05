@@ -19,9 +19,12 @@ import {
 import {
   decodePartitionJournalControl,
   encodePartitionJournalControl,
+  PARTITION_JOURNAL_FRAME,
+  partitionCollectionReadMinimumBytes,
 } from "../src/partition-journal.js";
 import {
   partitionEntityPageKeyBytes,
+  partitionEntityEncodedPageMaximumBytes,
   requirePartitionEntityPageKey,
 } from "../src/partition-entity-page-budget.js";
 import { PARTITION_COLLECTION_NAMES } from "../src/partition-collection-names.js";
@@ -90,10 +93,9 @@ test("full entity directory pages fit their literal encoding with maximum-width 
       };
       for (const [key] of node.entries) requirePartitionEntityPageKey(key);
       assert.equal(requireEntityDirectoryNode(node, head), node);
-      assert.ok(
-        1 + Buffer.byteLength(encodePartitionEntityDirectoryPage(node)) <=
-          partitionEntityPageBytes(limits),
-      );
+      const encodedBytes = 1 + Buffer.byteLength(encodePartitionEntityDirectoryPage(node));
+      assert.ok(encodedBytes <= partitionEntityPageBytes(limits));
+      assert.ok(encodedBytes <= partitionEntityEncodedPageMaximumBytes(limits));
       assert.deepEqual(
         decodePartitionEntityDirectoryPage(encodePartitionEntityDirectoryPage(node), head),
         node,
@@ -103,6 +105,22 @@ test("full entity directory pages fit their literal encoding with maximum-width 
         TypeError,
       );
     }
+  }
+});
+
+test("cold read admission bounds each directory path by format depth and publication quota", () => {
+  const limits = { pageBytes: 4096, partitionBytes: 65536, transactionBytes: 4096 };
+  const pathBytes =
+    (PARTITION_ENTITY_DIRECTORY.maxLevel + 1) * 2 * partitionEntityEncodedPageMaximumBytes(limits);
+  const recordBytes =
+    2 * PARTITION_JOURNAL_FRAME.directoryBytes +
+    PARTITION_JOURNAL_FRAME.offsetBytes +
+    limits.transactionBytes;
+  for (const quotaBytes of [pathBytes - 1, pathBytes, pathBytes + 1]) {
+    assert.equal(
+      partitionCollectionReadMinimumBytes({ ...limits, quotaBytes }),
+      Math.max(limits.pageBytes, 9 * (3 * Math.min(pathBytes, quotaBytes) + recordBytes)),
+    );
   }
 });
 

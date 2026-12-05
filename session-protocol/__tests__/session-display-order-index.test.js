@@ -110,15 +110,16 @@ test("the display page reads the same ranked window in both directions", async (
       { direction, cursor: null, limit: 3, maxBytes: 4096 },
       {
         readStatistics: () => ({ ...scope, stats }),
-        readWindow: async (_, { after, length }) => ({
+        readWindow: async (_, { after, length, direction }) => ({
           ...scope,
           after,
           messages: (async function* () {
-            for (const key of await readSessionDisplayOrderWindow(store.get, {
+            const keys = await readSessionDisplayOrderWindow(store.get, {
               count,
               after,
               length,
-            })) {
+            });
+            for (const key of direction === "backward" ? keys.toReversed() : keys) {
               const row = { key };
               yield { jsonBytes: Buffer.byteLength(JSON.stringify(row)), read: () => row };
             }

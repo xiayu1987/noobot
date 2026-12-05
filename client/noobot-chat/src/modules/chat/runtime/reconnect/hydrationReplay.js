@@ -20,23 +20,16 @@ export async function renderActiveSessionBeforeReplay({
   if (!sessionId) return false;
   const hydrationPromise = (async () => {
     try {
-      const detail = await chatList.fetchSessionDetail(sessionId, {
-        source: "reconnectProtocolReconcile",
-      });
+      const detail = await chatList.fetchSessionDetail(sessionId);
       const currentActiveSessionId = activeSession.value?.sessionId;
-      if (!detail.exists || currentActiveSessionId !== sessionId) {
+      if (detail === null || currentActiveSessionId !== sessionId) {
         logResendDebug("hydration.detail.rejected", () => ({
           sessionId,
           currentActiveSessionId,
-          reason: detail.exists ? "active_session_changed" : "session_missing",
+          reason: detail === null ? "request_superseded" : "active_session_changed",
         }));
         return false;
       }
-      logResendDebug("hydration.detail.apply.before", () => ({
-        sessionId,
-        messages: summarizeDebugMessages(activeSession.value.messages),
-      }));
-      if (!chatList.applySessionDetail(detail)) return false;
       logResendDebug("hydration.detail.apply.after", () => ({
         sessionId,
         messages: summarizeDebugMessages(activeSession.value.messages),

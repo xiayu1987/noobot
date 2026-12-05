@@ -4,8 +4,8 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { once } from "node:events";
 import http from "node:http";
+import { listenHttpTestServer } from "@noobot/shared/testing/http-test-server";
 import { createModelAccessServer } from "../../scripts/model-access-test/server.js";
 import {
   parseImportedRequest,
@@ -30,8 +30,7 @@ test("local server protects credential-bearing requests and preserves omitted pa
       return { ok: true, traces: [], output: { text: "secret-key" } };
     },
   });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
+  await listenHttpTestServer(server);
   context.after(() => {
     server.closeAllConnections();
     server.close();
@@ -92,8 +91,7 @@ test("diagnostic HTTP errors follow Accept-Language and pass locale to execution
       return { ok: true };
     },
   });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
+  await listenHttpTestServer(server);
   context.after(() => {
     server.closeAllConnections();
     server.close();
@@ -127,8 +125,7 @@ test("diagnostic configuration failures redact submitted credentials before exec
       return { ok: true };
     },
   });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
+  await listenHttpTestServer(server);
   context.after(() => {
     server.closeAllConnections();
     server.close();

@@ -266,8 +266,10 @@ describe("useReconnectReplay", () => {
     ];
     refs.activeSession.value.rawMessages = [...refs.activeSession.value.messages];
 
-    mocks.chatList.fetchSessionDetail = vi.fn(async () =>
-      availableDetailDocument({
+    mocks.chatList.fetchSessionDetail = vi.fn(async () => {
+      const {
+        sessions: [snapshot],
+      } = availableDetailDocument({
         sessionId: "s-1",
         title: "session-s-1",
         aggregateVersion: 1,
@@ -303,8 +305,10 @@ describe("useReconnectReplay", () => {
             ts: "2026-01-01T00:00:04.000Z",
           }),
         ],
-      }),
-    );
+      });
+      refs.activeSession.value.messages = snapshot.messages;
+      return { start: snapshot };
+    });
 
     const snapshot = createTurnLifecycleSnapshot({
       generatedAt: "2026-01-01T00:00:00.000Z",
@@ -359,10 +363,7 @@ describe("useReconnectReplay", () => {
     const assistantIdx = refs.activeSession.value.messages.findIndex(
       (message) => message.role === RoleEnum.ASSISTANT && message.dialogProcessId === "dp-new",
     );
-    expect(mocks.chatList.fetchSessionDetail).toHaveBeenCalledWith("s-1", {
-      source: "reconnectProtocolReconcile",
-    });
-    expect(mocks.chatList.applySessionDetail).toHaveBeenCalledTimes(1);
+    expect(mocks.chatList.fetchSessionDetail).toHaveBeenCalledExactlyOnceWith("s-1");
     expect(userIdx).toBeGreaterThanOrEqual(0);
     expect(assistantIdx).toBeGreaterThan(userIdx);
     expect(refs.activeSession.value.messages[assistantIdx]).toMatchObject({

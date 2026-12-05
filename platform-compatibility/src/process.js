@@ -202,15 +202,19 @@ async function confirmProcessGroupExited(target, execFileImpl, controlTimeoutMs)
   return !hasLiveMember;
 }
 
+async function confirmProcessTargetRemoved(target, processKill, confirmExited) {
+  try {
+    return !processTargetExists(target, processKill);
+  } catch (error) {
+    if (error.code === "EPERM" && (await confirmExited())) return true;
+    throw error;
+  }
+}
+
 async function waitForProcessRemoval(target, timeoutMs, processKill, confirmExited) {
   const deadline = performance.now() + timeoutMs;
   while (true) {
-    try {
-      if (!processTargetExists(target, processKill)) return true;
-    } catch (error) {
-      if (error.code !== "EPERM" || !(await confirmExited())) throw error;
-      return true;
-    }
+    if (await confirmProcessTargetRemoved(target, processKill, confirmExited)) return true;
     const remainingMs = deadline - performance.now();
     if (remainingMs <= 0) return false;
     await delay(Math.min(10, remainingMs));

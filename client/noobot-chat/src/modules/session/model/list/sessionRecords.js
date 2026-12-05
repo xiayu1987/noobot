@@ -10,12 +10,7 @@ import {
   SESSION_SUMMARY_AVAILABILITY,
   requireSessionSummaryEntry,
 } from "@noobot/session-protocol/sessions-summary";
-import {
-  isAvailableSessionDetailEntry,
-  isSessionDetailEntryCurrent,
-  requireSessionDetailDocument,
-  requireSessionDetailEntry,
-} from "@noobot/session-protocol/session-detail";
+import { isSessionDisplaySnapshotCurrent } from "@noobot/session-protocol/session-detail";
 
 export function createLocalSessionItem({ id, title, createConnectorPanelState }) {
   const createdAt = nowIso();
@@ -82,14 +77,14 @@ export function mapSummaryEntryToSession(entry, { createConnectorPanelState }) {
   };
 }
 
-export function mapDetailEntryToSession(entry, { createConnectorPanelState }) {
-  const detailEntry = requireSessionDetailEntry(entry);
-  if (!isAvailableSessionDetailEntry(detailEntry)) {
-    throw new TypeError("available detail required to create a session item");
-  }
+export function mapDisplaySnapshotToSession(snapshot, { createConnectorPanelState }) {
   return {
-    ...createAvailableSessionItem(detailEntry, createConnectorPanelState),
-    knownGeneration: detailEntry.generation,
+    ...createAvailableSessionItem(
+      { ...snapshot, availability: SESSION_SUMMARY_AVAILABILITY.AVAILABLE },
+      createConnectorPanelState,
+    ),
+    knownGeneration: snapshot.generation,
+    messageCount: snapshot.stats.messageCount,
   };
 }
 
@@ -124,29 +119,11 @@ export function isLoadedRemoteSession(sessionItem) {
   return sessionItem.isLocal !== true && sessionItem.loaded === true;
 }
 
-export function findAppliedSessionDetailEntry(sessionItem) {
-  if (!Array.isArray(sessionItem.sessionDocs)) {
-    throw new TypeError(`session requires sessionDocs: ${sessionItem.sessionId}`);
-  }
-  return sessionItem.sessionDocs.find((entry) => entry.sessionId === sessionItem.sessionId);
-}
-
 export function hasCurrentSessionDetail(sessionItem) {
   return (
     isLoadedRemoteSession(sessionItem) &&
-    isSessionDetailEntryCurrent(findAppliedSessionDetailEntry(sessionItem), sessionItem)
+    isSessionDisplaySnapshotCurrent(sessionItem.displaySnapshot, sessionItem)
   );
-}
-
-export function requireLoadedSessionDetail(sessionItem) {
-  if (!hasCurrentSessionDetail(sessionItem)) {
-    throw new TypeError(`current remote session detail required: ${sessionItem.sessionId}`);
-  }
-  return requireSessionDetailDocument({
-    exists: true,
-    sessionId: sessionItem.sessionId,
-    sessions: sessionItem.sessionDocs,
-  });
 }
 
 export function revokeMessagePreviewUrls(messages) {

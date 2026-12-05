@@ -17,6 +17,7 @@ import {
   requireRuntimeStreamRouteContext,
   requireSelectedExecutionDetail,
   requireSelectedSessionDocument,
+  setupSessionArtifactPanel,
 } from "../src/frontend.js";
 
 function completeContext() {
@@ -202,21 +203,34 @@ test("non-integer registry version is rejected", () => {
 test("session artifact panel context carries only the declared fields", () => {
   const context = createSessionArtifactPanelContext({
     sessionId: "session-1",
+    sessionGeneration: 0,
     panelResizing: false,
     panelResizeRevision: 0,
+    createArtifactReader: () => {},
   });
   assert.deepEqual(Object.keys(context), [...SESSION_ARTIFACT_PANEL_CONTEXT_FIELDS]);
   assert.equal(Object.isFrozen(context), true);
 });
 
 test("session artifact panel context rejects invalid fields", () => {
-  const valid = { sessionId: "session-1", panelResizing: true, panelResizeRevision: 2 };
+  const valid = {
+    sessionId: "session-1",
+    sessionGeneration: null,
+    panelResizing: true,
+    panelResizeRevision: 2,
+    createArtifactReader: () => {},
+  };
   for (const [field, value] of [
     ["sessionId", ""],
     ["sessionId", " session-1"],
+    ["sessionGeneration", undefined],
+    ["sessionGeneration", -1],
+    ["sessionGeneration", 1.5],
+    ["sessionGeneration", Number.MAX_SAFE_INTEGER + 1],
     ["panelResizing", undefined],
     ["panelResizeRevision", -1],
     ["panelResizeRevision", 1.5],
+    ["createArtifactReader", undefined],
   ]) {
     assert.throws(
       () => createSessionArtifactPanelContext({ ...valid, [field]: value }),
@@ -226,6 +240,49 @@ test("session artifact panel context rejects invalid fields", () => {
         error.message.endsWith(field),
     );
   }
+});
+
+test("artifact panel controller reads current state and exposes disposal completion", async () => {
+  let context = { visible: false };
+  const completion = Promise.resolve();
+  let disposed = false;
+  const panel = setupSessionArtifactPanel(
+    {
+      setupPanel: (readContext) => ({
+        isVisible: () => readContext().visible,
+        resolveProps: readContext,
+        dispose() {
+          disposed = true;
+          return completion;
+        },
+      }),
+    },
+    () => context,
+  );
+  assert.equal(panel.isVisible(), false);
+  context = { visible: true };
+  assert.equal(panel.isVisible(), true);
+  assert.equal(panel.resolveProps(), context);
+  assert.equal(panel.dispose(), completion);
+  await completion;
+  assert.equal(disposed, true);
+});
+
+test("artifact panel controller rejects missing operations and non-boolean visibility", () => {
+  const valid = { isVisible: () => false, resolveProps: () => ({}), dispose() {} };
+  const readContext = () => ({});
+  for (const field of Object.keys(valid)) {
+    assert.throws(
+      () =>
+        setupSessionArtifactPanel({ setupPanel: () => ({ ...valid, [field]: null }) }, readContext),
+      { code: EXTENSION_CONTEXT_ERROR_CODE.INVALID },
+    );
+  }
+  const panel = setupSessionArtifactPanel(
+    { setupPanel: () => ({ ...valid, isVisible: () => null }) },
+    readContext,
+  );
+  assert.throws(() => panel.isVisible(), { code: EXTENSION_CONTEXT_ERROR_CODE.INVALID });
 });
 
 test("runtime stream context preserves live capabilities and optional diagnostics", () => {

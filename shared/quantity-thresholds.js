@@ -153,6 +153,7 @@ export const DEFAULT_QUANTITY_THRESHOLDS = deepFreeze({
   sessionStorage: {
     messagePageSize: 256,
     messageReadPageSize: 64,
+    resourceSnapshotPageSize: 1,
   },
   partitionStorage: {
     entityDirectoryMaxEntries: 32,

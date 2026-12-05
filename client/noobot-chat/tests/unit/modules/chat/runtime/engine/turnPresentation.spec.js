@@ -182,6 +182,7 @@ describe("selectTurnPresentations", () => {
       turnScopeId: "turn-a",
       ts: SHELL_TS,
       content: "",
+      turnPlaceholder: true,
     };
     const result = selectTurnPresentations({
       activeSession: { sessionId: "session-a", messages: [placeholder, persistedWorkflow()] },

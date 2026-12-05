@@ -6,23 +6,28 @@
 <script setup>
 import { computed, ref } from "vue";
 import { useVirtualizer } from "@tanstack/vue-virtual";
+import { ElButton } from "element-plus";
+import { BaseMessageErrorAlert } from "noobot-chat/plugin-api/ui";
 import CharacterAnimationCard from "./CharacterAnimationCard.vue";
-import { animationRuntimeState } from "../runtime/animationState.js";
+import { useCharacterLocale } from "../i18n/index.js";
 
 const props = defineProps({
-  sessionId: { type: String, default: "" },
+  cards: { type: Array, required: true },
+  loading: { type: Boolean, required: true },
+  error: { type: [String, null], required: true },
+  hasMore: { type: Boolean, required: true },
+  loadPage: { type: Function, required: true },
+  restart: { type: Function, required: true },
   panelResizing: { type: Boolean, default: false },
   panelResizeRevision: { type: Number, default: 0 },
 });
+const { translate } = useCharacterLocale();
 const viewport = ref(null);
-const cards = computed(() =>
-  animationRuntimeState.sessionId === props.sessionId ? animationRuntimeState.cards : [],
-);
 const virtualizer = useVirtualizer(
   computed(() => ({
-    count: cards.value.length,
+    count: props.cards.length,
     getScrollElement: () => viewport.value,
-    getItemKey: (index) => cards.value[index].animationId,
+    getItemKey: (index) => props.cards[index].animationId,
     estimateSize: () => 300,
     overscan: 1,
   })),
@@ -36,6 +41,26 @@ function measureRow(element) {
 
 <template>
   <section ref="viewport" class="character-session-artifacts" tabindex="0">
+    <div v-if="error !== null || hasMore" class="character-session-artifacts__status">
+      <template v-if="error !== null">
+        <BaseMessageErrorAlert :error="error" />
+        <ElButton
+          class="noobot-action-btn noobot-flat-soft-btn noobot-wrap-button"
+          :loading="loading"
+          @click="restart"
+        >
+          {{ translate("character.retryArtifacts") }}
+        </ElButton>
+      </template>
+      <ElButton
+        v-else-if="hasMore"
+        class="noobot-action-btn noobot-flat-soft-btn noobot-wrap-button"
+        :loading="loading"
+        @click="loadPage"
+      >
+        {{ translate(loading ? "character.loadingSample" : "character.loadMoreArtifacts") }}
+      </ElButton>
+    </div>
     <div class="character-session-artifacts__space" :style="{ height: `${totalHeight}px` }">
       <div
         v-for="row in rows"
@@ -62,6 +87,13 @@ function measureRow(element) {
   flex: 1 1 300px;
   overflow: auto;
   overflow-anchor: none;
+}
+
+.character-session-artifacts__status {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+  padding: var(--noobot-space-sm);
 }
 
 .character-session-artifacts__space {

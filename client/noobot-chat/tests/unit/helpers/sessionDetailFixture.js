@@ -137,6 +137,47 @@ export function detailResponse(document) {
   };
 }
 
+export function displayWindowFixture(entry) {
+  const { availability, sessionArtifactEvents, ...start } = entry;
+  return {
+    start: {
+      ...start,
+      snapshotCursor: {
+        token: `fixture-${entry.sessionId}-${entry.generation}`,
+        scope: "display-snapshot",
+      },
+      nextCursor: null,
+      replayPresentations: [],
+    },
+    messages: start.messages,
+    page: { nextCursor: null },
+  };
+}
+
+export function displayStartFixture(entry) {
+  const { start } = displayWindowFixture(entry);
+  return {
+    ...start,
+    messages: start.messages.map(({ content, ...message }, index) => ({
+      ...message,
+      sessionId: entry.sessionId,
+      messageUid: message.messageUid ?? `fixture-${entry.sessionId}-${index}`,
+      contentReference: `fixture-content-${index}`,
+      contentBytes: new TextEncoder().encode(JSON.stringify(content)).length,
+    })),
+  };
+}
+
+export function availableDisplayWindow(input) {
+  return displayWindowFixture(availableDetailEntry(input));
+}
+
+export function displayStartResponse(entry) {
+  return jsonResponse(
+    withServerNow({ ok: true, page: displayStartFixture(entry) }, FIXTURE_SERVER_NOW),
+  );
+}
+
 export function availableSummaryEntry({
   sessionId,
   title,

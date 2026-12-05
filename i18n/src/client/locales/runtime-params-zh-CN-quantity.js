@@ -11,6 +11,10 @@ export default {
     },
   },
   sessionStorage: {
+    resourceSnapshotPageSize: {
+      name: "资源快照首读大小",
+      description: "按需查询资源时，打开短期快照读取的消息数。",
+    },
     messagePageSize: { name: "消息分页上限", description: "单次存储分页最多读取的消息数。" },
     messageReadPageSize: {
       name: "消息默认分页大小",

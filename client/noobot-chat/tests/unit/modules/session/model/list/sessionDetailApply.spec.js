@@ -5,7 +5,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
-import { createSessionDetailApplicator } from "../../../../../../src/modules/session/model/list/sessionDetailApply.js";
+import { createSessionDisplayApplicator } from "../../../../../../src/modules/session/model/list/sessionDisplayApply.js";
 import {
   buildAppendMessage,
   buildViewMessage,
@@ -28,14 +28,19 @@ function message(messageUid, turnScopeId) {
 }
 
 function document(messages, aggregateVersion = 2, sessionId = "s1", generation = 10) {
-  return availableDetailDocument({
+  const start = availableDetailDocument({
     sessionId,
     title: sessionId,
     aggregateVersion,
     generation,
     messages,
     turnTimings: [],
-  });
+  }).sessions[0];
+  return {
+    start: { ...start, replayPresentations: [] },
+    messages: start.messages,
+    page: { nextCursor: null },
+  };
 }
 
 function fixture(makeViewMessage = (value) => ({ ...value })) {
@@ -44,14 +49,9 @@ function fixture(makeViewMessage = (value) => ({ ...value })) {
     { sessionId: "s2", aggregateVersion: 1, knownGeneration: null, messages: [], title: "other" },
   ]);
   const chatStore = { applyTurnTimingSnapshot: vi.fn() };
-  const onSessionDetailApplied = vi.fn();
-  const applicator = createSessionDetailApplicator({
-    sessions,
-    chatStore,
-    makeViewMessage,
-    onSessionDetailApplied,
-  });
-  return { ...applicator, sessions, chatStore, onSessionDetailApplied };
+  const applicator = createSessionDisplayApplicator({ chatStore, makeViewMessage });
+  const applySessionDetail = (window) => applicator.applySessionDetail(sessions.value[0], window);
+  return { applySessionDetail, sessions, chatStore };
 }
 
 describe("session detail authority", () => {
@@ -130,28 +130,23 @@ describe("session detail authority", () => {
   it("preserves the authoritative source count when only a subset are display rows", () => {
     const { applySessionDetail, sessions } = fixture();
     const detail = document([message("visible", "a")]);
-    detail.sessions[0].stats.messageCount = 50;
+    detail.start.stats.messageCount = 50;
     applySessionDetail(detail);
     expect(sessions.value[0].messageCount).toBe(50);
     expect(sessions.value[0].messages).toHaveLength(1);
   });
 
   it("uses head generation for same-version edits and rejects late snapshots before side effects", () => {
-    const { applySessionDetail, sessions, chatStore, onSessionDetailApplied } = fixture();
+    const { applySessionDetail, sessions, chatStore } = fixture();
     applySessionDetail(document([message("before", "a")], 2, "s1", 11));
     applySessionDetail(document([message("edited", "a"), message("later", "b")], 2, "s1", 12));
-    expect(sessions.value[0].sessionDocs[0].generation).toBe(12);
-    expect(sessions.value[0].detailMessages.map((item) => item.messageUid)).toEqual([
-      "edited",
-      "later",
-    ]);
+    expect(sessions.value[0].displaySnapshot.generation).toBe(12);
+    expect(sessions.value[0].messages.map((item) => item.messageUid)).toEqual(["edited", "later"]);
     const current = JSON.stringify(sessions.value);
     chatStore.applyTurnTimingSnapshot.mockClear();
-    onSessionDetailApplied.mockClear();
     applySessionDetail(document([message("stale", "a")], 2, "s1", 11));
     expect(JSON.stringify(sessions.value)).toBe(current);
     expect(chatStore.applyTurnTimingSnapshot).not.toHaveBeenCalled();
-    expect(onSessionDetailApplied).not.toHaveBeenCalled();
   });
 
   it("retains partial and interleaved turns exactly as stored in the detail", () => {
@@ -163,24 +158,19 @@ describe("session detail authority", () => {
       message("new-c", "c"),
     ];
     applySessionDetail(document(messages));
-    expect(sessions.value[0].detailMessages.map((item) => item.messageUid)).toEqual(
-      messages.map((item) => item.messageUid),
-    );
     expect(sessions.value[0].messages.map((item) => item.messageUid)).toEqual(
       messages.map((item) => item.messageUid),
     );
   });
 
-  it("rejects an older detail before changing any projection or notifying consumers", () => {
-    const { applySessionDetail, sessions, chatStore, onSessionDetailApplied } = fixture();
+  it("rejects an older detail before changing any projection", () => {
+    const { applySessionDetail, sessions, chatStore } = fixture();
     applySessionDetail(document([message("edited", "a"), message("new", "b")], 5));
     const current = JSON.stringify(sessions.value);
     chatStore.applyTurnTimingSnapshot.mockClear();
-    onSessionDetailApplied.mockClear();
     applySessionDetail(document([message("old", "a")], 4));
     expect(JSON.stringify(sessions.value)).toBe(current);
     expect(chatStore.applyTurnTimingSnapshot).not.toHaveBeenCalled();
-    expect(onSessionDetailApplied).not.toHaveBeenCalled();
   });
 
   it("applies a response only to its declared session", () => {

@@ -70,6 +70,13 @@ export function partitionEntityPageBytes(limits) {
   return Math.min(limits.pageBytes, limits.partitionBytes);
 }
 
+export function partitionEntityEncodedPageMaximumBytes(limits) {
+  return Math.min(
+    partitionEntityPageBytes(limits),
+    fixedBytes + PARTITION_ENTITY_DIRECTORY.maxEntries * entryBytes,
+  );
+}
+
 export function partitionEntityPageCapacity(limits) {
   return Math.min(
     PARTITION_ENTITY_DIRECTORY.maxEntries,

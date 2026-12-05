@@ -211,9 +211,7 @@ describe("useChatEngine.resend replace turn", () => {
       role: RoleEnum.ASSISTANT,
       attachments: [],
     });
-    expect(activeSession.value.messages[canonicalAssistantIndex]).not.toHaveProperty(
-      "turnPlaceholder",
-    );
+    expect(activeSession.value.messages[canonicalAssistantIndex].turnPlaceholder).toBe(true);
     expect(input.value).toBe("");
   });
 

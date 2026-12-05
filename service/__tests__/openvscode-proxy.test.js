@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { after, before, test } from "node:test";
+import { listenHttpTestServer } from "@noobot/shared/testing/http-test-server";
 import { createOpenVSCodeProxy } from "../services/openvscode/proxy.js";
 
 const TOKEN = "secret-token";
@@ -16,17 +17,13 @@ let front;
 let frontBase = "";
 let touched = 0;
 
-function listen(server) {
-  return new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-}
-
 before(async () => {
   upstream = http.createServer((req, res) => {
     upstreamRequests.push({ url: req.url, headers: req.headers });
     res.writeHead(200, { "content-type": "text/plain" });
     res.end("upstream-ok");
   });
-  await listen(upstream);
+  await listenHttpTestServer(upstream);
   const instance = {
     basePath: BASE_PATH,
     connectionToken: TOKEN,
@@ -51,7 +48,7 @@ before(async () => {
     };
     proxy.proxyHttp(req, res);
   });
-  await listen(front);
+  await listenHttpTestServer(front);
   frontBase = `http://127.0.0.1:${front.address().port}`;
 });
 

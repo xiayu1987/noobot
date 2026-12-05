@@ -27,6 +27,11 @@ export function encodeSessionDisplayOrderKey([tail, ordinal, afterUser]) {
   return `${tail}${ordinal.toString(16).padStart(ordinalDigits, "0")}${afterUser}`;
 }
 
+export function decodeSessionDisplayOrderKey(key) {
+  if (!isOrderKey(key, "")) throw new TypeError("Invalid display order key");
+  return [Number(key[0]), Number.parseInt(key.slice(1, -1), 16), Number(key.at(-1))];
+}
+
 export function emptySessionDisplayOrderPage() {
   return { keys: [] };
 }
@@ -202,4 +207,32 @@ export async function readSessionDisplayOrderWindow(get, { count, after, length 
   }
   await visit("", count, after, length);
   return keys;
+}
+
+export async function seekSessionDisplayOrderKey(get, { count, atOrBefore = null }) {
+  if (
+    !Number.isSafeInteger(count) ||
+    count < 0 ||
+    (atOrBefore !== null && !isOrderKey(atOrBefore, ""))
+  )
+    throw new TypeError("Invalid display order seek");
+  const boundary = atOrBefore === null ? null : rankRoute(atOrBefore);
+  async function visit(prefix, expected) {
+    if (boundary !== null && prefix > boundary.slice(0, prefix.length)) return null;
+    const page = await readPage(get, prefix, expected);
+    if (page.keys) {
+      for (let index = page.keys.length - 1; index >= 0; index -= 1) {
+        const key = page.keys[index];
+        if (atOrBefore === null || key <= atOrBefore) return key;
+      }
+      return null;
+    }
+    for (let index = page.children.length - 1; index >= 0; index -= 1) {
+      const [slot, size] = page.children[index];
+      const found = await visit(prefix + slot, size);
+      if (found !== null) return found;
+    }
+    return null;
+  }
+  return visit("", count);
 }

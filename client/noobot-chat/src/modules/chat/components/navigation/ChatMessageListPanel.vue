@@ -5,8 +5,13 @@
 -->
 <script setup>
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
+import {
+  isSessionPageSnapshotExpired,
+  isStaleMessageContentReference,
+} from "@noobot/session-protocol/message-read-budget";
 import { useVirtualizer } from "@tanstack/vue-virtual";
-import { computed, ref, watch } from "vue";
+import { computed, inject, nextTick, onScopeDispose, ref, shallowRef, watch } from "vue";
+import { SESSION_DISPLAY_CONTROLLER } from "../../../session/model/list/sessionDisplayController.js";
 import ChatMessageItem from "../message/ChatMessageItem.vue";
 import { useChatStore } from "../../stores/useChatStore.js";
 import {
@@ -19,6 +24,9 @@ import {
   summarizeStateMachineMessage,
 } from "../../../debug/loggers/stateMachineLogger.js";
 import { useLocale } from "../../../../shared/i18n/useLocale.js";
+import BaseEmptyHint from "../../../../shared/ui/BaseEmptyHint.vue";
+import BaseLoadingState from "../../../../shared/ui/BaseLoadingState.vue";
+import BaseMessageErrorAlert from "../../../../shared/ui/BaseMessageErrorAlert.vue";
 import { getMessageRole, getMessageTurnScopeKey } from "../../model/messageIdentity.js";
 import { getMessageAnchorId, getMessageRenderKey } from "../../model/messageAnchor.js";
 import { sharedMessageRenderProps } from "../../model/messageItemProps.js";
@@ -38,6 +46,62 @@ const props = defineProps({
 });
 
 const listRef = ref(null);
+const displayController = inject(SESSION_DISPLAY_CONTROLLER, null);
+const historyAction = shallowRef(null);
+const loadingHistory = computed(() => historyAction.value?.state === "pending");
+const windowFailure = computed(
+  () => displayController?.getSnapshotFailure(props.activeSession?.sessionId) ?? null,
+);
+const startFailure = computed(
+  () => displayController?.getStartFailure(props.activeSession?.sessionId) ?? null,
+);
+const historyFailure = computed(() => {
+  if (startFailure.value !== null) return startFailure.value;
+  const action = historyAction.value;
+  return action?.state === "failed" ? action.error : windowFailure.value;
+});
+const mustRefreshHistory = computed(() => historyFailure.value !== null);
+const historyErrorLabel = computed(() => {
+  const error = historyFailure.value;
+  if (isSessionPageSnapshotExpired(error)) return translate("common.historySnapshotExpired");
+  if (isStaleMessageContentReference(error)) return translate("common.historyContentChanged");
+  return error?.message;
+});
+function retireHistoryAction() {
+  historyAction.value = null;
+}
+watch(
+  [
+    () => props.userId,
+    () => props.activeSession?.sessionId,
+    () => props.activeSession?.displaySnapshot,
+  ],
+  retireHistoryAction,
+  { flush: "sync" },
+);
+onScopeDispose(retireHistoryAction);
+async function loadHistory() {
+  if (loadingHistory.value || props.loadingSessionDetail) return;
+  const restart = mustRefreshHistory.value;
+  const anchor = resolveCurrentMessageAnchorId();
+  const action = { state: "pending" };
+  historyAction.value = action;
+  try {
+    if (displayController === null) throw new Error("Display history reader is not available");
+    const applied = restart
+      ? await displayController.restart()
+      : await displayController.loadOlder();
+    if (!applied || historyAction.value !== action) return;
+    await nextTick();
+    if (historyAction.value === action && renderedAnchorIds.value.includes(anchor))
+      scrollToMessageAnchor(anchor);
+  } catch (error) {
+    if (historyAction.value === action && historyFailure.value !== error)
+      historyAction.value = { state: "failed", error };
+  } finally {
+    if (historyAction.value === action) retireHistoryAction();
+  }
+}
 const { translate } = useLocale();
 const chatStore = useChatStore();
 const presentedMessages = computed(() =>
@@ -202,18 +266,27 @@ defineExpose({
   <div class="message-container">
     <el-scrollbar ref="listRef" class="msg-list">
       <div class="msg-list-inner">
-        <el-skeleton
-          v-if="loadingSessionDetail && !presentedMessages.length"
-          :rows="6"
-          animated
-          class="skeleton-loading noobot-surface-card"
-        />
-
-        <div v-if="!presentedMessages.length && !loadingSessionDetail" class="empty-state">
-          <p v-if="activeSession?.detailUnavailableReason" role="alert">
-            {{ activeSession.detailUnavailableReason.message }}
-          </p>
-          <template v-else>
+        <div v-if="activeSession?.hasOlderMessages || mustRefreshHistory" class="history-controls">
+          <BaseMessageErrorAlert :error="historyErrorLabel" />
+          <el-button
+            class="noobot-action-btn noobot-flat-soft-btn noobot-wrap-button"
+            :loading="loadingHistory || loadingSessionDetail"
+            @click="loadHistory"
+          >
+            {{
+              translate(mustRefreshHistory ? "common.restartHistory" : "common.loadOlderMessages")
+            }}
+          </el-button>
+        </div>
+        <div
+          v-else-if="activeSession?.loaded && !activeSession.isLocal && presentedMessages.length"
+          class="history-controls"
+        >
+          <BaseEmptyHint :text="translate('common.historyStart')" />
+        </div>
+        <BaseLoadingState v-if="loadingSessionDetail && !presentedMessages.length" />
+        <div v-else-if="!presentedMessages.length" class="empty-state">
+          <template v-if="!mustRefreshHistory">
             <div class="empty-icon">
               <img :src="emptyLogoSrc" alt="Noobot Logo" class="empty-logo" />
             </div>
@@ -253,7 +326,7 @@ defineExpose({
         </div>
       </div>
     </el-scrollbar>
-    <SessionArtifactPanel v-if="activeSession !== null" :session-id="activeSession.sessionId" />
+    <SessionArtifactPanel v-if="activeSession?.sessionId" :session-id="activeSession.sessionId" />
   </div>
 </template>
 
@@ -267,6 +340,15 @@ defineExpose({
 
 .msg-list {
   height: 100%;
+}
+
+.history-controls {
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+  text-align: center;
+  padding: var(--noobot-space-md);
+  color: var(--noobot-text-secondary);
 }
 
 .msg-list-inner {
@@ -290,11 +372,6 @@ defineExpose({
 
 .msg-virtual-row.is-last {
   padding-bottom: var(--noobot-msg-list-edge-gap);
-}
-
-.skeleton-loading {
-  margin: var(--noobot-msg-list-edge-gap) 0;
-  padding: var(--noobot-space-xl);
 }
 
 .empty-state {

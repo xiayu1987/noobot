@@ -21,6 +21,7 @@ import { WORKSPACE_LAYOUT } from "@noobot/workspace-protocol";
 import { upgradeWorkspaceLayout } from "../../src/workspace-lifecycle/sections.js";
 import { upgradeWorkspacePartitionFormat } from "../../src/workspace-lifecycle/upgrade-workspace-partition-format.js";
 import { commitFixtureTransaction } from "../helpers/partition-journal-cases.js";
+import { removeCurrentDisplayResourceIndexes } from "../helpers/partition-resource-upgrade.js";
 import { openPartitionSessionReader } from "../../src/session/partition-storage/partition-session-reader.js";
 import { committedAt, prepare, scope } from "./partition-session-messages.test-helpers.js";
 
@@ -554,6 +555,7 @@ test("layout 50 format 97 rebuilds thinking references from canonical events bef
     ],
     result: null,
   });
+  await removeCurrentDisplayResourceIndexes(journal);
   await journal.close();
   const base = join(dirname(root), "thinking-index-workspace");
   const sessionDir = join(base, WORKSPACE_LAYOUT.SESSION_DIR, sessionId);
@@ -586,7 +588,7 @@ test("layout 50 format 97 rebuilds thinking references from canonical events bef
   const upgrade = upgrades.find(({ id }) => id === "session-thinking-event-index-v51");
   assert.ok(upgrade);
   assert.equal(upgrade.failed, undefined);
-  assert.deepEqual(upgrade.result.upgraded, [sessionDir]);
+  assert.deepEqual(upgrade.result.upgraded, [sessionDir], JSON.stringify(upgrades));
   assert.deepEqual(Object.keys(JSON.parse(await readFile(treeFile)).nodes), [sessionId]);
   const cold = await PartitionJournal.open({ root: sessionDir, sessionId });
   context.after(() => cold.close());
@@ -665,6 +667,7 @@ async function verifyLegacyThinkingUpgrade(context, layout, format, upgradeId) {
     ],
     result: null,
   });
+  await removeCurrentDisplayResourceIndexes(journal);
   await journal.close();
   const base = join(dirname(root), "tool-index-workspace");
   const sessionDir = join(base, WORKSPACE_LAYOUT.SESSION_DIR, sessionId);
@@ -692,7 +695,7 @@ async function verifyLegacyThinkingUpgrade(context, layout, format, upgradeId) {
   };
   const upgrades = await upgradeWorkspaceLayout(options);
   const upgrade = upgrades.find(({ id }) => id === upgradeId);
-  assert.deepEqual(upgrade.result.upgraded, [sessionDir]);
+  assert.deepEqual(upgrade.result.upgraded, [sessionDir], JSON.stringify(upgrades));
   await assert.rejects(readFile(join(unfinishedStage, "CURRENT")), { code: "ENOENT" });
   const cold = await PartitionJournal.open({ root: sessionDir, sessionId });
   context.after(() => cold.close());

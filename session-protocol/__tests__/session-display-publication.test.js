@@ -95,6 +95,7 @@ test("the display row uses the retained message facts and references its version
   });
   const expected = {
     ...identity,
+    sessionId: "session-1",
     sessionOrdinal: 1,
     contentReference: "version-1",
     contentBytes: Buffer.byteLength(JSON.stringify(content)),

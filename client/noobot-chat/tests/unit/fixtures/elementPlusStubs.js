@@ -25,7 +25,6 @@ const ELEMENT_PLUS_TAGS = Object.freeze([
   "el-radio-group",
   "el-scrollbar",
   "el-select",
-  "el-skeleton",
   "el-slider",
   "el-switch",
   "el-tab-pane",
@@ -71,5 +70,5 @@ export function createElementPlusMountOptions(overrides = {}) {
       components[name] = component;
     }
   }
-  return { components, stubs, directives: { loading: {} } };
+  return { components, stubs };
 }

@@ -24,19 +24,25 @@ export function requirePartitionCollectionPageLimit(snapshot, limit) {
 }
 
 export function createPartitionCollectionReadBudget(snapshot, consumeOperationBytes) {
-  let remaining = snapshot.limits.pageBytes;
+  let remaining = snapshot.limits.queryReadBytes;
+  if (!Number.isSafeInteger(remaining) || remaining < 1)
+    throw new TypeError("Invalid collection query read budget");
   let boundary;
   let window = null;
+  const exceedWindow = (message) => {
+    if (window?.length > 0) {
+      boundary ??= new Error("Partition collection window boundary");
+      throw boundary;
+    }
+    throw queryBudgetExceeded(message);
+  };
   return Object.freeze({
+    exceedWindow,
     consume(bytes) {
       if (!Number.isSafeInteger(bytes) || bytes < 0)
         throw new TypeError("Invalid partition collection read size");
       if (bytes > remaining) {
-        if (window?.length > 0) {
-          boundary ??= new Error("Partition collection window boundary");
-          throw boundary;
-        }
-        throw queryBudgetExceeded(
+        exceedWindow(
           `Collection query exceeds read byte budget: ${bytes} requested, ${remaining} remaining`,
         );
       }
@@ -70,13 +76,17 @@ export function partitionCollectionResultBytes(entry, remainingBytes) {
   );
 }
 
-export function createPartitionCollectionSlotBudget(snapshot) {
+export function createPartitionCollectionSlotBudget(
+  snapshot,
+  exceed = (message) => {
+    throw queryBudgetExceeded(message);
+  },
+) {
   let remaining = snapshot.limits.pageBytes;
   return (encodedBytes) => {
     if (!Number.isSafeInteger(encodedBytes) || encodedBytes < 1)
       throw new TypeError("Invalid encoded collection slot size");
-    if (encodedBytes > remaining)
-      throw queryBudgetExceeded("Entity slots exceed result byte budget");
+    if (encodedBytes > remaining) exceed("Entity slots exceed result byte budget");
     remaining -= encodedBytes;
   };
 }
@@ -105,6 +115,22 @@ export function requireSessionCollectionQuery(query) {
   requireQueryFields(query, ["snapshot", "collection", "keys"], "Session collection query");
   const { snapshot, collection, keys } = query;
   return { snapshot, collection, keys: captureQueryItems(snapshot, collection, keys) };
+}
+
+export function requireSessionCollectionReadQuery(query) {
+  requireQueryFields(
+    query,
+    ["snapshot", "collection", "keys", "includeOwner", "window"],
+    "Session collection read",
+  );
+  const { snapshot, collection, keys, includeOwner, window } = query;
+  if (typeof includeOwner !== "boolean" || typeof window !== "boolean")
+    throw new TypeError("Collection read modes must be explicit booleans");
+  return {
+    ...requireSessionCollectionQuery({ snapshot, collection, keys }),
+    includeOwner,
+    window,
+  };
 }
 
 export function requireSessionCollectionOwnerQuery(query) {

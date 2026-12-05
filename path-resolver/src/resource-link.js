@@ -134,6 +134,10 @@ function hrefKeys(href, mounts, workspaceRoot) {
   return keys;
 }
 
+export function resourceLinkLocatorKeys(href, workspaceRootDirectory) {
+  return hrefKeys(href, [], workspaceRootPath(workspaceRootDirectory));
+}
+
 function isOverwritten(snapshot, later) {
   if (snapshot.kind !== LINK_SNAPSHOT_KIND.MUTATION) return false;
   const { mutationId, revision } = snapshot.ref;

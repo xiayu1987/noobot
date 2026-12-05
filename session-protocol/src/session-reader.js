@@ -38,9 +38,25 @@ export {
 export {
   emptySessionDisplayOrderPage,
   encodeSessionDisplayOrderKey,
+  decodeSessionDisplayOrderKey,
+  seekSessionDisplayOrderKey,
   readSessionDisplayOrderWindow,
   updateSessionDisplayOrder,
 } from "./session-display-order-index.js";
+export {
+  updateSessionDisplayResourceIndex,
+  verifySessionDisplayResourceReference,
+  seekSessionDisplayResource,
+  iterateSessionDisplayResources,
+} from "./session-display-resource-index.js";
+export {
+  sessionDisplayIdentityKey,
+  requireSessionDisplayResourceRequest,
+  requireSessionDisplayResourceResponse,
+  sessionDisplayResourceCursorScope,
+  projectSessionFileArtifacts,
+  projectSessionResourceLinkContext,
+} from "./session-display-resources.js";
 export {
   createSessionDisplayArtifactSummary,
   sessionDisplayArtifactMemberKey,
@@ -58,6 +74,10 @@ export {
 } from "./session-display-publication.js";
 export {
   applySessionDisplayRowDelta,
+  SESSION_DISPLAY_SNAPSHOT_SCOPE,
+  SESSION_DISPLAY_PAGE_OWNERSHIP,
+  sessionDisplayContinuationHandle,
+  requireSessionDisplaySnapshotCursor,
   applySessionDisplaySourceDelta,
   createSessionDisplayStats,
   createSessionDisplayPage,

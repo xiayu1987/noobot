@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 import { getEventFamily } from "@noobot/event-protocol";
+import { createSessionArtifactEventPage } from "@noobot/session-protocol/session-artifact-events";
+import { messageReadJsonBytes } from "@noobot/session-protocol/message-read-budget";
 import { MESSAGE_EVENT_TYPE } from "@noobot/event-protocol/message-event";
 import { projectCanonicalActivityTimelineEvent } from "@noobot/event-protocol/activity-timeline";
 import {
@@ -552,6 +554,55 @@ export function readPartitionSessionArtifactEventWindow(read, scope, snapshot, {
     const membership = await view.get(PARTITION_SESSION_ARTIFACT_EVENTS, id);
     return readIndexedArtifactEvent(view, { scope, snapshot, id, membership });
   });
+}
+
+async function readPageArtifact(view, { read, event, tail, ordinal }) {
+  if (!getEventFamily(event.envelope.protocol.family).sessionArtifact) return null;
+  const membership = await view.get(PARTITION_SESSION_ARTIFACT_EVENTS, event.eventId);
+  if (membership !== true) corrupt("Missing partition session artifact index entry");
+  if (await isPartitionArtifactRetired(read, event, tail)) return null;
+  return { ordinal, envelope: projectAuthorityOutboxEnvelope(event.envelope, ordinal) };
+}
+
+function artifactPageFits({ bytes, selection, page, position, budget }) {
+  if (bytes <= selection.maxBytes) return true;
+  if (page.scannedThrough === position.after) budget.consume("bytes", bytes);
+  return false;
+}
+
+export async function readPartitionSessionArtifactPage({
+  read,
+  scope,
+  snapshot,
+  selection,
+  measurePage = messageReadJsonBytes,
+}) {
+  const view = outboxReadView(read, scope, snapshot);
+  const tail = await readOutboxTail(view.get);
+  const { page, position, budget } = createSessionArtifactEventPage(scope, selection, tail);
+  budget.consume("bytes", measurePage(page) - messageReadJsonBytes(page));
+  const end = Math.min(
+    tail,
+    position.after + Math.min(selection.limit, snapshot.limits.pageRecords),
+  );
+  for (let ordinal = position.after + 1; ordinal <= end; ordinal += 1) {
+    const [event] = await readCommittedRange(view.getMany, {
+      after: ordinal - 1,
+      end: ordinal,
+      scope,
+    });
+    const artifact = await readPageArtifact(view, { read, event, tail, ordinal });
+    const next = {
+      ...page,
+      events: artifact === null ? page.events : [...page.events, artifact],
+      scannedThrough: ordinal,
+      nextCursor: ordinal < tail ? { ...position, after: ordinal } : null,
+    };
+    const bytes = measurePage(next);
+    if (!artifactPageFits({ bytes, selection, page, position, budget })) break;
+    Object.assign(page, next);
+  }
+  return page;
 }
 
 function partitionOutboxPageLimit(snapshot) {

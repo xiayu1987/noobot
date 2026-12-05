@@ -3,20 +3,20 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { ref } from "vue";
-import { describe, expect, it, vi } from "vitest";
+import { defineComponent, ref } from "vue";
+import { mount } from "@vue/test-utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { useChatList } from "../../../../../src/modules/chat/composables/useChatList.js";
 import { RoleEnum } from "../../../../../src/modules/chat/model/chatConstants.js";
 import { createTurnRuntimeRegistryState } from "../../../../../src/modules/chat/runtime/run-state-machine/turnRuntimeRegistry.js";
 import { createTurnRuntimeStoreActions } from "../../../../../src/modules/chat/stores/chatStoreTurnRuntime.js";
 import { createLocalSessionItem } from "../../../../../src/modules/session/model/list/sessionRecords.js";
-import { rejectUnexpectedRequest } from "../../../helpers/jsonResponse.js";
+import { jsonResponse, rejectUnexpectedRequest } from "../../../helpers/jsonResponse.js";
 import {
-  availableDetailDocument,
   availableDetailEntry,
   availableSummaryEntry,
-  detailResponse,
-  missingDetailDocument,
+  displayStartFixture,
+  displayStartResponse,
   sessionsSummaryResponse,
 } from "../../../helpers/sessionDetailFixture.js";
 
@@ -42,6 +42,11 @@ function listResponse(entries) {
   });
 }
 
+const wrappers = [];
+afterEach(() => {
+  for (const wrapper of wrappers.splice(0)) wrapper.unmount();
+});
+
 function createUseChatListFixture(overrides = {}) {
   const userId = ref("u-1");
   const connected = ref(true);
@@ -53,45 +58,76 @@ function createUseChatListFixture(overrides = {}) {
   const sending = ref(false);
   const notify = vi.fn();
   const refreshSessionConnectorsAsync = vi.fn();
-  const authFetch = vi.fn(rejectUnexpectedRequest);
+  const detailStart =
+    overrides.detailStart ||
+    vi.fn(async (sessionId) =>
+      displayStartResponse(
+        availableDetailEntry({
+          sessionId,
+          title: sessionId,
+          aggregateVersion: 1,
+          messages: [],
+          turnTimings: [],
+        }),
+      ),
+    );
+  const authFetch = vi.fn((url, options) => {
+    if (url.endsWith("/display-page") && options.method === "DELETE")
+      return jsonResponse({
+        ok: true,
+        page: { released: true },
+        serverNow: new Date().toISOString(),
+      });
+    if (url.endsWith("/detail-start") && options.method === "POST")
+      return detailStart(decodeURIComponent(url.split("/").at(-2)), JSON.parse(options.body));
+    return rejectUnexpectedRequest(url);
+  });
 
   const getSessionsApi = overrides.getSessionsApi || vi.fn();
-  const getSessionDetailApi = overrides.getSessionDetailApi || vi.fn();
 
   const turnRuntimeRegistry = ref(createTurnRuntimeRegistryState());
   const chatStore = createTurnRuntimeStoreActions(turnRuntimeRegistry, {
     onTurnCommitted: vi.fn(() => null),
     onTurnEvaluated: vi.fn(),
   });
-  const api = useChatList({
-    turnRuntimeRegistry,
-    chatStore,
-    userId,
-    connected,
-    ensureConnected,
-    authFetch,
-    sessions,
-    activeSessionId,
-    loadingSessions,
-    loadingSessionDetail,
-    sending,
-    createConnectorPanelState: () => ({ selectedConnectorIds: [], connectors: [] }),
-    generateSessionId: () => "local-generated",
-    applyCompletedToolLogsToMessages: vi.fn(),
-    getSessionsApi,
-    getSessionDetailApi,
-    deleteSessionApi: vi.fn(),
-    renameSessionApi: vi.fn(),
-    onSessionDetailApplied: vi.fn(),
-    makeViewMessage: (message) => ({ ...message }),
-    refreshSessionConnectorsAsync,
-    clearUploads: vi.fn(),
-    notify,
-  });
+  let api;
+  const wrapper = mount(
+    defineComponent({
+      setup() {
+        api = useChatList({
+          turnRuntimeRegistry,
+          chatStore,
+          userId,
+          connected,
+          ensureConnected,
+          authFetch,
+          sessions,
+          activeSessionId,
+          loadingSessions,
+          loadingSessionDetail,
+          sending,
+          createConnectorPanelState: () => ({ selectedConnectorIds: [], connectors: [] }),
+          generateSessionId: () => "local-generated",
+          applyCompletedToolLogsToMessages: vi.fn(),
+          getSessionsApi,
+          deleteSessionApi: vi.fn(),
+          renameSessionApi: vi.fn(),
+          onSessionDetailApplied: vi.fn(),
+          makeViewMessage: (message) => ({ ...message }),
+          refreshSessionConnectorsAsync,
+          clearUploads: vi.fn(),
+          notify,
+        });
+        return () => null;
+      },
+    }),
+  );
+  wrappers.push(wrapper);
 
   return {
     api,
     refs: {
+      userId,
       sessions,
       activeSessionId,
       loadingSessions,
@@ -101,7 +137,7 @@ function createUseChatListFixture(overrides = {}) {
     mocks: {
       authFetch,
       getSessionsApi,
-      getSessionDetailApi,
+      detailStart,
       notify,
       refreshSessionConnectorsAsync,
     },
@@ -109,6 +145,69 @@ function createUseChatListFixture(overrides = {}) {
 }
 
 describe("useChatList", () => {
+  it.each(["same account", "different account", "returned account", "different session"])(
+    "validates live resources after the snapshot release: %s",
+    async (destination) => {
+      const { api, refs, mocks } = createUseChatListFixture();
+      const sessionId = "live-session";
+      const { generation, aggregateVersion, parentSessionId, stats, snapshotCursor } =
+        displayStartFixture(
+          availableDetailEntry({
+            sessionId,
+            title: sessionId,
+            aggregateVersion: 1,
+            messages: [],
+            turnTimings: [],
+          }),
+        );
+      const page = {
+        sessionId,
+        generation,
+        aggregateVersion,
+        parentSessionId,
+        stats,
+        snapshotCursor,
+        messages: [],
+        nextCursor: null,
+      };
+      refs.sessions.value = [{ sessionId, messages: [{ sessionId, role: "user", content: "" }] }];
+      refs.activeSessionId.value = sessionId;
+      const release = Promise.withResolvers();
+      mocks.authFetch
+        .mockResolvedValueOnce(
+          jsonResponse({ ok: true, page, serverNow: new Date().toISOString() }),
+        )
+        .mockReturnValueOnce(release.promise);
+      const message = refs.sessions.value[0].messages[0];
+      const reading = api.sessionDisplay.readResources(message, "u-1");
+      const settled = reading.then(
+        (result) => result,
+        (error) => error,
+      );
+      await vi.waitFor(() => expect(mocks.authFetch).toHaveBeenCalledTimes(2));
+      if (destination === "different account" || destination === "returned account") {
+        refs.userId.value = "u-2";
+        if (destination === "returned account") refs.userId.value = "u-1";
+      }
+      if (destination === "different session") refs.activeSessionId.value = "another-session";
+      release.resolve(
+        jsonResponse({ ok: true, page: { released: true }, serverNow: new Date().toISOString() }),
+      );
+      expect(mocks.authFetch).toHaveBeenLastCalledWith(
+        expect.stringContaining("/display-page"),
+        expect.objectContaining({ method: "DELETE" }),
+        "u-1",
+      );
+      if (destination === "same account") {
+        expect(await settled).toMatchObject({ linkSnapshots: [], messageIndex: 0 });
+        return;
+      }
+      expect(await settled).toMatchObject({
+        message: expect.stringMatching(/Resource .* retired/),
+      });
+    },
+  );
+
   it("keeps a new Session local across navigation until the backend identity is provisioned", async () => {
     const { api, refs, mocks } = createUseChatListFixture();
     const persisted = {
@@ -146,7 +245,8 @@ describe("useChatList", () => {
     await api.selectSession("local-generated");
 
     expect(refs.activeSessionId.value).toBe("local-generated");
-    expect(mocks.getSessionDetailApi).not.toHaveBeenCalled();
+    expect(mocks.detailStart).toHaveBeenCalledTimes(1);
+    expect(mocks.detailStart).toHaveBeenCalledWith("persisted-1", expect.any(Object));
     expect(mocks.notify).not.toHaveBeenCalled();
   });
 
@@ -172,9 +272,9 @@ describe("useChatList", () => {
     mocks.getSessionsApi.mockResolvedValue(
       listResponse([{ sessionId: "backend-1", updatedAt: "2026-05-14T00:01:00.000Z" }]),
     );
-    mocks.getSessionDetailApi.mockResolvedValue(
-      detailResponse(
-        availableDetailDocument({
+    mocks.detailStart.mockResolvedValue(
+      displayStartResponse(
+        availableDetailEntry({
           sessionId: "backend-1",
           title: "backend-1",
           aggregateVersion: 1,
@@ -193,7 +293,7 @@ describe("useChatList", () => {
     expect(refs.sessions.value[0].messages).toBe(existingMessagesRef);
     expect(refs.sessions.value[0].messages).toEqual(existingMessages);
     expect(refs.activeSessionId.value).toBe("backend-1");
-    expect(mocks.getSessionDetailApi).not.toHaveBeenCalled();
+    expect(mocks.detailStart).not.toHaveBeenCalled();
   });
 
   it("fetchSessions with silent=true does not enable loadingSessions flag", async () => {
@@ -202,9 +302,9 @@ describe("useChatList", () => {
     );
     const fixture = createUseChatListFixture({
       getSessionsApi,
-      getSessionDetailApi: vi.fn(async () =>
-        detailResponse(
-          availableDetailDocument({
+      detailStart: vi.fn(async () =>
+        displayStartResponse(
+          availableDetailEntry({
             sessionId: "backend-2",
             title: "backend-2",
             aggregateVersion: 1,
@@ -224,9 +324,9 @@ describe("useChatList", () => {
   it("loads an explicitly requested Session from detail when the list projection is behind", async () => {
     const fixture = createUseChatListFixture({
       getSessionsApi: vi.fn(async () => listResponse([])),
-      getSessionDetailApi: vi.fn(async () =>
-        detailResponse(
-          availableDetailDocument({
+      detailStart: vi.fn(async () =>
+        displayStartResponse(
+          availableDetailEntry({
             sessionId: "session-from-route",
             title: "Route session",
             aggregateVersion: 1,
@@ -252,7 +352,7 @@ describe("useChatList", () => {
       }),
     ).resolves.toBe(true);
 
-    expect(fixture.mocks.getSessionDetailApi).toHaveBeenCalledTimes(1);
+    expect(fixture.mocks.detailStart).toHaveBeenCalledTimes(1);
     expect(fixture.refs.activeSessionId.value).toBe("session-from-route");
     expect(fixture.refs.sessions.value[0]).toMatchObject({
       sessionId: "session-from-route",
@@ -260,29 +360,32 @@ describe("useChatList", () => {
       loaded: true,
     });
     expect(fixture.refs.sessions.value[0].messages).toEqual([
-      expect.objectContaining({ role: RoleEnum.USER, content: "authority" }),
+      expect.objectContaining({ role: RoleEnum.USER, contentReference: "fixture-content-0" }),
     ]);
   });
 
   it("keeps the authoritative list when an explicit Session route does not exist", async () => {
-    const getSessionDetailApi = vi.fn(async ({ sessionId }) =>
-      detailResponse(
-        sessionId === "missing-session"
-          ? missingDetailDocument({ sessionId })
-          : availableDetailDocument({
+    const detailStart = vi.fn(async (sessionId) =>
+      sessionId === "missing-session"
+        ? jsonResponse(
+            { ok: false, error: "Session not found", errorCode: "NOT_FOUND" },
+            { status: 404 },
+          )
+        : displayStartResponse(
+            availableDetailEntry({
               sessionId,
               title: sessionId,
               aggregateVersion: 1,
               messages: [],
               turnTimings: [],
             }),
-      ),
+          ),
     );
     const fixture = createUseChatListFixture({
       getSessionsApi: vi.fn(async () =>
         listResponse([{ sessionId: "persisted-session", updatedAt: "2026-08-05T00:00:00.000Z" }]),
       ),
-      getSessionDetailApi,
+      detailStart,
     });
 
     await expect(
@@ -296,10 +399,7 @@ describe("useChatList", () => {
     ]);
     expect(fixture.refs.activeSessionId.value).toBe("persisted-session");
     expect(fixture.mocks.notify).not.toHaveBeenCalled();
-    expect(getSessionDetailApi).toHaveBeenCalledWith(
-      { userId: "u-1", sessionId: "missing-session" },
-      { fetcher: fixture.mocks.authFetch },
-    );
+    expect(detailStart).toHaveBeenCalledWith("missing-session", expect.any(Object));
   });
 
   it("fetchSessions can force the unchanged active session to reload and rerender messages", async () => {
@@ -308,9 +408,9 @@ describe("useChatList", () => {
       getSessionsApi: vi.fn(async () =>
         listResponse([{ sessionId: "backend-refresh", updatedAt: "2026-05-14T00:03:00.000Z" }]),
       ),
-      getSessionDetailApi: vi.fn(async () =>
-        detailResponse(
-          availableDetailDocument({
+      detailStart: vi.fn(async () =>
+        displayStartResponse(
+          availableDetailEntry({
             sessionId: "backend-refresh",
             title: "backend-refresh",
             aggregateVersion: 1,
@@ -361,19 +461,19 @@ describe("useChatList", () => {
       forceCurrentSessionRerender: true,
     });
 
-    expect(mocks.getSessionDetailApi).toHaveBeenCalledTimes(1);
+    expect(mocks.detailStart).toHaveBeenCalledTimes(1);
     expect(refs.activeSessionId.value).toBe("backend-refresh");
     expect(refs.sessions.value[0].messages).not.toBe(existingMessages);
-    expect(refs.sessions.value[0].messages.map((message) => message.content)).toEqual([
-      "fresh server",
-      "fresh answer",
+    expect(refs.sessions.value[0].messages.map((message) => message.contentReference)).toEqual([
+      "fixture-content-0",
+      "fixture-content-1",
     ]);
   });
 
-  it("fetchSessionDetail can reuse a just-loaded detail snapshot for initialization replay", async () => {
-    const getSessionDetailApi = vi.fn(async () =>
-      detailResponse(
-        availableDetailDocument({
+  it("refreshes the authoritative window for initialization replay", async () => {
+    const detailStart = vi.fn(async () =>
+      displayStartResponse(
+        availableDetailEntry({
           sessionId: "backend-cache",
           title: "backend-cache",
           aggregateVersion: 1,
@@ -382,27 +482,28 @@ describe("useChatList", () => {
         }),
       ),
     );
-    const { api } = createUseChatListFixture({ getSessionDetailApi });
+    const { api, refs } = createUseChatListFixture({ detailStart });
+    refs.sessions.value = [
+      { sessionId: "backend-cache", aggregateVersion: 0, knownGeneration: null, messages: [] },
+    ];
+    refs.activeSessionId.value = "backend-cache";
 
-    const first = await api.fetchSessionDetail("backend-cache", { source: "selectSession" });
-    const second = await api.fetchSessionDetail("backend-cache", {
-      source: "reconnectProtocolReconcile",
-      reuseRecentlyLoaded: true,
-    });
+    const first = await api.fetchSessionDetail("backend-cache");
+    const second = await api.fetchSessionDetail("backend-cache");
 
-    expect(first).toBe(second);
-    expect(getSessionDetailApi).toHaveBeenCalledTimes(1);
+    expect(first).not.toBe(second);
+    expect(detailStart).toHaveBeenCalledTimes(2);
   });
 
   it("session detail arbiter waits for an in-flight request for the same session", async () => {
     let resolveResponse;
-    const getSessionDetailApi = vi.fn(
+    const detailStart = vi.fn(
       () =>
         new Promise((resolve) => {
           resolveResponse = () =>
             resolve(
-              detailResponse(
-                availableDetailDocument({
+              displayStartResponse(
+                availableDetailEntry({
                   sessionId: "backend-pending",
                   title: "backend-pending",
                   aggregateVersion: 1,
@@ -413,22 +514,24 @@ describe("useChatList", () => {
             );
         }),
     );
-    const { api } = createUseChatListFixture({ getSessionDetailApi });
+    const { api, refs } = createUseChatListFixture({ detailStart });
+    refs.sessions.value = [
+      { sessionId: "backend-pending", aggregateVersion: 0, knownGeneration: null, messages: [] },
+    ];
+    refs.activeSessionId.value = "backend-pending";
 
-    const firstPromise = api.fetchSessionDetail("backend-pending", { source: "selectSession" });
-    const secondPromise = api.fetchSessionDetail("backend-pending", {
-      source: "reconnectHydration",
-    });
+    const firstPromise = api.fetchSessionDetail("backend-pending");
+    const secondPromise = api.fetchSessionDetail("backend-pending");
+    await vi.waitFor(() => expect(detailStart).toHaveBeenCalledTimes(1));
     resolveResponse();
     const [first, second] = await Promise.all([firstPromise, secondPromise]);
 
     expect(first).toBe(second);
-    expect(getSessionDetailApi).toHaveBeenCalledTimes(1);
+    expect(detailStart).toHaveBeenCalledTimes(1);
   });
 
-  it("session detail arbiter reuses the active loaded session snapshot for hydration intent", async () => {
-    const getSessionDetailApi = vi.fn();
-    const { api, refs } = createUseChatListFixture({ getSessionDetailApi });
+  it("hydration reads a fresh window rather than retaining a full detail document", async () => {
+    const { api, refs, mocks } = createUseChatListFixture();
     refs.sessions.value = [
       {
         id: "s-loaded",
@@ -438,33 +541,21 @@ describe("useChatList", () => {
         knownGeneration: 10,
         isLocal: false,
         loaded: true,
-        messages: [{ role: RoleEnum.USER, content: "hi" }],
-        sessionDocs: [
-          availableDetailEntry({
-            sessionId: "s-loaded",
-            title: "loaded",
-            aggregateVersion: 1,
-            messages: [{ role: RoleEnum.USER, content: "hi" }],
-            turnTimings: [],
-          }),
-        ],
+        messages: [{ role: RoleEnum.USER, content: "hi", attachments: [] }],
         connectorPanelState: { selectedConnectorIds: [], connectors: [] },
       },
     ];
     refs.activeSessionId.value = "s-loaded";
 
-    const detail = await api.fetchSessionDetail("s-loaded", {
-      source: "reconnectHydration",
-      allowLoadedSnapshot: true,
-    });
+    const detail = await api.fetchSessionDetail("s-loaded");
 
-    expect(detail.sessionId).toBe("s-loaded");
-    expect(detail.sessions).toBe(refs.sessions.value[0].sessionDocs);
-    expect(getSessionDetailApi).not.toHaveBeenCalled();
+    expect(detail.start.sessionId).toBe("s-loaded");
+    expect(detail).not.toHaveProperty("sessions");
+    expect(mocks.detailStart).toHaveBeenCalledTimes(1);
   });
 
-  it("applySessionDetail restores session detail on reload", () => {
-    const { api, refs } = createUseChatListFixture();
+  it("fetchSessionDetail commits the session display on reload", async () => {
+    const { api, refs, mocks } = createUseChatListFixture();
     const session = {
       sessionId: "reload-backend",
       title: "old title",
@@ -473,7 +564,6 @@ describe("useChatList", () => {
       isLocal: true,
       loaded: false,
       messages: [],
-      sessionDocs: [],
       connectorPanelState: { selectedConnectorIds: [], connectors: [] },
       createdAt: "2026-05-14T00:00:00.000Z",
       updatedAt: "2026-05-14T00:00:00.000Z",
@@ -483,28 +573,32 @@ describe("useChatList", () => {
     refs.sessions.value.push(session);
     refs.activeSessionId.value = "reload-backend";
 
-    api.applySessionDetail(
-      availableDetailDocument({
-        sessionId: "reload-backend",
-        title: "Authority title",
-        aggregateVersion: 1,
-        turnTimings: [],
-        messages: [
-          {
-            messageUid: "restored-user",
-            userMessageId: "restored-user",
-            role: RoleEnum.USER,
-            content: "restored question",
-          },
-          {
-            presentationMessageId: "restored-assistant",
-            role: RoleEnum.ASSISTANT,
-            content: "restored answer",
-          },
-        ],
-      }),
+    mocks.detailStart.mockResolvedValue(
+      displayStartResponse(
+        availableDetailEntry({
+          sessionId: "reload-backend",
+          title: "Authority title",
+          aggregateVersion: 1,
+          turnTimings: [],
+          messages: [
+            {
+              messageUid: "restored-user",
+              userMessageId: "restored-user",
+              role: RoleEnum.USER,
+              content: "restored question",
+            },
+            {
+              presentationMessageId: "restored-assistant",
+              role: RoleEnum.ASSISTANT,
+              content: "restored answer",
+            },
+          ],
+        }),
+      ),
     );
 
+    const window = await api.fetchSessionDetail("reload-backend");
+    expect(window.start.sessionId).toBe("reload-backend");
     expect(refs.activeSessionId.value).toBe("reload-backend");
     expect(session.loaded).toBe(true);
     expect(session.messages).toHaveLength(2);

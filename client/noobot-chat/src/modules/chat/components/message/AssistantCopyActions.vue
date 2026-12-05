@@ -59,6 +59,7 @@ function handleRowKeydown(event) {
         size="small"
         class="noobot-icon-button noobot-flat-inline-icon-btn noobot-copy-button"
         :aria-label="translate('message.copyFormat')"
+        :disabled="onCopyRich === null"
         @click.stop="handleCopyRich"
       >
         <el-icon><CopyDocument /></el-icon>

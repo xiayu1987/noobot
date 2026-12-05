@@ -17,8 +17,11 @@ import {
   releaseSessionThinkingDetail,
 } from "../../session-thinking-detail.js";
 import {
+  readRetainedSessionArtifactPage,
+  releaseRetainedSessionArtifactPage,
   readRetainedDisplayArtifactPage,
   readRetainedSessionDetailStart,
+  readRetainedSessionDisplayResources,
   readRetainedSessionDisplayPage,
   releaseRetainedDisplayArtifactPage,
   releaseRetainedSessionDisplayPage,
@@ -134,6 +137,13 @@ class SessionArtifactMethods {
     });
   }
 
+  async readSessionDisplayResources(userId, request, { persistenceContext }) {
+    return readRetainedSessionDisplayResources({
+      ...this._sessionPageAccess(userId, request.sessionId, persistenceContext),
+      request,
+    });
+  }
+
   async readSessionDisplayPage(userId, request, { persistenceContext }) {
     return readRetainedSessionDisplayPage({
       ...this._sessionPageAccess(userId, request.sessionId, persistenceContext),
@@ -158,6 +168,21 @@ class SessionArtifactMethods {
 
   async releaseSessionDisplayArtifactPage(userId, request) {
     return releaseRetainedDisplayArtifactPage({
+      pageSnapshots: this.pageSnapshots,
+      identity: treeSessionPageScope(userId, request.sessionId),
+      request,
+    });
+  }
+
+  async readSessionArtifactPage(userId, request, { persistenceContext }) {
+    return readRetainedSessionArtifactPage({
+      ...this._sessionPageAccess(userId, request.sessionId, persistenceContext),
+      request,
+    });
+  }
+
+  async releaseSessionArtifactPage(userId, request) {
+    return releaseRetainedSessionArtifactPage({
       pageSnapshots: this.pageSnapshots,
       identity: treeSessionPageScope(userId, request.sessionId),
       request,

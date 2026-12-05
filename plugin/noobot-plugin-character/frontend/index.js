@@ -13,6 +13,7 @@ import {
 import { EVENT_FAMILY } from "@noobot/event-protocol";
 import { CHARACTER_ANIMATION_ARTIFACT_TYPE, CHARACTER_PLUGIN_ID } from "../src/contract.js";
 import { configureImportedAssetStore } from "./runtime/importedAssetStore.js";
+import { setupCharacterSessionArtifactPanel } from "./runtime/sessionArtifactPanel.js";
 import { useCharacterLocale } from "./i18n/index.js";
 import { text, isFunction } from "@noobot/shared/value";
 
@@ -30,27 +31,6 @@ function routeCharacterRuntimeEvent({ envelope, descriptor, context }) {
     return applyAnimationRuntimeEvent(envelope).applied === true;
   }
   return false;
-}
-
-function hydrateCharacterSessionArtifacts({ mainSessionDoc = {}, sessionItem = {} } = {}) {
-  const sessionId = text(mainSessionDoc?.sessionId || sessionItem?.sessionId);
-  if (!sessionId) return 0;
-  if (animationRuntimeState.sessionId !== sessionId) resetAnimationRuntimeState(sessionId);
-  const events = Array.isArray(mainSessionDoc?.sessionArtifactEvents)
-    ? [...mainSessionDoc.sessionArtifactEvents].sort(
-        (left, right) =>
-          Number(left?.ordering?.sequence || 0) - Number(right?.ordering?.sequence || 0),
-      )
-    : [];
-  return events.reduce(
-    (count, envelope) =>
-      count +
-      Number(
-        text(envelope?.identity?.sessionId) === sessionId &&
-          applyAnimationRuntimeEvent(envelope).applied === true,
-      ),
-    0,
-  );
 }
 
 export async function activate(ctx = {}) {
@@ -78,19 +58,9 @@ export async function activate(ctx = {}) {
       envelope?.payload?.artifactType === CHARACTER_ANIMATION_ARTIFACT_TYPE,
     provide: () => [routeCharacterRuntimeEvent],
   });
-  contribute(points.SESSION_DETAIL_HYDRATOR, {
-    id: "character-session-artifact-hydrator",
-    provide: () => [hydrateCharacterSessionArtifacts],
-  });
   contribute(points.SESSION_ARTIFACT_PANEL, {
     id: "character-session-artifacts",
-    resolveTitle: () => translate("character.animationArtifact"),
-    when: ({ sessionId }) => {
-      const projectedSessionId = animationRuntimeState.sessionId;
-      const artifactCount = animationRuntimeState.cards.length;
-      return projectedSessionId === sessionId && artifactCount > 0;
-    },
-    resolveProps: ({ sessionId }) => ({ sessionId }),
+    setupPanel: setupCharacterSessionArtifactPanel,
   });
   contribute(points.COMPOSER_MORE_ACTIONS, {
     id: "character-more-actions",

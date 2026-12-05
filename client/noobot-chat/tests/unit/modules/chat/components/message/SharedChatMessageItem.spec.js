@@ -5,7 +5,7 @@
  */
 import { TRANSFER_VERSION } from "@noobot/semantic-transfer-protocol";
 import { mountItem } from "./sharedChatMessageItemHarness.js";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import SharedChatMessageItem from "../../../../../../src/modules/chat/components/message/SharedChatMessageItem.vue";
 import { createElementPlusMountOptions } from "../../../../fixtures/elementPlusStubs.js";
@@ -626,21 +626,129 @@ describe("SharedChatMessageItem", () => {
     expect(wrapper.find(".BaseMessageShell-stub").attributes("data-hide-header")).toBe("true");
   });
 
-  it("shows a dedicated alert when the message's tool artifacts conflict", () => {
-    const plain = mountItem();
-    expect(plain.find(".BaseMessageErrorAlert-stub").exists()).toBe(false);
-    const wrapper = mountItem({
-      messageItem: {
-        presentationMessageId: "msg-conflict",
-        role: "assistant",
-        content: "result",
-        toolArtifactConflict: "transfer_identity_conflict",
-      },
+  it.each([
+    ["conflicted", "message.toolArtifactConflict"],
+    ["unassigned", "message.toolArtifactUnassigned"],
+  ])("shows the dedicated alert for %s snapshot artifacts", async (status, label) => {
+    const owner = {};
+    const readArtifacts = vi.fn().mockResolvedValue({
+      position: 1,
+      records: [],
+      summary: { status, toolArtifactCount: status === "conflicted" ? 2 : 0 },
     });
+    const wrapper = mountItem(
+      {
+        messageItem: {
+          presentationMessageId: "msg-conflict",
+          sessionId: "resource-session",
+          turnPlaceholder: true,
+          role: "assistant",
+          content: "result",
+        },
+      },
+      {
+        displayController: {
+          getMessageSnapshot: () => owner,
+          isPersistedMessage: () => true,
+          getSnapshotFailure: () => null,
+          readArtifacts,
+        },
+      },
+    );
+    expect(wrapper.find(".BaseMessageErrorAlert-stub").exists()).toBe(false);
+    await flushPromises();
+    expect(readArtifacts).toHaveBeenCalledWith(wrapper.props("messageItem"));
     const alerts = wrapper.findAll(".BaseMessageErrorAlert-stub");
-    expect(alerts.map((alert) => alert.attributes("data-error"))).toEqual([
-      "message.toolArtifactConflict",
-    ]);
+    expect(alerts.map((alert) => alert.attributes("data-error"))).toEqual([label]);
+  });
+
+  it("removes local body retry when the list owns history recovery", async () => {
+    const snapshotFailure = ref(null);
+    const owner = {};
+    const readMessageContent = vi.fn();
+    const wrapper = mountItem(
+      {
+        messageItem: {
+          messageUid: "stale-body",
+          sessionId: "resource-session",
+          role: "user",
+          contentReference: "stale-reference",
+          contentState: "error",
+          contentError: "body read failed",
+        },
+      },
+      {
+        displayController: {
+          readMessageContent,
+          getMessageSnapshot: () => owner,
+          isPersistedMessage: () => true,
+          getSnapshotFailure: () => snapshotFailure.value,
+        },
+      },
+    );
+    const retryButtons = () =>
+      wrapper.findAll("button").filter((button) => button.text() === "startup.retry");
+    expect(retryButtons()).toHaveLength(1);
+    await retryButtons()[0].trigger("click");
+    expect(readMessageContent).toHaveBeenCalledTimes(1);
+    snapshotFailure.value = new Error("history changed");
+    await nextTick();
+    expect(retryButtons()).toHaveLength(0);
+    expect(wrapper.text()).not.toContain("common.restartHistory");
+    wrapper.unmount();
+  });
+
+  it("retries retained turn and body resources at their respective failed stages", async () => {
+    const owner = {};
+    const readArtifacts = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("turn read failed"))
+      .mockResolvedValue({ records: [], summary: { status: "empty" } });
+    const readResources = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("body resources failed"))
+      .mockResolvedValue({ attachmentRefIndex: new Map(), linkSnapshots: [], messageIndex: 0 });
+    const wrapper = mountItem(
+      {
+        messageItem: {
+          presentationMessageId: "msg-retry",
+          sessionId: "resource-session",
+          turnPlaceholder: true,
+          contentState: "loaded",
+          role: "assistant",
+          content: "result",
+        },
+      },
+      {
+        displayController: {
+          getMessageSnapshot: () => owner,
+          isPersistedMessage: () => true,
+          getSnapshotFailure: () => null,
+          readArtifacts,
+          readResources,
+        },
+      },
+    );
+    const currentError = () => wrapper.find(".BaseMessageErrorAlert-stub");
+    const retry = () =>
+      wrapper
+        .findAll("button")
+        .find((button) => button.text() === "startup.retry")
+        .trigger("click");
+    await flushPromises();
+    expect(currentError().attributes("data-error")).toBe("turn read failed");
+    expect(readResources).not.toHaveBeenCalled();
+    await retry();
+    await flushPromises();
+    expect(currentError().attributes("data-error")).toBe("body resources failed");
+    expect(readArtifacts).toHaveBeenCalledTimes(2);
+    expect(readResources).toHaveBeenCalledTimes(1);
+    await retry();
+    await flushPromises();
+    expect(currentError().exists()).toBe(false);
+    expect(readArtifacts).toHaveBeenCalledTimes(2);
+    expect(readResources).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
   });
 
   it("renders artifact tabs as an accessible tablist with the first available tab active", () => {

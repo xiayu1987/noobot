@@ -5,7 +5,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { encodeSessionPageSnapshotCursor } from "@noobot/session-protocol/message-read-budget";
+import {
+  encodeSessionPageSnapshotCursor,
+  encodeSessionPageSnapshotHandle,
+} from "@noobot/session-protocol/message-read-budget";
 import {
   createSessionDisplayPage,
   createSessionDisplayStats,
@@ -51,6 +54,82 @@ const entry = (row, read = () => row) => ({
   read,
 });
 
+function retain(page, token = "reader") {
+  return {
+    ...page,
+    nextCursor:
+      page.nextCursor === null ? null : encodeSessionPageSnapshotCursor(token, page.nextCursor),
+    snapshotCursor: encodeSessionPageSnapshotHandle(token, "display-snapshot"),
+  };
+}
+
+for (const direction of ["forward", "backward"]) {
+  test(`${direction} byte-limited pages cover consecutive rows exactly once`, async () => {
+    const rows = Array.from({ length: 17 }, (_, index) => ({
+      messageUid: `m${index}`,
+      contentReference: `v${index}`,
+      contentBytes: 2,
+      label: "\u{1F642}".repeat(40),
+    }));
+    const statistics = {
+      ...scope,
+      stats: createSessionDisplayStats({
+        ...counts,
+        messageCount: 20,
+        displayMessageCount: rows.length,
+      }),
+    };
+    const results = [];
+    let cursor = null;
+    let previous = null;
+    const encode = (cursor) =>
+      cursor === null ? null : encodeSessionPageSnapshotCursor("reader", cursor);
+    do {
+      const request = {
+        ...selection,
+        sessionId: scope.sessionId,
+        direction,
+        limit: 10,
+        maxBytes: 1100,
+        cursor: encode(cursor),
+      };
+      const storageSelection = {
+        ...selection,
+        direction,
+        limit: request.limit,
+        maxBytes: request.maxBytes,
+        cursor,
+      };
+      let pulled = 0;
+      const page = await readSessionDisplayPage(scope, storageSelection, {
+        readStatistics: () => statistics,
+        measurePage: (page) => Buffer.byteLength(JSON.stringify(retain(page))),
+        readWindow: (_scope, { after, length, direction }) => ({
+          ...scope,
+          after,
+          messages: (async function* () {
+            const window = rows.slice(after, after + length);
+            for (const row of direction === "backward" ? window.toReversed() : window) {
+              pulled += 1;
+              yield entry(row);
+            }
+          })(),
+        }),
+      });
+      const retained = retain(page);
+      requireSessionDisplayPageTransition(retained, request, previous);
+      assert.ok(Buffer.byteLength(JSON.stringify(retained)) <= request.maxBytes);
+      assert.ok(page.messages.length > 0 && page.messages.length < request.limit);
+      assert.ok(pulled <= page.messages.length + 1);
+      if (direction === "backward") results.unshift(...page.messages);
+      else results.push(...page.messages);
+      previous = retained;
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+    assert.deepEqual(results, rows);
+  });
+}
+
 test("display continuation counts final rows and preserves global statistics", () => {
   assert.deepEqual(planSessionDisplayPage(scope, selection, statistics), { after: 1, length: 2 });
   assert.deepEqual(
@@ -90,7 +169,7 @@ test("display reader requests only the planned final row window from its retaine
       return {
         ...window,
         messages: (async function* () {
-          yield* window.messages.map((row) => entry(row));
+          yield* window.messages.toReversed().map((row) => entry(row));
         })(),
       };
     },
@@ -101,7 +180,7 @@ test("display reader requests only the planned final row window from its retaine
   );
   assert.deepEqual(calls, [
     ["stats", scope],
-    ["window", scope, { after: 1, length: 2 }],
+    ["window", scope, { after: 1, length: 2, direction: "backward" }],
   ]);
 });
 
@@ -117,7 +196,7 @@ test("display response budget stops pulling rows and closes the retained iterato
       ...window,
       messages: (async function* () {
         try {
-          for (const row of window.messages) {
+          for (const row of window.messages.toReversed()) {
             pulled += 1;
             yield entry(row, () => {
               read += 1;
@@ -137,19 +216,18 @@ test("display response budget stops pulling rows and closes the retained iterato
   assert.equal(read, 2);
   pulled = 0;
   read = 0;
-  await assert.rejects(
-    readSessionDisplayPage(
-      scope,
-      {
-        ...selection,
-        maxBytes: exact - Buffer.byteLength(JSON.stringify(window.messages[1])) - 2,
-      },
-      source,
-    ),
-    { code: "SESSION_MESSAGE_READ_BUDGET_EXCEEDED" },
+  const short = await readSessionDisplayPage(
+    scope,
+    {
+      ...selection,
+      maxBytes: exact - 1,
+    },
+    source,
   );
-  assert.equal(pulled, 1);
-  assert.equal(read, 0);
+  assert.deepEqual(short.messages, [window.messages[1]]);
+  assert.equal(short.nextCursor.after, 1);
+  assert.equal(pulled, 2);
+  assert.equal(read, 1);
   assert.equal(closed, 2);
   pulled = 0;
   await assert.rejects(readSessionDisplayPage(scope, { ...selection, maxBytes: 1 }, source), {
@@ -248,18 +326,17 @@ test("display cursors, rows and statistics cannot cross snapshots", () => {
 
 test("retained display pages require the authoritative aggregate version across continuations", () => {
   const page = createSessionDisplayPage(scope, selection, { window, statistics });
-  const previous = {
-    ...page,
-    nextCursor: encodeSessionPageSnapshotCursor("reader", page.nextCursor),
-  };
+  const previous = retain(page);
   const request = { ...selection, sessionId: scope.sessionId, cursor: previous.nextCursor };
-  const last = createSessionDisplayPage(
-    scope,
-    { ...selection, cursor: page.nextCursor },
-    {
-      window: { ...scope, after: 0, messages: [firstMessage] },
-      statistics,
-    },
+  const last = retain(
+    createSessionDisplayPage(
+      scope,
+      { ...selection, cursor: page.nextCursor },
+      {
+        window: { ...scope, after: 0, messages: [firstMessage] },
+        statistics,
+      },
+    ),
   );
   assert.equal(requireSessionDisplayPageTransition(last, request, previous), last);
   for (const absent of [undefined, null, { ...previous, nextCursor: null }]) {
@@ -312,11 +389,8 @@ test("retained display pages require the authoritative aggregate version across 
 
 test("retained display continuation must consume the previous page's cursor", () => {
   const page = createSessionDisplayPage(scope, selection, { window, statistics });
-  const previous = {
-    ...page,
-    nextCursor: encodeSessionPageSnapshotCursor("reader", page.nextCursor),
-  };
-  const last = { ...page, messages: [firstMessage], nextCursor: null };
+  const previous = retain(page);
+  const last = retain({ ...page, messages: [firstMessage], nextCursor: null });
   const request = { ...selection, sessionId: scope.sessionId };
   assert.equal(requireSessionDisplayPageTransition(previous, request, null), previous);
   const cursor = encodeSessionPageSnapshotCursor("other-reader", page.nextCursor);
@@ -336,10 +410,7 @@ test("retained display continuation compares decoded cursor identity and positio
     window: { ...window, after: 2, messages: [window.messages[1]] },
     statistics,
   });
-  const previous = {
-    ...first,
-    nextCursor: encodeSessionPageSnapshotCursor("reader", first.nextCursor),
-  };
+  const previous = retain(first);
   const cursor = {
     ...previous.nextCursor,
     scope: JSON.stringify(JSON.parse(previous.nextCursor.scope), null, 2),
@@ -353,10 +424,7 @@ test("retained display continuation compares decoded cursor identity and positio
       statistics,
     },
   );
-  const page = {
-    ...second,
-    nextCursor: encodeSessionPageSnapshotCursor("reader", second.nextCursor),
-  };
+  const page = retain(second);
   assert.equal(requireSessionDisplayPageTransition(page, request, previous), page);
   assert.equal(requireRetainedSessionDisplayPageResponse(page, request), page);
   assert.throws(
@@ -380,16 +448,13 @@ test("retained display continuation compares decoded cursor identity and positio
         },
         request,
       ),
-    /Invalid retained display page continuation/,
+    /changed its retained snapshot handle/,
   );
 });
 
 test("retained display response charges the encoded continuation against the request budget", () => {
   const page = createSessionDisplayPage(scope, selection, { window, statistics });
-  const retained = {
-    ...page,
-    nextCursor: encodeSessionPageSnapshotCursor("reader-token", page.nextCursor),
-  };
+  const retained = retain(page, "reader-token");
   const request = { ...selection, sessionId: scope.sessionId };
   assert.throws(
     () =>
@@ -432,18 +497,16 @@ test("display page rejects incomplete windows and bounds the full UTF-8 response
     ),
     page,
   );
-  assert.throws(
-    () =>
-      createSessionDisplayPage(
-        scope,
-        { ...selection, maxBytes: bytes - 1 },
-        {
-          window,
-          statistics,
-        },
-      ),
-    { code: "SESSION_MESSAGE_READ_BUDGET_EXCEEDED" },
+  const short = createSessionDisplayPage(
+    scope,
+    { ...selection, maxBytes: bytes - 1 },
+    {
+      window,
+      statistics,
+    },
   );
+  assert.deepEqual(short.messages, [window.messages[1]]);
+  assert.equal(short.nextCursor.after, 1);
   assert.throws(
     () =>
       createSessionDisplayPage(scope, selection, {

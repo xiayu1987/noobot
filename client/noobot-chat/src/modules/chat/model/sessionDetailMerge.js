@@ -26,7 +26,7 @@ function isPersistedFinalAssistant(item = {}) {
     messageRole(item) === "assistant" &&
     Boolean(resolveMessageViewKey(item)) &&
     text(item?.type).toLowerCase() === "message" &&
-    Boolean(text(item?.content)) &&
+    item.turnPlaceholder !== true &&
     item?.pending !== true
   );
 }

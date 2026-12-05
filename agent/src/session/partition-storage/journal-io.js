@@ -6,6 +6,7 @@
 import { filePath as path } from "@noobot/path-resolver";
 import { createJournalTransport } from "@noobot/storage-engine/journal-transport";
 import { createPartitionRuntime } from "@noobot/storage-engine/partition-runtime";
+import { ByteCache } from "@noobot/storage-engine/byte-cache";
 import {
   PARTITION_COLLECTION_FRAME,
   PARTITION_JOURNAL_DIRECTORIES,
@@ -158,6 +159,31 @@ function decodeSlotRecords(body, { entries, offset, firstSlot, position, layout 
   }
 }
 
+export async function readJournalCollectionFrame(handle, range) {
+  const { countBytes } = PARTITION_COLLECTION_FRAME;
+  range.readBudget?.consume(headerBytes + countBytes + trailer.length);
+  const prefix = await readJournalFramePrefix(
+    handle,
+    { ...range, readBudget: undefined },
+    headerBytes + countBytes,
+  );
+  if (prefix === null) return null;
+  const header = decodeJournalFrameHeader(prefix, range);
+  if (header === null) return null;
+  const { length, frameBytes } = header;
+  const footer = await readJournalBytes(handle, {
+    length: trailer.length,
+    offset: range.offset + headerBytes + length,
+    work: range.work,
+  });
+  if (footer.toString("latin1") !== trailer || length < countBytes)
+    throw new CommittedJournalDamage("Invalid journal collection boundary");
+  const layout = decodeCommittedSlot("Invalid journal collection layout", () =>
+    partitionCollectionFrameBodyStart(prefix.subarray(headerBytes), length),
+  );
+  return { length, frameBytes, layout, slotTables: new ByteCache(range.limits.transactionBytes) };
+}
+
 export async function readJournalFrameSlots(handle, { range, position, slots, validatedFrame }) {
   const read = (bytes, offset) =>
     readJournalBytes(handle, {
@@ -166,22 +192,9 @@ export async function readJournalFrameSlots(handle, { range, position, slots, va
       work: range.work,
       readBudget: range.readBudget,
     });
-  const { countBytes, slotBytes } = PARTITION_COLLECTION_FRAME;
-  let frame = validatedFrame;
-  if (!frame) {
-    const prefix = await readJournalFramePrefix(handle, range, headerBytes + countBytes);
-    if (prefix === null) return null;
-    const header = decodeJournalFrameHeader(prefix, range);
-    if (header === null) return null;
-    const { length, frameBytes } = header;
-    const footer = await read(trailer.length, length);
-    if (footer.toString("latin1") !== trailer || length < countBytes)
-      throw new CommittedJournalDamage("Invalid journal collection boundary");
-    const layout = decodeCommittedSlot("Invalid journal collection layout", () =>
-      partitionCollectionFrameBodyStart(prefix.subarray(headerBytes), length),
-    );
-    frame = { length, frameBytes, layout };
-  }
+  const { slotBytes } = PARTITION_COLLECTION_FRAME;
+  const frame = validatedFrame ?? (await readJournalCollectionFrame(handle, range));
+  if (frame === null) return null;
   const { length, frameBytes, layout } = frame;
   const selected = [...new Set(slots)].sort((a, b) => a - b);
   for (const slot of selected) {
@@ -197,13 +210,19 @@ export async function readJournalFrameSlots(handle, { range, position, slots, va
     let end = start + 1;
     while (end < selected.length && selected[end] === selected[end - 1] + 1) end += 1;
     const firstSlot = selected[start];
-    const table = await read((end - start) * slotBytes, partitionCollectionSlotOffset(firstSlot));
+    const tableKey = `${firstSlot}:${end - start}`;
+    let table = frame.slotTables.get(tableKey);
+    if (table === undefined) {
+      table = await read((end - start) * slotBytes, partitionCollectionSlotOffset(firstSlot));
+      frame.slotTables.set(tableKey, table, table.length);
+    }
     const decoded = decodeSlotEntries(table, { layout, length, previousEnd });
     const { entries } = decoded;
     previousEnd = decoded.previousEnd;
     const offset = entries[0].offset;
     const body = await read(previousEnd - offset, offset);
     decodeSlotRecords(body, { entries, offset, firstSlot, position, layout }, slotRecords);
+    frame.slotTables.delete(tableKey);
     start = end;
   }
   return { bytes: frameBytes, slotRecords, frame };

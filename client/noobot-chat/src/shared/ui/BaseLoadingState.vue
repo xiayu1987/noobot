@@ -5,7 +5,7 @@
 -->
 <script setup>
 import { computed } from "vue";
-import { ElSkeleton } from "element-plus";
+import LoadingStatus from "@noobot/client-shared/ui/loading-status";
 import { useLocale } from "../i18n/useLocale.js";
 import "../styles/components/loading.css";
 
@@ -18,13 +18,7 @@ const label = computed(() => props.text || translate("common.loading"));
 </script>
 
 <template>
-  <div
-    class="noobot-loading-state"
-    :class="{ 'is-overlay': overlay }"
-    role="status"
-    :aria-label="label"
-    aria-live="polite"
-  >
-    <ElSkeleton :rows="5" animated aria-hidden="true" />
+  <div class="noobot-loading-state" :class="{ 'is-overlay': overlay }">
+    <LoadingStatus :text="label" />
   </div>
 </template>

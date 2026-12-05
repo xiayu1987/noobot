@@ -5,6 +5,7 @@
  */
 import { getMessageContentIdentity } from "./messageIdentity.js";
 import { normalizeStatusStepDisplayState } from "./messagePresentation.js";
+import { requireRetainedDisplayRow } from "@noobot/session-protocol/session-detail";
 
 function pickOwnFields(canonicalMessage, fields) {
   return Object.fromEntries(
@@ -15,6 +16,8 @@ function pickOwnFields(canonicalMessage, fields) {
 }
 
 function buildMessageContentFacet(canonicalMessage = {}) {
+  const referenced = Object.hasOwn(canonicalMessage, "contentReference");
+  if (referenced) requireRetainedDisplayRow(canonicalMessage);
   return {
     ...pickOwnFields(canonicalMessage, [
       "type",
@@ -26,7 +29,19 @@ function buildMessageContentFacet(canonicalMessage = {}) {
       "toolResult",
       "tool_calls",
     ]),
-    content: getMessageContentIdentity(canonicalMessage),
+    ...(referenced
+      ? {
+          content: null,
+          contentReference: canonicalMessage.contentReference,
+          contentBytes: canonicalMessage.contentBytes,
+          contentState: "unloaded",
+          contentError: null,
+        }
+      : {
+          content: getMessageContentIdentity(canonicalMessage),
+          contentState: "loaded",
+          contentError: null,
+        }),
   };
 }
 
@@ -38,6 +53,7 @@ function buildMessageTimelineFacet(canonicalMessage = {}) {
   return pickOwnFields(canonicalMessage, [
     "toolTimeline",
     "toolEvents",
+    "turnArtifactStatus",
     "latestTaskCheck",
     "activityTimeline",
     "thinkingContentTimeline",
@@ -48,7 +64,6 @@ function buildMessageTimelineFacet(canonicalMessage = {}) {
 
 const MESSAGE_STATUS_FIELDS = Object.freeze([
   "error",
-  "toolArtifactConflict",
   "pending",
   "synthetic",
   "placeholder",

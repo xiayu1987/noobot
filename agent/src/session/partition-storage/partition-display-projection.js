@@ -5,6 +5,8 @@
  */
 import { buildSessionDisplayProjectionFromEntries } from "../session-summary-builders/session-display-summary.js";
 import { buildSessionDisplayEntries } from "../session-summary-builders/display-message-list.js";
+import { buildSessionDisplayStats } from "../session-summary-builders/display-summary-stats.js";
+import { attachIndexedToolArtifacts } from "../session-summary-builders/display-tool-artifacts.js";
 import { readPartitionSessionSource } from "./partition-session-source.js";
 import { readPartitionDisplaySources } from "./partition-display-sources.js";
 import { bindDisplayThinking, projectDisplayThinkingFacets } from "./partition-display-thinking.js";
@@ -14,15 +16,15 @@ export async function readPartitionDisplayProjection(options) {
 }
 
 async function readDisplayProjection(options) {
-  const ordinals = new Map();
   const thinkingTurns = new Set();
+  const { records, artifacts, artifactMessages } = await readPartitionDisplaySources({
+    ...options,
+    thinkingTurns,
+  });
+  const ordinals = new Map(records.map(({ message, ordinal }) => [message.messageUid, ordinal]));
   const source = await readPartitionSessionSource({
     ...options,
-    readMessagePage: async () => {
-      const records = await readPartitionDisplaySources({ ...options, thinkingTurns });
-      for (const { message, ordinal } of records) ordinals.set(message.messageUid, ordinal);
-      return { records, nextCursor: null };
-    },
+    readMessagePage: async () => ({ records, nextCursor: null }),
   });
   const counts = await options.messages.readDisplaySourceCounts({ snapshot: options.snapshot });
   const entries = buildSessionDisplayEntries({
@@ -41,5 +43,17 @@ async function readDisplayProjection(options) {
     if (message.activityTimeline !== undefined) delete facets.activityTimeline;
     Object.assign(message, facets);
   }
-  return buildSessionDisplayProjectionFromEntries(source, counts, entries);
+  const messages = entries.map(({ row }) => row);
+  const artifactCounts = attachIndexedToolArtifacts(
+    source.sessionId,
+    messages,
+    artifacts,
+    artifactMessages,
+  );
+  const stats = buildSessionDisplayStats({
+    sourceCounts: counts,
+    displayMessages: messages,
+    ...artifactCounts,
+  });
+  return buildSessionDisplayProjectionFromEntries(source, messages, stats);
 }

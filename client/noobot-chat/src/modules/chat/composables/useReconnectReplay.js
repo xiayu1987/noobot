@@ -152,11 +152,8 @@ export function useReconnectReplay({
   }
 
   async function reconcileSessionState({ sessionId }) {
-    const detail = await chatList.fetchSessionDetail(sessionId, {
-      source: "reconnectProtocolReconcile",
-    });
-    if (!detail.exists) return false;
-    return chatList.applySessionDetail(detail);
+    const detail = await chatList.fetchSessionDetail(sessionId);
+    return detail !== null && isCurrentActiveSession(sessionId);
   }
 
   async function consumeReplayCacheForSession(sessionId) {

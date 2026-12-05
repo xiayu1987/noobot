@@ -35,21 +35,37 @@ for (const snapshot of ["52 Z\n53 S\n", "53 S\n"]) {
 
 for (const snapshot of ["52 S\n52 Z\n", "malformed output\n"]) {
   test(`POSIX termination cannot confirm exit from ${snapshot.trim()}`, async () => {
-    await assert.rejects(terminateProcessTree(52, {
-      platform: "darwin", graceMs: 0, settleMs: 100, controlTimeoutMs: 1000,
-      processKill: () => { throw Object.assign(new Error("denied"), { code: "EPERM" }); },
-      execFileImpl: (command, args, options, done) => done(null, snapshot),
-    }), snapshot.startsWith("52") ? /denied/ : /Invalid process group state snapshot/);
+    await assert.rejects(
+      terminateProcessTree(52, {
+        platform: "darwin",
+        graceMs: 0,
+        settleMs: 100,
+        controlTimeoutMs: 1000,
+        processKill: () => {
+          throw Object.assign(new Error("denied"), { code: "EPERM" });
+        },
+        execFileImpl: (command, args, options, done) => done(null, snapshot),
+      }),
+      snapshot.startsWith("52") ? /denied/ : /Invalid process group state snapshot/,
+    );
   });
 }
 
 test("POSIX termination propagates state query failures", async () => {
   const failure = new Error("snapshot failed");
-  await assert.rejects(terminateProcessTree(52, {
-    platform: "darwin", graceMs: 0, settleMs: 100, controlTimeoutMs: 1000,
-    processKill: () => { throw Object.assign(new Error("denied"), { code: "EPERM" }); },
-    execFileImpl: (command, args, options, done) => done(failure),
-  }), failure);
+  await assert.rejects(
+    terminateProcessTree(52, {
+      platform: "darwin",
+      graceMs: 0,
+      settleMs: 100,
+      controlTimeoutMs: 1000,
+      processKill: () => {
+        throw Object.assign(new Error("denied"), { code: "EPERM" });
+      },
+      execFileImpl: (command, args, options, done) => done(failure),
+    }),
+    failure,
+  );
 });
 
 test("local socket addresses fit POSIX limits independently of temporary directory depth", () => {

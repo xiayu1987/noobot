@@ -22,6 +22,12 @@ export function resolveChatMessageNavRoleLabelKey(role) {
 }
 
 export function normalizeChatMessageNavContent(messageItem) {
+  if (
+    messageItem.content === null &&
+    Object.hasOwn(messageItem, "contentReference") &&
+    ["unloaded", "loading", "error"].includes(messageItem.contentState)
+  )
+    return "";
   if (typeof messageItem.content !== "string") {
     throw new TypeError("chat_message_nav_content_not_string");
   }

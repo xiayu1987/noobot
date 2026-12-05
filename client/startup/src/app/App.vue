@@ -6,7 +6,7 @@
 <template>
   <main class="startup-shell">
     <section class="startup-card">
-      <StartupHero :message="message" :messages="messages" />
+      <StartupHero :message="message" :messages="messages" :busy="startupBusy" />
       <div class="content">
         <SuperAdminSetupForm
           v-if="currentStep === 'super-admin'"
@@ -62,6 +62,7 @@ const ConfigSetupForm = defineAsyncComponent(() => import("../components/ConfigS
 
 const {
   message,
+  startupBusy,
   messages,
   currentStep,
   requiredParams,

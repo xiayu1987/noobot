@@ -4,6 +4,10 @@
  * SPDX-License-Identifier: MIT
  */
 import { isDeepStrictEqual } from "node:util";
+import {
+  readArtifactResourceRecord,
+  stageArtifactResourceChanges,
+} from "./partition-display-resources.js";
 import { projectTurnMessage } from "@noobot/session-protocol";
 import { attachmentIdentityKey } from "@noobot/attachment-protocol";
 import {
@@ -40,12 +44,11 @@ import { buildDisplayMessageSummary } from "../session-summary-builders/message-
 async function readDisplayTurnState(read, identity) {
   const { turnScopeId } = identity;
   const header = await readPartitionLifecycleHeader(read);
-  const { turns, states } = await readPartitionTurnMembershipAndStates(
-    read,
-    [turnScopeId],
+  const { turns, states } = await readPartitionTurnMembershipAndStates(read, [turnScopeId], {
     header,
-    (record, messageUid) => checkMessage(record, { ...identity, messageUid, indexed: true }),
-  );
+    checkMessage: (record, messageUid) =>
+      checkMessage(record, { ...identity, messageUid, indexed: true }),
+  });
   const lifecycle = states.get(turnScopeId) ?? null;
   const active = header.activeTurnScopeId === turnScopeId;
   if (active && lifecycle === null)
@@ -272,6 +275,7 @@ async function stageArtifactIndex(plan, turnScopeId, beforeView, afterView) {
   const readAfter = artifactEnvelopes(afterView, beforeView.changed);
   let countDelta = 0;
   const members = [];
+  const resourceChanges = [];
   const empty = new Set();
   const retired = new Set();
   const published = new Set();
@@ -291,6 +295,10 @@ async function stageArtifactIndex(plan, turnScopeId, beforeView, afterView) {
       plan.set("metadata", key, result);
     }
     const force = previousResult !== result;
+    resourceChanges.push({
+      before: await readArtifactResourceRecord(beforeView, previousResult),
+      after: await readArtifactResourceRecord(afterView, result),
+    });
     const beforeEnvelopes =
       previousResult === null ? [] : await readBefore(previousResult, id, force);
     const afterEnvelopes = result === null ? [] : await readAfter(result, id, force);
@@ -302,7 +310,7 @@ async function stageArtifactIndex(plan, turnScopeId, beforeView, afterView) {
       plan.remove("metadata", sessionDisplayArtifactResultKey(turnScopeId, first));
   }
   await updateMembership(staged("artifact-order"), retired, published);
-  return { countDelta, members };
+  return { countDelta, members, resourceChanges };
 }
 
 function artifactEnvelopes({ read, identity, state, changed }, opposite) {
@@ -463,9 +471,9 @@ export async function projectPartitionDisplayTurnTransition(plan, read, identity
     artifactsChanged || ids.size > 0
       ? await readArtifactState(plan.read, identity.turnScopeId)
       : emptyArtifactState;
-  const { countDelta, members } = artifactsChanged
+  const { countDelta, members, resourceChanges } = artifactsChanged
     ? await stageArtifactIndex(plan, identity.turnScopeId, beforeView, afterView)
-    : { countDelta: 0, members: [] };
+    : { countDelta: 0, members: [], resourceChanges: [] };
   const count = priorArtifacts.count + countDelta;
   const artifactsAffected = artifactsChanged || priorArtifacts.count > 0;
   const priorCount = assistantCount(priorRows);
@@ -493,6 +501,18 @@ export async function projectPartitionDisplayTurnTransition(plan, read, identity
     priorRows = await projectBefore();
     nextRows = await projectAfter();
   }
+  const ownerOrder = (rows, owner) =>
+    owner === null
+      ? null
+      : rows.find(({ row }) => row.role === "assistant" && row.presentationMessageId === owner)
+          .order;
+  await stageArtifactResourceChanges(plan, {
+    previous: beforeView,
+    next: afterView,
+    beforeOrder: ownerOrder(priorRows, previousOwner),
+    afterOrder: ownerOrder(nextRows, nextOwner),
+    changes: resourceChanges,
+  });
   const baseBefore = ownerEnvelopes(priorRows, previousOwner);
   const baseAfter = ownerEnvelopes(nextRows, nextOwner);
   if (!isDeepStrictEqual(baseBefore, baseAfter))

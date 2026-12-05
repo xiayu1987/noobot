@@ -198,7 +198,10 @@ for (const operation of ["deleteFromMessage", "replaceTurn"]) {
     const bodyPage = await after.readMessageContentPage(bodySelection);
     const { bytes } = decodeMessageContentPage(bodyPage, bodySelection, contentBytes);
     const content = JSON.parse(new TextDecoder().decode(bytes));
-    assert.deepEqual([{ ...metadata, content }], detail.messages.slice(-1));
+    assert.deepEqual(
+      [{ ...metadata, content }],
+      detail.messages.slice(-1).map((message) => ({ ...message, sessionId: identity.sessionId })),
+    );
     assert.deepEqual(await before.readDisplayPage(selection), originalPage);
     await assert.rejects(after.readDisplayPage({ ...selection, cursor: originalPage.nextCursor }), {
       code: "SESSION_PAGE_CURSOR_CONFLICT",
