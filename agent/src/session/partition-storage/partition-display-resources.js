@@ -28,6 +28,23 @@ import {
   readIndexedTurnArtifacts,
 } from "./partition-display-artifacts.js";
 
+const attachmentResourceKey = (identity) => `attachment:${attachmentIdentityKey(identity)}`;
+
+function displayResourceReader(read) {
+  return {
+    get: async (key) =>
+      (await read({ collection: "metadata", keys: [key] })).get(key)?.value ?? null,
+  };
+}
+
+export async function hasPartitionDisplayAttachment(read, identity) {
+  const reference = await seekSessionDisplayResource(
+    displayResourceReader(read),
+    attachmentResourceKey(identity),
+  );
+  return reference !== null;
+}
+
 function attachmentKeys(message) {
   const identities = (message.attachments ?? []).map(projectAttachmentIdentity);
   const envelopes = (message.transferEnvelopes ?? []).filter(
@@ -35,7 +52,7 @@ function attachmentKeys(message) {
   );
   for (const envelope of envelopes)
     identities.push(...envelope.payload.attachments.map((reference) => reference.identity));
-  return identities.map((identity) => `attachment:${attachmentIdentityKey(identity)}`);
+  return identities.map(attachmentResourceKey);
 }
 
 function addLocatorKeys(keys, locator) {
@@ -252,10 +269,7 @@ async function* turnArtifactResources({ summary, order, source, turn }, position
 
 export async function readPartitionDisplayResources(read, { snapshot, scope }, request) {
   requireSessionDisplayResourceRequest(request);
-  const store = {
-    get: async (key) =>
-      (await read({ collection: "metadata", keys: [key] })).get(key)?.value ?? null,
-  };
+  const store = displayResourceReader(read);
   const { message, resource } = request;
   const identity = sessionDisplayIdentityKey({
     role: message.role,
@@ -292,45 +306,9 @@ export async function readPartitionDisplayResources(read, { snapshot, scope }, r
       throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Resource source position mismatch");
     return record;
   };
-  const append = (record, position, cursor) => {
-    const source = record.message;
-    const projected = {
-      position,
-      sessionOrdinal: record.sessionOrdinal,
-      messageUid: source.messageUid,
-      sessionId: scope.sessionId,
-      turnScopeId: source.turnScopeId,
-      toolName: source.type === "tool_result" ? source.toolName : null,
-      attachments: source.attachments ?? [],
-      transferEnvelopes: source.transferEnvelopes ?? [],
-      mutationRefs: source.mutationRefs ?? [],
-      resourceRefs: source.resourceRefs ?? [],
-    };
-    const nextCursor =
-      cursor === undefined
-        ? null
-        : {
-            ...cursor,
-            scope: sessionDisplayResourceCursorScope(request),
-          };
-    const candidate = { ...page, records: [...page.records, projected], nextCursor };
-    if (messageReadJsonBytes(candidate) > request.maxBytes) {
-      if (page.records.length === 0)
-        throw partitionJournalError(
-          "SESSION_QUERY_BUDGET",
-          "Resource source exceeds response byte budget",
-        );
-      return false;
-    }
-    page.records.push(projected);
-    page.nextCursor = nextCursor;
-    return true;
-  };
+  const append = createDisplayResourceAppender(page, request, scope.sessionId);
   if (resource.kind === "key" || resource.kind === "revision") {
-    const key = resource.kind === "revision" ? `revision:${resource.mutationId}` : resource.key;
-    const bound = resource.kind === "revision" || resource.latest ? null : owner.position;
-    const reference = await seekSessionDisplayResource(store, key, bound);
-    if (reference !== null) append(await loadRecord(reference), reference.position);
+    await appendPointDisplayResources({ store, resource, owner, page, loadRecord, append });
     return requireSessionDisplayResourceResponse(page, request);
   }
   const selection =
@@ -355,4 +333,66 @@ export async function readPartitionDisplayResources(read, { snapshot, scope }, r
   }
   page.nextCursor = null;
   return requireSessionDisplayResourceResponse(page, request);
+}
+
+function createDisplayResourceAppender(page, request, sessionId) {
+  let recordsBytes = 0;
+  return (record, position, cursor) => {
+    const source = record.message;
+    const projected = {
+      position,
+      sessionOrdinal: record.sessionOrdinal,
+      messageUid: source.messageUid,
+      sessionId,
+      turnScopeId: source.turnScopeId,
+      toolName: source.type === "tool_result" ? source.toolName : null,
+      attachments: source.attachments ?? [],
+      transferEnvelopes: source.transferEnvelopes ?? [],
+      mutationRefs: source.mutationRefs ?? [],
+      resourceRefs: source.resourceRefs ?? [],
+    };
+    const nextCursor =
+      cursor === undefined
+        ? null
+        : {
+            ...cursor,
+            scope: sessionDisplayResourceCursorScope(request),
+          };
+    const candidateRecordsBytes =
+      recordsBytes + messageReadJsonBytes(projected) + (page.records.length === 0 ? 0 : 1);
+    const envelopeBytes = messageReadJsonBytes({ ...page, records: [], nextCursor });
+    if (envelopeBytes + candidateRecordsBytes > request.maxBytes) {
+      if (page.records.length === 0)
+        throw partitionJournalError(
+          "SESSION_QUERY_BUDGET",
+          "Resource source exceeds response byte budget",
+        );
+      return false;
+    }
+    recordsBytes = candidateRecordsBytes;
+    page.records.push(projected);
+    page.nextCursor = nextCursor;
+    return true;
+  };
+}
+
+async function appendPointDisplayResources({ store, resource, owner, page, loadRecord, append }) {
+  const key = resource.kind === "revision" ? `revision:${resource.mutationId}` : resource.key;
+  const latest = await seekSessionDisplayResource(store, key);
+  if (resource.kind === "revision") {
+    if (latest !== null) append(await loadRecord(latest), latest.position);
+    return;
+  }
+  const bound =
+    latest === null || latest.position <= owner.position
+      ? latest
+      : await seekSessionDisplayResource(store, key, owner.position);
+  page.boundMessageUid = bound === null ? null : bound.messageUid;
+  for (const reference of bound === latest || bound === null ? [latest] : [bound, latest]) {
+    if (reference !== null && !append(await loadRecord(reference), reference.position))
+      throw partitionJournalError(
+        "SESSION_QUERY_BUDGET",
+        "Resource sources exceed response byte budget",
+      );
+  }
 }

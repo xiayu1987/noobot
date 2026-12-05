@@ -37,7 +37,7 @@ export async function commitPartitionUpgradeWindow(context, snapshot, prepare, f
     {
       validateScope: (snapshot) =>
         assertPartitionSessionScope(snapshot, source.metadata, source.scope),
-      prepare,
+      prepare: (...[, view]) => prepare(view),
     },
   );
   if (outcome.status !== "committed")

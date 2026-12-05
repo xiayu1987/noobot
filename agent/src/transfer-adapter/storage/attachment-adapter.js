@@ -92,6 +92,15 @@ export function createDirectTransferEnvelope({
   return directTransfer({ ...ids, direction, content: String(content ?? ""), intent, meta });
 }
 
+function transferOriginalLength(attachments) {
+  let originalLength = 0;
+  for (const { size } of attachments) {
+    if (size === undefined) return {};
+    originalLength += size;
+  }
+  return { originalLength };
+}
+
 export async function persistTransferArtifacts({
   runtime = {},
   artifacts = [],
@@ -100,6 +109,7 @@ export async function persistTransferArtifacts({
   source = "service",
   reason = "semantic_transfer_output",
   identity,
+  delivery = null,
   direction = TRANSFER_DIRECTION.OUTPUT,
   intent = null,
   meta = {},
@@ -120,6 +130,7 @@ export async function persistTransferArtifacts({
     },
     turnScopeId: ids.identity.turnScopeId,
     artifacts,
+    delivery,
   });
   if (!Array.isArray(records) || records.length !== artifacts.length) {
     throw new Error(
@@ -153,10 +164,7 @@ export async function persistTransferArtifacts({
     meta: {
       ...meta,
       persisted: true,
-      originalLength: artifacts.reduce(
-        (sum, item) => sum + Buffer.from(encodeContentBase64(item), "base64").length,
-        0,
-      ),
+      ...transferOriginalLength(attachments),
     },
   });
   return { transferEnvelopes: [envelope], attachments };

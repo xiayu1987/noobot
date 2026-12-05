@@ -16,6 +16,7 @@ export const ATTACHMENT_IDENTITY_REF_PREFIX = "attachment:v1:";
 export const ATTACHMENT_SOURCE = Object.freeze({
   USER: "user",
   MODEL: "model",
+  SESSION_ARTIFACT: "session-artifact",
   EMAIL: "email",
   SUBTASK: "subtask",
 });

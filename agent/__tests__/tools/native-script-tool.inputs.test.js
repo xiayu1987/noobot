@@ -47,8 +47,8 @@ test("execute_native_script resolves a canonical attachment reference", async ()
       async ingestGeneratedArtifacts(request) {
         return request.artifacts.map((artifact, index) => ({
           attachmentId: `attachment-result-${index}`,
-          sessionId: "session-1",
-          attachmentSource: "model",
+          sessionId: request.sessionId,
+          attachmentSource: request.attachmentSource,
           name: artifact.name,
           mimeType: artifact.mimeType,
           size: Buffer.from(artifact.contentBase64, "base64").length,
@@ -129,8 +129,8 @@ test("execute_native_script accepts a logical workspace path", async () => {
       async ingestGeneratedArtifacts(request) {
         return request.artifacts.map((artifact, index) => ({
           attachmentId: `resource-output-${index}`,
-          sessionId: "session-1",
-          attachmentSource: "model",
+          sessionId: request.sessionId,
+          attachmentSource: request.attachmentSource,
           name: artifact.name,
           mimeType: artifact.mimeType,
           size: Buffer.from(artifact.contentBase64, "base64").length,
@@ -177,8 +177,8 @@ test("execute_native_script projects a sandbox workspace path into task-local in
       async ingestGeneratedArtifacts(request) {
         return request.artifacts.map((artifact, index) => ({
           attachmentId: `sandbox-output-${index}`,
-          sessionId: "session-1",
-          attachmentSource: "model",
+          sessionId: request.sessionId,
+          attachmentSource: request.attachmentSource,
           name: artifact.name,
           mimeType: artifact.mimeType,
           size: Buffer.from(artifact.contentBase64, "base64").length,
@@ -231,8 +231,8 @@ test("execute_native_script projects a global sandbox mount into task-local inpu
       async ingestGeneratedArtifacts(request) {
         return request.artifacts.map((artifact, index) => ({
           attachmentId: `mounted-output-${index}`,
-          sessionId: "session-1",
-          attachmentSource: "model",
+          sessionId: request.sessionId,
+          attachmentSource: request.attachmentSource,
           name: artifact.name,
           mimeType: artifact.mimeType,
           size: Buffer.from(artifact.contentBase64, "base64").length,

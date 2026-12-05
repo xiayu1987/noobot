@@ -170,12 +170,38 @@ describe("useChatList", () => {
         messages: [],
         nextCursor: null,
       };
-      refs.sessions.value = [{ sessionId, messages: [{ sessionId, role: "user", content: "" }] }];
+      refs.sessions.value = [
+        {
+          sessionId,
+          messages: [
+            {
+              sessionId,
+              role: "user",
+              messageUid: "message-one",
+              turnScopeId: "turn-one",
+              content: "[report](report.txt)",
+            },
+          ],
+        },
+      ];
       refs.activeSessionId.value = sessionId;
       const release = Promise.withResolvers();
       mocks.authFetch
         .mockResolvedValueOnce(
           jsonResponse({ ok: true, page, serverNow: new Date().toISOString() }),
+        )
+        .mockResolvedValueOnce(
+          jsonResponse({
+            ok: true,
+            page: {
+              generation,
+              position: "p1",
+              records: [],
+              nextCursor: null,
+              boundMessageUid: null,
+            },
+            serverNow: new Date().toISOString(),
+          }),
         )
         .mockReturnValueOnce(release.promise);
       const message = refs.sessions.value[0].messages[0];
@@ -184,7 +210,13 @@ describe("useChatList", () => {
         (result) => result,
         (error) => error,
       );
-      await vi.waitFor(() => expect(mocks.authFetch).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(mocks.authFetch).toHaveBeenCalledTimes(3));
+      expect(mocks.authFetch).toHaveBeenNthCalledWith(
+        2,
+        expect.stringContaining("/display-resources"),
+        expect.objectContaining({ method: "POST" }),
+        "u-1",
+      );
       if (destination === "different account" || destination === "returned account") {
         refs.userId.value = "u-2";
         if (destination === "returned account") refs.userId.value = "u-1";

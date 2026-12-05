@@ -14,6 +14,7 @@ import {
   requireRuntimeStreamRouteContext,
 } from "@noobot/plugin-protocol/frontend";
 import { validateProtocolEvent } from "@noobot/event-protocol";
+import { notifySessionArtifactChange } from "../modules/session/model/list/sessionArtifactChanges.js";
 import { logPluginRuntimeDiagnostics } from "../modules/debug/loggers/pluginRuntimeDiagnosticsLogger.js";
 import { isFunction } from "@noobot/shared/value";
 
@@ -55,6 +56,12 @@ export function routeRuntimeStreamEvent(envelope, context) {
   const validation = validateProtocolEvent(envelope);
   if (!validation.valid) return false;
   requireRuntimeStreamRouteContext(context);
+  if (validation.descriptor.sessionArtifact === true) {
+    const { sessionId } = envelope.identity;
+    if (!context.isCurrentActiveSession(sessionId)) return false;
+    notifySessionArtifactChange(sessionId);
+    return true;
+  }
   const logDiagnostics = context.logRuntimeProjectionDiagnostics ?? logPluginRuntimeDiagnostics;
   const registered = listExtensionContributions(EXTENSION_POINTS.RUNTIME_STREAM_ROUTE);
   const projectionContext = {

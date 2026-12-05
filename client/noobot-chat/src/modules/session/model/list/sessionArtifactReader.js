@@ -5,12 +5,14 @@
  */
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
+import { SessionPageReleaseError } from "@noobot/session-protocol/retained-session-page";
 
 export function createSessionArtifactReader({ sessionId, readPage, release }) {
   let page = null;
   let pending = null;
   let closed = false;
   let failed = false;
+  let failedReleaseCursor = null;
   let disposing = null;
 
   function next() {
@@ -31,6 +33,7 @@ export function createSessionArtifactReader({ sessionId, readPage, release }) {
         return closed ? null : page;
       } catch (error) {
         failed = true;
+        if (error instanceof SessionPageReleaseError) failedReleaseCursor = error.cursor;
         page = null;
         throw error;
       } finally {
@@ -46,8 +49,9 @@ export function createSessionArtifactReader({ sessionId, readPage, release }) {
     disposing = (async () => {
       try {
         if (pending !== null) await Promise.allSettled([pending]);
-        if (page !== null && page.nextCursor !== null)
-          await release({ sessionId, cursor: page.nextCursor });
+        const cursor = failedReleaseCursor ?? page?.nextCursor;
+        if (cursor != null) await release({ sessionId, cursor });
+        failedReleaseCursor = null;
         page = null;
       } finally {
         disposing = null;

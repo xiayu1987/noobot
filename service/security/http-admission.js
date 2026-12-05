@@ -17,12 +17,22 @@ function resolveHttpAdmissionPolicies() {
   });
 }
 
+const SESSION_DISPLAY_REQUEST_PATH =
+  /^\/internal\/session\/[^/]+\/[^/]+\/(detail-start|display-page|display-resources|message-content-page|artifact-page|display-artifact-page)\/?$/iu;
+const SNAPSHOT_RELEASE_PAGES = new Set(["display-page", "artifact-page", "display-artifact-page"]);
+
 function requestClass(req = {}) {
   if (req.path === "/health") return "exempt";
   if (req.path === "/internal/connect") return "connection";
-  return ["GET", "HEAD", "OPTIONS"].includes(String(req.method || "GET").toUpperCase())
-    ? "read"
-    : "mutation";
+  const method = String(req.method || "GET").toUpperCase();
+  if (["GET", "HEAD", "OPTIONS"].includes(method)) return "read";
+  if (method === "POST" || method === "DELETE") {
+    const page = SESSION_DISPLAY_REQUEST_PATH.exec(req.path)?.[1];
+    if (page && (method === "POST" || SNAPSHOT_RELEASE_PAGES.has(page.toLowerCase()))) {
+      return "read";
+    }
+  }
+  return "mutation";
 }
 
 export function createHttpAdmissionOptions({

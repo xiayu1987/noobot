@@ -4,15 +4,16 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { isPlainObject } from "@noobot/shared/value";
+import { isCanonicalText, isPlainObject } from "@noobot/shared/value";
 import { filePath as path } from "@noobot/path-resolver";
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
-import { v4 as uuidv4 } from "uuid";
+import { v4 as uuidv4, v5 as uuidv5 } from "uuid";
 import {
   ATTACHMENT_SOURCE,
   assertAttachmentIngestInputs,
   assertAttachmentIngestResult,
+  requireAttachmentPublicationWork,
 } from "@noobot/attachment-protocol";
 import { resolveAttachmentPolicy } from "@noobot/agent-config-protocol";
 
@@ -55,9 +56,9 @@ function prepareAttachment({
   dialogProcessId = "",
   clientAttachmentId = "",
   contentSha256 = "",
+  attachmentId = uuidv4(),
   origin,
 }) {
-  const attachmentId = uuidv4();
   const extension = normalizeExtension(name, mimeType);
   const fileName = `${attachmentId}${extension}`;
   const savePath = path.join(attachScopeRoot(basePath, scope), fileName);
@@ -106,6 +107,8 @@ export async function ingestAttachments(
 
   const scope = resolveAttachmentScope({ sessionId, attachmentSource });
   const policy = resolveAttachmentPolicy(service.globalConfig);
+  if (scope.attachmentSource === ATTACHMENT_SOURCE.SESSION_ARTIFACT)
+    throw new TypeError("Session artifact attachments require a publication intent");
   const entries = requireArtifactEntries(attachments, "attachments");
 
   if (attachments.length > policy.maxFileCount) {
@@ -209,6 +212,38 @@ export async function ingestAttachments(
   });
 }
 
+function requireGeneratedAttachmentReplay(existing, { contentSha256, name, mimeType }) {
+  if (
+    existing.contentSha256 !== contentSha256 ||
+    existing.name !== name ||
+    existing.mimeType !== mimeType
+  )
+    throw new TypeError("The same output delivery cannot publish a different file");
+}
+
+function requireGeneratedDelivery(delivery, { scope, turnScopeId, count }) {
+  const isSessionArtifact = scope.attachmentSource === ATTACHMENT_SOURCE.SESSION_ARTIFACT;
+  if ((delivery !== null) !== isSessionArtifact)
+    throw new TypeError(
+      "Session artifact storage and publication intent must be provided together",
+    );
+  if (delivery === null) return { keys: null, publicationWork: undefined };
+  const keys = delivery.outputKeys;
+  if (
+    !isCanonicalText(turnScopeId) ||
+    !isCanonicalText(delivery.executionKey) ||
+    !Array.isArray(keys) ||
+    keys.length !== count ||
+    !keys.every(isCanonicalText) ||
+    new Set(keys).size !== keys.length
+  )
+    throw new TypeError("Invalid generated attachment delivery identity");
+  return {
+    keys,
+    publicationWork: requireAttachmentPublicationWork({ turnScopeId, toolId: delivery.toolId }),
+  };
+}
+
 export async function ingestGeneratedArtifacts(
   service,
   {
@@ -221,6 +256,7 @@ export async function ingestGeneratedArtifacts(
     turnScope = null,
     turnScopeId = "",
     dialogProcessId = "",
+    delivery = null,
   },
 ) {
   const basePath = resolveBasePath(service.globalConfig, userId);
@@ -229,14 +265,46 @@ export async function ingestGeneratedArtifacts(
   const entries = requireArtifactEntries(list, "artifacts");
 
   const scope = resolveAttachmentScope({ sessionId, attachmentSource });
+  const { keys, publicationWork } = requireGeneratedDelivery(delivery, {
+    scope,
+    turnScopeId,
+    count: entries.length,
+  });
   return withAttachmentSessionWrite({ basePath, userId, scope }, async (catalog) => {
-    const newEntries = entries.map(({ item, name: artifactName, contentBase64: artifactContent }) =>
-      prepareAttachment({
+    const newEntries = [];
+    const records = [];
+    for (const [index, { item, name, contentBase64 }] of entries.entries()) {
+      const contentBytes = Buffer.from(contentBase64, "base64");
+      const mimeType = safeStr(item.mimeType, DEFAULT_MIME_TYPE).toLowerCase();
+      const attachmentId =
+        keys === null
+          ? undefined
+          : uuidv5(
+              JSON.stringify([
+                "noobot:session-file-delivery",
+                sessionId,
+                turnScopeId,
+                delivery.executionKey,
+                keys[index],
+              ]),
+              uuidv5.URL,
+            );
+      const contentSha256 =
+        keys === null ? "" : createHash("sha256").update(contentBytes).digest("hex");
+      const existing = attachmentId === undefined ? null : await catalog.read(attachmentId);
+      if (existing !== null) {
+        requireGeneratedAttachmentReplay(existing, { contentSha256, name, mimeType });
+        records.push(existing);
+        continue;
+      }
+      const entry = prepareAttachment({
         basePath,
         scope,
-        name: artifactName,
-        mimeType: safeStr(item.mimeType, DEFAULT_MIME_TYPE).toLowerCase(),
-        contentBytes: Buffer.from(artifactContent, "base64"),
+        attachmentId,
+        contentSha256,
+        name,
+        mimeType,
+        contentBytes,
         generatedByModel: true,
         generationSource,
         owner: isPlainObject(item.owner) ? item.owner : owner,
@@ -244,11 +312,12 @@ export async function ingestGeneratedArtifacts(
         turnScopeId: safeStr(item.turnScopeId || turnScopeId),
         dialogProcessId: safeStr(item.dialogProcessId || dialogProcessId),
         origin: item.origin,
-      }),
-    );
-    const records = newEntries.map(({ record }) => record);
+      });
+      newEntries.push(entry);
+      records.push(entry.record);
+    }
     assertAttachmentIngestResult(list, records);
-    await catalog.publish(newEntries);
+    await catalog.publish(newEntries, publicationWork);
     return records;
   });
 }

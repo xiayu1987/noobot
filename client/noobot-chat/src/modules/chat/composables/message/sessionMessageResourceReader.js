@@ -41,26 +41,35 @@ export async function readTurnArtifactResources(read) {
   return { ...turn, summary: first.summary };
 }
 
-export async function readMessageResources({ message, userId, read, readTurn }) {
+async function collectMessageResources(keys, readsTurn, { read, readTurn }) {
   const { include, result } = resourceAccumulator();
-  if (message.role === "assistant") {
+  if (readsTurn) {
     const turn = await readTurn();
     if (turn === null) return null;
     include(turn);
   }
+  const revisions = new Set();
+  for (const key of keys) {
+    const page = include(await read({ kind: "key", key }));
+    if (page.boundMessageUid === null) continue;
+    for (const ref of page.records[0].mutationRefs) revisions.add(ref.mutationId);
+  }
+  for (const mutationId of revisions) include(await read({ kind: "revision", mutationId }));
+  return result();
+}
+
+export async function readMessageResources({ message, userId, withResourceReader }) {
   const keys = messageResourceSelections(
     typeof message.content === "string" ? message.content : "",
     message.workspaceRootDirectory ?? null,
   );
-  for (const key of keys) {
-    const bound = include(await read({ kind: "key", key, latest: false }));
-    include(await read({ kind: "key", key, latest: true }));
-    const revisions = new Set(
-      bound.records.flatMap((record) => record.mutationRefs.map((ref) => ref.mutationId)),
-    );
-    for (const mutationId of revisions) include(await read({ kind: "revision", mutationId }));
-  }
-  const { position, records } = result();
+  const readsTurn = message.role === "assistant";
+  const resources =
+    readsTurn || keys.size > 0
+      ? await withResourceReader((reader) => collectMessageResources(keys, readsTurn, reader))
+      : { position: null, records: [] };
+  if (resources === null) return null;
+  const { position, records } = resources;
   const attachments = mergeAttachments(
     getMessageAttachments(message),
     records.flatMap(getMessageAttachments),

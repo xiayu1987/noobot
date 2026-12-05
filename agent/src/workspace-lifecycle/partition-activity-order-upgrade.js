@@ -40,7 +40,7 @@ async function rebuildWindow(context, after, limit) {
   await commitPartitionUpgradeWindow(
     context,
     snapshot,
-    async (...[, view]) => {
+    async (view) => {
       const mutations = [];
       const plan = createPartitionIndexMutations(view, mutations);
       for (const record of records) {

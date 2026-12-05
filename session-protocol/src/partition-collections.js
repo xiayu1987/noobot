@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: MIT
  */
 import { partitionJournalError } from "./partition-journal.js";
-import { PARTITION_COLLECTION_NAMES } from "./partition-collection-names.js";
 import { displayThinkingEventKey } from "@noobot/event-protocol/activity-timeline";
 import {
   isCanonicalToolMessageEvent,
@@ -17,9 +16,9 @@ export {
   PARTITION_TOOL_PAIR_RESULTS,
   PARTITION_SESSION_ARTIFACT_EVENTS,
   PARTITION_OUTBOX_DELIVERY_COMPACTIONS,
+  requirePartitionCollection,
 } from "./partition-collection-names.js";
 
-const collections = new Set(PARTITION_COLLECTION_NAMES);
 export const PARTITION_THINKING_TASK_CHECK_KEY = "task-check";
 export const PARTITION_THINKING_TOOL_EVENT_KEY = "tool-event";
 
@@ -86,10 +85,4 @@ export function advancePartitionThinkingReferences(refs, updates) {
     (left, right) => left.ordinal - right.ordinal,
   );
   return [...next.filter((ref) => !isToolReference(ref)), ...tools];
-}
-
-export function requirePartitionCollection(collection) {
-  if (!collections.has(collection))
-    throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Unknown partition collection");
-  return collection;
 }

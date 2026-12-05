@@ -9,9 +9,25 @@ import { jsonResponse } from "../../helpers/jsonResponse.js";
 
 import {
   buildLogWebSocketUrl,
+  downloadSessionFileArtifactApi,
   getSessionExecutionReportApi,
   renameSessionApi,
 } from "../../../../src/infrastructure/api/chat/chatApi.js";
+
+it("returns artifact download admission failures without opting into retries", async () => {
+  const response = { ok: false, status: 429 };
+  const fetcher = vi.fn().mockResolvedValue(response);
+  await expect(
+    downloadSessionFileArtifactApi(
+      { userId: "u1", sessionId: "s1", artifactKey: "file/model/a" },
+      { fetcher },
+    ),
+  ).resolves.toBe(response);
+  expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+    "/api/internal/session/u1/s1/artifact-file/file%2Fmodel%2Fa",
+    { retryAdmission: false },
+  );
+});
 
 describe("renameSessionApi", () => {
   it("posts trimmed title to rename endpoint with provided fetcher", async () => {

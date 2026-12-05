@@ -101,12 +101,13 @@ export function useMessageResources({ getMessage, getUserId, controller }) {
     () => controller.readResources(getMessage(), getUserId()),
   );
   const artifacts = computed(() => {
-    const records = turn.value.value?.records ?? [];
+    const retainedTurn = turn.value.value;
+    const records = retainedTurn === null ? [] : retainedTurn.records;
     return {
-      displayedAttachments: mergeAttachments(
-        records.flatMap(getMessageAttachments),
-        eventAttachments.value,
-      ),
+      displayedAttachments:
+        retainedTurn === null
+          ? eventAttachments.value
+          : mergeAttachments(records.flatMap(getMessageAttachments), eventAttachments.value),
       ...selectCompletedToolArtifacts(getMessage(), records),
     };
   });

@@ -75,6 +75,7 @@ function buildAgentContext(basePath, userId = "u-test", overrides = {}) {
       { name: "search" },
       { name: "patch_file" },
       { name: "execute_script" },
+      { name: "execute_native_script" },
     ],
     identity: {
       userId: identity.userId,

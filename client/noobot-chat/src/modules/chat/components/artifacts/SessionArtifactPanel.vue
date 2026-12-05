@@ -7,9 +7,15 @@
 import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
 import { SESSION_DISPLAY_CONTROLLER } from "../../../session/model/list/sessionDisplayController.js";
 import { Box } from "@element-plus/icons-vue";
+import { ElButton } from "element-plus";
 import { createSessionArtifactPanelContext } from "@noobot/plugin-protocol/frontend";
+import { sessionFileArtifactKey } from "@noobot/event-protocol/session-file-artifact-event";
+import { useSessionArtifactDirectory } from "../../composables/useSessionArtifactDirectory.js";
 import { useSessionArtifactPanels } from "../../composables/useSessionArtifactPanels.js";
+import { formatAttachmentSize, isImageMime } from "../../model/message-actions/attachmentFormat.js";
 import { useLocale } from "../../../../shared/i18n/useLocale.js";
+import BaseAttachmentFileCard from "../../../../shared/ui/BaseAttachmentFileCard.vue";
+import BaseMessageErrorAlert from "../../../../shared/ui/BaseMessageErrorAlert.vue";
 
 const props = defineProps({
   sessionId: { type: String, required: true },
@@ -22,17 +28,54 @@ const committedSize = ref({ width: 0, height: 0 });
 const isResizing = ref(false);
 const resizeRevision = ref(0);
 let resizeSession = null;
+const { artifactPages, loading, error, hasMore, loadPage, restart } = useSessionArtifactDirectory({
+  readSessionId: () => props.sessionId,
+  displayController,
+});
 const context = computed(() =>
   createSessionArtifactPanelContext({
     sessionId: props.sessionId,
-    sessionGeneration: displayController.getSessionGeneration(props.sessionId),
     panelResizing: isResizing.value,
     panelResizeRevision: resizeRevision.value,
-    createArtifactReader: displayController.createArtifactReader,
+    artifactPages: artifactPages.value,
   }),
 );
 const panels = useSessionArtifactPanels(context);
-const visible = computed(() => panels.value.length > 0);
+const files = computed(() =>
+  artifactPages.value.flatMap((page) =>
+    page.flatMap(({ envelope, file }) =>
+      file === undefined
+        ? []
+        : [
+            {
+              key: sessionFileArtifactKey(envelope.payload.attachment),
+              item: { ...file, identity: envelope.payload.attachment },
+            },
+          ],
+    ),
+  ),
+);
+const visible = computed(
+  () => files.value.length > 0 || panels.value.length > 0 || hasMore.value || error.value !== null,
+);
+const fileError = ref(null);
+const downloading = ref(null);
+const canPreviewFile = () => false;
+
+async function downloadFile({ key, item }) {
+  if (downloading.value !== null) return;
+  const sessionId = props.sessionId;
+  const operation = { sessionId, key };
+  downloading.value = operation;
+  fileError.value = null;
+  try {
+    await displayController.downloadArtifactFile({ sessionId, artifactKey: key, name: item.name });
+  } catch (cause) {
+    if (props.sessionId === sessionId) fileError.value = cause.message;
+  } finally {
+    downloading.value = null;
+  }
+}
 
 const panelStyle = computed(() => {
   if (!expanded.value) return {};
@@ -158,6 +201,12 @@ watch([() => props.sessionId, visible], () => {
   expanded.value = true;
 });
 watch(() => props.sessionId, resetPanelSize);
+watch(
+  () => props.sessionId,
+  () => {
+    fileError.value = null;
+  },
+);
 
 onBeforeUnmount(() => {
   finishResize();
@@ -205,6 +254,27 @@ onBeforeUnmount(() => {
       </button>
     </header>
     <div v-if="expanded" class="session-artifact-panel__content">
+      <BaseMessageErrorAlert v-if="error !== null" :error="error" />
+      <BaseMessageErrorAlert v-if="fileError !== null" :error="fileError" />
+      <BaseAttachmentFileCard
+        v-for="file in files"
+        :key="file.key"
+        :attachment-item="file.item"
+        :is-image-mime="isImageMime"
+        :can-preview-attachment="canPreviewFile"
+        :format-file-size="formatAttachmentSize"
+        :translate="translate"
+        :show-download="downloading === null"
+        @download="downloadFile(file)"
+      />
+      <ElButton
+        v-if="error !== null || hasMore"
+        class="noobot-action-btn noobot-flat-soft-btn noobot-wrap-button"
+        :loading="loading"
+        @click="error !== null ? restart() : loadPage()"
+      >
+        {{ translate(error !== null ? "common.retry" : "common.loadMoreSessionArtifacts") }}
+      </ElButton>
       <component
         :is="panel.contribution.component"
         v-for="panel in panels"

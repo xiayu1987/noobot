@@ -134,7 +134,7 @@ describe("generated images across session changes", () => {
                     assignedAttachmentCount: 0,
                   },
                 }
-              : {}),
+              : { boundMessageUid: "image-source" }),
             records:
               request.resource.kind === "key"
                 ? [

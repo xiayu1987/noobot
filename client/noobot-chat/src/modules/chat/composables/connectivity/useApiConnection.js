@@ -210,7 +210,11 @@ export function useApiConnection({ userId, onConnected = async () => {}, notify 
     return false;
   }
 
-  async function authFetch(url, options = {}, accountId = apiKeyUserId.value) {
+  async function authFetch(
+    url,
+    { retryAdmission = true, ...options } = {},
+    accountId = apiKeyUserId.value,
+  ) {
     const requestApiKey = String(apiKey.value || "");
     const runFetch = async () => {
       if (apiKeyUserId.value !== accountId) {
@@ -236,7 +240,8 @@ export function useApiConnection({ userId, onConnected = async () => {}, notify 
         });
       }
     };
-    const res = await fetchWithAdmissionRetry(runFetch);
+    const send = () => (retryAdmission ? fetchWithAdmissionRetry(runFetch) : runFetch());
+    const res = await send();
     if (res.status !== 401) return res;
     const ownsAuthentication = () =>
       apiKeyUserId.value === accountId && text(userId.value) === accountId;
@@ -245,7 +250,7 @@ export function useApiConnection({ userId, onConnected = async () => {}, notify 
       apiKey.value && apiKey.value !== requestApiKey ? true : await refreshAuthentication();
     if (!ownsAuthentication()) return res;
     if (refreshed && apiKey.value && apiKey.value !== requestApiKey) {
-      const retryResponse = await fetchWithAdmissionRetry(runFetch);
+      const retryResponse = await send();
       if (retryResponse.status === 401 && ownsAuthentication()) clearApiAuth();
       return retryResponse;
     }

@@ -32,8 +32,8 @@ test("execute_native_script resolves FFmpeg output tokens into collected binary 
         persistedRequest = request;
         return request.artifacts.map((artifact, index) => ({
           attachmentId: `ffmpeg-${index}`,
-          sessionId: "session-1",
-          attachmentSource: "model",
+          sessionId: request.sessionId,
+          attachmentSource: request.attachmentSource,
           name: artifact.name,
           mimeType: artifact.mimeType,
           size: Buffer.from(artifact.contentBase64, "base64").length,
@@ -124,8 +124,8 @@ test("execute_native_script converts a declared input token with LibreOffice", a
         persistedRequest = request;
         return request.artifacts.map((artifact, index) => ({
           attachmentId: `libreoffice-${index}`,
-          sessionId: "session-1",
-          attachmentSource: "model",
+          sessionId: request.sessionId,
+          attachmentSource: request.attachmentSource,
           name: artifact.name,
           mimeType: artifact.mimeType,
           size: Buffer.from(artifact.contentBase64, "base64").length,
@@ -176,8 +176,8 @@ test("execute_native_script converts a same-task output token with LibreOffice",
         persistedRequest = request;
         return request.artifacts.map((artifact, index) => ({
           attachmentId: `libreoffice-output-${index}`,
-          sessionId: "session-1",
-          attachmentSource: "model",
+          sessionId: request.sessionId,
+          attachmentSource: request.attachmentSource,
           name: artifact.name,
           mimeType: artifact.mimeType,
           size: Buffer.from(artifact.contentBase64, "base64").length,

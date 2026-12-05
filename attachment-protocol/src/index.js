@@ -17,6 +17,9 @@ export {
   requireAttachmentCatalogRecord,
   requireAttachmentCatalogOwner,
   attachmentCatalogRecordKeys,
+  attachmentPublicationWorkKey,
+  attachmentPublicationWorkId,
+  requireAttachmentPublicationWork,
 } from "./persistence/catalog.js";
 export * from "./lifecycle/index.js";
 export * from "./collections/identity-set.js";

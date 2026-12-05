@@ -240,6 +240,15 @@ test("@core PBE-059 custom scenario visual configuration reaches the selected re
       );
       await closeComposerOptions(page);
     }
+    const options = await openComposerOptions(page);
+    const memoryPicker = options.locator(".model-select-card").filter({
+      hasText: "Long-term memory experiences and lessons",
+    });
+    await memoryPicker.locator(".model-picker-trigger").click();
+    const modelDrawer = page.locator(".model-picker-drawer:visible");
+    await modelDrawer.locator(".model-picker-search input").fill(model);
+    await modelDrawer.locator(".model-picker-option").filter({ hasText: model }).click();
+    await closeComposerOptions(page);
     await sendMessage(
       page,
       uniquePrompt(
@@ -249,6 +258,7 @@ test("@core PBE-059 custom scenario visual configuration reaches the selected re
     );
     const command = await waitForCommand(protocolCapture, noobot.sessionId, "turn.send", 1);
     expect(command.preferences.scenario).toBe(key);
+    expect(command.preferences.memoryModel).toBe(model);
     await waitForNaturalCompletion({
       page,
       capture: protocolCapture,

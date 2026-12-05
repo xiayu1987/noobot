@@ -12,9 +12,7 @@ export function normalizeGeneratedMediaArtifact(value) {
     if (!fields.has(key)) throw new TypeError(`unsupported generated media field: ${key}`);
   }
   const fileName = text(value.fileName);
-  const mimeType = text(value.mimeType);
-  if (!fileName || !/^(image|video)\//.test(mimeType) || !MIME_TO_EXTENSION[mimeType])
-    throw new TypeError("generated media requires a filename and supported image/video MIME type");
+  const mimeType = value.mimeType === null ? null : text(value.mimeType);
   const contentBase64 = text(value.contentBase64);
   const url = text(value.url);
   if (
@@ -24,6 +22,11 @@ export function normalizeGeneratedMediaArtifact(value) {
     throw new TypeError("generated media contentBase64 must use valid padded base64");
   if (Boolean(contentBase64) === Boolean(url))
     throw new TypeError("generated media requires exactly one of contentBase64 or url");
+  if (
+    !fileName ||
+    (mimeType === null ? !url : !/^(image|video)\//.test(mimeType) || !MIME_TO_EXTENSION[mimeType])
+  )
+    throw new TypeError("generated media requires a filename and supported MIME or an untyped URL");
   if (url && !["http:", "https:"].includes(new URL(url).protocol))
     throw new TypeError("generated media URL must use HTTP or HTTPS");
   return Object.freeze({ fileName, mimeType, contentBase64, url });
@@ -36,8 +39,8 @@ export function createGeneratedMediaArtifact({
   mimeType,
   index = 0,
 }) {
-  const extension = MIME_TO_EXTENSION[mimeType];
-  if (!extension || !mimeType.startsWith(`${outputType}/`))
+  const extension = mimeType === null ? "" : MIME_TO_EXTENSION[mimeType];
+  if (mimeType !== null && (!extension || !mimeType.startsWith(`${outputType}/`)))
     throw new TypeError(`invalid generated ${outputType} media type: ${mimeType}`);
   return normalizeGeneratedMediaArtifact({
     fileName: `generated_${outputType}_${index + 1}${extension}`,

@@ -14,6 +14,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { withoutRuntimeInstancePaths } from "@noobot/runtime-topology-protocol/instance-paths";
+import { DEFAULT_QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 
 async function availablePort() {
   const server = net.createServer();
@@ -53,7 +54,7 @@ async function waitForServer(child, port, errors) {
   assert.fail(`proxy did not start: ${errors()}`);
 }
 
-test("proxy entrypoints reject invalid URLs before frontend serving or WebSocket upgrade", async (t) => {
+async function startProxy(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "proxy-url-contract-"));
   let child = null;
   t.after(async () => {
@@ -76,6 +77,7 @@ test("proxy entrypoints reject invalid URLs before frontend serving or WebSocket
         AGENT_PROXY_HOST: "127.0.0.1",
         AGENT_PROXY_PORT: String(port),
         AGENT_PROXY_FRONTEND_ROOT: root,
+        AGENT_PROXY_HTTP_RATE_LIMIT_ENABLED: "true",
       },
       stdio: ["ignore", "ignore", "pipe"],
     },
@@ -85,6 +87,11 @@ test("proxy entrypoints reject invalid URLs before frontend serving or WebSocket
     stderr += data;
   });
   await waitForServer(child, port, () => stderr);
+  return { port, child, root };
+}
+
+test("proxy entrypoints reject invalid URLs before frontend serving or WebSocket upgrade", async (t) => {
+  const { port, child } = await startProxy(t);
   const home = await exchange(port, "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close");
   assert.match(home, /^HTTP\/1\.1 200/);
   assert.match(home, /url-contract-home/);
@@ -102,4 +109,52 @@ test("proxy entrypoints reject invalid URLs before frontend serving or WebSocket
   );
   assert.equal(upgrade, "");
   assert.equal(child.exitCode, null);
+});
+
+test("proxy logs its first HTTP admission rejection without saving request secrets", async (t) => {
+  const { port, root } = await startProxy(t);
+  const base = `http://127.0.0.1:${port}`;
+  const remainingAfterHealthProbe =
+    DEFAULT_QUANTITY_THRESHOLDS.agentProxy.httpRateLimitMaxRequests - 1;
+  for (let i = 0; i < remainingAfterHealthProbe; i += 1) {
+    const response = await fetch(`${base}/health`);
+    assert.equal(response.status, 200);
+    await response.json();
+  }
+  let retryAfterSec;
+  for (let i = 0; i < 3; i += 1) {
+    const response = await fetch(`${base}/api/example?key=secret-query`, {
+      headers: { authorization: "Bearer secret-token" },
+    });
+    assert.equal(response.status, 429);
+    assert.deepEqual(await response.json(), { ok: false, error: "Too Many Requests" });
+    const retry = Number(response.headers.get("retry-after"));
+    assert.ok(Number.isSafeInteger(retry) && retry > 0);
+    retryAfterSec ??= retry;
+  }
+  const file = path.join(
+    root,
+    "workspace/system/runtime/events/system/agent-proxy/agent-proxy-http.jsonl",
+  );
+  let raw = "";
+  const deadline = Date.now() + 3000;
+  while (!raw.includes("agentProxy.http.admission.rejected") && Date.now() < deadline) {
+    try {
+      raw = await fs.readFile(file, "utf8");
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+    if (!raw.includes("agentProxy.http.admission.rejected")) await delay(25);
+  }
+  const rejections = raw
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+    .filter(({ event }) => event === "agentProxy.http.admission.rejected");
+  assert.deepEqual(
+    rejections.map(({ data }) => data),
+    [{ method: "GET", pathname: "/api/example", status: 429, policy: "http", retryAfterSec }],
+  );
+  assert.doesNotMatch(raw, /secret-query|secret-token/);
 });

@@ -57,6 +57,17 @@ test("workflow node state repository initializes planning snapshot with stable i
   assert.equal(snapshot.nodes[0].commandId, nodes[0].commandId);
 });
 
+test("workflow node state repository rejects an ambiguous nodeId even with distinct execution IDs", async () => {
+  const repo = createInMemoryWorkflowNodeStateRepository();
+  await assert.rejects(
+    repo.initialize({
+      workflowRunId: "wf-run-1",
+      planningNodeSessions: [nodes[0], { ...nodes[1], nodeId: nodes[0].nodeId }],
+    }),
+    /duplicate workflow node identity for a/,
+  );
+});
+
 function startNode(repo, nodeExecutionId, nodeSessionId) {
   return repo.commit({
     workflowRunId: "wf-run-1",
@@ -72,6 +83,11 @@ test("workflow node state repository commits running and terminal with monotonic
   await repo.initialize({ workflowRunId: "wf-run-1", planningNodeSessions: nodes });
 
   const running = await startNode(repo, "node-a-exec", "child-a");
+  assert.deepEqual(Object.keys(running), ["node"]);
+  assert.deepEqual(
+    await repo.getNodeById({ workflowRunId: "wf-run-1", nodeId: "a" }),
+    running.node,
+  );
   assert.equal(running.node.status, WORKFLOW_NODE_STATUS.RUNNING);
   assert.equal(running.node.revision, 2);
   assert.equal(running.node.sequence, 3);

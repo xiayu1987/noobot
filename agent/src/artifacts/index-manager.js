@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { hash } from "node:crypto";
+import { validate as isUuid } from "uuid";
 import { filePath as path } from "@noobot/path-resolver";
 import { WORKSPACE_LAYOUT } from "@noobot/workspace-protocol";
 import { ATTACHMENT_CATALOG_ERROR, AttachmentProtocolError } from "@noobot/attachment-protocol";
@@ -117,17 +118,17 @@ async function recoverAttachmentBodies(basePath, scope, catalog, directory) {
     const extension = path.extname(file);
     if (
       path.dirname(file) !== directory ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(attachmentId) ||
+      !isUuid(attachmentId) ||
       path.basename(file, extension) !== attachmentId
     )
       throw new AttachmentProtocolError(ATTACHMENT_CATALOG_ERROR.INVALID, { storageRef });
     await fsRm(file, { force: true });
   }
   await syncStorageDirectory(directory);
-  await catalog.clearStagedBodies();
+  await catalog.clearStagedBodies(pending);
 }
 
-async function publishAttachmentBodies(basePath, catalog, directory, entries) {
+async function publishAttachmentBodies({ basePath, directory }, catalog, entries, publicationWork) {
   if (entries.length === 0) return;
   const records = entries.map(({ record }) => toPersistedAttachmentRecord(basePath, record));
   await catalog.stageBodies(records);
@@ -135,7 +136,7 @@ async function publishAttachmentBodies(basePath, catalog, directory, entries) {
     directory,
     entries.map(({ record, contentBytes }) => ({ file: record.path, bytes: contentBytes })),
   );
-  await catalog.publish(records);
+  await catalog.publish(records, publicationWork);
 }
 
 export function recoverAttachmentScope(basePath, scope) {
@@ -166,9 +167,11 @@ export function withAttachmentSessionWrite(
       await recoverAttachmentBodies(basePath, scope, catalog, directory);
       return operation(
         {
+          read: catalog.read,
           readClient: catalog.readClient,
           replace: (record) => catalog.replace(toPersistedAttachmentRecord(basePath, record)),
-          publish: (entries) => publishAttachmentBodies(basePath, catalog, directory, entries),
+          publish: (entries, publicationWork) =>
+            publishAttachmentBodies({ basePath, directory }, catalog, entries, publicationWork),
         },
         prepared,
       );
@@ -188,4 +191,28 @@ export async function listAttachmentRecords(basePath, scope) {
   const file = await currentCatalogPath(basePath, scope);
   if (file === null) return [];
   return withAttachmentCatalog(file, { basePath, scope, writable: false }, ({ list }) => list());
+}
+
+export function listPendingAttachmentPublications(basePath, scope) {
+  return withAttachmentSessionStorage(basePath, scope.sessionId, async () => {
+    const file = await currentCatalogPath(basePath, scope);
+    if (file === null) return [];
+    return withAttachmentCatalog(file, { basePath, scope, writable: false }, (catalog) =>
+      catalog.pendingPublications(),
+    );
+  });
+}
+
+export function acknowledgeAttachmentPublication(basePath, scope, attachmentId) {
+  return withAttachmentSessionStorage(basePath, scope.sessionId, async () => {
+    const file = await currentCatalogPath(basePath, scope);
+    if (file === null) {
+      const { sessions } = await readSessionDeletionState(basePath);
+      if (Object.hasOwn(sessions, scope.sessionId)) return;
+      throw new AttachmentProtocolError(ATTACHMENT_CATALOG_ERROR.INVALID, { scope, attachmentId });
+    }
+    await withAttachmentCatalog(file, { basePath, scope, writable: true }, (catalog) =>
+      catalog.acknowledgePublication(attachmentId),
+    );
+  });
 }

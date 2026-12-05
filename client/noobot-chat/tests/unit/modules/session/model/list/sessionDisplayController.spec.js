@@ -83,6 +83,25 @@ describe("session display controller", () => {
     expect(committed.value).toBe(false);
   });
 
+  it("does not open a live snapshot for a user message without resource references", async () => {
+    const f = fixture();
+    delete f.message.contentReference;
+    f.message.content = "plain text";
+    const withLiveResourceSnapshot = vi.fn();
+    const readResourcePage = vi.fn();
+    const controller = createSessionDisplayController({
+      displayWindow: f.displayWindow,
+      sessions: f.sessions,
+      activeSessionId: f.activeSessionId,
+      withLiveResourceSnapshot,
+      readResourcePage,
+    });
+    const result = await controller.readResources(f.message, "user");
+    expect(result.attachmentRefIndex.size).toBe(0);
+    expect(withLiveResourceSnapshot).not.toHaveBeenCalled();
+    expect(readResourcePage).not.toHaveBeenCalled();
+  });
+
   it.each(["switch", "remove", "replace"])(
     "rejects live resource reads after %s and releases their snapshot",
     async (change) => {

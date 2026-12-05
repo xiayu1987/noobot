@@ -155,10 +155,9 @@ export const EXTENSION_CONTEXT_ERROR_CODE = Object.freeze({
 
 export const SESSION_ARTIFACT_PANEL_CONTEXT_FIELDS = Object.freeze([
   "sessionId",
-  "sessionGeneration",
   "panelResizing",
   "panelResizeRevision",
-  "createArtifactReader",
+  "artifactPages",
 ]);
 
 function invalidExtensionContext(point, field) {
@@ -194,30 +193,22 @@ export function requireRuntimeStreamRouteContext(context) {
 
 export function createSessionArtifactPanelContext({
   sessionId,
-  sessionGeneration,
   panelResizing,
   panelResizeRevision,
-  createArtifactReader,
+  artifactPages,
 }) {
   const point = EXTENSION_POINTS.SESSION_ARTIFACT_PANEL;
   if (!isCanonicalText(sessionId)) throw invalidExtensionContext(point, "sessionId");
-  if (
-    sessionGeneration !== null &&
-    (!Number.isSafeInteger(sessionGeneration) || sessionGeneration < 0)
-  )
-    throw invalidExtensionContext(point, "sessionGeneration");
   if (typeof panelResizing !== "boolean") throw invalidExtensionContext(point, "panelResizing");
   if (!Number.isInteger(panelResizeRevision) || panelResizeRevision < 0) {
     throw invalidExtensionContext(point, "panelResizeRevision");
   }
-  if (!isFunction(createArtifactReader))
-    throw invalidExtensionContext(point, "createArtifactReader");
+  if (!Array.isArray(artifactPages)) throw invalidExtensionContext(point, "artifactPages");
   return Object.freeze({
     sessionId,
-    sessionGeneration,
     panelResizing,
     panelResizeRevision,
-    createArtifactReader,
+    artifactPages,
   });
 }
 

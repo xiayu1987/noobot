@@ -5,14 +5,81 @@
  */
 import { isCanonicalText, isPlainObject } from "@noobot/shared/value";
 import { SESSION_ERROR_CODE } from "../errors.js";
+import { partitionEntityKey } from "../partition-entity-key.js";
+import { readDirectoryOrdinals, updateOrdinalDirectory } from "../ordinal-directory.js";
 import {
   createMessageReadBudget,
   decodeSessionPageSnapshotCursor,
   messageReadJsonBytes,
   requirePageBounds,
-  requireSessionMessagePagePosition,
   sessionPageCursorConflict,
 } from "../message-read-budget.js";
+
+export const SESSION_ARTIFACT_DIRECTORY_COLLECTION = "pluginArtifacts";
+export const SESSION_FILE_ARTIFACT_FAMILY = "session.file-artifact";
+
+export function sessionArtifactOrdinalDirectory({ get, getMany, set, remove }, turnScopeId) {
+  const key = (prefix) => `artifact:ordinals:${JSON.stringify([turnScopeId, prefix])}`;
+  const decode = (prefix, page) => (prefix === "" && page === null ? { ordinals: [] } : page);
+  const read = async (prefix) => decode(prefix, await get("metadata", key(prefix)));
+  return {
+    ordinals: (bounds) => readDirectoryOrdinals(read, bounds),
+    update: (ordinal, present) =>
+      updateOrdinalDirectory(
+        {
+          async getMany(prefixes) {
+            const keys = prefixes.map(key);
+            const pages = await getMany("metadata", keys);
+            return new Map(
+              prefixes.map((prefix, i) => [prefix, decode(prefix, pages.get(keys[i]))]),
+            );
+          },
+          set(prefix, page) {
+            if (prefix === "" && page.ordinals?.length === 0) remove("metadata", key(prefix));
+            else set("metadata", key(prefix), page);
+          },
+          remove: (prefix) => remove("metadata", key(prefix)),
+        },
+        ordinal,
+        present,
+      ),
+  };
+}
+
+function requireArtifactDirectoryPosition(after) {
+  if (!Number.isSafeInteger(after) || after < 1)
+    throw new TypeError("Invalid session artifact directory position");
+  return after;
+}
+
+function decodeArtifactPageCursor(cursor) {
+  const decoded = decodeSessionPageSnapshotCursor(cursor);
+  requireArtifactDirectoryPosition(decoded.cursor.after);
+  return decoded;
+}
+
+const pageFields = ["cursor", "limit", "maxBytes"];
+
+function artifactPageFields(selection, fields = pageFields) {
+  return Object.hasOwn(selection, "artifactKey") ? [...fields, "artifactKey"] : fields;
+}
+
+function requireArtifactPageBounds(selection) {
+  if (Object.hasOwn(selection, "artifactKey")) {
+    if (
+      !isCanonicalText(selection.artifactKey) ||
+      selection.cursor !== null ||
+      selection.limit !== 1
+    )
+      throw new TypeError(
+        "Exact artifact lookup requires a canonical key, null cursor and limit 1",
+      );
+    partitionEntityKey(SESSION_ARTIFACT_DIRECTORY_COLLECTION, selection.artifactKey);
+  }
+  if (!Number.isSafeInteger(selection.maxBytes))
+    throw new TypeError("Session artifact pages require an explicit byte budget");
+  return requirePageBounds({ after: 0, limit: selection.limit, maxBytes: selection.maxBytes });
+}
 
 function requireArtifactRequestFields(request, fields) {
   if (
@@ -26,18 +93,18 @@ function requireArtifactRequestFields(request, fields) {
 }
 
 export function requireRetainedSessionArtifactPageRequest(request) {
-  requireArtifactRequestFields(request, ["sessionId", "cursor", "limit", "maxBytes"]);
-  const after =
-    request.cursor === null ? 0 : decodeSessionPageSnapshotCursor(request.cursor).cursor.after;
-  if (!Number.isSafeInteger(request.maxBytes))
-    throw new TypeError("Session artifact pages require an explicit byte budget");
-  requirePageBounds({ after, limit: request.limit, maxBytes: request.maxBytes });
+  requireArtifactRequestFields(
+    request,
+    isPlainObject(request) ? artifactPageFields(request, ["sessionId", ...pageFields]) : [],
+  );
+  requireArtifactPageBounds(request);
+  if (request.cursor !== null) decodeArtifactPageCursor(request.cursor);
   return request;
 }
 
 export function requireRetainedSessionArtifactPageRelease(request) {
   requireArtifactRequestFields(request, ["sessionId", "cursor"]);
-  decodeSessionPageSnapshotCursor(request.cursor);
+  decodeArtifactPageCursor(request.cursor);
   return request;
 }
 
@@ -54,33 +121,36 @@ function requireArtifactPageIdentity(page, request) {
     throw new TypeError("Invalid retained session artifact identity");
 }
 
-function requireArtifactPageRange(page, request, after) {
+function requireArtifactFileMetadata(event) {
+  if (event.envelope.protocol?.family !== SESSION_FILE_ARTIFACT_FAMILY) {
+    if (Object.hasOwn(event, "file"))
+      throw new TypeError("Only file artifacts carry file metadata");
+    return;
+  }
+  const file = event.file;
   if (
-    page.after !== after ||
-    !Number.isSafeInteger(page.scannedThrough) ||
-    !Number.isSafeInteger(page.committedThrough) ||
-    page.committedThrough < 0 ||
-    page.scannedThrough < after ||
-    page.scannedThrough > page.committedThrough ||
-    page.scannedThrough - after > request.limit ||
-    (page.scannedThrough === after && page.committedThrough !== after) ||
-    (page.nextCursor === null) !== (page.scannedThrough === page.committedThrough)
+    !isPlainObject(file) ||
+    Reflect.ownKeys(file).length !== 3 ||
+    !isCanonicalText(file.name) ||
+    !isCanonicalText(file.mimeType) ||
+    !Number.isSafeInteger(file.size) ||
+    file.size < 0
   )
-    throw new TypeError("Invalid retained session artifact page");
+    throw new TypeError("Invalid session artifact file metadata");
 }
 
-function requireArtifactPageEvents(page, after) {
-  let ordinal = after;
+function requireArtifactPageEvents(page) {
+  let after = page.after ?? 0;
   for (const event of page.events) {
     if (
       !isPlainObject(event) ||
       !Number.isSafeInteger(event.ordinal) ||
-      event.ordinal <= ordinal ||
-      event.ordinal > page.scannedThrough ||
+      event.ordinal <= after ||
       event.envelope?.ordering?.authorityPosition !== event.ordinal
     )
       throw new TypeError("Invalid committed artifact position");
-    ordinal = event.ordinal;
+    after = event.ordinal;
+    requireArtifactFileMetadata(event);
   }
   const errors = collectSessionArtifactEventIdentityErrors(
     page.events.map((event) => event.envelope),
@@ -91,15 +161,19 @@ function requireArtifactPageEvents(page, after) {
 
 export function requireRetainedSessionArtifactPageResponse(page, request) {
   requireRetainedSessionArtifactPageRequest(request);
-  const previous = request.cursor === null ? null : decodeSessionPageSnapshotCursor(request.cursor);
-  const after = previous === null ? 0 : previous.cursor.after;
+  const previous = request.cursor === null ? null : decodeArtifactPageCursor(request.cursor);
+  const after = previous === null ? null : previous.cursor.after;
   requireArtifactPageIdentity(page, request);
-  requireArtifactPageRange(page, request, after);
-  requireArtifactPageEvents(page, after);
+  if (page.after !== after) throw new TypeError("Invalid retained session artifact position");
+  requireArtifactPageEvents(page);
   if (page.nextCursor !== null) {
-    const next = decodeSessionPageSnapshotCursor(page.nextCursor);
+    if (Object.hasOwn(request, "artifactKey"))
+      throw new TypeError("Exact artifact lookup cannot continue");
+    if (page.events.length === 0)
+      throw new TypeError("An empty session artifact page cannot continue");
+    const next = decodeArtifactPageCursor(page.nextCursor);
     if (
-      next.cursor.after !== page.scannedThrough ||
+      next.cursor.after !== page.events.at(-1).ordinal ||
       (previous !== null &&
         (next.token !== previous.token || next.cursor.scope !== previous.cursor.scope))
     )
@@ -114,16 +188,14 @@ export function requireSessionArtifactPageTransition(page, request, previous) {
   if (request.cursor === null && previous === null) return page;
   if (request.cursor === null || !isPlainObject(previous) || previous.nextCursor === null)
     throw new TypeError("Session artifact continuation requires its previous page");
-  const current = decodeSessionPageSnapshotCursor(request.cursor);
-  const expected = decodeSessionPageSnapshotCursor(previous.nextCursor);
+  const current = decodeArtifactPageCursor(request.cursor);
+  const expected = decodeArtifactPageCursor(previous.nextCursor);
   if (
     current.token !== expected.token ||
     current.cursor.scope !== expected.cursor.scope ||
     current.cursor.after !== expected.cursor.after ||
-    page.after !== previous.scannedThrough ||
     page.generation !== previous.generation ||
-    page.parentSessionId !== previous.parentSessionId ||
-    page.committedThrough !== previous.committedThrough
+    page.parentSessionId !== previous.parentSessionId
   )
     throw new TypeError("Session artifact continuation changed its retained snapshot");
   return page;
@@ -138,42 +210,36 @@ export function requireSessionArtifactPageSelection(scope, selection) {
     !Number.isSafeInteger(scope.generation) ||
     scope.generation < 1 ||
     !isPlainObject(selection) ||
-    Object.keys(selection).length !== 3 ||
-    !["cursor", "limit", "maxBytes"].every((field) => Object.hasOwn(selection, field))
+    Reflect.ownKeys(selection).length !== artifactPageFields(selection).length ||
+    !pageFields.every((field) => Object.hasOwn(selection, field))
   )
     throw new TypeError("Artifact page requires a retained snapshot and explicit read bounds");
-  const position = requireSessionMessagePagePosition(
-    [
-      scope.sessionId,
-      scope.parentSessionId,
-      scope.snapshotId,
-      scope.generation,
-      "session-artifacts",
-    ],
-    selection.cursor,
-  );
-  const budget = requirePageBounds({
-    after: position.after,
-    limit: selection.limit,
-    maxBytes: selection.maxBytes,
-  });
+  const cursorScope = JSON.stringify([
+    scope.sessionId,
+    scope.parentSessionId,
+    scope.snapshotId,
+    scope.generation,
+    "session-artifact-directory",
+  ]);
+  if (selection.cursor !== null && selection.cursor?.scope !== cursorScope)
+    throw sessionPageCursorConflict("Artifact cursor belongs to a different directory snapshot");
+  const position = {
+    scope: cursorScope,
+    after:
+      selection.cursor === null ? null : requireArtifactDirectoryPosition(selection.cursor.after),
+  };
+  const budget = requireArtifactPageBounds(selection);
   return { position, budget };
 }
 
-export function createSessionArtifactEventPage(scope, selection, tail) {
+export function createSessionArtifactDirectoryPage(scope, selection) {
   const { position, budget } = requireSessionArtifactPageSelection(scope, selection);
-  if (!Number.isSafeInteger(tail) || tail < 0)
-    throw new TypeError("Artifact page requires a committed event tail");
-  if (position.after > tail || (position.after > 0 && position.after === tail))
-    throw sessionPageCursorConflict("Artifact cursor is outside its committed range");
   const page = {
     sessionId: scope.sessionId,
     parentSessionId: scope.parentSessionId,
     generation: scope.generation,
     events: [],
     after: position.after,
-    scannedThrough: position.after,
-    committedThrough: tail,
     nextCursor: null,
   };
   budget.consume("bytes", messageReadJsonBytes(page));

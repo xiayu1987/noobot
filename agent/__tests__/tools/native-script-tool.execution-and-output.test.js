@@ -25,8 +25,8 @@ test("execute_native_script injects capabilities and persists task output", asyn
         persistedRequest = request;
         return request.artifacts.map((artifact, index) => ({
           attachmentId: `native-output-${index}`,
-          sessionId: "session-1",
-          attachmentSource: "model",
+          sessionId: request.sessionId,
+          attachmentSource: request.attachmentSource,
           name: artifact.name,
           mimeType: artifact.mimeType,
           size: Buffer.from(artifact.contentBase64, "base64").length,
@@ -170,8 +170,8 @@ test("execute_native_script projects runtime roots but preserves caller path dat
         persistedRequest = request;
         return request.artifacts.map((artifact, index) => ({
           attachmentId: `redaction-${index}`,
-          sessionId: "session-1",
-          attachmentSource: "model",
+          sessionId: request.sessionId,
+          attachmentSource: request.attachmentSource,
           name: artifact.name,
           mimeType: artifact.mimeType,
           size: Buffer.from(artifact.contentBase64, "base64").length,
@@ -233,8 +233,8 @@ test("execute_native_script reads generated output and temporary text through ta
         persistedRequest = request;
         return request.artifacts.map((artifact, index) => ({
           attachmentId: `readback-${index}`,
-          sessionId: "session-1",
-          attachmentSource: "model",
+          sessionId: request.sessionId,
+          attachmentSource: request.attachmentSource,
           name: artifact.name,
           mimeType: artifact.mimeType,
           size: Buffer.from(artifact.contentBase64, "base64").length,
@@ -372,8 +372,8 @@ test("execute_native_script publishes zero-byte output with the same count as it
       async ingestGeneratedArtifacts(request) {
         return request.artifacts.map((artifact, index) => ({
           attachmentId: `empty-output-${index}`,
-          sessionId: "session-1",
-          attachmentSource: "model",
+          sessionId: request.sessionId,
+          attachmentSource: request.attachmentSource,
           name: artifact.name,
           mimeType: artifact.mimeType,
           size: Buffer.from(artifact.contentBase64, "base64").length,
@@ -417,8 +417,8 @@ test("execute_native_script promotes temporary binary bytes into a formal output
         persistedRequest = request;
         return request.artifacts.map((artifact, index) => ({
           attachmentId: `binary-${index}`,
-          sessionId: "session-1",
-          attachmentSource: "model",
+          sessionId: request.sessionId,
+          attachmentSource: request.attachmentSource,
           name: artifact.name,
           mimeType: artifact.mimeType,
           size: Buffer.from(artifact.contentBase64, "base64").length,
@@ -465,6 +465,38 @@ log("encoded:" + encoded);
       `${name} must preserve the exact source bytes`,
     );
   }
+});
+
+test("execute_native_script does not publish files from a failed script", async (t) => {
+  const basePath = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-native-failed-output-"));
+  t.after(() => fs.rm(basePath, { recursive: true, force: true }));
+  const runtime = createRuntime(basePath, {
+    attachmentService: createTestAttachmentService({
+      async ingestGeneratedArtifacts() {
+        assert.fail("failed script must not ingest generated attachments");
+      },
+    }),
+  });
+  const [tool] = createNativeScriptTool({
+    agentContext: createTestAgentExecutionScope(runtime, {
+      tools: [{ name: "execute_native_script" }],
+    }),
+  });
+  const result = JSON.parse(
+    await tool.invoke(
+      {
+        script_body: `
+const target = await output.file("incomplete.txt");
+await files.writeText(target, "partial output");
+throw new Error("report generation failed");
+`,
+      },
+      { configurable: { transferIdentity: IDENTITY } },
+    ),
+  );
+  assert.equal(result.code, SCRIPT_FAILURE_CODE.script_failed);
+  assert.equal(result.output_file_count, 0);
+  assert.deepEqual(result.transferEnvelopes, []);
 });
 
 test("execute_native_script rejects non-base64 content before writing binary bytes", async () => {

@@ -263,7 +263,7 @@ test("cursor advance rejects cross-page work and publishes acknowledgements one 
   assert.equal((await page(journal, repository)).after, cursor);
 });
 
-test("turn removal prepares the range and thinking index mutations from their stored descriptors", async (t) => {
+test("turn removal reads only the range, thinking index and empty artifact directory descriptors", async (t) => {
   const { journal } = await fixture(t);
   const snapshot = await journal.snapshot();
   const { turnScopeId } = turn;
@@ -305,6 +305,7 @@ test("turn removal prepares the range and thinking index mutations from their st
     { collection: "metadata", keys: ["lifecycle"] },
     { collection: "turnOutbox", keys: [turnScopeId] },
     { collection: "metadata", keys: [key] },
+    { collection: "metadata", keys: [`artifact:ordinals:${JSON.stringify([turnScopeId, ""])}`] },
   ]);
   assert.deepEqual(mutations, [
     { collection: "metadata", key, owner, value: [] },

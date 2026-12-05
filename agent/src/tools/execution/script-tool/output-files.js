@@ -4,16 +4,17 @@
  * SPDX-License-Identifier: MIT
  */
 import { readFile } from "node:fs/promises";
-import { ATTACHMENT_SOURCE } from "@noobot/attachment-protocol";
 import { resolveMimeTypeFromFileName } from "@noobot/attachment-protocol/mime";
 import { resolveAttachmentPolicy } from "@noobot/agent-config-protocol";
+import { canPublishScriptOutputs } from "@noobot/execution-isolation-protocol/script-outcome";
 import { PATH_CAPABILITIES, filePath as path } from "@noobot/path-resolver";
 import { createLocator } from "@noobot/shared/locator";
 import { createTransferPartIdentity, TRANSFER_REASON } from "@noobot/semantic-transfer-protocol";
 import { tSystem } from "noobot-i18n/agent/system-text";
 import { recoverableToolError } from "../../../shared/errors/index.js";
 import { ERROR_CODE } from "../../../shared/errors/constants.js";
-import { persistTransferArtifacts } from "../../../transfer-adapter/index.js";
+import { publishToolFileOutputs } from "../../core/session-file-publication.js";
+import { TOOL_NAME } from "../../constants/index.js";
 import { resolveAuthorizedUserWorkspaceFilePath } from "../../core/check-tool-input.js";
 import { registerTransferAttachmentResources } from "../../core/resource-broker.js";
 
@@ -38,9 +39,11 @@ export async function persistScriptOutputFiles({
   agentContext,
   runtime,
   identity,
-  outputFiles = [],
-} = {}) {
-  if (!outputFiles.length) return { transferEnvelopes: [], outputResources: [] };
+  outputFiles,
+  runResult,
+}) {
+  if (!canPublishScriptOutputs(runResult) || !outputFiles.length)
+    return { transferEnvelopes: [], outputResources: [] };
   const policy = resolveAttachmentPolicy(runtime.globalConfig);
   assertWithinLimit({
     value: outputFiles.length,
@@ -90,24 +93,19 @@ export async function persistScriptOutputFiles({
       meta: { role: "output_file" },
     });
   }
-  const persisted = await persistTransferArtifacts({
+  const persisted = await publishToolFileOutputs({
     runtime,
     artifacts,
-    attachmentSource: ATTACHMENT_SOURCE.MODEL,
+    toolId: TOOL_NAME.EXECUTE_SCRIPT,
+    outputKeys: artifacts.map(({ origin }) => JSON.stringify(origin)),
     generationSource: TRANSFER_REASON.EXECUTE_SCRIPT_OUTPUT_FILES,
-    source: "tool",
     reason: TRANSFER_REASON.EXECUTE_SCRIPT_OUTPUT_FILES,
     identity: createTransferPartIdentity(identity, TRANSFER_REASON.EXECUTE_SCRIPT_OUTPUT_FILES),
-    intent: {
-      source: "tool",
-      reason: TRANSFER_REASON.EXECUTE_SCRIPT_OUTPUT_FILES,
-      scenario: "tool",
-      strategy: "tool_output",
-    },
     meta: { contentOmitted: true },
   });
   return {
     transferEnvelopes: persisted.transferEnvelopes,
+    publicationResult: { artifactPublication: persisted.artifactPublication },
     outputResources: registerTransferAttachmentResources({
       agentContext,
       attachments: persisted.attachments,

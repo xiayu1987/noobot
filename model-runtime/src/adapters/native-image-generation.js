@@ -16,7 +16,7 @@ function imagesResult(payload, mimeType = "image/png") {
       kind: "image",
       data: item.b64_json,
       url: item.url,
-      mimeType,
+      mimeType: item.url ? null : mimeType,
       index,
     }),
   );
@@ -124,7 +124,7 @@ export async function generateDashscopeImages(context) {
   const artifacts = content
     .filter((item) => item.image)
     .map((item, index) =>
-      generationArtifact({ kind: "image", url: item.image, mimeType: "image/png", index }),
+      generationArtifact({ kind: "image", url: item.image, mimeType: null, index }),
     );
   return generationResult("image", artifacts);
 }

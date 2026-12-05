@@ -10,11 +10,13 @@ async function downloadArtifact(artifact, { fetchImpl, signal }) {
   const response = await fetchImpl(artifact.url, { signal });
   if (!response.ok) throw new Error(`generated media download failed: HTTP ${response.status}`);
   const mediaType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
-  if (mediaType !== artifact.mimeType)
+  if (artifact.mimeType !== null && mediaType !== artifact.mimeType)
     throw new TypeError(
       `generated media MIME mismatch: expected ${artifact.mimeType}, received ${mediaType}`,
     );
-  return { mimeType: artifact.mimeType, bytes: Buffer.from(await response.arrayBuffer()) };
+  if (!mediaType || !MIME_TO_EXTENSION[mediaType])
+    throw new TypeError(`unsupported generated media response MIME: ${mediaType}`);
+  return { mimeType: mediaType, bytes: Buffer.from(await response.arrayBuffer()) };
 }
 
 export async function materializeGenerationAttachments(
@@ -34,7 +36,7 @@ export async function materializeGenerationAttachments(
       throw new TypeError("generated media must contain non-empty bytes of the requested type");
     output.push({
       type: "attachment_bytes",
-      name: source.fileName.replace(/\.[^.]+$/, extension),
+      name: source.fileName.replace(/\.[^.]+$/, "") + extension,
       mimeType: media.mimeType,
       contentBase64: media.bytes.toString("base64"),
     });

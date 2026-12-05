@@ -106,6 +106,10 @@ export function projectScriptOutcome(input) {
   };
 }
 
+export function canPublishScriptOutputs({ termination, exitCode }) {
+  return termination === SCRIPT_TERMINATION.EXITED && exitCode === 0;
+}
+
 export function resolveScriptTermination(facts) {
   assertFacts(facts, [...RUNNER_FACT_FLAGS, "exitCode", "signal"]);
   for (const flag of RUNNER_FACT_FLAGS) {

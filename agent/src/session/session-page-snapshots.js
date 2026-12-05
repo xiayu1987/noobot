@@ -18,7 +18,6 @@ import {
   requirePageSnapshotPolicy,
   sessionPageMatchesDeletedSessions,
   sessionPageSnapshotError,
-  sessionPageWorkspaceScope,
 } from "@noobot/session-protocol/message-read-budget";
 import { withStorageCleanup } from "@noobot/storage-engine/durable-file";
 import { logger } from "../observability/console/logger.js";
@@ -43,14 +42,6 @@ export class SessionPageSnapshots {
     this.timer = null;
     this.closing = false;
     this.completion = null;
-  }
-
-  findReleaseFailure(scope) {
-    for (const entry of this.entries.values()) {
-      if (entry.releaseFailure !== null && matchesScope(entry.identity, scope))
-        return entry.releaseFailure;
-    }
-    return null;
   }
 
   scheduledReaders() {
@@ -87,12 +78,13 @@ export class SessionPageSnapshots {
         this.entries.delete(token);
         this.schedule();
       })().catch((cause) => {
-        const firstFailure = entry.releaseFailure === null;
         entry.completion = null;
-        entry.releaseFailure = { cause };
         entry.expiresAt = this.now() + this.limits.idleMs;
         this.schedule();
-        if (firstFailure) logger.error("[session_page_snapshot][release_failed]", { err: cause });
+        if (!entry.releaseFailureReported) {
+          entry.releaseFailureReported = true;
+          logger.error("[session_page_snapshot][release_failed]", { err: cause });
+        }
         throw cause;
       });
     }
@@ -206,7 +198,7 @@ export class SessionPageSnapshots {
         retirement: null,
         completion: null,
         drained: null,
-        releaseFailure: null,
+        releaseFailureReported: false,
       };
       this.entries.set(token, entry);
     }
@@ -232,8 +224,6 @@ export class SessionPageSnapshots {
     if (!isFunction(assertReadAuthority))
       throw new TypeError("Session page reads require a storage authority check");
     if (this.closing) throw sessionPageSnapshotError("closed");
-    const failure = this.findReleaseFailure(sessionPageWorkspaceScope(identity[0]));
-    if (failure !== null) throw failure.cause;
     const decoded = decodeSessionPageReadSelection({ cursor, snapshotCursor, snapshotScope });
     const { token, entry } = this.#acquireEntry({ decoded, identity, snapshotScope });
     let retained = borrowed;

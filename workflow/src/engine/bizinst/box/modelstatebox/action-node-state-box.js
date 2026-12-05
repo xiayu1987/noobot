@@ -22,10 +22,6 @@ class ActionNodeStateBox extends NodeStateBoxBase {
     result.setActionNodeState(this.getNodeState());
     return result;
   }
-
-  addStepState(stepState, index) {
-    this.getNodeState().getStepStates().splice(index, 0, stepState);
-  }
 }
 
 export default ActionNodeStateBox;

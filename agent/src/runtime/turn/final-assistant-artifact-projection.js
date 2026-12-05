@@ -27,6 +27,7 @@ function shouldPromoteAttachmentToAssistant(attachmentItem = {}) {
   return (
     attachmentItem?.generatedByModel === true ||
     attachmentSource === ATTACHMENT_SOURCE.MODEL ||
+    attachmentSource === ATTACHMENT_SOURCE.SESSION_ARTIFACT ||
     Boolean(generationSource)
   );
 }

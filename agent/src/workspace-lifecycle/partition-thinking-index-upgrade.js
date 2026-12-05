@@ -47,7 +47,7 @@ async function rebuildWindow(context, after, length) {
   await commitPartitionUpgradeWindow(
     context,
     snapshot,
-    async (...[, view]) => {
+    async (view) => {
       const mutations = [];
       const plan = createPartitionIndexMutations(view, mutations);
       const index = bindPartitionThinkingIndex(plan);

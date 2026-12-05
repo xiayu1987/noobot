@@ -249,7 +249,7 @@ export function readPartitionDisplayPublicationPage(
   read,
   context,
   selection,
-  { measurePage } = {},
+  { measurePage, projectMessages } = {},
 ) {
   const rowSource = bindPartitionDisplayRowSource(read, context);
   const { scope } = rowSource.identity;
@@ -266,7 +266,12 @@ export function readPartitionDisplayPublicationPage(
         {
           getStatistics: () => statistics,
           getRow: (key) => get(rowKey(key)),
-          describeRow: (row) => describePartitionDisplayRow(rowSource, row),
+          async describeRow(row) {
+            const descriptor = await describePartitionDisplayRow(rowSource, row);
+            if (!projectMessages || !row.attachments?.length) return descriptor;
+            const [message] = await projectMessages([await descriptor.read()]);
+            return { jsonBytes: messageReadJsonBytes(message), read: () => message };
+          },
           order: { get: (prefix) => get(orderKey(prefix)) },
         },
         bounds,

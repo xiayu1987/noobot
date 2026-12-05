@@ -117,6 +117,13 @@ test("a borrowed read that discovers deletion revokes the snapshot and drains in
   await started.promise;
   const deletion = createSessionDeletedError({ userId: f.identity[0], sessionId: f.identity[1] });
   let deleted = false;
+  const retirementStarted = deferred();
+  const release = f.snapshots.release.bind(f.snapshots);
+  t.mock.method(f.snapshots, "release", (...args) => {
+    const result = release(...args);
+    retirementStarted.resolve();
+    return result;
+  });
   const discovered = borrow(
     f,
     first.snapshotCursor,
@@ -132,8 +139,7 @@ test("a borrowed read that discovers deletion revokes the snapshot and drains in
   );
   const reported = assert.rejects(discovered, (error) => error === deletion);
   try {
-    // Let the failed authority check retire the snapshot before the in-flight reader finishes.
-    await new Promise(setImmediate);
+    await Promise.race([retirementStarted.promise, reported]);
     await assert.rejects(borrow(f, first.snapshotCursor), expired);
     assert.equal(f.work.closes, 0);
   } finally {

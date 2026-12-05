@@ -42,12 +42,18 @@ export async function recoverServiceRestartTurns({ bot, userId, onProgress }) {
 
   for (const { sessionId, availability } of sessions) {
     if (availability !== SESSION_SUMMARY_AVAILABILITY.AVAILABLE) continue;
+    const request = { userId, sessionId, persistenceScope: TREE_SESSION_PERSISTENCE_SCOPE };
     try {
-      await bot.session.recoverExecutionLogProjection({
-        userId,
+      await bot.session.recoverSessionFilePublications(request);
+    } catch (error) {
+      failures.push({
         sessionId,
-        persistenceScope: TREE_SESSION_PERSISTENCE_SCOPE,
+        code: error.code || "SESSION_FILE_PUBLICATION_RECOVERY_FAILED",
+        message: error.message,
       });
+    }
+    try {
+      await bot.session.recoverExecutionLogProjection(request);
     } catch (error) {
       failures.push({
         sessionId,

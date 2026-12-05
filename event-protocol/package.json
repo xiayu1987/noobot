@@ -24,7 +24,8 @@
     "./thinking-detail-projection": "./src/thinking-detail-projection.js",
     "./workflow-runtime-event": "./src/workflow-runtime-event.js",
     "./workflow-session-detail": "./src/workflow-session-detail.js",
-    "./plugin-artifact-event": "./src/plugin-artifact-event.js"
+    "./plugin-artifact-event": "./src/plugin-artifact-event.js",
+    "./session-file-artifact-event": "./src/session-file-artifact-event.js"
   },
   "scripts": {
     "test": "node ../scripts/run-with-isolated-tmp.mjs node --test __tests__/*.test.js"

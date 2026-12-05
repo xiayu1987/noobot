@@ -190,21 +190,21 @@ export function createSessionDisplayController({
           throw new Error("Resource session has retired");
       };
       requireOwner();
-      const result = await withLiveResourceSnapshot(message.sessionId, userId, (start) => {
-        requireOwner();
-        const readPage = resourceReader(message, start, userId);
-        const read = async (selection) => {
-          requireOwner();
-          const page = await readPage(selection);
-          requireOwner();
-          return page;
-        };
-        return readMessageResources({
-          message,
-          userId,
-          read,
-          readTurn: () => readTurnArtifactResources(read),
-        });
+      const result = await readMessageResources({
+        message,
+        userId,
+        withResourceReader: (collect) =>
+          withLiveResourceSnapshot(message.sessionId, userId, (start) => {
+            requireOwner();
+            const readPage = resourceReader(message, start, userId);
+            const read = async (selection) => {
+              requireOwner();
+              const page = await readPage(selection);
+              requireOwner();
+              return page;
+            };
+            return collect({ read, readTurn: () => readTurnArtifactResources(read) });
+          }),
       });
       requireOwner();
       return result;
@@ -215,16 +215,19 @@ export function createSessionDisplayController({
     if (row === undefined || row.contentReference !== message.contentReference)
       throw new Error("Resource body does not belong to the retained snapshot");
     const body = { ...row, content: message.content };
-    const turn = row.role === "assistant" ? await readRetainedTurn(owner, row) : null;
-    if (row.role === "assistant" && turn === null) return null;
-    return displayWindow.readResources(owner, (start) =>
-      readMessageResources({
-        message: body,
-        userId,
-        read: resourceReader(row, start, owner.access.accountId),
-        readTurn: () => turn,
-      }),
-    );
+    return readMessageResources({
+      message: body,
+      userId,
+      withResourceReader: async (collect) => {
+        const turn = row.role === "assistant" ? await readRetainedTurn(owner, row) : null;
+        return displayWindow.readResources(owner, (start) =>
+          collect({
+            read: resourceReader(row, start, owner.access.accountId),
+            readTurn: () => turn,
+          }),
+        );
+      },
+    });
   }
 
   return {

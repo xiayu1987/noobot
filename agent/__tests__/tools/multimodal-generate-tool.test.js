@@ -479,6 +479,31 @@ test("multimodal_generate: native video uses the configured video model and retu
   assert.equal(JSON.parse(calls[0].body).tools, undefined);
 });
 
+test("downloaded images without a MIME declaration use the response media type and extension", async () => {
+  const { materializeGenerationAttachments } =
+    await import("../../src/tools/ai-models/generation-artifacts.js");
+  const artifacts = [
+    { fileName: "generated_image_1", mimeType: null, url: "https://cdn.example.test/image.png" },
+  ];
+  const read = (mime) =>
+    materializeGenerationAttachments(artifacts, {
+      modality: "image",
+      abortSignal: new AbortController().signal,
+      fetchImpl: async () =>
+        new Response(new Uint8Array([1, 2]), { headers: { "content-type": mime } }),
+    });
+  assert.deepEqual(await read("image/webp; test=1"), [
+    {
+      type: "attachment_bytes",
+      name: "generated_image_1.webp",
+      mimeType: "image/webp",
+      contentBase64: "AQI=",
+    },
+  ]);
+  await assert.rejects(read("text/html"), /generated media/);
+  await assert.rejects(read("video/mp4"), /requested type/);
+});
+
 test("generated attachments reject a declared MIME mismatch and stop on cancellation", async () => {
   const { materializeGenerationAttachments } =
     await import("../../src/tools/ai-models/generation-artifacts.js");

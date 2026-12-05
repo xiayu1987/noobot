@@ -11,6 +11,7 @@ import {
   decodeRequestInput,
 } from "./route-wrapper.js";
 import { HTTP_STATUS } from "#agent/constants";
+import { ATTACHMENT_SOURCE } from "@noobot/attachment-protocol";
 import {
   assertSessionCommand,
   isCanonicalDialogProcessKey,
@@ -233,6 +234,25 @@ export function registerSessionRoutes(
         requireRetainedSessionArtifactPageRelease,
       ),
     ),
+  );
+
+  app.get(
+    "/internal/session/:userId/:sessionId/artifact-file/:artifactKey",
+    jsonRoute(async (req, res) => {
+      const { userId, sessionId, artifactKey } = req.params;
+      if (Object.keys(req.query).length || !artifactKey || artifactKey.trim() !== artifactKey)
+        throw createBadRequestError("Invalid session file artifact selection");
+      const attachment = await bot.session.openSessionFileArtifact({
+        userId,
+        sessionId,
+        artifactKey,
+      });
+      if (attachment === null)
+        throw Object.assign(new Error(translateText("common.attachmentNotFound", req.locale)), {
+          statusCode: HTTP_STATUS.NOT_FOUND,
+        });
+      await sendAttachmentContent(req, res, attachment, "attachment");
+    }),
   );
 
   const displayArtifactPagePath = "/internal/session/:userId/:sessionId/display-artifact-page";
@@ -581,18 +601,16 @@ export function registerSessionRoutes(
     jsonRoute(async (req, res) => {
       const { userId, attachmentId } = req.params;
       const sessionId = text(req.query?.sessionId);
-      const attachmentSource = text(req.query?.attachmentSource);
+      const attachmentSource = text(req.query?.attachmentSource).toLowerCase();
       const notFound = () =>
         Object.assign(new Error(translateText("common.attachmentNotFound", req.locale)), {
           statusCode: HTTP_STATUS.NOT_FOUND,
         });
       if (!sessionId || !attachmentSource || !text(attachmentId)) throw notFound();
-      const attachment = await bot.openAttachmentStream({
-        userId,
-        attachmentId,
-        sessionId,
-        attachmentSource,
-      });
+      const selection = { userId, attachmentId, sessionId, attachmentSource };
+      const attachment = await (attachmentSource === ATTACHMENT_SOURCE.SESSION_ARTIFACT
+        ? bot.session.openSessionArtifactAttachment(selection)
+        : bot.openAttachmentStream(selection));
       if (!attachment) throw notFound();
 
       await sendAttachmentContent(req, res, attachment);

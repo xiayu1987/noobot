@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import assert from "node:assert/strict";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 import { filePath as path } from "@noobot/path-resolver";
 import { createPluginArtifactEnvelope } from "@noobot/event-protocol/plugin-artifact-event";
@@ -16,15 +17,32 @@ import { message } from "./partition-session-messages.test-helpers.js";
 import { openPartitionSessionReader } from "../../src/session/partition-storage/partition-session-reader.js";
 import { messageReadJsonBytes } from "@noobot/session-protocol/message-read-budget";
 import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
+import {
+  encodePartitionJournalControl,
+  PARTITION_JOURNAL_FORMAT,
+} from "@noobot/session-protocol/partition-journal";
+import { WORKSPACE_LAYOUT } from "@noobot/workspace-protocol";
+import { upgradeWorkspaceLayout } from "../../src/workspace-lifecycle/sections.js";
+import { PartitionTransactions } from "../../src/session/partition-storage/partition-transactions.js";
+import { createPartitionIndexMutations } from "../../src/session/partition-storage/partition-index-mutations.js";
+import { bindArtifactIndex } from "../../src/session/partition-storage/partition-outbox.js";
+import { observeStorageIo } from "../helpers/storage-io-observation.js";
 
 const committedAt = "2026-11-20T00:00:00.000Z";
 const identity = { pluginId: "workflow", artifactType: "result", artifactId: "result-1" };
 const turnScopeId = "turn-1";
 const consumerId = "runtime-events";
 
-function artifact(sessionId, aggregateVersion, revision = 1, targetTurn = turnScopeId) {
+function artifact(
+  sessionId,
+  aggregateVersion,
+  revision = 1,
+  targetTurn = turnScopeId,
+  artifactId = identity.artifactId,
+) {
   const envelope = createPluginArtifactEnvelope({
     ...identity,
+    artifactId,
     sessionId,
     turnScopeId: targetTurn,
     data: { text: `结果-${revision}`, nested: [null, false, { value: revision }] },
@@ -83,7 +101,171 @@ async function seed(context) {
   );
 }
 
-test("artifact history pages retain delivered events, committed order and snapshot boundaries", async (t) => {
+const directorySelection = { cursor: null, limit: 1, maxBytes: 4096 };
+
+async function readFirstArtifactPage(journal, sessionId) {
+  await using reader = await openPartitionSessionReader({
+    journal,
+    sessionId,
+    parentSessionId: "",
+  });
+  return reader.readSessionArtifactPage(directorySelection);
+}
+
+test("workspace v56 rebuilds its visible directory before opening v103 and does not resurrect replaced artifacts", async (t) => {
+  const context = await fixture(t, { autoClose: false });
+  const { journal, repository, sessionId, root } = context;
+  await seed(context);
+  const other = { turnScopeId: "upgrade-turn", dialogProcessId: "upgrade-dialog" };
+  await repository.commit(
+    await prepare(journal, repository, "upgrade-other", {
+      messages: [{ ...message(sessionId, "upgrade-other-message"), ...other }],
+    }),
+  );
+  const { aggregateVersion } = await journal.usingSnapshot((snapshot) =>
+    repository.readMetadata({ snapshot }),
+  );
+  const obsolete = artifact(sessionId, aggregateVersion + 1);
+  const revoked = artifact(sessionId, aggregateVersion + 2, 2, other.turnScopeId);
+  const visible = artifact(sessionId, aggregateVersion + 3, 1, turnScopeId, "upgraded-visible");
+  await repository.commit(
+    await prepare(journal, repository, "upgrade-artifacts", {
+      artifactEvents: [obsolete, revoked, visible],
+    }),
+  );
+  await repository.commit(
+    await prepare(journal, repository, "upgrade-retire", {
+      messageDeletion: { commandId: "upgrade-retire", anchor: { turnScopeId: other.turnScopeId } },
+    }),
+  );
+  const transactions = new PartitionTransactions(journal);
+  await transactions.commit(
+    {
+      epoch: journal.head.epoch,
+      expectedGeneration: journal.head.sequence,
+      operationId: "recreate-v102-without-visible-artifact-index",
+      input: {},
+    },
+    {
+      validateScope(snapshot) {
+        assert.equal(snapshot.sessionId, sessionId);
+      },
+      async prepare(_snapshot, view) {
+        const mutations = [];
+        const plan = createPartitionIndexMutations(view, mutations);
+        await bindArtifactIndex(plan).update(visible.envelope, 3, false);
+        await plan.apply();
+        return { action: "commit", mutations, result: {} };
+      },
+    },
+  );
+  assert.deepEqual((await readFirstArtifactPage(journal, sessionId)).events, []);
+  await journal.close();
+  const base = path.join(path.dirname(root), "artifact-upgrade-workspace");
+  const target = path.join(base, WORKSPACE_LAYOUT.SESSION_DIR, sessionId);
+  await mkdir(path.dirname(target), { recursive: true });
+  await rename(root, target);
+  await writeFile(
+    path.join(target, "CURRENT"),
+    encodePartitionJournalControl({
+      ...journal.head,
+      format: "noobot.partition-journal-prototype/102",
+    }),
+  );
+  const state = path.join(base, WORKSPACE_LAYOUT.LAYOUT_STATE_FILE);
+  await writeFile(state, JSON.stringify({ version: 56 }));
+  await writeFile(
+    path.join(base, WORKSPACE_LAYOUT.SESSION_TREE_FILE),
+    JSON.stringify({
+      nodes: { [sessionId]: { sessionId, parentSessionId: "", caller: "user" } },
+    }),
+  );
+  const upgrades = await upgradeWorkspaceLayout({
+    base,
+    backupBase: path.join(base, "backups"),
+    scopedSessionRoots: [],
+    targetStorageBudget: { journalLimits: journal.head.limits, maxJournals: 1 },
+  });
+  assert.deepEqual(
+    upgrades.map(({ id }) => id),
+    ["session-artifact-directory-v57"],
+  );
+  assert.deepEqual(upgrades[0].result, { upgraded: [target], quarantined: [], sessionTree: null });
+  assert.equal(JSON.parse(await readFile(state, "utf8")).version, 57);
+  const reopened = await PartitionJournal.open({ root: target, sessionId });
+  t.after(() => reopened.close());
+  assert.equal(reopened.head.format, PARTITION_JOURNAL_FORMAT);
+  const page = await readFirstArtifactPage(reopened, sessionId);
+  assert.deepEqual(
+    page.events.map(({ envelope }) => envelope.identity.eventId),
+    [visible.eventId],
+  );
+  assert.equal(page.nextCursor, null);
+});
+
+test("retiring hundreds of artifacts does not make the first page scan history or permit its retired anchor", async (t) => {
+  const context = await fixture(t);
+  const { journal, repository, sessionId, root } = context;
+  await seed(context);
+  const other = { turnScopeId: "bulk-turn", dialogProcessId: "bulk-dialog" };
+  await repository.commit(
+    await prepare(journal, repository, "bulk-other", {
+      messages: [{ ...message(sessionId, "bulk-other-message"), ...other }],
+    }),
+  );
+  const { aggregateVersion } = await journal.usingSnapshot((snapshot) =>
+    repository.readMetadata({ snapshot }),
+  );
+  const anchor = artifact(sessionId, aggregateVersion + 1, 1, other.turnScopeId, "bulk-anchor");
+  const survivor = artifact(sessionId, aggregateVersion + 2, 1, turnScopeId, "bulk-survivor");
+  await repository.commit(
+    await prepare(journal, repository, "bulk-baseline", { artifactEvents: [anchor, survivor] }),
+  );
+  const baseline = await observeStorageIo(root, () => readFirstArtifactPage(journal, sessionId));
+  await using old = await openPartitionSessionReader({ journal, sessionId, parentSessionId: "" });
+  const oldPage = await old.readSessionArtifactPage(directorySelection);
+  assert.equal(oldPage.nextCursor.after, oldPage.events[0].ordinal);
+  const retired = 320;
+  for (let offset = 0; offset < retired; offset += 8) {
+    const events = Array.from({ length: 8 }, (_, index) => {
+      const ordinal = offset + index;
+      return artifact(
+        sessionId,
+        aggregateVersion + 3 + ordinal,
+        1,
+        other.turnScopeId,
+        `bulk-retired-${ordinal}`,
+      );
+    });
+    await repository.commit(
+      await prepare(journal, repository, `bulk-${offset}`, { artifactEvents: events }),
+    );
+  }
+  await repository.commit(
+    await prepare(journal, repository, "bulk-delete", {
+      messageDeletion: { commandId: "bulk-delete", anchor: { turnScopeId: other.turnScopeId } },
+    }),
+  );
+  await assert.rejects(
+    old.readSessionArtifactPage({ ...directorySelection, cursor: oldPage.nextCursor }),
+    {
+      code: "SESSION_PAGE_CURSOR_CONFLICT",
+    },
+  );
+  const after = await observeStorageIo(root, () => readFirstArtifactPage(journal, sessionId));
+  assert.deepEqual(
+    after.result.events.map(({ envelope }) => envelope.identity.eventId),
+    [survivor.eventId],
+  );
+  assert.equal(after.result.nextCursor, null);
+  t.diagnostic(
+    `first page storage reads: ${baseline.work.readCalls} → ${after.work.readCalls}; bytes: ${baseline.work.readBytes} → ${after.work.readBytes}`,
+  );
+  assert.ok(after.work.readCalls <= baseline.work.readCalls + 30, "only tree depth may add reads");
+  assert.ok(after.work.readBytes < baseline.work.readBytes * 3);
+});
+
+test("artifact directory returns the current revision once and retains snapshot boundaries", async (t) => {
   const context = await fixture(t);
   const { journal, repository, sessionId } = context;
   await seed(context);
@@ -115,6 +297,10 @@ test("artifact history pages retain delivered events, committed order and snapsh
     (await page(journal, repository)).events.map(({ eventId }) => eventId),
     [second.eventId],
   );
+  const other = artifact(sessionId, metadata.aggregateVersion + 3, 1, turnScopeId, "result-2");
+  await repository.commit(
+    await prepare(journal, repository, "history-other", { artifactEvents: [other] }),
+  );
   await using reader = await openPartitionSessionReader({
     journal,
     sessionId,
@@ -122,17 +308,16 @@ test("artifact history pages retain delivered events, committed order and snapsh
   });
   const selection = { cursor: null, limit: 1, maxBytes: 4096 };
   const older = await reader.readSessionArtifactPage(selection);
-  assert.equal(older.events[0].envelope.identity.eventId, first.eventId);
-  assert.equal(older.events[0].envelope.ordering.authorityPosition, 1);
-  assert.equal(older.scannedThrough, 1);
+  assert.equal(older.events[0].envelope.identity.eventId, second.eventId);
+  assert.equal(older.events[0].envelope.ordering.authorityPosition, 2);
   await repository.commit(
     await prepare(journal, repository, "history-third", {
-      artifactEvents: [artifact(sessionId, metadata.aggregateVersion + 3, 3)],
+      artifactEvents: [artifact(sessionId, metadata.aggregateVersion + 4, 3)],
     }),
   );
   const newer = await reader.readSessionArtifactPage({ ...selection, cursor: older.nextCursor });
-  assert.equal(newer.committedThrough, 2);
-  assert.equal(newer.events[0].envelope.identity.eventId, second.eventId);
+  assert.equal(newer.after, older.nextCursor.after);
+  assert.equal(newer.events[0].envelope.identity.eventId, other.eventId);
   assert.equal(newer.nextCursor, null);
   assert.equal(newer.generation, older.generation);
   await using fresh = await openPartitionSessionReader({ journal, sessionId, parentSessionId: "" });
@@ -286,17 +471,10 @@ test("an existing lifecycle-only turn accepts artifacts without requiring a mess
     sessionId,
     parentSessionId: "",
   });
-  const empty = await reader.readSessionArtifactPage({ cursor: null, limit: 1, maxBytes: 4096 });
-  assert.deepEqual(empty.events, []);
-  assert.equal(empty.scannedThrough, 1);
-  assert.notEqual(empty.nextCursor, null);
-  const next = await reader.readSessionArtifactPage({
-    cursor: empty.nextCursor,
-    limit: 1,
-    maxBytes: 4096,
-  });
-  assert.equal(next.events[0].envelope.identity.eventId, event.eventId);
-  assert.equal(next.nextCursor, null);
+  const first = await reader.readSessionArtifactPage({ cursor: null, limit: 1, maxBytes: 4096 });
+  assert.equal(first.events[0].envelope.identity.eventId, event.eventId);
+  assert.equal(first.events[0].ordinal, 2);
+  assert.equal(first.nextCursor, null);
 });
 
 test("whole-turn replacement retires its artifact in the same publication and preserves the old snapshot", async (t) => {
@@ -354,8 +532,6 @@ test("whole-turn replacement retires its artifact in the same publication and pr
       maxBytes: 4096,
     });
     assert.deepEqual(retired.events, []);
-    assert.equal(retired.scannedThrough, 1);
-    assert.equal(retired.scannedThrough, retired.committedThrough);
     assert.equal(retired.nextCursor, null);
   });
 });

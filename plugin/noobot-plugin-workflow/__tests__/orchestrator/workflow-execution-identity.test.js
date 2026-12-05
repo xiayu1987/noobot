@@ -19,11 +19,11 @@ import {
 } from "../helpers/workflow-hook-session-strategy-helper.js";
 
 async function runWithPlanning({ options, workflowRunId, planningNodeSessions, ...rest }) {
-  const nodeStateSnapshot = await options.workflowNodeStateRepository.initialize({
+  await options.workflowNodeStateRepository.initialize({
     workflowRunId,
     planningNodeSessions,
   });
-  return runWorkflowExecution({ ...rest, options, workflowRunId, nodeStateSnapshot });
+  return runWorkflowExecution({ ...rest, options, workflowRunId });
 }
 
 function buildSemantic() {
@@ -162,6 +162,116 @@ test("runWorkflowExecution carries planning identity through events, strategy an
   assert.equal(nodeEnvelopes[1].payload.dialogProcessId, identity.dialogProcessId);
   assert.equal("agentDialogProcessId" in nodeEnvelopes[1].payload, false);
   assert.equal(nodeEnvelopes[1].identity.executionId, identity.nodeExecutionId);
+});
+
+function buildUnevenWaves() {
+  return parseWorkflowDslText(
+    [
+      "WORKFLOW_DSL/1",
+      'NODE id=start type=state stateType=start name="Start"',
+      'NODE id=a type=action name="A" task="A"',
+      'NODE id=branch type=state stateType=branch name="Branch"',
+      'NODE id=b type=action name="B" task="B"',
+      'NODE id=c type=action name="C" task="C"',
+      'NODE id=merge type=state stateType=merge name="Merge"',
+      'NODE id=end type=state stateType=end name="End"',
+      "EDGE from=start to=a",
+      "EDGE from=a to=branch",
+      "EDGE from=branch to=b",
+      "EDGE from=branch to=c",
+      "EDGE from=b to=merge",
+      "EDGE from=c to=merge",
+      "EDGE from=merge to=end",
+      "END",
+    ].join("\n"),
+  );
+}
+
+function buildParallelOptions(maxAutoTransitions) {
+  return {
+    ...buildOptions({
+      maxAutoTransitions,
+      subSessionRunner: async ({ strategy }) => ({
+        lifecycle: {
+          executionId: strategy.executionId,
+          executionKind: "agent",
+          state: "completed",
+          revision: 4,
+          sequence: 4,
+        },
+        sessionId: strategy.sessionId,
+        dialogProcessId: strategy.dialogProcessId,
+        result: createExecutionResult(strategy),
+      }),
+    }),
+    parallelNodeExecution: true,
+    maxParallelNodeAgents: 2,
+  };
+}
+
+test("parallel execution preserves the latest snapshot when earlier publication finishes last", async () => {
+  const semantic = buildUnevenWaves();
+  const workflowRunId = "wf_run_parallel_publication";
+  const { ctx } = buildCtx();
+  const gate = Promise.withResolvers();
+  const terminalEnvelopes = [];
+  ctx.eventListener.onEvent = async (event) => {
+    if (event.event !== "authority_event_committed") return;
+    const { envelope } = event.data;
+    if (envelope.payload.status !== "succeeded") return;
+    terminalEnvelopes.push(envelope);
+    if (terminalEnvelopes.length === 2) await gate.promise;
+    if (terminalEnvelopes.length === 3) setImmediate(gate.resolve);
+  };
+  const options = buildParallelOptions(3);
+  const result = await runWithPlanning({
+    signal: new AbortController().signal,
+    hookManager: { emit: async () => ({ outcomes: [] }) },
+    options,
+    ctx,
+    semantic,
+    workflowRunId,
+    planningNodeSessions: buildWorkflowPlanningNodeSessions({ workflowRunId, semantic }),
+  });
+  assert.equal(result.execution.completed, true);
+  assert.deepEqual(
+    result.nodeStateSnapshot,
+    await options.workflowNodeStateRepository.getSnapshot({ workflowRunId }),
+  );
+  assert.deepEqual(
+    result.nodeStateSnapshot.nodes.map(({ revision }) => revision),
+    [3, 3, 3],
+  );
+  assert.deepEqual(
+    terminalEnvelopes.map(({ payload }) => payload.nodeId),
+    result.nodeStateSnapshot.nodes.map(({ nodeId }) => nodeId),
+  );
+  assert.deepEqual(
+    result.nodeAgentRuns.map(({ parallelWave }) => parallelWave),
+    [1, 2, 2],
+  );
+});
+
+test("parallel execution does not start nodes beyond the remaining transition budget", async () => {
+  const semantic = buildUnevenWaves();
+  const workflowRunId = "wf_run_parallel_limit";
+  const { ctx } = buildCtx();
+  const result = await runWithPlanning({
+    signal: new AbortController().signal,
+    hookManager: { emit: async () => ({ outcomes: [] }) },
+    options: buildParallelOptions(2),
+    ctx,
+    semantic,
+    workflowRunId,
+    planningNodeSessions: buildWorkflowPlanningNodeSessions({ workflowRunId, semantic }),
+  });
+  assert.equal(result.execution.completed, false);
+  assert.equal(result.execution.autoTransitions, 2);
+  const started = result.nodeStateSnapshot.nodes.filter(({ revision }) => revision > 1);
+  assert.deepEqual(
+    new Set(started.map(({ nodeExecutionId }) => nodeExecutionId)),
+    new Set(result.nodeAgentRuns.map(({ nodeExecutionId }) => nodeExecutionId)),
+  );
 });
 
 test("runWorkflowExecution resolves each node task by nodeId even when node names collide", async () => {

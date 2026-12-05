@@ -4,11 +4,14 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, open, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { MODEL_LIBRARY_VERSION, listModelLibraryOptions } from "@noobot/model-protocol";
-import { upgradeGlobalModelLibrary } from "../bootstrap/upgrade-global-model-library.js";
+import { requireConfigDocumentValues } from "@noobot/agent-config-protocol";
+import { partitionCollectionReadMinimumBytes } from "@noobot/session-protocol/partition-journal-budget";
+import { upgradeGlobalConfig } from "../bootstrap/upgrade-global-config.js";
+import { createServiceGlobalConfigSource } from "../services/global-config-source.js";
 
 async function fileSnapshot(filePath) {
   const handle = await open(filePath, "r");
@@ -25,6 +28,7 @@ for (const versioned of [false, true]) {
   test(`direct service startup upgrades ${versioned ? "versioned" : "legacy"} global config once`, async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "noobot-model-library-startup-"));
     const filePath = path.join(root, "global.config.json");
+    const source = createServiceGlobalConfigSource({ filePath });
     const alias = listModelLibraryOptions()[0].key;
     const original = `${JSON.stringify({
       ...(versioned ? { model_library_version: MODEL_LIBRARY_VERSION - 1 } : {}),
@@ -37,7 +41,7 @@ for (const versioned of [false, true]) {
     })}\n`;
     try {
       await writeFile(filePath, original);
-      const report = await upgradeGlobalModelLibrary(filePath);
+      const report = await upgradeGlobalConfig(source);
       assert.equal(report.changed, true);
       const upgradedText = await readFile(filePath, "utf8");
       const document = JSON.parse(upgradedText);
@@ -59,7 +63,7 @@ for (const versioned of [false, true]) {
       assert.equal(backups.length, 1);
       assert.equal(await readFile(path.join(root, backups[0]), "utf8"), original);
       const before = await fileSnapshot(filePath);
-      const repeatedReport = await upgradeGlobalModelLibrary(filePath);
+      const repeatedReport = await upgradeGlobalConfig(source);
       assert.equal(repeatedReport.changed, false);
       assert.deepEqual(repeatedReport.issues, report.issues);
       assert.deepEqual(await fileSnapshot(filePath), before);
@@ -73,12 +77,57 @@ for (const versioned of [false, true]) {
 test("direct startup reports malformed config without writing or assigning a version", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "noobot-model-library-startup-"));
   const filePath = path.join(root, "global.config.json");
+  const source = createServiceGlobalConfigSource({ filePath });
   try {
     await writeFile(filePath, "{broken");
-    await assert.rejects(upgradeGlobalModelLibrary(filePath), SyntaxError);
+    await assert.rejects(upgradeGlobalConfig(source), SyntaxError);
     assert.equal(await readFile(filePath, "utf8"), "{broken");
     assert.deepEqual(await readdir(root), ["global.config.json"]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("startup migrates an existing journal budget once and preserves other configuration", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "noobot-partition-config-startup-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const filePath = path.join(root, "global.config.json");
+  const source = createServiceGlobalConfigSource({ filePath });
+  const example = JSON.parse(
+    await readFile(new URL("../config/global.config.example.json", import.meta.url), "utf8"),
+  );
+  const { queryReadBytes: defaultReadBytes, ...exampleLimits } =
+    example.partitionSessionStorage.journalLimits;
+  const limits = {
+    ...exampleLimits,
+    pageBytes: 2 * exampleLimits.pageBytes,
+    transactionBytes: 2 * exampleLimits.transactionBytes,
+  };
+  const expectedReadBytes = partitionCollectionReadMinimumBytes(limits);
+  assert.ok(expectedReadBytes > defaultReadBytes);
+  const original = {
+    ...example,
+    partitionSessionStorage: { maxJournals: 7, journalLimits: limits },
+  };
+  const originalText = `${JSON.stringify(original, null, 2)}\n`;
+  await writeFile(filePath, originalText, { mode: 0o600 });
+
+  assert.equal((await upgradeGlobalConfig(source)).changed, true);
+  const upgraded = await source.loadRawConfig();
+  assert.deepEqual(upgraded, {
+    ...original,
+    partitionSessionStorage: {
+      maxJournals: 7,
+      journalLimits: { ...limits, queryReadBytes: expectedReadBytes },
+    },
+  });
+  requireConfigDocumentValues({ partitionSessionStorage: upgraded.partitionSessionStorage });
+  if (process.platform !== "win32") assert.equal((await stat(filePath)).mode & 0o777, 0o600);
+  const backups = (await readdir(root)).filter((name) => name.endsWith(".bak"));
+  assert.equal(backups.length, 1);
+  assert.equal(await readFile(path.join(root, backups[0]), "utf8"), originalText);
+
+  const before = await fileSnapshot(filePath);
+  assert.equal((await upgradeGlobalConfig(source)).changed, false);
+  assert.deepEqual(await fileSnapshot(filePath), before);
 });

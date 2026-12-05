@@ -328,6 +328,12 @@ export const WORKSPACE_LAYOUT_UPGRADES = Object.freeze([
     owner: WORKSPACE_LAYOUT_UPGRADE_OWNER.SESSION_PARTITION_FORMAT,
     rebuildSessionTree: true,
   }),
+  Object.freeze({
+    id: "session-artifact-directory-v57",
+    toVersion: 57,
+    owner: WORKSPACE_LAYOUT_UPGRADE_OWNER.SESSION_PARTITION_FORMAT,
+    rebuildSessionTree: true,
+  }),
 ]);
 
 function layoutStateError(message) {

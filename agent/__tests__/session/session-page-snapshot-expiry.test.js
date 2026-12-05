@@ -204,7 +204,7 @@ test(
     f.advance(20);
     await failed.promise;
     await new Promise(setImmediate);
-    await assert.rejects(f.request(), (cause) => cause === failure);
+    await assert.rejects(f.request(), { code: "SESSION_PAGE_SNAPSHOT_CAPACITY" });
     f.advance(30);
     assert.equal(await released.promise, true);
     assert.equal(attempts, 1);

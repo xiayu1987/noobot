@@ -4,9 +4,15 @@
  * SPDX-License-Identifier: MIT
  */
 import { getEventFamily } from "@noobot/event-protocol";
-import { createSessionArtifactEventPage } from "@noobot/session-protocol/session-artifact-events";
+import {
+  createSessionArtifactDirectoryPage,
+  SESSION_FILE_ARTIFACT_FAMILY,
+  sessionArtifactOrdinalDirectory,
+} from "@noobot/session-protocol/session-artifact-events";
 import { messageReadJsonBytes } from "@noobot/session-protocol/message-read-budget";
 import { MESSAGE_EVENT_TYPE } from "@noobot/event-protocol/message-event";
+import { pluginArtifactKey } from "@noobot/event-protocol/plugin-artifact-event";
+import { sessionFileArtifactKey } from "@noobot/event-protocol/session-file-artifact-event";
 import { projectCanonicalActivityTimelineEvent } from "@noobot/event-protocol/activity-timeline";
 import {
   compactThinkingToolEvent,
@@ -65,6 +71,7 @@ import { bindPartitionThinkingIndex } from "./partition-thinking-index.js";
 import {
   isPartitionArtifactRetired,
   preparePartitionAuthorityEvents,
+  readPartitionArtifactDirectoryEntry,
 } from "./partition-artifact-events.js";
 
 function corrupt(message, cause) {
@@ -325,9 +332,29 @@ async function prepareCursors(view, outboxCursors, { scope, sequence }) {
   return results;
 }
 
-async function admitAuthorityEvents(staged, authorityEvents, scope, thinkingIndex) {
+export function bindArtifactIndex(plan) {
+  const directory = sessionArtifactOrdinalDirectory(plan, null);
+  return {
+    async update(envelope, ordinal, present) {
+      await directory.update(ordinal, present);
+      await sessionArtifactOrdinalDirectory(plan, envelope.identity.turnScopeId).update(
+        ordinal,
+        present,
+      );
+    },
+    async retire(turnScopeId) {
+      const turn = sessionArtifactOrdinalDirectory(plan, turnScopeId);
+      for await (const ordinal of turn.ordinals({ after: 0 })) {
+        await directory.update(ordinal, false);
+        await turn.update(ordinal, false);
+      }
+    },
+  };
+}
+
+async function admitAuthorityEvents(staged, authorityEvents, scope, indexes) {
   try {
-    return await preparePartitionAuthorityEvents(staged, authorityEvents, scope, thinkingIndex);
+    return await preparePartitionAuthorityEvents(staged, authorityEvents, scope, indexes);
   } catch (cause) {
     if (
       !(cause instanceof TypeError) &&
@@ -395,12 +422,10 @@ export async function preparePartitionOutbox({ view, mutations, changes, scope, 
   const result = {};
   if (authorityEvents.length) {
     const plan = createPartitionIndexMutations(view, mutations);
-    result.eventIds = await admitAuthorityEvents(
-      staged,
-      authorityEvents,
-      scope,
-      bindPartitionThinkingIndex(plan),
-    );
+    result.eventIds = await admitAuthorityEvents(staged, authorityEvents, scope, {
+      thinking: bindPartitionThinkingIndex(plan),
+      artifacts: bindArtifactIndex(plan),
+    });
     await plan.apply();
   }
   const sequence = await readOutboxTail(staged.get);
@@ -429,6 +454,10 @@ export async function preparePartitionOutboxRetirement({
   for (let start = 0; start < turnScopeIds.length; start += pageRecords) {
     await prepareTurnRemovalPage(staged, turnScopeIds.slice(start, start + pageRecords), sequence);
   }
+  const plan = createPartitionIndexMutations(view, mutations);
+  const artifacts = bindArtifactIndex(plan);
+  for (const turnScopeId of turnScopeIds) await artifacts.retire(turnScopeId);
+  await plan.apply();
 }
 
 function outboxReadView(read, scope, snapshot) {
@@ -556,18 +585,59 @@ export function readPartitionSessionArtifactEventWindow(read, scope, snapshot, {
   });
 }
 
-async function readPageArtifact(view, { read, event, tail, ordinal }) {
-  if (!getEventFamily(event.envelope.protocol.family).sessionArtifact) return null;
-  const membership = await view.get(PARTITION_SESSION_ARTIFACT_EVENTS, event.eventId);
-  if (membership !== true) corrupt("Missing partition session artifact index entry");
-  if (await isPartitionArtifactRetired(read, event, tail)) return null;
-  return { ordinal, envelope: projectAuthorityOutboxEnvelope(event.envelope, ordinal) };
+async function readVisibleArtifactCandidates(view, { scope, after, limit }) {
+  const directory = sessionArtifactOrdinalDirectory(view, null);
+  const ordinals = [];
+  let hasMore = false;
+  for await (const ordinal of directory.ordinals({ after: after ?? 0 })) {
+    if (ordinals.length === limit) {
+      hasMore = true;
+      break;
+    }
+    ordinals.push(ordinal);
+  }
+  if (!ordinals.length) return { records: [], hasMore };
+  const positions = ordinals.map(authorityOutboxPositionKey);
+  const order = await view.getMany("eventOrder", positions);
+  const ids = positions.map((key) => requireCommittedEventId(order.get(key)));
+  const stored = await view.getMany("events", ids);
+  const records = ids.map((id, index) => {
+    const event = committedEvent(stored.get(id), id, scope, ordinals[index]);
+    if (!getEventFamily(event.envelope.protocol.family).sessionArtifact)
+      corrupt("Visible artifact index references a non-artifact event");
+    return event;
+  });
+  return { records, hasMore };
 }
 
-function artifactPageFits({ bytes, selection, page, position, budget }) {
-  if (bytes <= selection.maxBytes) return true;
-  if (page.scannedThrough === position.after) budget.consume("bytes", bytes);
-  return false;
+export function readPartitionArtifactUpgradeTail(read, scope, snapshot) {
+  return readOutboxTail(outboxReadView(read, scope, snapshot).get);
+}
+
+export async function readPartitionArtifactUpgradeWindow(read, { scope, snapshot, after, limit }) {
+  const view = outboxReadView(read, scope, snapshot);
+  const records = await readCommittedRange(view.getMany, { after, end: after + limit, scope });
+  const visible = [];
+  for (const event of records) {
+    const { envelope } = event;
+    if (!getEventFamily(envelope.protocol.family).sessionArtifact) continue;
+    const key =
+      envelope.protocol.family === SESSION_FILE_ARTIFACT_FAMILY
+        ? sessionFileArtifactKey(envelope.payload.attachment)
+        : pluginArtifactKey(envelope.payload);
+    const entry = await readPartitionArtifactDirectoryEntry(read, key, scope);
+    if (entry !== null && entry.event.eventId === event.eventId) visible.push(event);
+  }
+  return visible;
+}
+
+export async function readPartitionArtifactPageAnchor(read, scope, snapshot, ordinal) {
+  const [event] = await readCommittedRange(outboxReadView(read, scope, snapshot).getMany, {
+    after: ordinal - 1,
+    end: ordinal,
+    scope,
+  });
+  return event;
 }
 
 export async function readPartitionSessionArtifactPage({
@@ -576,31 +646,47 @@ export async function readPartitionSessionArtifactPage({
   snapshot,
   selection,
   measurePage = messageReadJsonBytes,
+  readFileMetadata,
 }) {
-  const view = outboxReadView(read, scope, snapshot);
-  const tail = await readOutboxTail(view.get);
-  const { page, position, budget } = createSessionArtifactEventPage(scope, selection, tail);
-  budget.consume("bytes", measurePage(page) - messageReadJsonBytes(page));
-  const end = Math.min(
-    tail,
-    position.after + Math.min(selection.limit, snapshot.limits.pageRecords),
+  const { page, position, budget } = createSessionArtifactDirectoryPage(scope, selection);
+  const emptyPage = { ...page, events: [] };
+  const emptyBytes = messageReadJsonBytes(emptyPage);
+  budget.consume("bytes", measurePage(emptyPage) - emptyBytes);
+  const limit = Math.min(selection.limit, snapshot.limits.pageRecords);
+  const exact = Object.hasOwn(selection, "artifactKey");
+  const entry = exact
+    ? await readPartitionArtifactDirectoryEntry(read, selection.artifactKey, scope)
+    : null;
+  const { records, hasMore } = exact
+    ? { records: entry === null ? [] : [entry.event], hasMore: false }
+    : await readVisibleArtifactCandidates(outboxReadView(read, scope, snapshot), {
+        scope,
+        after: position.after,
+        limit,
+      });
+  const candidates = records.map(({ ordinal, envelope }) => ({
+    ordinal,
+    envelope: projectAuthorityOutboxEnvelope(envelope, ordinal),
+  }));
+  const files = candidates.filter(
+    ({ envelope }) => envelope.protocol.family === SESSION_FILE_ARTIFACT_FAMILY,
   );
-  for (let ordinal = position.after + 1; ordinal <= end; ordinal += 1) {
-    const [event] = await readCommittedRange(view.getMany, {
-      after: ordinal - 1,
-      end: ordinal,
-      scope,
-    });
-    const artifact = await readPageArtifact(view, { read, event, tail, ordinal });
-    const next = {
-      ...page,
-      events: artifact === null ? page.events : [...page.events, artifact],
-      scannedThrough: ordinal,
-      nextCursor: ordinal < tail ? { ...position, after: ordinal } : null,
-    };
-    const bytes = measurePage(next);
-    if (!artifactPageFits({ bytes, selection, page, position, budget })) break;
-    Object.assign(page, next);
+  if (files.length) {
+    const metadata = await readFileMetadata(
+      files.map(({ envelope }) => envelope.payload.attachment),
+    );
+    for (const [index, event] of files.entries()) event.file = metadata[index];
+  }
+  let eventBytes = 0;
+  for (const [index, event] of candidates.entries()) {
+    const nextCursor =
+      hasMore || index + 1 < candidates.length ? { ...position, after: event.ordinal } : null;
+    eventBytes += messageReadJsonBytes(event) + (index === 0 ? 0 : 1);
+    const bytes = measurePage({ ...emptyPage, nextCursor }) + eventBytes;
+    if (index === 0) budget.consume("bytes", bytes - emptyBytes);
+    if (bytes > selection.maxBytes) break;
+    page.events.push(event);
+    page.nextCursor = nextCursor;
   }
   return page;
 }

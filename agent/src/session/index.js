@@ -37,6 +37,7 @@ import { PartitionJournalOwner } from "./partition-storage/partition-journal-own
 import { createPartitionSessionReaderAccess } from "./partition-storage/partition-reader-access.js";
 import { createWorkspaceAdmission } from "../workspace-lifecycle/workspace-admission.js";
 import { sessionPageWorkspaceScope } from "@noobot/session-protocol/message-read-budget";
+import { createSessionFilePublication } from "./services/session-file-publication.js";
 export {
   SESSION_GENERATED_DATA_DIRS,
   resolveSessionGeneratedDataRoot,
@@ -224,6 +225,7 @@ function assembleSessionServices(
 
   const scopedArtifactReader = createScopedSessionArtifactReader({
     storageService,
+    attachmentService,
     sessionReaderAccess: sessionRepository.sessionReaderAccess,
     pageSnapshots: sessionRepository.pageSnapshots,
     assertAuthorityActive: sessionRepository.assertSessionWritable.bind(sessionRepository),
@@ -284,6 +286,7 @@ export function createSessionFacade(runtime) {
     scopedArtifactReader,
   } = runtime;
   const { connectorInstanceRepository, executionRepository } = runtime.repositories;
+  const filePublication = createSessionFilePublication(runtime.pathResolver, sessionMessageService);
 
   const bindPlacementScope = ({ persistenceScope, ...payload }) => {
     if (Object.hasOwn(payload, "persistenceContext")) {
@@ -359,6 +362,14 @@ export function createSessionFacade(runtime) {
       return sessionCrudService.getSessionArtifactPage(selection);
     },
 
+    openSessionFileArtifact(selection) {
+      return sessionCrudService.openSessionFileArtifact(selection);
+    },
+
+    openSessionArtifactAttachment(selection) {
+      return sessionCrudService.openSessionArtifactAttachment(selection);
+    },
+
     releaseSessionArtifactPage(selection) {
       return sessionCrudService.releaseSessionArtifactPage(selection);
     },
@@ -422,7 +433,10 @@ export function createSessionFacade(runtime) {
     },
 
     async commitAuthorityEvent(payload) {
-      return sessionMessageService.commitAuthorityEvent(bindPersistenceScope(payload));
+      return filePublication.commit(bindPersistenceScope(payload));
+    },
+    async recoverSessionFilePublications(payload) {
+      return filePublication.recover(bindPersistenceScope(payload));
     },
     async getPluginArtifact(payload) {
       return sessionMessageService.getPluginArtifact(bindPersistenceScope(payload));

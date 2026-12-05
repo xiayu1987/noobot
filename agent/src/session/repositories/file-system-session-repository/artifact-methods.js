@@ -130,10 +130,11 @@ class SessionArtifactMethods {
     };
   }
 
-  async readSessionDetailStart(userId, request, { persistenceContext }) {
+  async readSessionDetailStart(userId, request, { persistenceContext, projectMessages }) {
     return readRetainedSessionDetailStart({
       ...this._sessionPageAccess(userId, request.sessionId, persistenceContext),
       request,
+      projectMessages,
     });
   }
 
@@ -144,10 +145,11 @@ class SessionArtifactMethods {
     });
   }
 
-  async readSessionDisplayPage(userId, request, { persistenceContext }) {
+  async readSessionDisplayPage(userId, request, { persistenceContext, projectMessages }) {
     return readRetainedSessionDisplayPage({
       ...this._sessionPageAccess(userId, request.sessionId, persistenceContext),
       request,
+      projectMessages,
     });
   }
 
@@ -174,10 +176,11 @@ class SessionArtifactMethods {
     });
   }
 
-  async readSessionArtifactPage(userId, request, { persistenceContext }) {
+  async readSessionArtifactPage(userId, request, { persistenceContext, readFileMetadata }) {
     return readRetainedSessionArtifactPage({
       ...this._sessionPageAccess(userId, request.sessionId, persistenceContext),
       request,
+      readFileMetadata,
     });
   }
 

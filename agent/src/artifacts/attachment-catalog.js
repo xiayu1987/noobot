@@ -10,6 +10,9 @@ import {
   requireAttachmentCatalogRecord,
   requireAttachmentCatalogOwner,
   attachmentCatalogRecordKeys,
+  attachmentPublicationWorkKey,
+  attachmentPublicationWorkId,
+  requireAttachmentPublicationWork,
 } from "@noobot/attachment-protocol";
 import { fromPersistedAttachmentRecord } from "./service/persisted-record-adapter.js";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
@@ -61,6 +64,28 @@ async function verifyRecordIndexes(store, record, file) {
     if ((await store.get(collection, key)) !== record.identity.attachmentId)
       throw invalidCatalog(file);
   }
+}
+
+async function publishCatalogRecords(store, { file, scope }, records, publicationWork) {
+  if (records.length === 0) return;
+  const work =
+    publicationWork === undefined ? undefined : requireAttachmentPublicationWork(publicationWork);
+  const mutations = [];
+  for (const raw of records) {
+    const record = requireAttachmentCatalogRecord(raw, scope);
+    const { attachmentId } = record.identity;
+    const key = record.storageRef.ref;
+    if ((await store.get("pending", key)) !== attachmentId) throw invalidCatalog(file);
+    mutations.push(...insertRecord(record), { type: "delete", collection: "pending", key });
+    if (work !== undefined)
+      mutations.push({
+        type: "insert",
+        collection: "pending",
+        key: attachmentPublicationWorkKey(attachmentId),
+        value: work,
+      });
+  }
+  await store.commit(mutations);
 }
 
 export async function withAttachmentCatalog(file, { basePath, scope, writable, initialize }, run) {
@@ -125,7 +150,9 @@ export async function withAttachmentCatalog(file, { basePath, scope, writable, i
         },
         migrationDigest: owner.migrationDigest,
         async pendingBodies() {
-          const pending = await store.entries("pending");
+          const pending = (await store.entries("pending")).filter(
+            ([key]) => attachmentPublicationWorkId(key) === null,
+          );
           return Promise.all(
             pending.map(async ([storageRef, attachmentId]) => {
               if (
@@ -159,28 +186,29 @@ export async function withAttachmentCatalog(file, { basePath, scope, writable, i
           }
           if (mutations.length) await store.commit(mutations);
         },
-        async publish(records) {
-          const mutations = [];
-          for (const raw of records) {
-            const record = requireAttachmentCatalogRecord(raw, scope);
-            if (
-              (await store.get("pending", record.storageRef.ref)) !== record.identity.attachmentId
-            )
-              throw invalidCatalog(file);
-            mutations.push(...insertRecord(record), {
-              type: "delete",
-              collection: "pending",
-              key: record.storageRef.ref,
-            });
-          }
-          if (mutations.length) await store.commit(mutations);
+        publish(records, publicationWork) {
+          return publishCatalogRecords(store, { file, scope }, records, publicationWork);
         },
-        async clearStagedBodies() {
-          const entries = await store.entries("pending");
-          if (entries.length)
-            await store.commit(
-              entries.map(([key]) => ({ type: "delete", collection: "pending", key })),
-            );
+        async clearStagedBodies(bodies) {
+          await store.commit(
+            bodies.map(({ storageRef: key }) => ({ type: "delete", collection: "pending", key })),
+          );
+        },
+        async pendingPublications() {
+          const work = [];
+          for (const [key, value] of await store.entries("pending")) {
+            const id = attachmentPublicationWorkId(key);
+            if (id === null) continue;
+            const record = await rawRecord(id);
+            if (record === null) throw invalidCatalog(file);
+            work.push({ attachment: record.identity, ...requireAttachmentPublicationWork(value) });
+          }
+          return work;
+        },
+        async acknowledgePublication(attachmentId) {
+          const key = attachmentPublicationWorkKey(attachmentId);
+          if ((await store.get("pending", key)) !== null)
+            await store.commit([{ type: "delete", collection: "pending", key }]);
         },
         async replace(raw) {
           const record = requireAttachmentCatalogRecord(raw, scope);

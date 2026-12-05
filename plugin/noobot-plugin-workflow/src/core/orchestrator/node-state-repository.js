@@ -167,6 +167,7 @@ export function createInMemoryWorkflowNodeStateRepository() {
       if (existing) return toSnapshot(existing);
       const timestamp = nowIso();
       const nodes = new Map();
+      const executionIdsByNodeId = new Map();
       for (const node of planningNodeSessions) {
         if (node?.workflowRunId !== workflowRunId) {
           throw new Error(`workflow node identity belongs to another run: ${node?.workflowRunId}`);
@@ -175,11 +176,23 @@ export function createInMemoryWorkflowNodeStateRepository() {
         if (nodes.has(record.nodeExecutionId)) {
           throw new Error(`duplicate workflow node identity/state: ${record.nodeExecutionId}`);
         }
+        if (executionIdsByNodeId.has(record.nodeId)) {
+          throw new Error(`duplicate workflow node identity for ${record.nodeId}`);
+        }
         nodes.set(record.nodeExecutionId, record);
+        executionIdsByNodeId.set(record.nodeId, record.nodeExecutionId);
       }
-      const run = { workflowRunId, sequence: nodes.size, nodes };
+      const run = { workflowRunId, sequence: nodes.size, nodes, executionIdsByNodeId };
       runs.set(workflowRunId, run);
       return toSnapshot(run);
+    },
+
+    async getNodeById({ workflowRunId, nodeId }) {
+      const run = requireRun(workflowRunId);
+      const executionId = run.executionIdsByNodeId.get(nodeId);
+      if (executionId === undefined)
+        throw new Error(`missing workflow node identity for ${nodeId}`);
+      return cloneJson(run.nodes.get(executionId));
     },
 
     async commit({
@@ -215,7 +228,7 @@ export function createInMemoryWorkflowNodeStateRepository() {
       });
       run.sequence = next.sequence;
       run.nodes.set(nodeExecutionId, next);
-      return { node: cloneJson(next), snapshot: toSnapshot(run) };
+      return { node: cloneJson(next) };
     },
 
     async getSnapshot({ workflowRunId }) {

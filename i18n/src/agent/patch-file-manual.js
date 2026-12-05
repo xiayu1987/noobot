@@ -21,7 +21,7 @@ export function buildPatchFileManual(schema, details, encoding) {
         `{{tool:patch_file}}({ patch: ${JSON.stringify(PATCH_UPDATE_EXAMPLE)}, riskLevel: "low" })`,
         `{{tool:patch_file}}({ filePath: "example.txt", patch: ${JSON.stringify("@@ L1\n-old\n+new")}, riskLevel: "low" })`,
         `{{tool:patch_file}}({ patch: ${JSON.stringify("*** Begin Patch\n*** Add File: new.txt\n+hello\n*** End Patch")}, riskLevel: "low" })`,
-        "{{tool:patch_file}}({ patch, contentEncoding, encoding, strip, root, dryRun, riskLevel, format, baseVersions })",
+        "{{tool:patch_file}}({ patch, contentEncoding, encoding, strip, root, dryRun, publishPaths, riskLevel, format, baseVersions })",
       ],
       params: {
         ...Object.fromEntries(

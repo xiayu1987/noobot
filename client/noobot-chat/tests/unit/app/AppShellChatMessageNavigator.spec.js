@@ -440,6 +440,14 @@ describe("AppShell chat message navigator", () => {
     );
   });
 
+  it("only mounts the connector manager while its panel is open on desktop and mobile", () => {
+    const managers = [...appShellLayoutSource.matchAll(/<ConnectorManager\s+([^>]+)\/>/g)];
+    expect(managers).toHaveLength(2);
+    for (const [, attributes] of managers) {
+      expect(attributes).toMatch(/\bv-if="connectorVisible"/);
+    }
+  });
+
   it("fixes the mobile navigator trigger below the header at the inset right without drag handlers", () => {
     expect(appShellLayoutSource).toContain(
       "@click=\"emit('mobile-chat-navigator-trigger-click')\"",

@@ -10,6 +10,7 @@ import {
   sessionPageWorkspaceScope,
   treeSessionPageScope,
 } from "@noobot/session-protocol/message-read-budget";
+import { createWorkspaceAdmission } from "../../src/workspace-lifecycle/workspace-admission.js";
 
 import { deferred, fixture } from "./session-page-snapshots.test-helpers.js";
 
@@ -171,12 +172,14 @@ test("explicit release failure remains visible and the owner can be released on 
   const selection = { identity: f.identity, cursor };
   await assert.rejects(f.snapshots.releaseCursor(selection), (cause) => cause === failure);
   assert.equal(f.snapshots.entries.size, 1);
-  await assert.rejects(f.request(), (cause) => cause === failure);
+  await assert.rejects(f.request(cursor), { code: "SESSION_PAGE_SNAPSHOT_EXPIRED" });
+  const fresh = await f.request();
+  await assert.rejects(f.request(), { code: "SESSION_PAGE_SNAPSHOT_CAPACITY" });
   failing = false;
   assert.deepEqual(await f.snapshots.releaseCursor(selection), { released: true });
   assert.equal(f.work.closes, 1);
-  assert.equal(f.snapshots.entries.size, 0);
-  await f.request();
+  assert.equal(f.snapshots.entries.size, 1);
+  assert.equal((await f.request(fresh.nextCursor)).nextCursor, null);
   assert.equal(f.work.opens, 1);
 });
 
@@ -195,7 +198,7 @@ test("expiry retries a failed first-page cleanup even when no cursor was issued"
       f.request(null, { open, read: async () => ({ nextCursor: null }) }),
       (cause) => cause === failure,
     );
-    await assert.rejects(f.request(), (cause) => cause === failure);
+    assert.equal(f.snapshots.entries.size, 1);
     f.advance(999);
     await f.snapshots.expire();
     assert.equal(f.work.closes, 0);
@@ -205,7 +208,6 @@ test("expiry retries a failed first-page cleanup even when no cursor was issued"
       (cause) => cause instanceof AggregateError && cause.errors[0] === failure,
     );
     assert.equal(f.snapshots.entries.size, 1);
-    await assert.rejects(f.request(), (cause) => cause === failure);
     failing = false;
     f.advance(1999);
     await f.snapshots.expire();
@@ -221,7 +223,7 @@ test("expiry retries a failed first-page cleanup even when no cursor was issued"
   }
 });
 
-test("failed scope release blocks that workspace without blocking unrelated pages", async (t) => {
+test("failed scope release is reported without invalidating other sessions' new reads", async (t) => {
   const f = fixture(t, { readers: 3, idleMs: 1000, maxAgeMs: 5000 });
   const failure = new Error("workspace reader close failed");
   let failing = true;
@@ -230,7 +232,7 @@ test("failed scope release blocks that workspace without blocking unrelated page
   const sibling = treeSessionPageScope("workspace-a", "sibling");
   const other = treeSessionPageScope("workspace-b", "session");
   const { nextCursor: otherCursor } = await f.request(null, { identity: other });
-  await f.request(null, {
+  const { nextCursor: failedCursor } = await f.request(null, {
     identity,
     open: async () => ({
       close: async () => {
@@ -244,7 +246,10 @@ test("failed scope release blocks that workspace without blocking unrelated page
       f.snapshots.releaseScopes([scope]),
       (error) => error instanceof AggregateError && error.errors[0] === failure,
     );
-    await assert.rejects(f.request(null, { identity: sibling }), (error) => error === failure);
+    await assert.rejects(f.request(failedCursor, { identity }), {
+      code: "SESSION_PAGE_SNAPSHOT_EXPIRED",
+    });
+    assert.notEqual((await f.request(null, { identity: sibling })).nextCursor, null);
     assert.equal((await f.request(otherCursor, { identity: other })).nextCursor, null);
     assert.notEqual((await f.request(null, { identity: other })).nextCursor, null);
   } finally {
@@ -254,7 +259,43 @@ test("failed scope release blocks that workspace without blocking unrelated page
   assert.notEqual((await f.request(null, { identity: sibling })).nextCursor, null);
 });
 
-test("release recovery keeps admission closed until every failed owner is released", async (t) => {
+test("workspace maintenance requires retained readers to close before mutation", async (t) => {
+  const f = fixture(t);
+  const [userId] = f.identity;
+  const failure = new Error("close failed before maintenance");
+  let failing = true;
+  const admission = createWorkspaceAdmission((id) =>
+    f.snapshots.releaseScopes([sessionPageWorkspaceScope(id)]),
+  );
+  await admission.run(userId, () =>
+    f.request(null, {
+      open: async () => ({
+        async close() {
+          if (failing) throw failure;
+          f.work.closes += 1;
+        },
+      }),
+    }),
+  );
+  try {
+    await assert.rejects(
+      admission.withMaintenance(userId, () =>
+        assert.fail("maintenance ran with a retained reader"),
+      ),
+      (error) => error instanceof AggregateError && error.errors[0] === failure,
+    );
+    await assert.rejects(admission.run(userId, f.request), { code: "WORKSPACE_MAINTENANCE" });
+  } finally {
+    failing = false;
+  }
+  await admission.withMaintenance(userId, async () => {
+    assert.equal(f.work.closes, 1);
+    assert.equal(f.snapshots.entries.size, 0);
+  });
+  assert.notEqual((await admission.run(userId, f.request)).nextCursor, null);
+});
+
+test("each failed owner occupies only its own reader slot until released", async (t) => {
   const f = fixture(t);
   const failures = [new Error("first owner"), new Error("second owner")];
   const failing = [true, true];
@@ -277,13 +318,15 @@ test("release recovery keeps admission closed until every failed owner is releas
       cause instanceof AggregateError &&
       cause.errors.every((error, index) => error === failures[index]),
   );
+  await assert.rejects(f.request(), { code: "SESSION_PAGE_SNAPSHOT_CAPACITY" });
   failing[0] = false;
   await f.snapshots.releaseCursor({ identity: f.identity, cursor: cursors[0] });
-  await assert.rejects(f.request(), (cause) => cause === failures[1]);
+  await f.request();
+  await assert.rejects(f.request(), { code: "SESSION_PAGE_SNAPSHOT_CAPACITY" });
   failing[1] = false;
   await f.snapshots.releaseCursor({ identity: f.identity, cursor: cursors[1] });
   await f.request();
-  assert.equal(f.work.opens, 1);
+  assert.equal(f.work.opens, 2);
 });
 
 test("continuations reuse the original reader despite concurrent writes and release on the last page", async (t) => {
@@ -542,7 +585,7 @@ test("read and release failures remain visible together and shutdown retries rel
   assert.equal(f.snapshots.entries.size, 0);
 });
 
-test("release rejection values close admission until explicit shutdown releases the owner", async (t) => {
+test("release rejection values remain visible and shutdown can release the owner", async (t) => {
   for (const failure of [undefined, null, false, 0, ""]) {
     const f = fixture(t);
     let failing = true;
@@ -559,8 +602,6 @@ test("release rejection values close admission until explicit shutdown releases 
       (cause) => Object.is(cause, failure),
     );
     assert.equal(f.snapshots.entries.size, 1);
-    await assert.rejects(f.request(), (cause) => Object.is(cause, failure));
-    assert.equal(f.work.opens, 0);
     failing = false;
     await f.snapshots.close();
     assert.equal(f.work.closes, 1);

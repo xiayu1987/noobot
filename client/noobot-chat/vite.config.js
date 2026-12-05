@@ -55,6 +55,7 @@ export default defineConfig(({ mode }) => {
           test: {
             name: "browser",
             environment: "jsdom",
+            setupFiles: ["./tests/unit/fixtures/browser-layout.js"],
             include: [
               "tests/unit/**/*.spec.js",
               "tests/integration/**/*.spec.js",

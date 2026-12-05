@@ -797,7 +797,7 @@ export const AnimationAssetSchema = animationAsset;
 const AnimationAssetListSchema = z.array(animationAsset).min(1).max(32);
 export const parseAnimationProtocol = (value) => AnimationProtocolSchema.parse(value);
 export const safeParseAnimationProtocol = (value) => AnimationProtocolSchema.safeParse(value);
-export const safeParseAnimationAssets = (value) => AnimationAssetListSchema.safeParse(value);
+const safeParseAnimationAssets = (value) => AnimationAssetListSchema.safeParse(value);
 
 export const compileAnimationInput = createAnimationInputCompiler({
   parseInput: (value) => AnimationProtocolInputSchema.parse(value),

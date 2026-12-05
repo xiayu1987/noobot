@@ -100,7 +100,7 @@ export function createFixedWindowRateLimiter({
         return { ok: true, retryAfterSec: 0 };
       }
       const retryAfterSec = Math.max(1, Math.ceil((windowMs - (now - bucket.windowStart)) / 1000));
-      return { ok: false, retryAfterSec };
+      return { ok: false, retryAfterSec, firstRejection: bucket.count === maxRequests + 1 };
     },
     cleanup(maxIdleMs = windowMs * 2) {
       const now = Date.now();

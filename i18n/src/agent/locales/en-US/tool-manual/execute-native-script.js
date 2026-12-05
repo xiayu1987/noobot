@@ -121,6 +121,7 @@ export const EXECUTE_NATIVE_SCRIPT_MANUAL = {
     notes: [
       `A top-level return value is exposed as ${NATIVE_SCRIPT_RESULT_FIELD}, but it is not a file attachment; formal attachments must be written under output://.`,
       "task-local output:// and temp:// live only for this call; pass attachmentRef across tools.",
+      "On successful execution, files under output:// are published as session artifacts backed by attachment snapshots. Check artifactPublication.status. Files under temp:// are not published.",
     ],
     pitfalls: [
       "Long manual steps belong inside ui.waitForUser rather than polling or long sleeps that hold the script.",

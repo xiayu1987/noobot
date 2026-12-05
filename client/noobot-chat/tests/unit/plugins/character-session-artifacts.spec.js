@@ -7,7 +7,6 @@ import { h, nextTick, ref } from "vue";
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createPluginArtifactEnvelope } from "@noobot/event-protocol/plugin-artifact-event";
-import { EVENT_FAMILY } from "@noobot/event-protocol";
 import { EXTENSION_POINTS } from "@noobot/plugin-protocol/frontend";
 import {
   assets,
@@ -19,23 +18,20 @@ import {
 } from "../../../../../plugin/noobot-plugin-character/src/contract.js";
 import CharacterSessionArtifacts from "../../../../../plugin/noobot-plugin-character/frontend/components/CharacterSessionArtifacts.vue";
 import { activate } from "../../../../../plugin/noobot-plugin-character/frontend/index.js";
-import {
-  animationRuntimeState,
-  applyAnimationRuntimeEvent,
-  resetAnimationRuntimeState,
-} from "../../../../../plugin/noobot-plugin-character/frontend/runtime/animationState.js";
+import { notifySessionArtifactChange } from "../../../src/modules/session/model/list/sessionArtifactChanges.js";
 import { createSessionArtifactReader } from "../../../src/modules/session/model/list/sessionArtifactReader.js";
 import { SESSION_DISPLAY_CONTROLLER } from "../../../src/modules/session/model/list/sessionDisplayController.js";
 import SessionArtifactPanel from "../../../src/modules/chat/components/artifacts/SessionArtifactPanel.vue";
 import {
   clearExtensionRegistry,
   contributeExtension,
-  provideExtensionValues,
 } from "../../../src/extensions/extension-registry.js";
 
 let wrapper;
 let readers;
 let generation;
+let ownerId;
+let reportRetirementFailure;
 const panelSelector = '[data-testid="session-artifact-panel"]';
 const viewport = () => wrapper.get(".character-session-artifacts").element;
 function artifact(id, { sessionId = "session-one", revision = 1 } = {}) {
@@ -72,19 +68,20 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(500);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(300);
-  resetAnimationRuntimeState("session-one");
   readers = [];
   generation = ref(1);
+  ownerId = ref("account-one");
+  reportRetirementFailure = vi.fn();
 });
 afterEach(() => {
   wrapper?.unmount();
   wrapper = null;
   clearExtensionRegistry();
-  resetAnimationRuntimeState();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-async function mountArtifacts(readerFactory = createArtifactReader) {
+async function mountArtifacts(readerFactory = createArtifactReader, downloadArtifactFile) {
   clearExtensionRegistry();
   await activate({
     pluginMeta: { pluginId: CHARACTER_PLUGIN_ID },
@@ -107,8 +104,13 @@ async function mountArtifacts(readerFactory = createArtifactReader) {
     global: {
       provide: {
         [SESSION_DISPLAY_CONTROLLER]: {
-          getSessionGeneration: () => generation.value,
+          getArtifactDirectoryScope: (sessionId) =>
+            ownerId.value === null
+              ? null
+              : { sessionId, ownerId: ownerId.value, generation: generation.value },
           createArtifactReader: readerFactory,
+          reportArtifactRetirementFailure: reportRetirementFailure,
+          downloadArtifactFile,
         },
       },
       stubs: {
@@ -133,7 +135,38 @@ async function mountArtifacts(readerFactory = createArtifactReader) {
   await nextTick();
 }
 
-it("bounds mounted cards, reaches the final artifact and projects revisions from the original card", async () => {
+it("renders a file-only directory and reports denied downloads without losing the card", async () => {
+  const attachmentId = "21ff6f86-8838-45bf-bc18-bd37bb9322c4";
+  const download = vi.fn().mockRejectedValueOnce(new Error("Artifact no longer available"));
+  const next = vi.fn().mockResolvedValue({
+    events: [
+      {
+        envelope: {
+          protocol: { family: "session.file-artifact" },
+          payload: {
+            attachment: { sessionId: "session-one", attachmentId, attachmentSource: "model" },
+          },
+        },
+        file: { name: "report.txt", mimeType: "text/plain", size: 6 },
+      },
+    ],
+    nextCursor: null,
+  });
+  await mountArtifacts(() => ({ next, dispose: vi.fn().mockResolvedValue(undefined) }), download);
+  expect(wrapper.get(panelSelector).text()).toContain("report.txt");
+  await wrapper.get(".attachment-download-btn").trigger("click");
+  await flushPromises();
+  expect(download).toHaveBeenCalledWith({
+    sessionId: "session-one",
+    artifactKey: `file/model/${attachmentId}`,
+    name: "report.txt",
+  });
+  expect(wrapper.get(panelSelector).text()).toContain("Artifact no longer available");
+  expect(wrapper.get(panelSelector).text()).toContain("report.txt");
+  expect(next).toHaveBeenCalledOnce();
+});
+
+it("bounds mounted cards and reaches the final artifact", async () => {
   await mountArtifacts();
   expect(wrapper.findAll(".test-animation-card").length).toBeGreaterThan(0);
   expect(wrapper.findAll(".test-animation-card").length).toBeLessThan(10);
@@ -141,9 +174,6 @@ it("bounds mounted cards, reaches the final artifact and projects revisions from
   viewport().dispatchEvent(new Event("scroll"));
   await nextTick();
   expect(wrapper.find('[data-id="animation-399"]').exists()).toBe(true);
-  animationRuntimeState.cards[399].revision = 2;
-  await nextTick();
-  expect(wrapper.find('[data-id="animation-399"]').attributes("data-revision")).toBe("2");
   await wrapper.setProps({ sessionId: "session-two" });
   await flushPromises();
   expect(readers[0].dispose).toHaveBeenCalledOnce();
@@ -189,92 +219,113 @@ it("remeasures resized rows and releases every resize observation on unmount", a
   expect(observers.every((item) => item.targets.size === 0)).toBe(true);
 });
 
-it("retains a failed retirement until retry releases the old reader", async () => {
+it("loads the new session before the old release settles and reports a release 429 separately", async () => {
   await mountArtifacts();
-  readers[0].dispose.mockRejectedValueOnce(new Error("release failed"));
+  const failure = Object.assign(new Error("Too Many Requests"), { status: 429 });
+  const release = Promise.withResolvers();
+  readers[0].dispose.mockReturnValueOnce(release.promise);
   await wrapper.setProps({ sessionId: "session-two" });
   await flushPromises();
-  expect(wrapper.get('[role="alert"]').text()).toContain("release failed");
-  expect(readers).toHaveLength(1);
-  expect(wrapper.get('[role="alert"]').classes()).toContain("noobot-error-surface");
-  await wrapper.get("button.noobot-action-btn").trigger("click");
-  await flushPromises();
-  expect(readers[0].dispose).toHaveBeenCalledTimes(2);
+  expect(readers[0].dispose).toHaveBeenCalledOnce();
   expect(readers).toHaveLength(2);
   expect(readers[1].next).toHaveBeenCalledOnce();
+  expect(reportRetirementFailure).not.toHaveBeenCalled();
+  release.reject(failure);
+  await flushPromises();
+  expect(reportRetirementFailure).toHaveBeenCalledExactlyOnceWith(failure);
   expect(wrapper.find('[role="alert"]').exists()).toBe(false);
 });
 
-it("merges delayed retained history with live revisions and releases its tail cursor", async () => {
-  let complete;
-  const readPage = vi.fn(
-    () =>
-      new Promise((resolve) => {
-        complete = resolve;
-      }),
-  );
+it("stops loading after directory admission fails and waits for explicit retry", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const next = vi
+    .fn()
+    .mockRejectedValueOnce(Object.assign(new Error("Too Many Requests"), { status: 429 }))
+    .mockResolvedValueOnce({ events: [artifact(0)], nextCursor: null });
+  await mountArtifacts(() => ({ next, dispose: vi.fn().mockResolvedValue(undefined) }));
+  expect(wrapper.get('[role="alert"]').text()).toContain("Too Many Requests");
+  const retry = wrapper.get("button.noobot-action-btn");
+  expect(retry.element.disabled).toBe(false);
+  notifySessionArtifactChange("session-one");
+  await vi.runOnlyPendingTimersAsync();
+  expect(next).toHaveBeenCalledOnce();
+  await retry.trigger("click");
+  await flushPromises();
+  expect(next).toHaveBeenCalledTimes(2);
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+  expect(wrapper.find('[data-id="animation-0"]').exists()).toBe(true);
+});
+
+it("coalesces a burst of live commits and renders only the current retained directory", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const readPage = vi
+    .fn()
+    .mockResolvedValueOnce({ page: { events: [artifact(0), artifact(1)], nextCursor: "old-tail" } })
+    .mockResolvedValueOnce({ page: { events: [artifact(0, { revision: 2 })], nextCursor: null } });
   const release = vi.fn().mockResolvedValue(undefined);
   await mountArtifacts((sessionId) =>
     createSessionArtifactReader({ sessionId, readPage, release }),
   );
-  expect(applyAnimationRuntimeEvent(artifact(0).envelope).applied).toBe(true);
-  expect(applyAnimationRuntimeEvent(artifact(0, { revision: 2 }).envelope).applied).toBe(true);
-  applyAnimationRuntimeEvent(artifact(1).envelope);
-  complete({ page: { events: [artifact(0)], nextCursor: "retained-tail" } });
-  await flushPromises();
-  expect(animationRuntimeState.cards).toHaveLength(2);
-  expect(
-    animationRuntimeState.cards.find((card) => card.animationId === "animation-0").revision,
-  ).toBe(2);
+  expect(wrapper.get('[data-id="animation-1"]').exists()).toBe(true);
+  for (let index = 0; index < 100; index++) notifySessionArtifactChange("session-one");
   expect(readPage).toHaveBeenCalledOnce();
-  wrapper.unmount();
-  wrapper = null;
+  await vi.runOnlyPendingTimersAsync();
   await flushPromises();
-  expect(release).toHaveBeenCalledExactlyOnceWith({
-    sessionId: "session-one",
-    cursor: "retained-tail",
-  });
+  expect(readPage).toHaveBeenCalledTimes(2);
+  expect(wrapper.find('[data-id="animation-1"]').exists()).toBe(false);
+  expect(wrapper.get('[data-id="animation-0"]').attributes("data-revision")).toBe("2");
+  expect(release).toHaveBeenCalledExactlyOnceWith({ sessionId: "session-one", cursor: "old-tail" });
+});
+
+it("bounds refreshes during sustained commits and reads the final state after they stop", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  const next = vi.fn().mockResolvedValue({ events: [], nextCursor: "tail" });
+  const dispose = vi.fn().mockResolvedValue(undefined);
+  await mountArtifacts(() => ({ next, dispose }));
+  for (let index = 0; index < 99; index++) {
+    notifySessionArtifactChange("session-one");
+    await vi.advanceTimersByTimeAsync(100);
+  }
+  expect(next).toHaveBeenCalledTimes(2);
+  expect(dispose).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(next).toHaveBeenCalledTimes(3);
+  expect(dispose).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(next).toHaveBeenCalledTimes(3);
 });
 
 it("reopens retained artifact history when the same session generation changes", async () => {
   await mountArtifacts();
-  expect(applyAnimationRuntimeEvent(artifact(0, { revision: 2 }).envelope).applied).toBe(true);
   generation.value = 2;
   await flushPromises();
   expect(readers).toHaveLength(2);
   expect(readers[0].dispose).toHaveBeenCalledOnce();
   expect(readers[1].next).toHaveBeenCalledOnce();
-  expect(animationRuntimeState.cards[0].revision).toBe(2);
   await wrapper.get('[data-testid="session-artifact-panel-reset"]').trigger("click");
   expect(wrapper.get(".test-animation-card").attributes("data-resize-revision")).toBe("1");
   await flushPromises();
   expect(readers).toHaveLength(2);
 });
 
-it("releases retained artifact history while the host has no display snapshot", async () => {
-  await mountArtifacts();
+it("opens a newly persisted session directory without a history generation and retires it on logout", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  ownerId.value = null;
   generation.value = null;
+  await mountArtifacts();
+  expect(readers).toHaveLength(0);
+  ownerId.value = "account-one";
+  await flushPromises();
+  expect(readers).toHaveLength(1);
+  expect(wrapper.find('[data-id="animation-0"]').exists()).toBe(true);
+  notifySessionArtifactChange("session-one");
+  await vi.runOnlyPendingTimersAsync();
+  expect(readers).toHaveLength(2);
+  ownerId.value = null;
   await flushPromises();
   expect(readers[0].dispose).toHaveBeenCalledOnce();
-  expect(readers).toHaveLength(1);
-  generation.value = 2;
-  await flushPromises();
+  expect(readers[1].dispose).toHaveBeenCalledOnce();
   expect(readers).toHaveLength(2);
-});
-
-it("preserves same-session live state when the artifact panel remounts", async () => {
-  expect(applyAnimationRuntimeEvent(artifact(0).envelope).applied).toBe(true);
-  expect(applyAnimationRuntimeEvent(artifact(0, { revision: 2 }).envelope).applied).toBe(true);
-  await mountArtifacts();
-  expect(
-    animationRuntimeState.cards.find((card) => card.animationId === "animation-0").revision,
-  ).toBe(2);
-  wrapper.unmount();
-  await flushPromises();
-  await mountArtifacts();
-  expect(
-    animationRuntimeState.cards.find((card) => card.animationId === "animation-0").revision,
-  ).toBe(2);
 });
 
 it("switches live ownership before retiring a pending reader and ignores late history", async () => {
@@ -293,52 +344,57 @@ it("switches live ownership before retiring a pending reader and ignores late hi
     }),
   );
   await wrapper.setProps({ sessionId: "session-two" });
-  expect(animationRuntimeState.sessionId).toBe("session-two");
-  applyAnimationRuntimeEvent(artifact(1, { sessionId: "session-two" }).envelope);
+  notifySessionArtifactChange("session-one");
   complete({ page: { events: [artifact(0)], nextCursor: "old-tail" } });
   await flushPromises();
-  expect(animationRuntimeState.cards.map((card) => card.animationId)).toEqual(["animation-1"]);
+  expect(wrapper.find(panelSelector).exists()).toBe(false);
   expect(release).toHaveBeenCalledExactlyOnceWith({ sessionId: "session-one", cursor: "old-tail" });
 });
 
-it("keeps an empty session hidden and opens it for the first live artifact without rereading", async () => {
-  const next = vi.fn().mockResolvedValue({ events: [], nextCursor: null });
+it("opens an empty session panel when a committed artifact becomes available", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const next = vi
+    .fn()
+    .mockResolvedValueOnce({ events: [], nextCursor: null })
+    .mockResolvedValueOnce({ events: [artifact(0)], nextCursor: null });
   const createReader = vi.fn(() => ({ next, dispose: vi.fn().mockResolvedValue(undefined) }));
   await mountArtifacts(createReader);
-  expect(next).toHaveBeenCalledOnce();
   expect(wrapper.find(panelSelector).exists()).toBe(false);
-  const event = {
-    envelope: artifact(0).envelope,
-    descriptor: { family: EVENT_FAMILY.PLUGIN_ARTIFACT },
-    context: { isCurrentActiveSession: (id) => id === "session-one" },
-  };
-  const [route] = provideExtensionValues(EXTENSION_POINTS.RUNTIME_STREAM_ROUTE, event);
-  expect(route(event)).toBe(true);
-  await nextTick();
+  notifySessionArtifactChange("session-one");
+  await vi.runOnlyPendingTimersAsync();
+  await flushPromises();
   expect(wrapper.find(panelSelector).exists()).toBe(true);
-  expect(createReader).toHaveBeenCalledOnce();
-  expect(next).toHaveBeenCalledOnce();
+  expect(next).toHaveBeenCalledTimes(2);
 });
 
-it("discovers history past an empty page and does not reread when collapsed and reopened", async () => {
+it("reads one page on open and continues sparse history only on explicit request", async () => {
   const next = vi
     .fn()
     .mockResolvedValueOnce({ events: [], nextCursor: "discovery" })
+    .mockResolvedValueOnce({ events: [], nextCursor: "still-discovering" })
     .mockResolvedValueOnce({ events: [artifact(0)], nextCursor: "tail" })
     .mockResolvedValueOnce({ events: [artifact(1)], nextCursor: null });
   const dispose = vi.fn().mockResolvedValue(undefined);
   await mountArtifacts(() => ({ next, dispose }));
-  expect(next).toHaveBeenCalledTimes(2);
+  expect(next).toHaveBeenCalledOnce();
   const toggle = wrapper.get('[data-testid="session-artifact-panel-toggle"]');
   await toggle.trigger("click");
   expect(wrapper.findComponent(CharacterSessionArtifacts).exists()).toBe(false);
   expect(dispose).not.toHaveBeenCalled();
   await toggle.trigger("click");
+  expect(next).toHaveBeenCalledOnce();
+  await wrapper.get("button.noobot-action-btn").trigger("click");
+  await flushPromises();
   expect(next).toHaveBeenCalledTimes(2);
+  expect(wrapper.findAll(".test-animation-card")).toHaveLength(0);
   await wrapper.get("button.noobot-action-btn").trigger("click");
   await flushPromises();
   expect(next).toHaveBeenCalledTimes(3);
-  expect(animationRuntimeState.cards).toHaveLength(2);
+  expect(wrapper.findAll(".test-animation-card")).toHaveLength(1);
+  await wrapper.get("button.noobot-action-btn").trigger("click");
+  await flushPromises();
+  expect(next).toHaveBeenCalledTimes(4);
+  expect(wrapper.findAll(".test-animation-card")).toHaveLength(2);
 });
 
 it("offers a retry for a failed first read and hides after successful empty history", async () => {

@@ -5,33 +5,10 @@
  */
 
 import { createPluginActivationResult, PLUGIN_SURFACE } from "@noobot/plugin-protocol";
-import {
-  animationRuntimeState,
-  applyAnimationRuntimeEvent,
-  resetAnimationRuntimeState,
-} from "./runtime/animationState.js";
-import { EVENT_FAMILY } from "@noobot/event-protocol";
-import { CHARACTER_ANIMATION_ARTIFACT_TYPE, CHARACTER_PLUGIN_ID } from "../src/contract.js";
 import { configureImportedAssetStore } from "./runtime/importedAssetStore.js";
 import { setupCharacterSessionArtifactPanel } from "./runtime/sessionArtifactPanel.js";
 import { useCharacterLocale } from "./i18n/index.js";
 import { text, isFunction } from "@noobot/shared/value";
-
-function routeCharacterRuntimeEvent({ envelope, descriptor, context }) {
-  if (
-    descriptor.family === EVENT_FAMILY.PLUGIN_ARTIFACT &&
-    envelope.payload.pluginId === CHARACTER_PLUGIN_ID &&
-    envelope.payload.artifactType === CHARACTER_ANIMATION_ARTIFACT_TYPE
-  ) {
-    const eventSessionId = envelope.identity.sessionId;
-    if (!context.isCurrentActiveSession(eventSessionId)) return false;
-    if (animationRuntimeState.sessionId !== eventSessionId) {
-      resetAnimationRuntimeState(eventSessionId);
-    }
-    return applyAnimationRuntimeEvent(envelope).applied === true;
-  }
-  return false;
-}
 
 export async function activate(ctx = {}) {
   const contribute = ctx?.contributeExtension;
@@ -48,15 +25,6 @@ export async function activate(ctx = {}) {
     updatePluginModelConfig: (next = {}) => context?.updatePluginModelConfig?.(pluginId, next),
     connected: context?.connected === true,
     mode,
-  });
-  contribute(points.RUNTIME_STREAM_ROUTE, {
-    id: "character-animation-projector",
-    priority: 15,
-    when: ({ envelope, descriptor } = {}) =>
-      descriptor?.family === EVENT_FAMILY.PLUGIN_ARTIFACT &&
-      envelope?.payload?.pluginId === pluginId &&
-      envelope?.payload?.artifactType === CHARACTER_ANIMATION_ARTIFACT_TYPE,
-    provide: () => [routeCharacterRuntimeEvent],
   });
   contribute(points.SESSION_ARTIFACT_PANEL, {
     id: "character-session-artifacts",

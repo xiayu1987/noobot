@@ -31,6 +31,7 @@ import {
 } from "../http/security.js";
 import { resolveLocaleFromRequest } from "noobot-i18n/agent-proxy";
 import { writeAgentProxyHttpServerListenStartedEvent } from "../runtime-events/startup-events.js";
+import { writeAgentProxyHttpRateLimitedEvent } from "../runtime-events/http-runtime-events.js";
 import { writeAgentProxyDataPlaneMetricsEvent } from "../runtime-events/ws-runtime-events.js";
 import { DownstreamConnectionRegistry } from "../websocket/downstream-connection-registry.js";
 import { authenticateDownstreamSocket } from "../websocket/connection-auth.js";
@@ -62,6 +63,25 @@ function createRateLimiters() {
     maxRequests: QUANTITY_THRESHOLDS.agentProxy.ideHttpRateLimitMaxRequests,
   });
   return { httpRateLimiter, wsRateLimiter, ideWsRateLimiter, ideHttpRateLimiter };
+}
+
+function rejectHttpAdmission(response, { method, pathname, isIdePath, rateLimited }) {
+  const { firstRejection, retryAfterSec } = rateLimited;
+  if (firstRejection)
+    void writeAgentProxyHttpRateLimitedEvent({
+      method,
+      pathname,
+      policy: isIdePath ? "ide" : "http",
+      retryAfterSec,
+    });
+  response.writeHead(
+    429,
+    decorateProxyResponseHeaders({
+      "content-type": "application/json; charset=utf-8",
+      "retry-after": String(retryAfterSec),
+    }),
+  );
+  response.end(JSON.stringify({ ok: false, error: "Too Many Requests" }));
 }
 
 function createHttpRequestHandler(runtime) {
@@ -113,14 +133,7 @@ function createHttpRequestHandler(runtime) {
             ? httpRateLimiter.check(clientIp || "unknown-ip")
             : { ok: true, retryAfterSec: 0 };
       if (!rateLimited.ok) {
-        response.writeHead(
-          429,
-          decorateProxyResponseHeaders({
-            "content-type": "application/json; charset=utf-8",
-            "retry-after": String(rateLimited.retryAfterSec || 1),
-          }),
-        );
-        response.end(JSON.stringify({ ok: false, error: "Too Many Requests" }));
+        rejectHttpAdmission(response, { method: request.method, pathname, isIdePath, rateLimited });
         return;
       }
     }
@@ -177,24 +190,22 @@ function createUpgradeHandler(runtime, websocketServer) {
       return;
     }
     if (isIdeProxyPath(pathname)) {
-      if (config.ideWsRateLimitEnabled) {
-        const ideRateLimited = ideWsRateLimiter.check(clientIp || "unknown-ip");
-        if (!ideRateLimited.ok) {
-          socket.destroy();
-          return;
-        }
+      if (config.ideWsRateLimitEnabled && !ideWsRateLimiter.check(clientIp || "unknown-ip").ok) {
+        socket.destroy();
+        return;
       }
       proxyUpgradeToHttpUpstream(request, socket, head);
       return;
     }
 
     if (isLogProxyPath(pathname)) {
+      const { apiKey } = parseRequestQuery(request);
       agentProxyLogDiagnostic("log path hit", {
         pathname,
         clientIp,
-        hasApiKey: Boolean(parseRequestQuery(request).apiKey),
+        hasApiKey: Boolean(apiKey),
       });
-      logAgentProxyEvent(parseRequestQuery(request).apiKey, {
+      logAgentProxyEvent(apiKey, {
         category: "agent-proxy",
         event: "agentProxy.logs.upgrade",
         data: { pathname, clientIp },

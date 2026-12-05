@@ -94,4 +94,39 @@ describe("WorkflowCanvasGraph", () => {
     await wrapper.setProps({ nodes: [startNode, workNode] });
     expect(work().props("selected")).toBe(false);
   });
+
+  it("updates node and edge highlighting when only the selected dialog changes", async () => {
+    const wrapper = mountGraph({
+      nodes: [
+        startNode,
+        {
+          ...workNode,
+          actionNodeStates: [{ steps: [{}] }, { steps: [{ dialogProcessId: " work-dialog " }] }],
+        },
+        { ...endNode, dialogProcessId: "end-dialog" },
+      ],
+      flowtos: [
+        { from: "start", to: "work" },
+        { from: "work", to: "end" },
+      ],
+    });
+    const selected = () =>
+      wrapper
+        .findAllComponents({ name: "WorkflowGraphNode" })
+        .map((node) => node.props("selected"));
+    const highlights = () =>
+      wrapper
+        .findComponent({ name: "WorkflowGraphEdges" })
+        .props("segments")
+        .map((edge) => edge.highlighted);
+
+    expect(selected()).toEqual([false, false, false]);
+    expect(highlights()).toEqual([false, false]);
+    await wrapper.setProps({ selectedDialogProcessId: "work-dialog" });
+    expect(selected()).toEqual([false, true, false]);
+    expect(highlights()).toEqual([true, false]);
+    await wrapper.setProps({ selectedDialogProcessId: "end-dialog" });
+    expect(selected()).toEqual([false, false, true]);
+    expect(highlights()).toEqual([true, true]);
+  });
 });

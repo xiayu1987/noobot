@@ -10,14 +10,13 @@ import { isCanonicalMessageTimestamp } from "./message-entity-contract.js";
 import { assertSessionScopeIdentity, SESSION_ERROR_CODE } from "./errors.js";
 import { requireSessionSettings } from "./aggregate/session-settings.js";
 import { assertNoRetiredSessionFields } from "./aggregate/session-invariants.js";
-import { requirePartitionCollection } from "./partition-collections.js";
 import { PARTITION_HISTORICAL_OPERATIONS } from "./partition-collection-names.js";
 import {
   assertHistoricalOperationRetryMatches,
   requirePartitionHistoricalOperation,
 } from "./partition-storage-history.js";
 import { storageDigest } from "#storage-digest";
-import { requirePartitionEntityPageKey } from "./partition-entity-page-budget.js";
+import { partitionEntityKey } from "./partition-entity-key.js";
 import {
   PartitionAdmissionRejection,
   partitionJournalError,
@@ -38,6 +37,7 @@ import {
   requirePartitionTransactionPosition,
 } from "./partition-transaction-position.js";
 export { samePartitionEntityOwner } from "./message-creation-owner.js";
+export { partitionEntityKey } from "./partition-entity-key.js";
 export { PARTITION_HISTORICAL_OPERATIONS } from "./partition-collection-names.js";
 export { PARTITION_TRANSACTION_FORMAT } from "./partition-transaction-position.js";
 
@@ -268,14 +268,6 @@ function requireFields(value, fields, label) {
   for (const field of fields)
     if (!Object.hasOwn(Object.getOwnPropertyDescriptor(value, field), "value"))
       throw new TypeError(`${label} requires data properties`);
-}
-
-export function partitionEntityKey(collection, key) {
-  requirePartitionCollection(collection);
-  if (typeof key !== "string" || !key) throw new TypeError("Entity key is required");
-  const identity = JSON.stringify([collection, key]);
-  requirePartitionEntityPageKey(identity);
-  return identity;
 }
 
 export function partitionEntityCollectionRange(collection) {

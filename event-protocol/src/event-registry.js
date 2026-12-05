@@ -50,6 +50,12 @@ import {
   PLUGIN_ARTIFACT_SCHEMA_VERSION,
   validatePluginArtifactEnvelope,
 } from "./plugin-artifact-event.js";
+import {
+  SESSION_FILE_ARTIFACT_EVENT,
+  SESSION_FILE_ARTIFACT_FAMILY,
+  SESSION_FILE_ARTIFACT_SCHEMA_VERSION,
+  validateSessionFileArtifactEnvelope,
+} from "./session-file-artifact-event.js";
 
 export const EVENT_AUTHORITY = Object.freeze({ AUTHORITATIVE: "authoritative" });
 export const EVENT_REDUCER_TARGET = Object.freeze({
@@ -60,6 +66,7 @@ export const EVENT_REDUCER_TARGET = Object.freeze({
   MESSAGE: "message",
   WORKFLOW: "workflow",
   PLUGIN_ARTIFACT: "plugin_artifact",
+  SESSION_FILE_ARTIFACT: "session_file_artifact",
 });
 export const EVENT_REDUCER_INPUT = Object.freeze({
   ENVELOPE: "envelope",
@@ -78,6 +85,7 @@ export const EVENT_FAMILY = Object.freeze({
   MESSAGE_TIMELINE: "message.timeline",
   WORKFLOW_RUNTIME: WORKFLOW_RUNTIME_FAMILY,
   PLUGIN_ARTIFACT: PLUGIN_ARTIFACT_FAMILY,
+  SESSION_FILE_ARTIFACT: SESSION_FILE_ARTIFACT_FAMILY,
 });
 
 const REDUCER_INPUTS = new Set(Object.values(EVENT_REDUCER_INPUT));
@@ -190,6 +198,17 @@ const descriptors = Object.freeze(
       validateEnvelope: validatePluginArtifactEnvelope,
       validatePayload: () => ({ valid: true, errors: [] }),
       schemaVersion: PLUGIN_ARTIFACT_SCHEMA_VERSION,
+      sessionArtifact: true,
+    },
+    {
+      family: EVENT_FAMILY.SESSION_FILE_ARTIFACT,
+      wireEvents: [SESSION_FILE_ARTIFACT_EVENT],
+      reducerTarget: EVENT_REDUCER_TARGET.SESSION_FILE_ARTIFACT,
+      reducerInput: EVENT_REDUCER_INPUT.ENVELOPE,
+      minimumSequence: 1,
+      validateEnvelope: validateSessionFileArtifactEnvelope,
+      validatePayload: () => ({ valid: true, errors: [] }),
+      schemaVersion: SESSION_FILE_ARTIFACT_SCHEMA_VERSION,
       sessionArtifact: true,
     },
   ].map((descriptor) => {

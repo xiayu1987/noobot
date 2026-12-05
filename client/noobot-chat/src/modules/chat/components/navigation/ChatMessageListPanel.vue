@@ -10,7 +10,16 @@ import {
   isStaleMessageContentReference,
 } from "@noobot/session-protocol/message-read-budget";
 import { useVirtualizer } from "@tanstack/vue-virtual";
-import { computed, inject, nextTick, onScopeDispose, ref, shallowRef, watch } from "vue";
+import {
+  computed,
+  inject,
+  nextTick,
+  onScopeDispose,
+  onWatcherCleanup,
+  ref,
+  shallowRef,
+  watch,
+} from "vue";
 import { SESSION_DISPLAY_CONTROLLER } from "../../../session/model/list/sessionDisplayController.js";
 import ChatMessageItem from "../message/ChatMessageItem.vue";
 import { useChatStore } from "../../stores/useChatStore.js";
@@ -217,6 +226,25 @@ const {
   messageListInitialViewportHeightPx,
   messageListVirtualOverscan,
 } = QUANTITY_THRESHOLDS.client;
+const historyControlsRef = ref(null);
+const historyControlsHeight = ref(0);
+watch(
+  historyControlsRef,
+  (element) => {
+    if (element === null) {
+      historyControlsHeight.value = 0;
+      return;
+    }
+    const measure = () => {
+      historyControlsHeight.value = element.getBoundingClientRect().height;
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element, { box: "border-box" });
+    onWatcherCleanup(() => observer.disconnect());
+  },
+  { flush: "post" },
+);
 const renderedAnchorIds = computed(() =>
   renderedMessages.value.map(({ messageItem, sourceIndex }) =>
     getMessageAnchorId(messageItem, sourceIndex),
@@ -230,10 +258,13 @@ const messageVirtualizer = useVirtualizer(
     getScrollElement: () => (listRef.value === null ? null : listRef.value.wrapRef),
     initialRect: { height: messageListInitialViewportHeightPx, width: 0 },
     overscan: messageListVirtualOverscan,
+    scrollMargin: historyControlsHeight.value,
     paddingStart: messageAnchorScrollOffsetPx,
     scrollPaddingStart: messageAnchorScrollOffsetPx,
   })),
 );
+messageVirtualizer.value.shouldAdjustScrollPositionOnItemSizeChange = (item) =>
+  item.end <= messageVirtualizer.value.getScrollOffset() + messageAnchorScrollOffsetPx;
 const virtualRows = computed(() => messageVirtualizer.value.getVirtualItems());
 const virtualListHeight = computed(() => messageVirtualizer.value.getTotalSize());
 function measureMessageRow(element) {
@@ -266,7 +297,11 @@ defineExpose({
   <div class="message-container">
     <el-scrollbar ref="listRef" class="msg-list">
       <div class="msg-list-inner">
-        <div v-if="activeSession?.hasOlderMessages || mustRefreshHistory" class="history-controls">
+        <div
+          v-if="activeSession?.hasOlderMessages || mustRefreshHistory"
+          ref="historyControlsRef"
+          class="history-controls"
+        >
           <BaseMessageErrorAlert :error="historyErrorLabel" />
           <el-button
             class="noobot-action-btn noobot-flat-soft-btn noobot-wrap-button"
@@ -280,6 +315,7 @@ defineExpose({
         </div>
         <div
           v-else-if="activeSession?.loaded && !activeSession.isLocal && presentedMessages.length"
+          ref="historyControlsRef"
           class="history-controls"
         >
           <BaseEmptyHint :text="translate('common.historyStart')" />
@@ -308,7 +344,7 @@ defineExpose({
             :class="{
               'is-last': virtualRow.index === renderedMessages.length - 1,
             }"
-            :style="{ transform: `translateY(${virtualRow.start}px)` }"
+            :style="{ transform: `translateY(${virtualRow.start - historyControlsHeight}px)` }"
           >
             <div
               :id="renderedAnchorIds[virtualRow.index]"
@@ -340,6 +376,7 @@ defineExpose({
 
 .msg-list {
   height: 100%;
+  container-type: size;
 }
 
 .history-controls {
@@ -371,6 +408,7 @@ defineExpose({
 }
 
 .msg-virtual-row.is-last {
+  min-height: 100cqh;
   padding-bottom: var(--noobot-msg-list-edge-gap);
 }
 

@@ -87,7 +87,7 @@ export {
   requiresImmediatePartitionProjection,
 } from "./partition-journal-capacity.js";
 
-export const PARTITION_JOURNAL_FORMAT = "noobot.partition-journal-prototype/102";
+export const PARTITION_JOURNAL_FORMAT = "noobot.partition-journal-prototype/103";
 
 const partitionFormatUpgrades = new Map(
   [
@@ -99,9 +99,14 @@ const partitionFormatUpgrades = new Map(
     [99, { rebuildTitles: false, migrateMetadata: false, rebuildContext: false }],
     [100, { rebuildTitles: false, migrateMetadata: false, rebuildContext: false }],
     [101, { rebuildTitles: false, migrateMetadata: false, rebuildContext: false }],
+    [102, { rebuildTitles: false, migrateMetadata: false, rebuildContext: false }],
   ].map(([version, steps]) => [
     `noobot.partition-journal-prototype/${version}`,
-    Object.freeze({ ...steps, rebuildActivityOrder: version < 98, rebuildDisplayResources: true }),
+    Object.freeze({
+      ...steps,
+      rebuildActivityOrder: version < 98,
+      rebuildDisplayResources: version < 102,
+    }),
   ]),
 );
 

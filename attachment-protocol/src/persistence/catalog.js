@@ -6,6 +6,7 @@
 import { assertAttachmentBelongsToScope } from "../identity.js";
 import { AttachmentProtocolError } from "../errors.js";
 import { parsePersistedAttachmentRecord } from "./record-v1.js";
+import { isCanonicalText, isPlainObject } from "@noobot/shared/value";
 
 export const ATTACHMENT_CATALOG = Object.freeze({
   file: "attachments.catalog",
@@ -23,6 +24,31 @@ export const ATTACHMENT_CATALOG_ERROR = Object.freeze({
   UPGRADE_REQUIRED: "ATTACHMENT_CATALOG_UPGRADE_REQUIRED",
   INVALID: "ATTACHMENT_CATALOG_INVALID",
 });
+
+const sessionFilePublicationKeyPrefix = ":session-file:";
+
+export function attachmentPublicationWorkKey(attachmentId) {
+  return `${sessionFilePublicationKeyPrefix}${attachmentId}`;
+}
+
+export function attachmentPublicationWorkId(key) {
+  return key.startsWith(sessionFilePublicationKeyPrefix)
+    ? key.slice(sessionFilePublicationKeyPrefix.length)
+    : null;
+}
+
+export function requireAttachmentPublicationWork(value) {
+  if (
+    !isPlainObject(value) ||
+    Reflect.ownKeys(value).length !== 2 ||
+    !isCanonicalText(value.turnScopeId) ||
+    !isCanonicalText(value.toolId)
+  )
+    throw new AttachmentProtocolError(ATTACHMENT_CATALOG_ERROR.INVALID, {
+      field: "publicationWork",
+    });
+  return value;
+}
 
 export function requireAttachmentCatalogRecord(raw, scope) {
   const record = parsePersistedAttachmentRecord(raw);

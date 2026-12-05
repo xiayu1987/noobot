@@ -133,22 +133,27 @@ export function createScriptTool({ agentContext }) {
             : await run(normalizedCommand, basePath, timeout, abortSignal, {
                 generatedDataRoot,
               });
-        const { transferEnvelopes: outputFileEnvelopes, outputResources } =
-          await persistScriptOutputFiles({
-            agentContext,
+        const {
+          transferEnvelopes: outputFileEnvelopes,
+          outputResources,
+          publicationResult,
+        } = await persistScriptOutputFiles({
+          agentContext,
+          runtime,
+          identity,
+          outputFiles,
+          runResult,
+        });
+        const extra = { ...buildScriptExecutionMeta({ executionPolicy }), ...publicationResult };
+        if (requestedExecutionMode === SCRIPT_EXECUTION_MODE.BACKGROUND) {
+          return toolFileBackedExecResult("local", runResult, extra, {
             runtime,
             identity,
-            outputFiles,
+            outputFileEnvelopes,
+            outputResources,
           });
-        if (requestedExecutionMode === SCRIPT_EXECUTION_MODE.BACKGROUND) {
-          return toolFileBackedExecResult(
-            "local",
-            runResult,
-            buildScriptExecutionMeta({ executionPolicy }),
-            { runtime, identity, outputFileEnvelopes, outputResources },
-          );
         }
-        return toolExecResult("local", runResult, buildScriptExecutionMeta({ executionPolicy }), {
+        return toolExecResult("local", runResult, extra, {
           includeLineNumbers: shouldIncludeLineNumbers,
           runtime,
           identity,
@@ -158,7 +163,6 @@ export function createScriptTool({ agentContext }) {
       }
 
       const mode = SANDBOX_PROVIDER_NAME.DOCKER;
-      const extra = buildScriptExecutionMeta({ executionPolicy });
       const sandboxExecutable = resolveSandboxProviderExecutable(sandboxProvider);
       const dockerInstalled = await hasCommand(sandboxExecutable);
       if (!dockerInstalled) {
@@ -175,13 +179,18 @@ export function createScriptTool({ agentContext }) {
         runnerOptions: { generatedDataRoot },
         runner: requestedExecutionMode === SCRIPT_EXECUTION_MODE.BACKGROUND ? runFileBacked : run,
       });
-      const { transferEnvelopes: outputFileEnvelopes, outputResources } =
-        await persistScriptOutputFiles({
-          agentContext,
-          runtime,
-          identity,
-          outputFiles,
-        });
+      const {
+        transferEnvelopes: outputFileEnvelopes,
+        outputResources,
+        publicationResult,
+      } = await persistScriptOutputFiles({
+        agentContext,
+        runtime,
+        identity,
+        outputFiles,
+        runResult,
+      });
+      const extra = { ...buildScriptExecutionMeta({ executionPolicy }), ...publicationResult };
       if (requestedExecutionMode === SCRIPT_EXECUTION_MODE.BACKGROUND) {
         return toolFileBackedExecResult(mode, runResult, extra, {
           runtime,

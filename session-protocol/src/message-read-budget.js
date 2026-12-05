@@ -86,14 +86,24 @@ export function requireSessionPageSnapshotHandle(handle) {
   return handle;
 }
 
+function isSnapshotPageCursor(cursor) {
+  return (
+    isMessagePageCursor(cursor) ||
+    (isPlainObject(cursor) &&
+      Object.keys(cursor).length === 2 &&
+      isCanonicalText(cursor.scope) &&
+      isCanonicalText(cursor.after))
+  );
+}
+
 export function encodeSessionPageSnapshotCursor(token, cursor) {
-  if (!isCanonicalText(token) || !isMessagePageCursor(cursor))
+  if (!isCanonicalText(token) || !isSnapshotPageCursor(cursor))
     throw new TypeError("Invalid retained session page cursor");
   return { after: cursor.after, scope: JSON.stringify([token, cursor.scope]) };
 }
 
 export function decodeSessionPageSnapshotCursor(cursor) {
-  if (!isMessagePageCursor(cursor)) throw new TypeError("Invalid retained session page cursor");
+  if (!isSnapshotPageCursor(cursor)) throw new TypeError("Invalid retained session page cursor");
   let scope;
   try {
     scope = JSON.parse(cursor.scope);

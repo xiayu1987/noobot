@@ -27,6 +27,7 @@ export const zhCNMessages = {
     loading: "加载中…",
     session: "会话",
     sessionArtifacts: "Session 产物",
+    loadMoreSessionArtifacts: "加载更多产物",
     extensionFeatures: "扩展功能",
     collapse: "收起",
     resizePanelWidth: "调整窗口宽度",

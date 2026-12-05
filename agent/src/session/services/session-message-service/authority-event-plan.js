@@ -10,13 +10,34 @@ import {
   decidePluginArtifactCommit,
   createPluginArtifactCommitRejection,
 } from "@noobot/event-protocol/plugin-artifact-event";
+import {
+  SESSION_FILE_ARTIFACT_FAMILY,
+  sessionFileArtifactKey,
+  sessionFileArtifactTurnHidden,
+} from "@noobot/event-protocol/session-file-artifact-event";
 import { prepareOutboxChanges } from "./authority-outbox.js";
+
+async function getFilePublicationReceipt(reader, request) {
+  const entry = await reader.readArtifactDirectoryEntry(
+    sessionFileArtifactKey(request.payload.attachment),
+  );
+  if (entry === null)
+    throw sessionFileArtifactTurnHidden("Previously published file artifact is no longer visible");
+  const { envelope } = entry.event;
+  if (
+    envelope.identity.turnScopeId !== request.identity.turnScopeId ||
+    envelope.producer.id !== request.producer.id
+  )
+    throw new TypeError("File artifact publication identity conflict");
+  return { committed: true, deduplicated: true, envelope };
+}
 
 export async function planAuthorityEventCommit(service, reader, request, descriptor) {
   const { sessionId, family, identity, causality, ordering, producer, payload } = request;
   const eventPayload = { ...payload };
-  const isArtifact = descriptor.sessionArtifact === true && family === PLUGIN_ARTIFACT_FAMILY;
-  if (isArtifact) {
+  const isPluginArtifact = family === PLUGIN_ARTIFACT_FAMILY;
+  const isFileArtifact = family === SESSION_FILE_ARTIFACT_FAMILY;
+  if (isPluginArtifact) {
     const decision = decidePluginArtifactCommit(await reader.readPluginArtifact(payload), payload);
     if (!decision.allowed) return () => createPluginArtifactCommitRejection(decision);
     eventPayload.revision = decision.revision;
@@ -41,8 +62,8 @@ export async function planAuthorityEventCommit(service, reader, request, descrip
     causality,
     ordering: {
       ...ordering,
-      sequence: floor + 1,
-      ...(isArtifact ? { revision: eventPayload.revision } : {}),
+      sequence: isFileArtifact ? 1 : floor + 1,
+      ...(isPluginArtifact ? { revision: eventPayload.revision } : {}),
       ...(concurrency ? { aggregateVersion: concurrency.nextAggregateVersion } : {}),
     },
     producer,
@@ -52,6 +73,10 @@ export async function planAuthorityEventCommit(service, reader, request, descrip
   const validation = validateProtocolEvent(envelope);
   if (!validation.valid)
     throw new TypeError(`invalid committed authority event: ${validation.errors.join(",")}`);
+  if (isFileArtifact && floor > 0) {
+    const receipt = await getFilePublicationReceipt(reader, envelope);
+    return () => receipt;
+  }
   const prepared = await prepareOutboxChanges(service, reader, {
     artifactEvents: [
       { eventId: envelope.identity.eventId, envelope, committedAt: occurredAt, deliveries: {} },

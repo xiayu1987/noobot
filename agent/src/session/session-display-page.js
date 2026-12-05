@@ -56,16 +56,23 @@ function sessionArtifactIdentity(identity, sessionId) {
   return [...identity, "session-artifacts", sessionId];
 }
 
-export function readRetainedSessionArtifactPage({ pageSnapshots, identity, open, request }) {
-  const { sessionId, cursor, limit, maxBytes } = requireRetainedSessionArtifactPageRequest(request);
+export function readRetainedSessionArtifactPage({
+  pageSnapshots,
+  identity,
+  open,
+  request,
+  readFileMetadata,
+}) {
+  const { sessionId, cursor, ...selection } = requireRetainedSessionArtifactPageRequest(request);
   return pageSnapshots.read({
     identity: sessionArtifactIdentity(identity, sessionId),
     cursor,
     open,
     read: (reader, storageCursor, encodeCursor) =>
       reader.readSessionArtifactPage(
-        { cursor: storageCursor, limit, maxBytes },
+        { ...selection, cursor: storageCursor },
         {
+          readFileMetadata,
           measurePage: (page) =>
             messageReadJsonBytes({ ...page, nextCursor: encodeCursor(page.nextCursor) }),
         },
@@ -82,7 +89,13 @@ export function releaseRetainedSessionArtifactPage({ pageSnapshots, identity, re
   });
 }
 
-export async function readRetainedSessionDisplayPage({ pageSnapshots, identity, open, request }) {
+export async function readRetainedSessionDisplayPage({
+  pageSnapshots,
+  identity,
+  open,
+  request,
+  projectMessages,
+}) {
   const { sessionId, direction, cursor, limit, maxBytes } =
     requireRetainedSessionDisplayPageRequest(request);
   const snapshotCursor = sessionDisplayContinuationHandle(cursor);
@@ -96,6 +109,7 @@ export async function readRetainedSessionDisplayPage({ pageSnapshots, identity, 
       reader.readDisplayPage(
         { direction, cursor: storageCursor, limit, maxBytes },
         {
+          projectMessages,
           measurePage: (page) =>
             messageReadJsonBytes({
               ...page,
@@ -109,7 +123,13 @@ export async function readRetainedSessionDisplayPage({ pageSnapshots, identity, 
   return snapshotCursor === null ? pageSnapshots.read(selection) : pageSnapshots.borrow(selection);
 }
 
-export function readRetainedSessionDetailStart({ pageSnapshots, identity, open, request }) {
+export function readRetainedSessionDetailStart({
+  pageSnapshots,
+  identity,
+  open,
+  request,
+  projectMessages,
+}) {
   const { page: selection, lifecycle } = requireSessionDetailStartRequest(request);
   return pageSnapshots.read({
     identity: snapshotIdentity(identity, selection.sessionId),
@@ -124,8 +144,9 @@ export function readRetainedSessionDetailStart({ pageSnapshots, identity, open, 
       if (source.turnLifecycle.activeTurnScopeId)
         turnScopeIds.add(source.turnLifecycle.activeTurnScopeId);
       const presentations = await reader.readDisplayPresentations([...turnScopeIds]);
+      const messages = presentations.map(({ message }) => message);
       const detail = {
-        replayPresentations: presentations.map(({ message }) => message),
+        replayPresentations: projectMessages ? await projectMessages(messages) : messages,
         caller: metadata.caller,
         createdAt: metadata.createdAt,
         updatedAt: metadata.updatedAt,
@@ -149,6 +170,7 @@ export function readRetainedSessionDetailStart({ pageSnapshots, identity, open, 
           maxBytes: selection.maxBytes,
         },
         {
+          projectMessages,
           measurePage: (page) =>
             messageReadJsonBytes({
               ...page,

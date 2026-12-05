@@ -58,7 +58,7 @@ function buildQueryString(params = {}) {
   return query.toString();
 }
 
-function runFileFetch(fetcher, path, { traceId = "", query = {}, signal } = {}) {
+function runFileFetch(fetcher, path, { traceId = "", query, signal }) {
   const runFetch = requireFetcher(fetcher);
   const queryString = buildQueryString(query);
   return runFetch(
@@ -150,7 +150,15 @@ export async function renameSessionApi({ userId = "", sessionId = "", title = ""
   );
 }
 
-async function requestSessionPage({ userId, request, fetcher, signal, path, method }) {
+async function requestSessionPage({
+  userId,
+  request,
+  fetcher,
+  signal,
+  path,
+  method,
+  retryAdmission = method === "DELETE",
+}) {
   const { sessionId, ...selection } = request;
   const response = await requireFetcher(fetcher)(
     `/api/internal/session/${encodeURIComponent(userId)}/${encodeURIComponent(sessionId)}/${path}`,
@@ -158,6 +166,7 @@ async function requestSessionPage({ userId, request, fetcher, signal, path, meth
       method,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(selection),
+      ...(retryAdmission ? {} : { retryAdmission: false }),
       ...(signal ? { signal } : {}),
     },
   );
@@ -255,13 +264,14 @@ export async function getSessionDisplayPageApi({ userId, request, previous }, { 
   });
 }
 
-async function releaseRetainedDisplayPage({ userId, request, fetcher, path }) {
+async function releaseRetainedDisplayPage({ userId, request, fetcher, path, retryAdmission }) {
   const { page, serverNow } = await requestSessionPage({
     userId,
     request,
     fetcher,
     path,
     method: "DELETE",
+    retryAdmission,
   });
   requireServerNow(serverNow);
   return requireSessionPageReleaseResult(page);
@@ -273,6 +283,13 @@ export async function releaseSessionDisplayPageApi({ userId, request }, { fetche
 }
 
 const SESSION_ARTIFACT_PAGE_PATH = "artifact-page";
+
+export function downloadSessionFileArtifactApi({ userId, sessionId, artifactKey }, { fetcher }) {
+  return requireFetcher(fetcher)(
+    `/api/internal/session/${encodeURIComponent(userId)}/${encodeURIComponent(sessionId)}/artifact-file/${encodeURIComponent(artifactKey)}`,
+    { retryAdmission: false },
+  );
+}
 
 export async function getSessionArtifactPageApi(
   { userId, request, previous },
@@ -296,7 +313,13 @@ export async function getSessionArtifactPageApi(
 
 export async function releaseSessionArtifactPageApi({ userId, request }, { fetcher }) {
   requireRetainedSessionArtifactPageRelease(request);
-  return releaseRetainedDisplayPage({ userId, request, fetcher, path: SESSION_ARTIFACT_PAGE_PATH });
+  return releaseRetainedDisplayPage({
+    userId,
+    request,
+    fetcher,
+    path: SESSION_ARTIFACT_PAGE_PATH,
+    retryAdmission: false,
+  });
 }
 
 const DISPLAY_ARTIFACT_PAGE_PATH = "display-artifact-page";

@@ -5,13 +5,18 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { glob, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { QUALITY_STEPS } from "./quality-steps.mjs";
-import { readRepositoryJson, repositoryPathExists } from "./repository-files.mjs";
+import {
+  readRepositoryJson,
+  readRepositoryText,
+  repositoryPathExists,
+  repositoryRoot,
+} from "./repository-files.mjs";
 
 const QUALITY_ENTRY = "check:quality";
 const QUALITY_RUNNER = "node ./scripts/run-quality-checks.mjs";
@@ -127,6 +132,29 @@ test("MCP test service tests run only from test:all with its own installed depen
   assert.match(scripts["test:all"], /npm --prefix scripts\/mcp-test-service test/);
   assert.match(scripts["test:quality-config"], /!\(mcp-test-service\)/);
   assert.match(scripts["install:all"], /npm run -s install:mcp-test-service/);
+});
+
+test("quality config discovers only non-performance tests; history workload is opt-in", async () => {
+  const scripts = await rootScripts();
+  const workload = "scripts/e2e-docker/performance-history.performance-test.mjs";
+  const performanceEntry = "test:performance:history";
+  assert.equal(
+    scripts[performanceEntry],
+    `node ./scripts/run-with-isolated-tmp.mjs node --test ${workload}`,
+  );
+  assert.equal(await repositoryPathExists(workload), true);
+  assert.ok(!QUALITY_STEPS.includes(performanceEntry));
+
+  const [, pattern] = /^node \.\/scripts\/run-with-isolated-tmp\.mjs node --test "([^"]+)"$/.exec(
+    scripts["test:quality-config"],
+  );
+  const selected = await Array.fromAsync(glob(pattern, { cwd: repositoryRoot }));
+  assert.ok(selected.includes(join("scripts", "quality", "check-entrypoints.test.mjs")));
+  assert.ok(!selected.includes(join(...workload.split("/"))));
+  const performanceTestDeclaration = /\b(?:test|it)\(\s*["'`]@performance\b/;
+  for (const file of selected) {
+    assert.doesNotMatch(await readRepositoryText(file), performanceTestDeclaration, file);
+  }
 });
 
 test("CI native runtime contracts use the initialized isolated test runner", async () => {

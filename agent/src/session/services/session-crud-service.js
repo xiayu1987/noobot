@@ -4,6 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 import { normalizeSelectedConnectorIds } from "@noobot/connector-protocol";
+import { ATTACHMENT_SOURCE, parseAttachmentIdentity } from "@noobot/attachment-protocol";
+import {
+  SESSION_FILE_ARTIFACT_FAMILY,
+  sessionFileArtifactKey,
+} from "@noobot/event-protocol/session-file-artifact-event";
 import { resolveIndexedTurnTerminal } from "@noobot/authoritative-state/application";
 import {
   SESSION_NOT_FOUND_REASON,
@@ -22,7 +27,10 @@ import {
   collectSessionTreeBranches,
   requireSessionTreeNode,
 } from "@noobot/workspace-protocol/session-tree";
-import { projectSessionAttachmentState } from "./session-attachment-projection.js";
+import {
+  createSessionAttachmentProjection,
+  projectSessionAttachmentState,
+} from "./session-attachment-projection.js";
 import { isFunction, text } from "@noobot/shared/value";
 
 export class SessionCrudService {
@@ -91,6 +99,10 @@ export class SessionCrudService {
   async getSessionDetailStart({ userId, request }) {
     return this.sessionRepo.readSessionDetailStart(userId, request, {
       persistenceContext: this.sessionRepo.treePersistenceContext(userId, request.sessionId),
+      projectMessages: createSessionAttachmentProjection({
+        attachmentService: this.attachmentService,
+        userId,
+      }),
     });
   }
 
@@ -103,6 +115,10 @@ export class SessionCrudService {
   async getSessionDisplayPage({ userId, request }) {
     return this.sessionRepo.readSessionDisplayPage(userId, request, {
       persistenceContext: this.sessionRepo.treePersistenceContext(userId, request.sessionId),
+      projectMessages: createSessionAttachmentProjection({
+        attachmentService: this.attachmentService,
+        userId,
+      }),
     });
   }
 
@@ -123,7 +139,50 @@ export class SessionCrudService {
   async getSessionArtifactPage({ userId, request }) {
     return this.sessionRepo.readSessionArtifactPage(userId, request, {
       persistenceContext: this.sessionRepo.treePersistenceContext(userId, request.sessionId),
+      readFileMetadata: async (identities) => {
+        const records = await this.attachmentService.readAttachmentMetadata({ userId, identities });
+        return records.map((record) => {
+          if (record === null) throw new Error("Published session file has no attachment record");
+          const { name, mimeType, size } = record;
+          return { name, mimeType, size };
+        });
+      },
     });
+  }
+
+  openSessionFileArtifact({ userId, sessionId, artifactKey }) {
+    return this.#openReferencedSessionFile({ userId, sessionId, artifactKey, attachment: null });
+  }
+
+  openSessionArtifactAttachment({ userId, ...input }) {
+    const attachment = parseAttachmentIdentity(input);
+    if (attachment.attachmentSource !== ATTACHMENT_SOURCE.SESSION_ARTIFACT)
+      throw new TypeError("Expected a session artifact attachment identity");
+    return this.#openReferencedSessionFile({
+      userId,
+      sessionId: attachment.sessionId,
+      artifactKey: sessionFileArtifactKey(attachment),
+      attachment,
+    });
+  }
+
+  #openReferencedSessionFile({ userId, sessionId, artifactKey, attachment }) {
+    return this.sessionRepo.withSessionRead(
+      userId,
+      sessionId,
+      async ({ reader }) => {
+        const entry = await reader.readArtifactDirectoryEntry(artifactKey);
+        const event = entry?.event.envelope;
+        if (event?.protocol.family === SESSION_FILE_ARTIFACT_FAMILY)
+          return this.attachmentService.openAttachmentStream({
+            userId,
+            ...event.payload.attachment,
+          });
+        if (attachment === null || !(await reader.hasDisplayAttachment(attachment))) return null;
+        return this.attachmentService.openAttachmentStream({ userId, ...attachment });
+      },
+      { persistenceContext: this.sessionRepo.treePersistenceContext(userId, sessionId) },
+    );
   }
 
   async releaseSessionArtifactPage({ userId, request }) {

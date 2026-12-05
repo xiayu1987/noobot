@@ -90,12 +90,13 @@ export function registerWorkspaceRoutes(
       bindings: globalConfig?.tools?.bindings,
     }),
   });
-  const authorizeWrite = (_req, filePath, { content }) => {
+  const authorizeWrite = ({ filePath, content }) => {
+    const workspaceRoot = workspaceRootPath();
     assertRuntimeParamsFileWriteAllowed(
       filePath,
-      path.join(workspaceRootPath(), WORKSPACE_ROOT_LAYOUT.RUNTIME_PARAMS_FILE),
+      path.join(workspaceRoot, WORKSPACE_ROOT_LAYOUT.RUNTIME_PARAMS_FILE),
     );
-    const relativePath = path.relative(workspaceRootPath(), filePath).split(path.sep).join("/");
+    const relativePath = path.relative(workspaceRoot, filePath).split(path.sep).join("/");
     if (!isWorkspaceUserConfigRelativePath(relativePath)) return;
     try {
       const document = JSON.parse(content);

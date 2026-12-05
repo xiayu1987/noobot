@@ -30,8 +30,8 @@ test("execute_native_script uses the installed Chromium path with an isolated ta
         persistedRequest = request;
         return request.artifacts.map((artifact, index) => ({
           attachmentId: `browser-output-${index}`,
-          sessionId: "session-1",
-          attachmentSource: "model",
+          sessionId: request.sessionId,
+          attachmentSource: request.attachmentSource,
           name: artifact.name,
           mimeType: artifact.mimeType,
           size: Buffer.from(artifact.contentBase64, "base64").length,

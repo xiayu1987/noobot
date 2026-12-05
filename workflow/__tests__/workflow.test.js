@@ -7,6 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import BizinstBox from "../src/engine/bizinst/box/bizinstbox/bizinst-box.js";
 import Business from "../src/engine/bizinst/business.js";
 import BackAction from "../src/engine/bizinst/action/back-action.js";
 import StopAction from "../src/engine/bizinst/action/stop-action.js";
@@ -21,6 +22,7 @@ import EFlowDirection from "../src/engine/bizinst/enums/flow-direction.js";
 import EActionNodeStateProcessHandleWay from "../src/engine/bizinst/state/proc/fschange/enums/action-node-state-process-handle-way.js";
 import ECompositeNodeStateProcessHandleWay from "../src/engine/bizinst/state/proc/fschange/enums/composite-node-state-process-handle-way.js";
 import EStateNodeStateProcessHandleWay from "../src/engine/bizinst/state/proc/fschange/enums/state-node-state-process-handle-way.js";
+import StateNodeStateProcess from "../src/engine/bizinst/state/proc/fschange/state-node-state-process.js";
 import EStopReason from "../src/engine/bizinstcontrolcenter/enums/stop-reason.js";
 import {
   advanceWorkflowInstanceById,
@@ -58,6 +60,58 @@ test("startBizinst: simple model can start successfully", () => {
   assert.ok(result.getBizinst());
   assert.ok(result.getActionRecord());
   assert.ok(result.getBizinstTreeRecord());
+});
+
+test("state-node transitions record their source and clear participants only on open, close or backward", () => {
+  const handleWays = EStateNodeStateProcessHandleWay;
+  for (const [handleWay, clearsParticipants] of [
+    [handleWays.start, false],
+    [handleWays.end, false],
+    [handleWays.forwardStateChange, false],
+    [handleWays.open, true],
+    [handleWays.close, true],
+    [handleWays.backwardStateChange, true],
+  ]) {
+    const box = new BizinstBox();
+    const bizinst = BizinstBox.createBizinst(new Business(), buildSimpleModel());
+    box.setBizinst(bizinst);
+    const currentState = bizinst.getState().getCurrentState();
+    const participant = { id: "participant" };
+    const transitionNode = { id: "transition" };
+    const participate = new StateNodeStateProcess();
+    participate.setNodeState(participant);
+    participate.setStateNodeStateProcessHandleWay(handleWays.takePartIn);
+    box.saveState(participate);
+    assert.equal(currentState.getSourceInfo(), null);
+    assert.deepEqual(currentState.getStateNodeStates(), [participant]);
+
+    const transition = new StateNodeStateProcess();
+    transition.setNodeState(transitionNode);
+    transition.setStateNodeStateProcessHandleWay(handleWay);
+    box.saveState(transition);
+    const sourceInfo = currentState.getSourceInfo();
+    assert.equal(currentState.getCurrentStateSourceType(), ECurrentStateSourceType.currentBizinst);
+    assert.equal(sourceInfo.getModelStateType(), EModelStateType.StateNodeState);
+    assert.equal(sourceInfo.getSourceHandleWay(), handleWay);
+    assert.equal(sourceInfo.getModelState(), transitionNode);
+    assert.deepEqual(currentState.getStateNodeStates(), clearsParticipants ? [] : [participant]);
+  }
+});
+
+test("state-node processes reject a missing transition without mutating current state", () => {
+  const box = new BizinstBox();
+  const bizinst = BizinstBox.createBizinst(new Business(), buildSimpleModel());
+  box.setBizinst(bizinst);
+  const process = new StateNodeStateProcess();
+  const state = bizinst.getState().getCurrentState();
+
+  assert.throws(() => box.saveState(process), {
+    name: "TypeError",
+    message: "Unknown state-node transition: null",
+  });
+  assert.equal(state.getCurrentStateSourceType(), null);
+  assert.equal(state.getSourceInfo(), null);
+  assert.deepEqual(state.getStateNodeStates(), []);
 });
 
 test("action flow: submit moves from action step to end state", () => {
@@ -242,6 +296,31 @@ test("complex flow: add-step in first action then submit to second action and st
   assert.equal(sourceInfo.getModelStateType(), EModelStateType.ActionNodeState);
   assert.equal(sourceInfo.getModelState(), stepB);
   assert.ok(treeRecord.getActionRecords().length >= 4);
+});
+
+test("next-add-step inserts after the current step when later steps already exist", () => {
+  const controlCenter = new BizinstTreeControlCenter();
+  const startResult = controlCenter.startBizinst(new Business(), buildActionModel());
+  const bizinst = startResult.getBizinst();
+  const treeRecord = startResult.getBizinstTreeRecord();
+  const currentSteps = () => bizinst.getState().getCurrentState().getCurrentStepStates();
+  const [first] = currentSteps();
+
+  controlCenter.execAction(new NextAddStepAction(), bizinst, first, treeRecord);
+  const [last] = currentSteps();
+  controlCenter.execAction(new BackAction(), bizinst, last, treeRecord);
+  assert.equal(currentSteps()[0], first);
+
+  controlCenter.execAction(new NextAddStepAction(), bizinst, first, treeRecord);
+  const [inserted] = currentSteps();
+  const steps = first.getActionNodeState().getStepStates();
+  assert.equal(steps.length, 3);
+  assert.equal(steps[0], first);
+  assert.equal(steps[1], inserted);
+  assert.equal(steps[2], last);
+
+  controlCenter.execAction(new SubmitAction(), bizinst, inserted, treeRecord);
+  assert.equal(currentSteps()[0], last);
 });
 
 test("very complex flow: three-action chain with add-step and back cycles reaches end", () => {

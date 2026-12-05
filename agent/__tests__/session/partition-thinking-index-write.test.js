@@ -77,7 +77,7 @@ test("tool starts and results have separate references and unrelated events skip
       staged,
       [{ eventId, envelope, committedAt: envelope.occurredAt, deliveries: {} }],
       scope,
-      thinkingIndex,
+      { thinking: thinkingIndex, artifacts: { update: () => assert.fail("Not an artifact") } },
     );
   }
   const tool = { toolCallId: "call-1", tool: "read_file" };

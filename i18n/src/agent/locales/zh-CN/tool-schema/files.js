@@ -45,6 +45,10 @@ export const FILE_TOOL_SCHEMA = {
         key: "tools.file.writeContentField",
         text: "写入内容。",
       },
+      publish: {
+        key: "tools.file.writePublishField",
+        text: "将成功写入的文件发布为不可变的会话产物。",
+      },
       filePath: {
         key: "tools.file.writeFilePathField",
         text: "文件路径。",
@@ -132,6 +136,10 @@ export const FILE_TOOL_SCHEMA = {
       dryRun: {
         key: "tools.patch_file.fieldDryRun",
         text: "只验证不写入。",
+      },
+      publishPaths: {
+        key: "tools.patch_file.fieldPublishPaths",
+        text: "按规范化后的定位器显示路径选择要发布的写入文件。不能与 dryRun 同用。",
       },
       riskLevel: {
         key: "tools.patch_file.fieldRiskLevel",

@@ -31,7 +31,7 @@ test("resource budgets do not require an unrelated message-page cursor", () => {
         sourceAfter: 4,
       },
     },
-    { kind: "key", key: "locator:workspace:a", latest: false },
+    { kind: "key", key: "locator:workspace:a" },
   ])
     assert.equal(requireSessionDisplayResourceRequest(request(resource)).resource, resource);
 });
@@ -43,15 +43,26 @@ test("resource selection rejects invalid budgets, cursors and snapshot scopes", 
     { maxBytes: 0 },
     { snapshotCursor: { token: "snapshot", scope: "artifacts" } },
     { resource: { kind: "turn", cursor: { orderOffset: -1, sourceAfter: 0 } } },
-    { resource: { kind: "key", key: "k", latest: "yes" } },
+    { resource: { kind: "key", key: "k", latest: false } },
+    { resource: { kind: "key", key: "k" }, limit: 1 },
   ])
     assert.throws(() => requireSessionDisplayResourceRequest({ ...request(), ...change }));
 });
 
 test("explicit resource absence differs from invalid or oversized responses", () => {
-  const selection = request({ kind: "key", key: "absent", latest: false });
-  const page = { generation: 1, position: "position", records: [], nextCursor: null };
+  const selection = request({ kind: "key", key: "absent" });
+  const page = {
+    generation: 1,
+    position: "position",
+    records: [],
+    nextCursor: null,
+    boundMessageUid: null,
+  };
   assert.equal(requireSessionDisplayResourceResponse(page, selection), page);
+  assert.throws(() =>
+    requireSessionDisplayResourceResponse({ ...page, boundMessageUid: "missing" }, selection),
+  );
+  assert.throws(() => requireSessionDisplayResourceResponse(page, { ...selection, maxBytes: 1 }));
   assert.throws(() =>
     requireSessionDisplayResourceResponse({ ...page, nextCursor: {} }, selection),
   );

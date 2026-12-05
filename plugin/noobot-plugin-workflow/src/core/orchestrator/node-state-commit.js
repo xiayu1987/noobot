@@ -99,10 +99,10 @@ export async function settleUnstartedWorkflowNodes({ repository, workflowRunId, 
   if (!Object.hasOwn(UNSTARTED_SETTLE_FAILURE, status)) {
     throw new Error(`unsupported unstarted workflow node settle status: ${status}`);
   }
-  let latest = await repository.getSnapshot({ workflowRunId });
-  for (const node of latest.nodes) {
+  const { nodes } = await repository.getSnapshot({ workflowRunId });
+  for (const node of nodes) {
     if (![WORKFLOW_NODE_STATUS.PENDING, WORKFLOW_NODE_STATUS.READY].includes(node.status)) continue;
-    const fact = await commitAndPublishWorkflowNodeState({
+    await commitAndPublishWorkflowNodeState({
       repository,
       ctx,
       transition: {
@@ -113,7 +113,5 @@ export async function settleUnstartedWorkflowNodes({ repository, workflowRunId, 
         failure: UNSTARTED_SETTLE_FAILURE[status],
       },
     });
-    latest = fact.snapshot;
   }
-  return latest;
 }

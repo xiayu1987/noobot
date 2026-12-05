@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { StreamEventEnum } from "../../model/chatConstants.js";
-import { EVENT_FAMILY } from "@noobot/event-protocol";
+import { EVENT_FAMILY, getEventFamily } from "@noobot/event-protocol";
 import { normalizeReplayCacheKey } from "./replayCache.js";
 import { normalizeTurnTransportEnvelope } from "../engine/turnTransportEnvelope.js";
 import { logStateMachineDebug } from "../../../debug/loggers/stateMachineLogger.js";
@@ -92,7 +92,7 @@ export async function applyReconnectEventReplay({
   if (family === EVENT_FAMILY.WORKFLOW_RUNTIME) {
     return applyWorkflowRuntimeEvent(protocolEnvelope, { source: "reconnect" });
   }
-  if (family === EVENT_FAMILY.PLUGIN_ARTIFACT) {
+  if (getEventFamily(family).sessionArtifact === true) {
     return applyRuntimeStreamEvent(protocolEnvelope, { source: "reconnect" });
   }
   if (family === EVENT_FAMILY.INTERACTION_REQUEST) {

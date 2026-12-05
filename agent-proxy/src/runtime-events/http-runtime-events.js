@@ -118,3 +118,15 @@ export function writeAgentProxyHttpLifecycleEvent({
     },
   });
 }
+
+export function writeAgentProxyHttpRateLimitedEvent({ method, pathname, policy, retryAfterSec }) {
+  return writeRuntimeEvent({
+    scope: "system",
+    source: "agent-proxy",
+    channel: RUNTIME_EVENT_CHANNELS.DIRECT,
+    category: RUNTIME_EVENT_CATEGORIES.AGENT_PROXY_HTTP,
+    level: "warn",
+    event: "agentProxy.http.admission.rejected",
+    data: { method, pathname: pathname.slice(0, 200), status: 429, policy, retryAfterSec },
+  });
+}

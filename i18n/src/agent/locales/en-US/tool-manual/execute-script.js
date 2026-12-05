@@ -20,7 +20,7 @@ export const EXECUTE_SCRIPT_MANUAL = {
       includeLineNumbers:
         "Whether output carries cat -n style line numbers (number\\ttext), off by default.",
       outputFiles:
-        "Absolute paths to deliver as attachments after execution. Reuse returned attachment references verbatim in replies.",
+        "Absolute paths to publish as session artifacts backed by attachment snapshots after a successful command. Check artifactPublication.status and reuse returned attachment references verbatim in replies.",
     },
     notes: [
       "Do not replace dedicated tools with commands: read with {{tool:read_file}}, edit with {{tool:patch_file}}, {{tool:search}} with search.",

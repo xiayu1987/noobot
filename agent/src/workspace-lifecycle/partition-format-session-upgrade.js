@@ -29,6 +29,7 @@ import { PartitionTransactions } from "../session/partition-storage/partition-tr
 import { rebuildPartitionContextCandidates } from "./partition-context-index-upgrade.js";
 import { rebuildPartitionThinkingReferences } from "./partition-thinking-index-upgrade.js";
 import { rebuildPartitionActivityOrder } from "./partition-activity-order-upgrade.js";
+import { rebuildPartitionArtifactDirectory } from "./partition-artifact-directory-upgrade.js";
 import {
   rebuildPartitionDisplayResources,
   verifyPartitionDisplayResources,
@@ -204,6 +205,7 @@ export async function upgradePartitionFormatSession(
   await rebuildPartitionThinkingReferences(context, signal);
   if (rebuildActivityOrder) await rebuildPartitionActivityOrder(context, signal);
   if (rebuildDisplayResources) await rebuildPartitionDisplayResources(context, signal);
+  await rebuildPartitionArtifactDirectory(context, signal);
   await verifyUpgradedPartitionSession(journal, signal);
 }
 

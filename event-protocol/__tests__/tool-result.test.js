@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  SESSION_ARTIFACT_PUBLICATION_STATUS,
   TOOL_RESULT_ERROR,
   assertToolResultObject,
   decodeToolResultText,
@@ -16,6 +17,37 @@ import {
 } from "../src/tool-result.js";
 
 const rejects = (code) => (error) => error instanceof TypeError && error.code === code;
+
+test("session artifact publication is a separate, validated tool result phase", () => {
+  const { PUBLISHED, SNAPSHOT_UNCONFIRMED, REGISTRATION_UNCONFIRMED } =
+    SESSION_ARTIFACT_PUBLICATION_STATUS;
+  const keys = ["file/model/example"];
+  for (const artifactPublication of [
+    { status: PUBLISHED, keys },
+    { status: REGISTRATION_UNCONFIRMED, keys },
+    { status: SNAPSHOT_UNCONFIRMED },
+  ]) {
+    const result = { ok: true, artifactPublication };
+    assert.deepEqual(decodeToolResultText(encodeToolResultObject(result)), result);
+    assert.throws(
+      () => encodeToolResultObject({ ...result, ok: false, code: "FAILED", error: "Failed" }),
+      /tool_result_artifact_publication_invalid/,
+    );
+  }
+  for (const artifactPublication of [
+    null,
+    { status: "pending" },
+    { status: SNAPSHOT_UNCONFIRMED, keys },
+    { status: REGISTRATION_UNCONFIRMED, keys: [] },
+    { status: PUBLISHED, keys: [...keys, ...keys] },
+    { status: PUBLISHED, keys: [" file/model/example "] },
+  ]) {
+    assert.throws(
+      () => decodeToolResultText(JSON.stringify({ ok: true, artifactPublication })),
+      /tool_result_artifact_publication_invalid/,
+    );
+  }
+});
 
 test("overflow results reject missing delivery and invalid transfer envelopes", () => {
   for (const validate of [

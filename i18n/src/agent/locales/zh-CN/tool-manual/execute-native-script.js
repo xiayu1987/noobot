@@ -112,6 +112,7 @@ export const EXECUTE_NATIVE_SCRIPT_MANUAL = {
     notes: [
       `顶层 return 值通过 ${NATIVE_SCRIPT_RESULT_FIELD} 返回，但不会成为文件附件；正式附件必须写入 output://。`,
       "task-local 的 output:// 与 temp:// 仅本次调用有效，跨工具只传 attachmentRef。",
+      "成功脚本的 output:// 文件以附件快照发布到会话产物；查看 artifactPublication.status。temp:// 文件不发布。",
     ],
     pitfalls: [
       "长时间人工操作应放在 ui.waitForUser 里等待，不要用轮询或长睡眠占住脚本。",

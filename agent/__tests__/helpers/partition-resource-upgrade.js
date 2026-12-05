@@ -168,12 +168,10 @@ export async function verifyColdDisplayResources(root, sessionId) {
     const image = {
       kind: "key",
       key: `attachment:${attachmentIdentityKey(projectAttachmentIdentity(attachment(sessionId)))}`,
-      latest: false,
     };
     const locator = {
       kind: "key",
       key: `locator:${locatorKey({ view: "workspace", path: "report.txt" })}`,
-      latest: false,
     };
     const initial = await read(5, image);
     assert.equal(initial.records[0].attachments[0].attachmentId, "legacy-image");
@@ -182,13 +180,21 @@ export async function verifyColdDisplayResources(root, sessionId) {
       key: `attachment:${attachmentIdentityKey(
         projectAttachmentIdentity({ ...attachment(sessionId), attachmentId: "legacy-tool-image" }),
       )}`,
-      latest: false,
     };
     const toolResource = await read(3, toolImage);
     assert.equal(toolResource.records[0].messageUid, "legacy-tool-result");
     assert.equal(toolResource.records[0].attachments[0].attachmentId, "legacy-tool-image");
-    assert.equal((await read(5, locator)).records[0].mutationRefs[0].revision, 2);
-    assert.equal((await read(2, locator)).records[0].mutationRefs[0].revision, 1);
+    const latest = await read(5, locator);
+    assert.deepEqual(
+      latest.records.map((record) => record.mutationRefs[0].revision),
+      [2],
+    );
+    const historical = await read(2, locator);
+    assert.equal(historical.boundMessageUid, historical.records[0].messageUid);
+    assert.deepEqual(
+      historical.records.map((record) => record.mutationRefs[0].revision),
+      [1, 2],
+    );
     let page = first;
     let pages = 1;
     while (page.nextCursor !== null) {

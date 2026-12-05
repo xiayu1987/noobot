@@ -67,7 +67,7 @@ async function rebuildRows(context, after, length) {
   await commitPartitionUpgradeWindow(
     context,
     snapshot,
-    async (...[, view]) => {
+    async (view) => {
       const mutations = [];
       const plan = createPartitionIndexMutations(view, mutations);
       await stageDisplayRowResources(plan, [], rows);
@@ -138,7 +138,7 @@ async function rebuildArtifacts(context, after, length) {
   await commitPartitionUpgradeWindow(
     context,
     snapshot,
-    async (...[, view]) => {
+    async (view) => {
       const mutations = [];
       const plan = createPartitionIndexMutations(view, mutations);
       await stageDisplayResourceSources(plan, [], sources);

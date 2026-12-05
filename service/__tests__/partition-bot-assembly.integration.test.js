@@ -372,7 +372,15 @@ test("partition workspace maintenance drains admitted writes and retires only th
   assert.equal((await bot.session.getSessionDisplayData(identity)).sessions[0].title, title);
 });
 
-test("real partition Bot isolates a failed page snapshot release by workspace", async (t) => {
+function failPageReleaseForSession(t, sessionDir, failure) {
+  const releaseSnapshot = PartitionJournal.prototype.releaseSnapshot;
+  return t.mock.method(PartitionJournal.prototype, "releaseSnapshot", function (snapshot) {
+    if (this.root === sessionDir) return Promise.reject(failure);
+    return releaseSnapshot.call(this, snapshot);
+  });
+}
+
+test("real partition Bot isolates a failed page snapshot release to its cursor", async (t) => {
   const { service, workspaceRoot, budget, setBudget } = await createPartitionBotFixture(t);
   setBudget({ ...budget, maxJournals: 2 });
   const other = { ...identity, userId: "other-user" };
@@ -382,24 +390,25 @@ test("real partition Bot isolates a failed page snapshot release by workspace", 
   await bot.session.applyTurnLifecycleEvent(firstSend(other));
   const { userId, sessionId } = identity;
   const request = { sessionId, cursor: null, limit: 1, maxBytes: 4096, direction: "backward" };
-  const { snapshotCursor: cursor } = await bot.session.getSessionDisplayPage({ userId, request });
-  assert.ok(cursor);
+  const { snapshotCursor: cursor, nextCursor } = await bot.session.getSessionDisplayPage({
+    userId,
+    request,
+  });
+  assert.ok(nextCursor);
   const { sessionDir } = await bot.session.locateSessionScope(identity);
   const failure = new Error("page snapshot release failed");
-  const releaseSnapshot = PartitionJournal.prototype.releaseSnapshot;
-  const fault = t.mock.method(
-    PartitionJournal.prototype,
-    "releaseSnapshot",
-    async function (snapshot) {
-      if (this.root === sessionDir) throw failure;
-      return releaseSnapshot.call(this, snapshot);
-    },
-  );
+  const fault = failPageReleaseForSession(t, sessionDir, failure);
   const expected = { code: "SESSION_SNAPSHOT_RELEASE_UNCERTAIN", cause: failure };
   const selection = { userId, request: { sessionId, cursor } };
   try {
     await assert.rejects(bot.session.releaseSessionDisplayPage(selection), expected);
-    await assert.rejects(bot.session.getSessionDisplayPage({ userId, request }), expected);
+    await assert.rejects(
+      bot.session.getSessionDisplayPage({ userId, request: { ...request, cursor: nextCursor } }),
+      { code: "SESSION_PAGE_SNAPSHOT_EXPIRED" },
+    );
+    const fresh = await bot.session.getSessionDisplayPage({ userId, request });
+    assert.ok(fresh.nextCursor);
+    assert.notDeepEqual(fresh.snapshotCursor, cursor);
     const next = await bot.session.getSessionDisplayPage({ userId: other.userId, request });
     assert.ok(next.nextCursor);
     const tail = await bot.session.getSessionDisplayPage({
@@ -426,15 +435,7 @@ test("real partition Bot reclaims a single-page reader after explicit release fa
   let now = 0;
   t.mock.method(snapshots, "now", () => now);
   const failure = new Error("single-page snapshot release failed");
-  const releaseSnapshot = PartitionJournal.prototype.releaseSnapshot;
-  const fault = t.mock.method(
-    PartitionJournal.prototype,
-    "releaseSnapshot",
-    async function (snapshot) {
-      if (this.root === sessionDir) throw failure;
-      return releaseSnapshot.call(this, snapshot);
-    },
-  );
+  const fault = failPageReleaseForSession(t, sessionDir, failure);
   const expected = { code: "SESSION_SNAPSHOT_RELEASE_UNCERTAIN", cause: failure };
   try {
     const page = await read();
@@ -447,8 +448,11 @@ test("real partition Bot reclaims a single-page reader after explicit release fa
       }),
       expected,
     );
-    await assert.rejects(read(), expected);
     assert.equal(snapshots.entries.size, 1);
+    const fresh = await read();
+    assert.equal(fresh.messages.length, 2);
+    assert.notDeepEqual(fresh.snapshotCursor, page.snapshotCursor);
+    assert.equal(snapshots.entries.size, 2);
   } finally {
     fault.mock.restore();
   }

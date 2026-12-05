@@ -8,6 +8,7 @@ import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
 import { listenHttpTestServer } from "@noobot/shared/testing/http-test-server";
+import { DEVELOPMENT_THRESHOLDS } from "../../scripts/lib/development-thresholds.mjs";
 
 test("HTTP test servers bind a Fetch-accessible dynamic port", async (t) => {
   const server = await listenHttpTestServer(
@@ -59,5 +60,5 @@ test("HTTP test servers report exhausted port allocation", async () => {
     queueMicrotask(() => server.emit("error", failure));
   };
   await assert.rejects(listenHttpTestServer(server), (error) => error === failure);
-  assert.equal(attempts, 16);
+  assert.equal(attempts, DEVELOPMENT_THRESHOLDS.testing.httpServerBindAttempts);
 });

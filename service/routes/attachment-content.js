@@ -16,10 +16,10 @@ function readByteRange(header, size) {
   return { start, end };
 }
 
-export async function sendAttachmentContent(req, res, attachment) {
+export async function sendAttachmentContent(req, res, attachment, disposition = "inline") {
   try {
     res.setHeader("Content-Type", attachment.mimeType || "application/octet-stream");
-    res.setHeader("Content-Disposition", buildContentDisposition("inline", attachment.name));
+    res.setHeader("Content-Disposition", buildContentDisposition(disposition, attachment.name));
     res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Cache-Control", "private, no-store");

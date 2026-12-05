@@ -81,8 +81,8 @@ test("execute_native_script reports the source location of forbidden dynamic pro
       async ingestGeneratedArtifacts(request) {
         return request.artifacts.map((artifact, index) => ({
           attachmentId: `resource-output-${index}`,
-          sessionId: "session-1",
-          attachmentSource: "model",
+          sessionId: request.sessionId,
+          attachmentSource: request.attachmentSource,
           name: artifact.name,
           mimeType: artifact.mimeType,
           size: Buffer.from(artifact.contentBase64, "base64").length,

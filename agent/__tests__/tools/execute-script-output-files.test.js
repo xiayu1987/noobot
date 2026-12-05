@@ -33,7 +33,16 @@ const TEST_TRANSFER_IDENTITY = Object.freeze({
 function buildHostTool(basePath, attachmentService) {
   const tools = createScriptTool({
     agentContext: buildAgentContext(basePath, "primary-user", {
+      identity: {
+        sessionId: TEST_TRANSFER_IDENTITY.sessionId,
+        turnScopeId: TEST_TRANSFER_IDENTITY.turnScopeId,
+      },
       runtime: {
+        sessionManager: {
+          async commitAuthorityEvent() {
+            return { committed: true };
+          },
+        },
         globalConfig: { security: { executionIsolation: { mode: "host" } } },
         attachmentService,
         systemRuntime: { config: { safeConfirm: false }, isSuperUser: true },
@@ -116,6 +125,29 @@ for (const executionMode of ["background", "foreground"]) {
       ).toString(),
       "diagnostic",
     );
+  });
+}
+
+for (const executionMode of ["foreground", "background"]) {
+  test(`execute_script: ${executionMode} 执行失败不收集声明输出`, async (t) => {
+    const basePath = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-failed-script-output-"));
+    t.after(() => fs.rm(basePath, { recursive: true, force: true }));
+    const { captured, service } = buildCapturingAttachmentService();
+    const result = parseToolResult(
+      await invokeScript(buildHostTool(basePath, service), {
+        command: await nodeScriptCommand(
+          basePath,
+          "import { writeFile } from 'node:fs/promises'; await writeFile('partial.txt', 'partial'); process.exitCode = 7;",
+        ),
+        executionMode,
+        riskLevel: "low",
+        outputFiles: [path.join(basePath, "partial.txt"), path.join(basePath, "not-written.txt")],
+      }),
+    );
+    assert.equal(result.termination, "exited");
+    assert.equal(result.exitCode, 7);
+    assert.ok(!Object.hasOwn(result, "outputResources"));
+    assert.ok(!captured.some(({ name }) => name === "partial.txt"));
   });
 }
 

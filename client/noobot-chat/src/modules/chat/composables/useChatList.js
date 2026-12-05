@@ -10,9 +10,11 @@ import { createSessionDisplayApplicator } from "../../session/model/list/session
 import { createSessionArtifactReader } from "../../session/model/list/sessionArtifactReader.js";
 import { createSessionResourceAccess } from "../../session/model/list/sessionResourceSnapshot.js";
 import {
+  downloadSessionFileArtifactApi,
   getSessionArtifactPageApi,
   releaseSessionArtifactPageApi,
 } from "../../../infrastructure/api/chat/chatApi.js";
+import { saveFileBlob } from "../../../infrastructure/downloads/fileDownloadService.js";
 import { selectReconcileTurnScopeIds } from "../runtime/run-state-machine/turnRuntimeSelectors.js";
 import { createSessionDetailRequests } from "../../session/model/list/sessionDetailRequests.js";
 import { createSessionMutationApplicator } from "../../session/model/list/sessionMutationApply.js";
@@ -23,20 +25,13 @@ import {
   revokeMessagePreviewUrls,
 } from "../../session/model/list/sessionRecords.js";
 
-function createArtifactReader({ sessionId, ownerId, authFetch, notify }) {
+function createArtifactReader({ sessionId, ownerId, authFetch }) {
   const fetcher = (url, options) => authFetch(url, options, ownerId);
   return createSessionArtifactReader({
     sessionId,
     readPage: (request, previous) =>
       getSessionArtifactPageApi({ userId: ownerId, request, previous }, { fetcher }),
-    release: async (request) => {
-      try {
-        return await releaseSessionArtifactPageApi({ userId: ownerId, request }, { fetcher });
-      } catch (error) {
-        notify({ type: "error", message: error.message });
-        throw error;
-      }
-    },
+    release: (request) => releaseSessionArtifactPageApi({ userId: ownerId, request }, { fetcher }),
   });
 }
 
@@ -126,8 +121,24 @@ export function useChatList({
   const sessionDisplay = {
     ...displayController,
     getStartFailure,
-    createArtifactReader(sessionId) {
-      return createArtifactReader({ sessionId, ownerId: userId.value, authFetch, notify });
+    getArtifactDirectoryScope(sessionId) {
+      const session = sessions.value.find((item) => item.sessionId === sessionId);
+      if (session?.isLocal !== false || session.isUnavailable || !userId.value) return null;
+      return { sessionId, ownerId: userId.value, generation: session.knownGeneration };
+    },
+    createArtifactReader(sessionId, ownerId) {
+      return createArtifactReader({ sessionId, ownerId, authFetch });
+    },
+    reportArtifactRetirementFailure: (error) => notify({ type: "error", message: error.message }),
+    async downloadArtifactFile({ sessionId, artifactKey, name }) {
+      const ownerId = userId.value;
+      const response = await downloadSessionFileArtifactApi(
+        { userId: ownerId, sessionId, artifactKey },
+        { fetcher: (url, options) => authFetch(url, options, ownerId) },
+      );
+      if (!response.ok)
+        throw new Error(translate("message.downloadFailedHttp", { status: response.status }));
+      return saveFileBlob(await response.blob(), name);
     },
     restart: async () => (await fetchSessionDetail(activeSessionId.value)) !== null,
   };

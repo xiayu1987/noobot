@@ -17,6 +17,7 @@ export const PATCH_FILE_MANUAL = buildPatchFileManual(
       "BOM 作为格式元数据保留，不进入读取和错误上下文的行文本。unified_diff 须在对应旧侧、新侧声明末尾缺失换行，标记必须对应实际最终 EOF。",
       "未修改行保留原换行符；新增行采用源文件首个换行符，无换行符时使用 LF。纯移动保持字节不变；回滚恢复原始字节并校验哈希。",
       "dryRun 执行相同的适配、版本校验和规划，返回变更前后哈希，不写入。实际提交结果见顶层 mutations；多文件提交失败时执行事务回滚并报告回滚冲突。",
+      "仅 publishPaths 选中的写入目标在提交成功后请求发布为不可变会话产物；查看 artifactPublication.status 确认发布结果。",
     ],
     pitfalls: ["通常省略 root；仅路径带 a/、b/ 前缀时设 strip: 1。"],
   },

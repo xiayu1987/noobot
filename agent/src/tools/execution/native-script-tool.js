@@ -9,7 +9,6 @@ import { cp, mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import os from "node:os";
-import { ATTACHMENT_SOURCE } from "@noobot/attachment-protocol";
 import { WORKSPACE_LAYOUT } from "@noobot/workspace-protocol";
 import { TRANSFER_REASON } from "@noobot/semantic-transfer-protocol";
 import {
@@ -43,13 +42,14 @@ import {
   resolveScriptTermination,
   resolveToolExecutionPolicy,
 } from "@noobot/execution-isolation-protocol";
+import { canPublishScriptOutputs } from "@noobot/execution-isolation-protocol/script-outcome";
 import {
   SECURITY_EVIDENCE_SOURCE,
   SECURITY_RISK_LEVEL,
   classifyToolExecutionRisk,
 } from "@noobot/security-assessment-protocol";
 import { confirmToolOperation, createRiskLevelSchema } from "./tool-risk.js";
-import { persistTransferArtifacts } from "../../transfer-adapter/index.js";
+import { publishToolFileOutputs } from "../core/session-file-publication.js";
 import { resolveMimeTypeFromFileName } from "@noobot/attachment-protocol/mime";
 import { parse } from "acorn";
 import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
@@ -430,23 +430,18 @@ async function persistNativeOutputs({ runtime, agentContext, identity, outputRoo
       meta: { virtualPath: createTaskPath({ kind: TASK_PATH_KINDS.OUTPUT, relative }) },
     })),
   );
-  const { transferEnvelopes, attachments } = await persistTransferArtifacts({
+  const { transferEnvelopes, attachments, artifactPublication } = await publishToolFileOutputs({
     runtime,
     artifacts,
-    attachmentSource: ATTACHMENT_SOURCE.MODEL,
+    toolId: TOOL_NAME.EXECUTE_NATIVE_SCRIPT,
+    outputKeys: outputFiles,
     generationSource: "execute_native_script",
-    source: "tool",
     reason: TRANSFER_REASON.EXECUTE_NATIVE_SCRIPT_OUTPUT,
     identity,
-    intent: {
-      source: "tool",
-      reason: TRANSFER_REASON.EXECUTE_NATIVE_SCRIPT_OUTPUT,
-      scenario: "tool",
-      strategy: "tool_output",
-    },
   });
   return {
     transferEnvelopes,
+    artifactPublication,
     outputResources: registerTransferAttachmentResources({ agentContext, attachments }),
   };
 }
@@ -474,8 +469,7 @@ function projectNativeSuccess({
       : {}),
     output_file_count: outputFiles.length,
     output_bytes: outputBytes,
-    transferEnvelopes: persisted.transferEnvelopes,
-    outputResources: persisted.outputResources,
+    ...persisted,
     input_resources: inputResources,
   };
 }
@@ -569,7 +563,7 @@ export function createNativeScriptTool({ agentContext }) {
         });
         const { outputFiles, outputBytes } = await measureNativeOutputs(
           roots.outputRoot,
-          result.outcome.ok,
+          canPublishScriptOutputs(result.outcome),
         );
         const persisted = await persistNativeOutputs({
           runtime,

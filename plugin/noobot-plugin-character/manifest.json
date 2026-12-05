@@ -74,7 +74,6 @@
     },
     "frontend": {
       "extensions": [
-        { "id": "character-animation-projector", "point": "runtime.stream.route" },
         {
           "id": "character-session-artifacts",
           "point": "session.artifact.panel",

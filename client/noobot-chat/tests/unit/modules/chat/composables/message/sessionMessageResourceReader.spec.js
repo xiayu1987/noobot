@@ -32,11 +32,30 @@ describe("message resource selection", () => {
     const result = await readMessageResources({
       message: { role: "user", content: "plain text", attachments: [] },
       userId: "user-1",
-      read: () => {
-        throw new Error("unexpected history read");
+      withResourceReader: () => {
+        throw new Error("unexpected resource snapshot");
       },
     });
     expect(result.attachmentRefIndex.size).toBe(0);
+  });
+
+  it("requests one lookup for a key appearing more than once", async () => {
+    const content = "[first](report.txt) and [second](report.txt)";
+    const keys = [...messageResourceSelections(content, null)];
+    expect(keys).toHaveLength(1);
+    const selections = [];
+    await readMessageResources({
+      message: { role: "user", content, attachments: [] },
+      userId: "user-1",
+      withResourceReader: (collect) =>
+        collect({
+          read: async (selection) => {
+            selections.push(selection);
+            return { position: "p", boundMessageUid: null, records: [] };
+          },
+        }),
+    });
+    expect(selections).toEqual([{ kind: "key", key: keys[0] }]);
   });
 
   it("rejects resources from inconsistent message positions", async () => {

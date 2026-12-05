@@ -17,7 +17,7 @@ export const EXECUTE_SCRIPT_MANUAL = {
       executionMode:
         "foreground 返回 stdout/stderr；超长输出和 background 输出通过 transfers 返回附件，均等待命令结束。",
       includeLineNumbers: "输出是否按 cat -n 格式（行号\\t原文）带行号，默认关闭。",
-      outputFiles: "交付文件的绝对路径列表，执行后登记为附件。回复时原样使用返回的附件引用。",
+      outputFiles: "交付文件的绝对路径列表。命令成功后作为附件快照发布到会话产物；查看 artifactPublication.status，回复时原样使用返回的附件引用。",
     },
     notes: [
       "有专用工具时不要用命令替代：读文件用 {{tool:read_file}}，改文件用 {{tool:patch_file}}，搜索用 {{tool:search}}。",

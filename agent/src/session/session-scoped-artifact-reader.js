@@ -30,6 +30,7 @@ import { partitionJournalError } from "@noobot/session-protocol/partition-journa
 import { withStorageCleanup } from "@noobot/storage-engine/durable-file";
 import { readRequiredMessageContentPage } from "./session-message-content-page.js";
 import { assertStorageBatchSucceeded } from "./storage-batch-results.js";
+import { createSessionAttachmentProjection } from "./services/session-attachment-projection.js";
 
 async function openScopedReader({ access, assertAuthorityActive, sessionDir, identity }) {
   const { userId, authoritySessionId, sessionId } = identity;
@@ -78,6 +79,7 @@ function createScopedReadAccess({
 
 export function createScopedSessionArtifactReader({
   storageService,
+  attachmentService,
   sessionReaderAccess,
   pageSnapshots,
   assertAuthorityActive,
@@ -125,12 +127,20 @@ export function createScopedSessionArtifactReader({
       return readRetainedSessionDetailStart({
         ...scopedAccess(selection, request.sessionId),
         request,
+        projectMessages: createSessionAttachmentProjection({
+          attachmentService,
+          userId: selection.userId,
+        }),
       });
     },
     readScopedDisplayPage({ request, ...selection }) {
       return readRetainedSessionDisplayPage({
         ...scopedAccess(selection, request.sessionId),
         request,
+        projectMessages: createSessionAttachmentProjection({
+          attachmentService,
+          userId: selection.userId,
+        }),
       });
     },
     releaseScopedDisplayPage({ request, ...selection }) {

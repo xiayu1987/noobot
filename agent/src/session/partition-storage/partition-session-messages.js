@@ -49,12 +49,17 @@ import {
   readPartitionCheckpointPage,
 } from "./partition-checkpoint-reader.js";
 import {
+  readPartitionArtifactPageAnchor,
   readPartitionOutboxPage,
   readPartitionOutboxEvent,
   readPartitionLatestThinking,
   readPartitionSessionArtifactPage,
 } from "./partition-outbox.js";
-import { readPartitionPluginArtifact } from "./partition-artifact-events.js";
+import {
+  assertPartitionArtifactPageVisible,
+  readPartitionArtifactDirectoryEntry,
+  readPartitionPluginArtifact,
+} from "./partition-artifact-events.js";
 import { readPartitionMessageDiagnosticPage } from "./partition-message-diagnostics.js";
 import {
   checkMessage,
@@ -77,7 +82,10 @@ import {
   readPartitionDisplayStatistics,
 } from "./partition-display-publication.js";
 import { readPartitionDisplayArtifactPage } from "./partition-display-artifacts.js";
-import { readPartitionDisplayResources } from "./partition-display-resources.js";
+import {
+  hasPartitionDisplayAttachment,
+  readPartitionDisplayResources,
+} from "./partition-display-resources.js";
 import { requireRetainedJournalSnapshotId } from "./session-snapshot-store.js";
 
 import {
@@ -153,6 +161,12 @@ export class PartitionSessionMessages {
   readDisplayResources({ snapshot, request }) {
     return this.#transactions.read(snapshot, (read, scope) =>
       readPartitionDisplayResources(read, { snapshot, scope }, request),
+    );
+  }
+
+  hasDisplayAttachment({ snapshot, identity }) {
+    return this.#transactions.read(snapshot, (read) =>
+      hasPartitionDisplayAttachment(read, identity),
     );
   }
 
@@ -312,8 +326,14 @@ export class PartitionSessionMessages {
     );
   }
 
-  readSessionArtifactPage({ snapshot, selection, responseBudget }) {
+  readArtifactDirectoryEntry({ snapshot, key }) {
     return this.#transactions.read(snapshot, (read, scope) =>
+      readPartitionArtifactDirectoryEntry(read, key, scope),
+    );
+  }
+
+  async readSessionArtifactPage({ snapshot, selection, responseBudget }) {
+    const page = await this.#transactions.read(snapshot, (read, scope) =>
       readPartitionSessionArtifactPage({
         read,
         scope: {
@@ -323,9 +343,22 @@ export class PartitionSessionMessages {
         },
         snapshot,
         selection,
+        readFileMetadata: responseBudget?.readFileMetadata,
         measurePage: responseBudget?.measurePage,
       }),
     );
+    if (page.after !== null || page.events.length)
+      await this.#journal.withPublicationSnapshot((current) => {
+        if (current.sequence === snapshot.sequence) return;
+        return this.#transactions.read(current, async (read, scope) => {
+          if (page.after !== null) {
+            const anchor = await readPartitionArtifactPageAnchor(read, scope, current, page.after);
+            await assertPartitionArtifactPageVisible(read, [anchor]);
+          }
+          await assertPartitionArtifactPageVisible(read, page.events);
+        });
+      });
+    return page;
   }
 
   readMessageDiagnosticPage({ snapshot, dialogProcessId, ...options }) {

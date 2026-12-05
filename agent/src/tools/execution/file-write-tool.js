@@ -9,6 +9,10 @@ import { z } from "zod";
 import { assertValidFileNameFromPath, projectToolPathRef } from "../core/check-tool-input.js";
 import { ERROR_CODE } from "../../shared/errors/constants.js";
 import { toToolJsonResult } from "../core/tool-json-result.js";
+import {
+  assertSessionFilePublisher,
+  publishMutationOutputs,
+} from "../core/session-file-publication.js";
 import { registerResource } from "../core/resource-broker.js";
 import { createFileSourceSchema, resolveFileInput } from "../core/file-input.js";
 import { tTool } from "../core/tool-i18n.js";
@@ -32,7 +36,7 @@ import {
 export function createWriteFileTool({ agentContext, runtime, workspaceIo }) {
   return structuredTool(
     runtime,
-    async ({ filePath, content, overwrite = true, riskLevel, encoding }) => {
+    async ({ filePath, content, overwrite = true, riskLevel, encoding, publish }, config) => {
       if (typeof filePath === "string")
         assertValidFileNameFromPath({ filePath, fieldName: "filePath", agentContext });
       const resolvedInput = await resolveFileInput({
@@ -75,6 +79,9 @@ export function createWriteFileTool({ agentContext, runtime, workspaceIo }) {
           fileName: path.basename(resolvedPath),
         });
       }
+      const identity = config.configurable?.transferIdentity;
+      if (publish) assertSessionFilePublisher(runtime, identity);
+      let bytes;
       const mutation = await applyFileMutation({
         filePath: resolvedPath,
         locator: mutationLocator(pathRef),
@@ -83,8 +90,19 @@ export function createWriteFileTool({ agentContext, runtime, workspaceIo }) {
         operation: "replace",
         mutationRoot: resolveRuntimeFileMutationRoot(runtime),
         sessionScope: runtime.systemRuntime.persistenceScope,
-        stageBytes: (target, value) => workspaceIo.writeBytes(target, value),
+        stageBytes: (target, value) => {
+          if (publish) bytes = value;
+          return workspaceIo.writeBytes(target, value);
+        },
       });
+      const publication = publish
+        ? await publishMutationOutputs({
+            runtime,
+            identity,
+            toolId: TOOL_NAME.WRITE_FILE,
+            outputs: [{ pathRef, bytes }],
+          })
+        : {};
       const resource = await registerResource({
         agentContext,
         executionPath: resolvedPath,
@@ -93,6 +111,7 @@ export function createWriteFileTool({ agentContext, runtime, workspaceIo }) {
       });
       return toToolJsonResult(TOOL_NAME.WRITE_FILE, {
         ...mutation,
+        ...publication,
         path: projectToolPathRef(pathRef),
         fileName: resourceFileName(resource),
         outputResources: [resource],
@@ -111,6 +130,7 @@ export function createWriteFileTool({ agentContext, runtime, workspaceIo }) {
           filePathDescription: tTool(runtime, "tools.file.writeFilePathField"),
         }),
         content: z.string().describe(tTool(runtime, "tools.file.writeContentField")),
+        publish: z.boolean().optional().describe(tTool(runtime, "tools.file.writePublishField")),
         overwrite: z
           .boolean()
           .optional()

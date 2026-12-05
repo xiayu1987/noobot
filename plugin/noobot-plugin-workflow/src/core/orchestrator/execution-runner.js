@@ -28,19 +28,6 @@ import {
 } from "./node-state-commit.js";
 import { isCanonicalText, text } from "@noobot/shared/value";
 
-function resolvePlanningNodeIdentity({ planningNodeSessions, pendingStep }) {
-  const { nodeId } = pendingStep;
-  const matches = planningNodeSessions.filter((item) => item.nodeId === nodeId);
-  if (matches.length !== 1) {
-    throw new Error(
-      matches.length > 1
-        ? `duplicate workflow node identity for ${nodeId}`
-        : `missing workflow node identity for ${nodeId}`,
-    );
-  }
-  return matches[0];
-}
-
 function resolveStepItemRefs(item) {
   const { step, subSession, nodeIdentity } = item;
   return {
@@ -58,15 +45,7 @@ function resolveStepItemRefs(item) {
   };
 }
 
-function resolveWaveFields({ item, snapshot, transitions, parallelEnabled, waveSize }) {
-  return {
-    parallelWave: parallelEnabled ? Math.floor((transitions - 1) / Math.max(1, waveSize)) + 1 : 0,
-    waveOrder: item.order,
-    pendingStepCount: snapshot.pendingStepCount,
-  };
-}
-
-function buildNodeAgentRunRecord({ item, snapshot, transitions, parallelEnabled, waveSize }) {
+function buildNodeAgentRunRecord({ item, snapshot, transitions, parallelWave }) {
   const refs = resolveStepItemRefs(item);
   return {
     transition: transitions,
@@ -85,7 +64,9 @@ function buildNodeAgentRunRecord({ item, snapshot, transitions, parallelEnabled,
     ),
     nodeResultTransferEnvelopes: refs.transferEnvelopes,
     upstreamNodeResults: item.upstreamNodeResults,
-    ...resolveWaveFields({ item, snapshot, transitions, parallelEnabled, waveSize }),
+    parallelWave,
+    waveOrder: item.order,
+    pendingStepCount: snapshot.pendingStepCount,
   };
 }
 
@@ -100,32 +81,17 @@ function rememberCompletedStepResult({ completedStepResults, item, semantic, tra
   });
 }
 
-function resolveWaveNodeIdentity({ planningNodeSessions, step }) {
-  const planningNodeIdentity = resolvePlanningNodeIdentity({
-    planningNodeSessions,
-    pendingStep: step,
-  });
-  return { ...planningNodeIdentity, nodeSessionId: randomUUID() };
-}
-
-function findNodeStateByExecutionId(snapshot, nodeExecutionId) {
-  const matches = snapshot.nodes.filter((node) => node.nodeExecutionId === nodeExecutionId);
-  if (matches.length !== 1) throw new Error(`workflow node state not found: ${nodeExecutionId}`);
-  return matches[0];
-}
-
-async function commitWaveNodeState({ nodeState, nodeIdentity, ctx, ...fields }) {
-  const fact = await commitAndPublishWorkflowNodeState({
-    repository: nodeState.repository,
+function commitWaveNodeState({ repository, node, ctx, ...fields }) {
+  return commitAndPublishWorkflowNodeState({
+    repository,
     ctx,
     transition: {
-      workflowRunId: nodeIdentity.workflowRunId,
-      nodeExecutionId: nodeIdentity.nodeExecutionId,
+      workflowRunId: node.workflowRunId,
+      nodeExecutionId: node.nodeExecutionId,
+      expectedRevision: node.revision,
       ...fields,
     },
   });
-  nodeState.snapshot = fact.snapshot;
-  return fact;
 }
 
 function buildChildTerminalError(childTerminal = {}) {
@@ -163,19 +129,12 @@ function toChildTerminalFailure({ nodeStatus, lifecycle }) {
   return undefined;
 }
 
-async function commitWaveChildTerminal({
-  nodeState,
-  nodeIdentity,
-  ctx,
-  childTerminal,
-  runningFact,
-}) {
+async function commitWaveChildTerminal({ repository, node, ctx, childTerminal }) {
   await commitWaveNodeState({
-    nodeState,
-    nodeIdentity,
+    repository,
+    node,
     ctx,
     status: childTerminal.nodeStatus,
-    expectedRevision: runningFact.node.revision,
     failure: toChildTerminalFailure(childTerminal),
   });
   const terminalError = buildChildTerminalError(childTerminal);
@@ -192,14 +151,13 @@ function toWaveNodeFailure(error) {
   };
 }
 
-async function commitWaveNodeFailure({ error, nodeState, nodeIdentity, ctx, signal, runningFact }) {
+async function commitWaveNodeFailure({ error, repository, node, ctx, signal }) {
   const stopped = isWorkflowAbortError(error, signal);
   await commitWaveNodeState({
-    nodeState,
-    nodeIdentity,
+    repository,
+    node,
     ctx,
     status: stopped ? WORKFLOW_NODE_STATUS.STOPPED : WORKFLOW_NODE_STATUS.FAILED,
-    expectedRevision: runningFact.node.revision,
     failure: toWaveNodeFailure(error),
   });
 }
@@ -213,9 +171,8 @@ async function runWaveStep({
   signal,
   semantic,
   instanceId,
-  planningNodeSessions,
   completedStepResults,
-  nodeState,
+  repository,
   transitions,
 } = {}) {
   throwIfWorkflowAborted(signal);
@@ -227,15 +184,14 @@ async function runWaveStep({
     upstreamActionSteps,
     completedStepResults,
   });
-  const nodeIdentity = resolveWaveNodeIdentity({ planningNodeSessions, step });
-  const runningFact = await commitWaveNodeState({
-    nodeState,
-    nodeIdentity,
+  const current = await repository.getNodeById({ workflowRunId: instanceId, nodeId: step.nodeId });
+  throwIfWorkflowAborted(signal);
+  const { node: nodeIdentity } = await commitWaveNodeState({
+    repository,
+    node: current,
     ctx,
     status: WORKFLOW_NODE_STATUS.RUNNING,
-    expectedRevision: findNodeStateByExecutionId(nodeState.snapshot, nodeIdentity.nodeExecutionId)
-      .revision,
-    nodeSessionId: nodeIdentity.nodeSessionId,
+    nodeSessionId: randomUUID(),
   });
   let action;
   let childTerminal;
@@ -257,10 +213,10 @@ async function runWaveStep({
       nodeIdentity.activeChildExecutionId,
     );
   } catch (error) {
-    await commitWaveNodeFailure({ error, nodeState, nodeIdentity, ctx, signal, runningFact });
+    await commitWaveNodeFailure({ error, repository, node: nodeIdentity, ctx, signal });
     throw error;
   }
-  await commitWaveChildTerminal({ nodeState, nodeIdentity, ctx, childTerminal, runningFact });
+  await commitWaveChildTerminal({ repository, node: nodeIdentity, ctx, childTerminal });
   return {
     step,
     action: action.action,
@@ -272,6 +228,15 @@ async function runWaveStep({
   };
 }
 
+async function runWave(steps, input) {
+  const settled = await Promise.allSettled(
+    steps.map((step, idx) => runWaveStep({ ...input, step, idx })),
+  );
+  const rejected = settled.find((item) => item.status === "rejected");
+  if (rejected) throw rejected.reason;
+  return settled.map((item) => item.value).sort((a, b) => b.step.index - a.step.index);
+}
+
 export async function runWorkflowExecution({
   hookManager,
   options,
@@ -279,17 +244,10 @@ export async function runWorkflowExecution({
   signal,
   semantic,
   workflowRunId,
-  nodeStateSnapshot,
 }) {
   const instanceId = text(workflowRunId);
   if (!instanceId) throw new Error("workflowRunId is required");
-  if (nodeStateSnapshot?.workflowRunId !== instanceId) {
-    throw new Error("workflow node state snapshot must belong to workflowRunId");
-  }
-  const planningNodeSessions = nodeStateSnapshot.nodes;
-  if (!Array.isArray(planningNodeSessions) || !planningNodeSessions.length) {
-    throw new Error("workflow planning node identities are required");
-  }
+  throwIfWorkflowAborted(signal);
   let snapshot = createWorkflowInstance({
     instanceId,
     semantic,
@@ -304,61 +262,43 @@ export async function runWorkflowExecution({
     maxAutoTransitions: maxTransitions,
     maxParallelNodeAgents,
     parallelNodeExecution: parallelEnabled,
+    workflowNodeStateRepository: repository,
   } = options;
   const nodeAgentRuns = [];
   const completedStepResults = new Map();
-  const nodeState = {
-    repository: options.workflowNodeStateRepository,
-    snapshot: nodeStateSnapshot,
-  };
+  const concurrency = parallelEnabled ? maxParallelNodeAgents : 1;
+  let parallelWave = 0;
   let transitions = 0;
 
   try {
     while (!snapshot.completed && transitions < maxTransitions) {
       throwIfWorkflowAborted(signal);
-      const pending = snapshot.pendingSteps;
-      const waveSize = parallelEnabled ? Math.min(maxParallelNodeAgents, pending.length) : 1;
-      const waveSteps = pending.slice(0, waveSize);
-      const settledWaveResults = await Promise.allSettled(
-        waveSteps.map((step, idx) =>
-          runWaveStep({
-            step,
-            idx,
-            hookManager,
-            options,
-            ctx,
-            signal,
-            semantic,
-            instanceId,
-            planningNodeSessions,
-            completedStepResults,
-            nodeState,
-            transitions,
-          }),
-        ),
+      parallelWave += Number(parallelEnabled);
+      const waveSteps = snapshot.pendingSteps.slice(
+        0,
+        Math.min(concurrency, maxTransitions - transitions),
       );
-      const rejectedWaveResult = settledWaveResults.find((item) => item.status === "rejected");
-      if (rejectedWaveResult) throw rejectedWaveResult.reason;
-      const waveResults = settledWaveResults.map((item) => item.value);
+      const actionQueue = await runWave(waveSteps, {
+        hookManager,
+        options,
+        ctx,
+        signal,
+        semantic,
+        instanceId,
+        completedStepResults,
+        repository,
+        transitions,
+      });
       throwIfWorkflowAborted(signal);
-      const actionQueue = waveResults.slice().sort((a, b) => b.step.index - a.step.index);
       for (const item of actionQueue) {
         throwIfWorkflowAborted(signal);
-        if (snapshot.completed || transitions >= maxTransitions) break;
+        if (snapshot.completed) break;
         snapshot = advanceWorkflowInstance({
           instanceId,
           action: { type: item.action.type, stepId: item.step.stepId },
         });
         transitions += 1;
-        nodeAgentRuns.push(
-          buildNodeAgentRunRecord({
-            item,
-            snapshot,
-            transitions,
-            parallelEnabled,
-            waveSize,
-          }),
-        );
+        nodeAgentRuns.push(buildNodeAgentRunRecord({ item, snapshot, transitions, parallelWave }));
         rememberCompletedStepResult({
           completedStepResults,
           item,
@@ -379,11 +319,11 @@ export async function runWorkflowExecution({
     return {
       execution,
       nodeAgentRuns,
-      nodeStateSnapshot: nodeState.snapshot,
+      nodeStateSnapshot: await repository.getSnapshot({ workflowRunId: instanceId }),
     };
   } catch (error) {
-    nodeState.snapshot = await settleUnstartedWorkflowNodes({
-      repository: nodeState.repository,
+    await settleUnstartedWorkflowNodes({
+      repository,
       workflowRunId: instanceId,
       ctx,
       status: isWorkflowAbortError(error, signal)

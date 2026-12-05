@@ -101,3 +101,38 @@ test("HTTP admission classifies connection requests and exempts health checks", 
   assert.equal((await invoke(admission, request)).res.statusCode, 429);
   assert.equal((await invoke(admission, { ...request, path: "/health" })).admitted, true);
 });
+
+test("session display reads and releases do not consume the mutation budget", async () => {
+  const admission = rateLimit(
+    createHttpAdmissionOptions({
+      resolveAuthByApiKey: () => ({ userId: "one" }),
+      policies: {
+        read: { limit: 10, windowMs: 60000 },
+        mutation: { limit: 1, windowMs: 60000 },
+        connection: { limit: 1, windowMs: 60000 },
+      },
+    }),
+  );
+  const session = "/internal/session/one/example";
+  const request = (method, path) => invoke(admission, { method, path, socket: {} });
+  assert.equal((await request("DELETE", session)).admitted, true);
+  for (const page of [
+    "detail-start",
+    "display-page",
+    "display-resources",
+    "message-content-page",
+    "artifact-page",
+    "display-artifact-page",
+  ]) {
+    assert.equal((await request("POST", `${session}/${page}`)).admitted, true, page);
+  }
+  for (const page of ["display-page", "artifact-page", "display-artifact-page"]) {
+    assert.equal((await request("DELETE", `${session}/${page}`)).admitted, true, page);
+  }
+  assert.equal((await request("GET", session)).admitted, true);
+  const rejected = await request("POST", `${session}/display-resources`);
+  assert.equal(rejected.res.statusCode, 429);
+  assert.equal(rejected.res.body.error, "rate_limit_exceeded");
+  assert.ok(Number(rejected.res.headers["Retry-After"]) > 0);
+  assert.equal((await request("DELETE", session)).res.statusCode, 429);
+});

@@ -17,7 +17,7 @@ import { publishWorkflowResult } from "./result-publisher.js";
 import { buildFinalWorkflowPayload } from "./payload-builder.js";
 import { receiveWorkflowSource } from "./source-receiver.js";
 import { runSemanticResolutionStage } from "./semantic-stage.js";
-import { runWorkflowExecutionStage } from "./execution-stage.js";
+import { runWorkflowExecution } from "./execution-runner.js";
 import {
   createBotDispatchHandled,
   createBotDispatchPass,
@@ -68,14 +68,13 @@ export async function handleBeforeAgentDispatch({ hookManager, options, ctx, sig
       planningNodeSessions: initialNodeStateSnapshot.nodes,
     });
 
-    const { execution, nodeAgentRuns, nodeStateSnapshot } = await runWorkflowExecutionStage({
+    const { execution, nodeAgentRuns, nodeStateSnapshot } = await runWorkflowExecution({
       hookManager,
       options,
       ctx,
       signal,
       semantic,
       workflowRunId,
-      initialNodeStateSnapshot,
     });
     const { workflowPayload, nodeTransferEnvelopes } = await buildFinalWorkflowPayload({
       workflowRunId,

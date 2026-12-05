@@ -708,9 +708,9 @@ describe("ChatMessageListPanel virtual navigation", () => {
     { role: RoleEnum.USER, sessionId: "s-1", turnScopeId: "turn-b", content: "b" },
   ];
 
-  async function mountVirtualPanel() {
+  async function mountVirtualPanel(session = {}) {
     const wrapper = mountPanel({
-      activeSession: { sessionId: "s-1", messages },
+      activeSession: { sessionId: "s-1", messages, ...session },
       shouldRenderMessageInChat: (item) => item.content !== "hidden",
     });
     const wrap = wrapper.find(".el-scrollbar-stub").element;
@@ -733,6 +733,31 @@ describe("ChatMessageListPanel virtual navigation", () => {
       top: messageListEstimatedRowHeightPx,
       behavior: "auto",
     });
+  });
+
+  it("includes the history control in scroll coordinates but not in row placement", async () => {
+    const headerHeight = 47;
+    const getRect = HTMLElement.prototype.getBoundingClientRect;
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function () {
+        return this.classList.contains("history-controls")
+          ? new DOMRect(0, 0, 0, headerHeight)
+          : getRect.call(this);
+      });
+    try {
+      const { wrapper, wrap } = await mountVirtualPanel({ loaded: true });
+      const firstAnchorId = wrapper.vm.getMessageAnchorId(messages[0], 0);
+      wrapper.vm.scrollToMessageAnchor(firstAnchorId);
+
+      expect(wrap.scrollTo).toHaveBeenCalledWith({ top: headerHeight, behavior: "auto" });
+      expect(wrapper.find('.msg-virtual-row[data-index="0"]').attributes("style")).toContain(
+        `translateY(${QUANTITY_THRESHOLDS.client.messageAnchorScrollOffsetPx}px)`,
+      );
+      wrapper.unmount();
+    } finally {
+      rect.mockRestore();
+    }
   });
 
   it("keeps the first anchor at the navigation offset when scrolling to the start", async () => {

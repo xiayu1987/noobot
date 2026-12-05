@@ -9,6 +9,15 @@ export const SESSION_PAGE_CURSOR_OWNERSHIP = Object.freeze({
   fromResponse: (page) => page?.nextCursor,
 });
 
+export class SessionPageReleaseError extends AggregateError {
+  constructor(cursor, requestError, releaseError) {
+    super([requestError, releaseError], "Session page request and snapshot release failed", {
+      cause: requestError,
+    });
+    this.cursor = cursor;
+  }
+}
+
 export async function readRetainedSessionPage({
   cursor,
   receive,
@@ -31,10 +40,6 @@ async function releaseFailedPage(release, cursor, error) {
   try {
     await release(cursor);
   } catch (releaseError) {
-    throw new AggregateError(
-      [error, releaseError],
-      "Session page request and snapshot release failed",
-      { cause: error },
-    );
+    throw new SessionPageReleaseError(cursor, error, releaseError);
   }
 }

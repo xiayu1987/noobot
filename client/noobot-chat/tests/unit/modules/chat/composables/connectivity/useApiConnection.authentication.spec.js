@@ -433,6 +433,44 @@ describe("useApiConnection authentication recovery", () => {
     };
   }
 
+  it("surfaces a session display 429 without waiting out the admission window", async () => {
+    const { getSessionDetailStartApi } = await vi.importActual(
+      "../../../../../../src/infrastructure/api/chat/chatApi.js",
+    );
+    const connection = useApiConnection({ userId: ref("admin") });
+    const response = Response.json(
+      { ok: false, error: "rate_limit_exceeded" },
+      { status: 429, headers: { "Retry-After": "60" } },
+    );
+    const fetchMock = vi.fn().mockResolvedValue(response);
+    vi.stubGlobal("fetch", fetchMock);
+    vi.useFakeTimers();
+    try {
+      const read = getSessionDetailStartApi(
+        {
+          userId: "admin",
+          request: {
+            sessionId: "s1",
+            cursor: null,
+            direction: "backward",
+            limit: 1,
+            maxBytes: 4096,
+            terminalLimit: 1,
+            reconcileTurnScopeIds: [],
+          },
+        },
+        { fetcher: connection.authFetch },
+      );
+      const rejected = expect(read).rejects.toMatchObject({ status: 429, retryAfterMs: 60000 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(0);
+      await rejected;
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("waits for Retry-After and retries connect after admission rejection", async () => {
     vi.useFakeTimers();
     try {

@@ -30,6 +30,7 @@ export const enUSMessages = {
     loading: "Loading…",
     session: "Session",
     sessionArtifacts: "Session artifacts",
+    loadMoreSessionArtifacts: "Load more artifacts",
     extensionFeatures: "Extension features",
     collapse: "Collapse",
     resizePanelWidth: "Resize window width",

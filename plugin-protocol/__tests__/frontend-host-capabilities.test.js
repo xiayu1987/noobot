@@ -203,10 +203,9 @@ test("non-integer registry version is rejected", () => {
 test("session artifact panel context carries only the declared fields", () => {
   const context = createSessionArtifactPanelContext({
     sessionId: "session-1",
-    sessionGeneration: 0,
     panelResizing: false,
     panelResizeRevision: 0,
-    createArtifactReader: () => {},
+    artifactPages: [],
   });
   assert.deepEqual(Object.keys(context), [...SESSION_ARTIFACT_PANEL_CONTEXT_FIELDS]);
   assert.equal(Object.isFrozen(context), true);
@@ -215,22 +214,17 @@ test("session artifact panel context carries only the declared fields", () => {
 test("session artifact panel context rejects invalid fields", () => {
   const valid = {
     sessionId: "session-1",
-    sessionGeneration: null,
     panelResizing: true,
     panelResizeRevision: 2,
-    createArtifactReader: () => {},
+    artifactPages: [],
   };
   for (const [field, value] of [
     ["sessionId", ""],
     ["sessionId", " session-1"],
-    ["sessionGeneration", undefined],
-    ["sessionGeneration", -1],
-    ["sessionGeneration", 1.5],
-    ["sessionGeneration", Number.MAX_SAFE_INTEGER + 1],
     ["panelResizing", undefined],
     ["panelResizeRevision", -1],
     ["panelResizeRevision", 1.5],
-    ["createArtifactReader", undefined],
+    ["artifactPages", undefined],
   ]) {
     assert.throws(
       () => createSessionArtifactPanelContext({ ...valid, [field]: value }),

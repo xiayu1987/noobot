@@ -94,28 +94,39 @@ test("empty upgrades never open a window", async () => {
 });
 
 test("upgrade commit preserves the transaction protocol and rejects uncommitted outcomes", async () => {
-  const prepare = async () => ({ action: "commit", mutations: [], result: {} });
+  const scope = { sessionId: "session-1", parentSessionId: "" };
+  const snapshot = { epoch: "epoch-1", sequence: 12, sessionId: scope.sessionId };
+  const view = { getLatest: () => assert.fail("the upgrade fixture does not read records") };
+  const prepared = { action: "commit", mutations: [], result: {} };
+  const prepare = async (...args) => {
+    assert.deepEqual(args, [view]);
+    assert.equal(args[0], view);
+    return prepared;
+  };
   const received = [];
   let status = "committed";
   const upgrade = {
-    journal: { head: { epoch: "epoch-1", sequence: 12 } },
-    source: { metadata: {}, scope: { sessionId: "session-1", parentSessionId: "" } },
+    journal: { head: { epoch: "epoch-2", sequence: 13 } },
+    source: { metadata: { ...scope }, scope },
     transactions: {
       async commit(command, handlers) {
         received.push({ command, handlers });
+        if (status === "committed") {
+          await handlers.validateScope(snapshot, view, command.input);
+          assert.equal(await handlers.prepare(snapshot, view, command.input), prepared);
+        }
         return { status };
       },
     },
   };
-  const snapshot = { epoch: "epoch-1", sequence: 12 };
-  upgrade.journal.head = { epoch: "epoch-2", sequence: 13 };
   await commitPartitionUpgradeWindow(upgrade, snapshot, prepare, "upgrade blocked");
   assert.equal(received[0].command.epoch, "epoch-1");
   assert.equal(received[0].command.expectedGeneration, 12);
   assert.match(received[0].command.operationId, /^[0-9a-f-]{36}$/);
   assert.deepEqual(received[0].command.input, {});
-  assert.equal(received[0].handlers.prepare, prepare);
-  assert.equal(typeof received[0].handlers.validateScope, "function");
+  assert.throws(() => received[0].handlers.validateScope({ ...snapshot, sessionId: "foreign" }), {
+    code: "SESSION_STORAGE_CORRUPT",
+  });
   status = "rejected";
   await assert.rejects(
     commitPartitionUpgradeWindow(upgrade, snapshot, prepare, "upgrade blocked"),

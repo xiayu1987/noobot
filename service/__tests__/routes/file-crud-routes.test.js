@@ -130,6 +130,44 @@ test("file-crud-routes: 支持基于 req 的根目录解析与自定义 tree 响
   }
 });
 
+test("file writes pass the resolved target and content to authorization before persisting", async (t) => {
+  const app = express();
+  app.use(express.json());
+  const root = await mkdtemp(path.join(os.tmpdir(), "noobot-file-crud-authorize-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const filePath = path.join(root, "document.txt");
+  await writeFile(filePath, "original");
+  const decisions = [];
+  registerFileCrudRoutes(app, {
+    routePrefix: "/workspace",
+    resolveRootPath: () => root,
+    translateText: (key) => key,
+    async authorizeWrite(input) {
+      decisions.push(input);
+      if (input.content === "denied") {
+        throw Object.assign(new Error("write denied"), { statusCode: 403 });
+      }
+    },
+  });
+
+  await withTestServer(app, async (baseUrl) => {
+    const save = (content) =>
+      fetch(`${baseUrl}/workspace/file`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ path: "document.txt", content }),
+      });
+    const denied = await save("denied");
+    assert.equal(denied.status, 403);
+    assert.deepEqual(decisions, [{ filePath, content: "denied" }]);
+    assert.equal(await readFile(filePath, "utf8"), "original");
+    const allowed = await save("allowed");
+    assert.equal(allowed.status, 200);
+    assert.deepEqual(decisions[1], { filePath, content: "allowed" });
+    assert.equal(await readFile(filePath, "utf8"), "allowed");
+  });
+});
+
 test("file-crud-routes: 默认拒绝读取 root 外绝对路径", async () => {
   const app = express();
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "noobot-file-crud-root-"));

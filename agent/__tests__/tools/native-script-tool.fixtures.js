@@ -30,7 +30,12 @@ export function createRuntime(basePath, patch = {}) {
     basePath,
     globalConfig: { tools: { execute_native_script: { enabled: true } } },
     userConfig: {},
-    identity: { userId: "admin", sessionId: "session-1" },
+    identity: { userId: "admin", sessionId: IDENTITY.sessionId, turnScopeId: IDENTITY.turnScopeId },
+    sessionManager: {
+      async commitAuthorityEvent() {
+        return { committed: true };
+      },
+    },
     systemRuntime: {
       persistenceScope: null,
       config: { safeConfirm: false },

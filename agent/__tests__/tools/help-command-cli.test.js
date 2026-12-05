@@ -308,6 +308,28 @@ test("tool manual result never overrides the help tool identity", async () => {
   }
 });
 
+test("help exposes the session artifact publication option and result for every file producer", async () => {
+  const options = {
+    write_file: "publish",
+    patch_file: "publishPaths",
+    execute_script: "outputFiles",
+    execute_native_script: "output://",
+  };
+  const [helpTool] = createHelpTool({
+    agentContext: createScope({ toolNames: ["help", ...Object.keys(options)] }),
+  });
+  for (const [name, option] of Object.entries(options)) {
+    const { manual } = JSON.parse(await helpTool.func({ command: `--tools --name ${name}` }));
+    if (name === "execute_native_script") {
+      assert.ok(manual.bindings.output.includes(option));
+    } else {
+      assert.equal(typeof manual.params[option], "string");
+      assert.ok(manual.usage.some((usage) => usage.includes(option)));
+    }
+    assert.match(JSON.stringify(manual), /artifactPublication\.status/);
+  }
+});
+
 test("native script manual separates shared rules from mapped specialized capabilities", async () => {
   const toolNames = [...FIXTURE_TOOL_NAMES, TOOL_NAME.EXECUTE_NATIVE_SCRIPT];
   const [helpTool] = createHelpTool({ agentContext: createScope({ toolNames }) });

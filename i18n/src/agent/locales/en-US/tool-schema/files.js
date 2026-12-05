@@ -45,6 +45,10 @@ export const FILE_TOOL_SCHEMA = {
         key: "tools.file.writeContentField",
         text: "Content to write.",
       },
+      publish: {
+        key: "tools.file.writePublishField",
+        text: "Publish the successfully written file as an immutable session artifact.",
+      },
       filePath: {
         key: "tools.file.writeFilePathField",
         text: "File path.",
@@ -132,6 +136,10 @@ export const FILE_TOOL_SCHEMA = {
       dryRun: {
         key: "tools.patch_file.fieldDryRun",
         text: "Validate only, do not write.",
+      },
+      publishPaths: {
+        key: "tools.patch_file.fieldPublishPaths",
+        text: "Publish selected written files by normalized locator display path. Cannot be used with dryRun.",
       },
       riskLevel: {
         key: "tools.patch_file.fieldRiskLevel",

@@ -70,6 +70,28 @@ test("native media results have exactly one explicit artifact source and support
   );
 });
 
+test("only a remote artifact can explicitly defer MIME to the download response", () => {
+  const artifact = { fileName: "generated_image_1", mimeType: null };
+  assert.equal(
+    normalizeGeneratedMediaArtifact({ ...artifact, url: "https://cdn.example.test/image" })
+      .mimeType,
+    null,
+  );
+  assert.throws(
+    () => normalizeGeneratedMediaArtifact({ ...artifact, contentBase64: "AQ==" }),
+    /MIME/,
+  );
+  assert.throws(
+    () =>
+      normalizeGeneratedMediaArtifact({
+        ...artifact,
+        mimeType: undefined,
+        url: "https://cdn.example.test/image",
+      }),
+    /MIME/,
+  );
+});
+
 test("generation API selection has one explicit model declaration without legacy defaults", () => {
   assert.throws(() => resolveModelGenerationApiType({}), /unsupported model generation API/);
   for (const api_type of ["images_async", "openai_responses", "unknown"]) {

@@ -239,7 +239,13 @@ test(
           responses.push(response.json());
       });
       await page.goto(`${server.resolvedUrls.local[0]}__pagination`);
-      await page.waitForFunction(() => window.ready);
+      await page
+        .waitForFunction(() => window.ready, undefined, { timeout: 5000 })
+        .catch((error) => {
+          throw new Error(`Pagination fixture did not start: ${errors.join("; ")}`, {
+            cause: error,
+          });
+        });
       const state = () => page.evaluate(() => window.actions.state());
       const run = (method) => page.evaluate((method) => window.actions[method](), method);
       const resourceRequestCount = () =>
@@ -289,7 +295,13 @@ test(
       assert.equal(initial.total, 600);
       assert.equal(initial.older, true);
       assert.equal(requests.filter((r) => r.url.endsWith("/detail-start")).length, 2);
+      const initialResourceOffset = requests.length;
       const initialResources = await readResources();
+      const initialResourceKinds = requests
+        .slice(initialResourceOffset)
+        .filter((request) => request.url.endsWith("/display-resources"))
+        .map(({ body }) => body.resource.kind);
+      assert.deepEqual(initialResourceKinds, ["key", "key", "revision"]);
       assert.equal(initialResources.attachments.length, 1);
       assert.equal(initialResources.link.status, "mutation");
       assert.equal(initialResources.link.mutationRef.revision, 2);
@@ -509,10 +521,14 @@ test(
           contentResponses.push(response.status());
       });
       const contentGate = Promise.withResolvers();
+      const neighboringContentGate = Promise.withResolvers();
       const firstMessageUid = `m${601 - initial.count}`;
       await narrow.route("**/message-content-page", async (route) => {
-        if (route.request().postDataJSON().messageUid === firstMessageUid)
-          await contentGate.promise;
+        const gate =
+          route.request().postDataJSON().messageUid === firstMessageUid
+            ? contentGate
+            : neighboringContentGate;
+        await gate.promise;
         await route.continue();
       });
       try {
@@ -521,10 +537,14 @@ test(
         await narrow.evaluate(() => window.actions.initial());
         const first = narrow.locator('.msg-virtual-row[data-index="0"]');
         const status = first.getByRole("status");
-        await status.waitFor({ timeout: 10000 });
-        const bounds = await status.boundingBox();
+        const bounds = await status.evaluate(
+          (element) => element.getBoundingClientRect().toJSON(),
+          undefined,
+          { timeout: 10000 },
+        );
         assert.ok(bounds.height <= 24 && bounds.x + bounds.width <= 320);
         assert.equal(await first.locator(".el-skeleton").count(), 0);
+        neighboringContentGate.resolve();
 
         const anchor = narrow.locator('.msg-virtual-row[data-index="1"]');
         try {
@@ -563,6 +583,7 @@ test(
         await narrow.evaluate(() => window.actions.dispose());
       } finally {
         contentGate.resolve();
+        neighboringContentGate.resolve();
         await narrow.close();
       }
     });

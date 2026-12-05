@@ -12,7 +12,18 @@ defineProps({
 
 <template>
   <span class="noobot-loading-status" role="status">
-    <span v-if="busy" class="noobot-loading-indicator" aria-hidden="true" />
+    <svg
+      v-if="busy"
+      class="noobot-loading-indicator"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.5"
+      aria-hidden="true"
+    >
+      <circle class="noobot-loading-track" cx="8" cy="8" r="6" />
+      <path d="M 8 2 A 6 6 0 0 1 13.64 10.05" stroke-linecap="round" />
+    </svg>
     <span class="noobot-loading-label">{{ text }}</span>
   </span>
 </template>
@@ -30,14 +41,15 @@ defineProps({
 
 .noobot-loading-indicator {
   flex: none;
-  box-sizing: border-box;
   inline-size: 1em;
   block-size: 1em;
-  margin-block-start: 0.25em;
-  border: 2px solid var(--noobot-accent-soft);
-  border-block-start-color: var(--noobot-text-accent);
-  border-radius: var(--noobot-radius-circle);
-  animation: noobot-loading-turn var(--noobot-duration-pulse) var(--noobot-ease-linear) infinite;
+  margin-block-start: calc((1lh - 1em) / 2);
+  color: var(--noobot-text-accent);
+  transform-origin: center;
+}
+
+.noobot-loading-track {
+  stroke-opacity: 0.22;
 }
 
 .noobot-loading-label {
@@ -45,15 +57,15 @@ defineProps({
   overflow-wrap: anywhere;
 }
 
-@keyframes noobot-loading-turn {
-  to {
-    transform: rotate(1turn);
+@media (prefers-reduced-motion: no-preference) {
+  .noobot-loading-indicator {
+    animation: noobot-loading-turn var(--noobot-duration-spin) var(--noobot-ease-linear) infinite;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .noobot-loading-indicator {
-    animation: none;
+@keyframes noobot-loading-turn {
+  to {
+    transform: rotate(1turn);
   }
 }
 </style>

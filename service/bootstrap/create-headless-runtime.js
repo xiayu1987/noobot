@@ -15,7 +15,7 @@ import {
 } from "@noobot/runtime-events";
 import { createAppDependencies } from "./create-app-dependencies.js";
 import { createServiceGlobalConfigSource } from "../services/global-config-source.js";
-import { upgradeGlobalModelLibrary } from "./upgrade-global-model-library.js";
+import { upgradeGlobalConfig } from "./upgrade-global-config.js";
 import { ConnectorSecretVault } from "../security/connector-secret-vault.js";
 import {
   applyStartupRuntimeEnv,
@@ -63,7 +63,7 @@ export async function createHeadlessRuntime({
 
   const globalConfigSource = createServiceGlobalConfigSource({ cwd });
   const globalConfigPath = globalConfigSource.getResolvedPath();
-  const upgradeReport = await upgradeGlobalModelLibrary(globalConfigPath);
+  const upgradeReport = await upgradeGlobalConfig(globalConfigSource);
   for (const issue of upgradeReport.issues) {
     await writeRuntimeEvent({
       scope: RUNTIME_EVENT_SCOPES.STARTUP,

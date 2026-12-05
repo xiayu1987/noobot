@@ -338,7 +338,7 @@ defineExpose({
               </el-button>
             </div>
             <ConnectorManager
-              v-show="connectorVisible"
+              v-if="connectorVisible"
               :user-id="userId"
               :connected="connected"
               :fetcher="authFetch"
@@ -436,6 +436,7 @@ defineExpose({
         @update:model-value="connectorVisible && emit('toggle-connectors-visible')"
       >
         <ConnectorManager
+          v-if="connectorVisible"
           :user-id="userId"
           :connected="connected"
           :fetcher="authFetch"

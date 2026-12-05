@@ -71,6 +71,9 @@ function createBot({ brokenWorkspace, layoutUpgrades = [], summaries = [] }) {
     },
     session: {
       readServerNow: () => RECOVERY_OBSERVED_AT,
+      async recoverSessionFilePublications() {
+        return { published: 0, cancelled: 0 };
+      },
       async recoverExecutionLogProjection(identity) {
         projected.push(identity);
         return { records: 0 };

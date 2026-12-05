@@ -8,17 +8,10 @@ import { request } from "node:http";
 import { test } from "node:test";
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
-import { createPluginArtifactEnvelope } from "@noobot/event-protocol/plugin-artifact-event";
-import { messageReadJsonBytes } from "@noobot/session-protocol/message-read-budget";
-import { attachmentIdentityKey } from "@noobot/attachment-protocol";
+import { attachmentIdentityKey, projectAttachmentIdentity } from "@noobot/attachment-protocol";
 import {
-  getSessionArtifactPageApi,
-  releaseSessionArtifactPageApi,
-  getSessionDetailStartApi,
-  getSessionDisplayPageApi,
   getSessionDisplayResourcesApi,
   getSessionMessageContentPageApi,
-  releaseSessionDisplayPageApi,
 } from "../../../client/noobot-chat/src/infrastructure/api/chat/chatApi.js";
 import { repositoryMessage as performanceMessage } from "../../../agent/__tests__/helpers/session-repository-message.js";
 import { partitionRepositoryPerformanceFixture } from "../../../agent/__tests__/helpers/partition-repository-performance-fixture.js";
@@ -31,23 +24,28 @@ import {
 import { createSessionApp, express, withTestServer } from "./session-routes.helpers.js";
 import { createAuthService, USER_SCOPE_POLICY } from "../../services/auth-service.js";
 import { SessionPageSnapshots } from "../../../agent/src/session/session-page-snapshots.js";
+import {
+  createDisplayPageTestClient as client,
+  displayPageSelection as selection,
+  displayStartSelection as start,
+} from "./session-display-client.helpers.js";
 
-const selection = { cursor: null, direction: "backward", limit: 1, maxBytes: 4096 };
-const start = { ...selection, terminalLimit: 1, reconcileTurnScopeIds: [] };
+async function ingest(storage, scope, attachmentSource, name) {
+  const [record] = await storage.services.runtime.attachmentService.ingest({
+    ...scope,
+    attachmentSource,
+    attachments: [{ name, mimeType: "text/plain", contentBase64: "YQ==" }],
+  });
+  return record;
+}
 
 test("HTTP resources remain readable through the last display page and expire with their owner", async (t) => {
   const storage = await partitionRepositoryPerformanceFixture(t);
-  const attachment = {
-    attachmentId: "cross-page-image",
-    sessionId: "s1",
-    attachmentSource: "user",
-    name: "image.png",
-    mimeType: "image/png",
-  };
+  const scope = { userId: "u1", sessionId: "s1" };
+  const attachment = await ingest(storage, scope, "user", "original.txt");
   const messages = [1, 2, 3].map((i) => performanceMessage("many-turns", i));
   messages[0].attachments = [attachment];
   await storage.commit({ messages });
-  const scope = { userId: "u1", sessionId: "s1" };
   await withTestServer(
     createSessionApp({ json: true, bot: { session: storage.services.session } }),
     async (baseUrl) => {
@@ -60,10 +58,9 @@ test("HTTP resources remain readable through the last display page and expire wi
         message: { role: row.role, id: row.messageUid, turnScopeId: row.turnScopeId },
         resource: {
           kind: "key",
-          key: `attachment:${attachmentIdentityKey({ attachmentId: attachment.attachmentId, sessionId: attachment.sessionId, attachmentSource: attachment.attachmentSource })}`,
-          latest: false,
+          key: `attachment:${attachmentIdentityKey(projectAttachmentIdentity(attachment))}`,
         },
-        limit: 1,
+        limit: 2,
         maxBytes: 4096,
       };
       const read = () =>
@@ -77,6 +74,7 @@ test("HTTP resources remain readable through the last display page and expire wi
       assert.equal(before.generation, head.generation);
       assert.equal(before.records.length, 1);
       assert.equal(before.records[0].messageUid, "m1");
+      assert.equal(before.boundMessageUid, "m1");
       assert.equal(before.records[0].attachments[0].attachmentId, attachment.attachmentId);
       assert.equal(Object.hasOwn(before.records[0], "content"), false);
       assert.equal(
@@ -90,6 +88,53 @@ test("HTTP resources remain readable through the last display page and expire wi
       await assert.rejects(read(), { status: 410 });
     },
   );
+});
+
+test("HTTP display start and continuation budget current attachment relations before sending rows", async (t) => {
+  const storage = await partitionRepositoryPerformanceFixture(t);
+  const scope = { userId: "u1", sessionId: "s1" };
+  const service = storage.services.runtime.attachmentService;
+  const source = await ingest(storage, scope, "user", "source.txt");
+  const target = await ingest(storage, scope, "model", "parsed.txt");
+  const messages = [1, 2, 3].map((i) => performanceMessage("many-turns", i));
+  for (const index of [0, 2]) messages[index].attachments = [source];
+  await storage.commit({ messages });
+  const app = createSessionApp({ json: true, bot: { session: storage.services.session } });
+  await withTestServer(app, async (baseUrl) => {
+    const api = client(baseUrl, scope);
+    const post = (path, selection) =>
+      fetch(`${baseUrl}/internal/session/${scope.userId}/${scope.sessionId}/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(selection),
+      });
+    const before = (await api.start()).page;
+    assert.deepEqual(before.messages[0].attachments[0].relations, []);
+    await api.release(before.snapshotCursor);
+    const { relations } = await service.linkParsedResultToAttachment({
+      userId: scope.userId,
+      sourceIdentity: projectAttachmentIdentity(source),
+      targetIdentity: projectAttachmentIdentity(target),
+      producerId: "parser".repeat(750),
+    });
+    const overBudget = async (response) => {
+      assert.equal(response.ok, false);
+      assert.equal((await response.json()).errorCode, "SESSION_MESSAGE_READ_BUDGET_EXCEEDED");
+    };
+    await overBudget(await post("detail-start", start));
+    const head = await page(await post("detail-start", { ...start, maxBytes: 16384 }));
+    assert.deepEqual(head.messages[0].attachments[0].relations, relations);
+    assert.equal(Object.hasOwn(head.messages[0].attachments[0], "path"), false);
+    const middle = await page(
+      await post("display-page", { ...selection, cursor: head.nextCursor }),
+    );
+    const tail = { ...selection, cursor: middle.nextCursor };
+    await overBudget(await post("display-page", tail));
+    const last = await page(await post("display-page", { ...tail, maxBytes: 16384 }));
+    assert.deepEqual(last.messages[0].attachments[0].relations, relations);
+    assert.equal(last.generation, head.generation);
+    assert.deepEqual(await api.release(head.snapshotCursor), { released: true });
+  });
 });
 
 async function fixture(t, retentionRecords, routeOptions) {
@@ -112,24 +157,6 @@ function send(baseUrl, path, body, method = "POST", userId = identity.userId) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-}
-
-function client(baseUrl, { userId, sessionId }, fetcher) {
-  const request = (api, selection, previous) =>
-    api(
-      { userId, request: { ...selection, sessionId }, previous },
-      {
-        fetcher:
-          fetcher ?? ((path, options) => fetch(`${baseUrl}${path.slice("/api".length)}`, options)),
-      },
-    );
-  return {
-    start: (reconcileTurnScopeIds = []) =>
-      request(getSessionDetailStartApi, { ...start, reconcileTurnScopeIds }),
-    next: (previous, cursor = previous.nextCursor) =>
-      request(getSessionDisplayPageApi, { ...selection, cursor }, previous),
-    release: (cursor) => request(releaseSessionDisplayPageApi, { cursor }),
-  };
 }
 
 test("invalid start responses release their reader; failed continuations leave it with the owner", async (t) => {
@@ -662,88 +689,4 @@ test("@performance cold partition HTTP first page stays within a fixed read enve
     });
   }
   stage = undefined;
-});
-
-test("HTTP session artifact pages advance empty pages, enforce encoded budgets and release snapshots", async (t) => {
-  const storage = await partitionRepositoryPerformanceFixture(t);
-  const committedAt = "2026-01-01T00:00:00.000Z";
-  await storage.commit({
-    messages: [performanceMessage("many-turns", 1)],
-    turnTransition: {
-      sessionId: "s1",
-      dialogProcessId: "d1",
-      turnScopeId: "t1",
-      commandId: "accept-artifacts",
-      causationId: "accept-artifacts",
-      eventType: "turn.action_accepted",
-      phase: "action",
-      action: "send",
-      presentationMessageId: "presentation-1",
-      executionId: "agent:t1",
-      executionKind: "agent",
-      rootExecutionId: "agent:t1",
-    },
-  });
-  const aggregateVersion = await storage.services.session.readSessionAggregateVersion({
-    userId: "u1",
-    sessionId: "s1",
-  });
-  const envelope = createPluginArtifactEnvelope({
-    pluginId: "character",
-    artifactType: "animation",
-    artifactId: "animation-1",
-    sessionId: "s1",
-    turnScopeId: "t1",
-    data: { value: "你好" },
-    operation: "created",
-    baseRevision: null,
-    revision: 1,
-    sequence: 1,
-    occurredAt: committedAt,
-  });
-  await storage.commit({
-    artifactEvents: [
-      {
-        eventId: envelope.identity.eventId,
-        envelope: {
-          ...envelope,
-          ordering: { ...envelope.ordering, aggregateVersion: aggregateVersion + 1 },
-        },
-        committedAt,
-        deliveries: {},
-      },
-    ],
-  });
-  const app = createSessionApp({ json: true, bot: { session: storage.services.session } });
-  await withTestServer(app, async (baseUrl) => {
-    const options = {
-      fetcher: (path, init) => fetch(`${baseUrl}${path.slice("/api".length)}`, init),
-    };
-    const request = { sessionId: "s1", cursor: null, limit: 1, maxBytes: 4096 };
-    const read = (selection = request, previous = null) =>
-      getSessionArtifactPageApi({ userId: "u1", request: selection, previous }, options);
-    const release = (cursor) =>
-      releaseSessionArtifactPageApi(
-        { userId: "u1", request: { sessionId: "s1", cursor } },
-        options,
-      );
-    const { page: empty } = await read();
-    assert.deepEqual(empty.events, []);
-    assert.equal(empty.scannedThrough, 1);
-    assert.ok(empty.nextCursor);
-    const { page: last } = await read({ ...request, cursor: empty.nextCursor }, empty);
-    assert.equal(last.events.length, 1);
-    assert.equal(last.events[0].envelope.identity.eventId, envelope.identity.eventId);
-    assert.equal(last.nextCursor, null);
-    assert.equal(last.generation, empty.generation);
-    await assert.rejects(read({ ...request, cursor: empty.nextCursor }, empty), { status: 410 });
-    const { page: retained } = await read();
-    assert.deepEqual(await release(retained.nextCursor), { released: true });
-    await assert.rejects(read({ ...request, cursor: retained.nextCursor }, retained), {
-      status: 410,
-    });
-    await assert.rejects(read({ ...request, maxBytes: messageReadJsonBytes(empty) - 1 }), {
-      serverErrorCode: "SESSION_MESSAGE_READ_BUDGET_EXCEEDED",
-    });
-  });
 });

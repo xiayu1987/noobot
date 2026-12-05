@@ -28,7 +28,6 @@ const hostRef = ref(null);
 const resizeObserverRef = ref(null);
 const hostWidth = ref(0);
 const zoomScale = ref(1);
-const innerSelectedDialogProcessId = ref("");
 
 const DESKTOP_NODE_WIDTH = 192;
 const COMPACT_MIN_NODE_WIDTH = 148;
@@ -60,26 +59,26 @@ const nodeWidth = computed(() => {
   return Math.max(COMPACT_MIN_NODE_WIDTH, Math.min(DESKTOP_NODE_WIDTH, available));
 });
 
+function collectStepDialogProcessIds(actionNodeStates) {
+  const ids = new Set();
+  for (const stateBox of actionNodeStates) {
+    if (!Array.isArray(stateBox?.steps)) continue;
+    for (const step of stateBox.steps) ids.add(resolveDialogProcessId(step));
+  }
+  ids.delete("");
+  return ids;
+}
+
 const normalizedNodes = computed(() => {
   return (Array.isArray(props.nodes) ? props.nodes : []).map((nodeItem = {}) => {
     const dialogProcessId = resolveDialogProcessId(nodeItem);
-    const nodeSessionId = text(nodeItem?.nodeSessionId);
     const actionNodeStates = resolveActionNodeStates(nodeItem);
-    const stepDialogProcessIds = [];
-    for (const stateBox of actionNodeStates) {
-      for (const stepItem of Array.isArray(stateBox?.steps) ? stateBox.steps : []) {
-        const stepDialogProcessId = resolveDialogProcessId(stepItem);
-        if (stepDialogProcessId) stepDialogProcessIds.push(stepDialogProcessId);
-      }
-    }
-    const hasSessionRef = Boolean(dialogProcessId || nodeSessionId || stepDialogProcessIds.length);
     return {
       ...nodeItem,
       dialogProcessId,
       actionNodeStates,
       ...(isActionNode(nodeItem) ? { status: resolveWorkflowNodeStatus(nodeItem) } : {}),
-      _hasSession: hasSessionRef,
-      _stepDialogProcessIds: stepDialogProcessIds,
+      _stepDialogProcessIds: collectStepDialogProcessIds(actionNodeStates),
     };
   });
 });
@@ -90,28 +89,20 @@ function resolveSemanticNodeId(nodeItem = {}) {
 
 const layoutRows = computed(() => buildTopologyRows(normalizedNodes.value, props.flowtos));
 
-const flattenedNodes = computed(() => {
-  const result = [];
-  for (const row of layoutRows.value) {
-    const nodes = Array.isArray(row?.nodes) ? row.nodes : [];
-    for (const nodeItem of nodes) result.push(nodeItem);
-  }
-  return result;
-});
-
 function resolveActionNodeStates(nodeItem = {}) {
   return Array.isArray(nodeItem?.actionNodeStates) ? nodeItem.actionNodeStates : [];
 }
 
-function nodeContainsDialogProcessId(nodeItem = {}, dialogProcessId = "") {
-  const selected = text(dialogProcessId);
-  if (!selected) return false;
-  if (resolveDialogProcessId(nodeItem) === selected) return true;
-  return nodeItem._stepDialogProcessIds.includes(selected);
+function nodeContainsDialogProcessId(nodeItem, dialogProcessId) {
+  if (!dialogProcessId) return false;
+  return (
+    nodeItem.dialogProcessId === dialogProcessId ||
+    nodeItem._stepDialogProcessIds.has(dialogProcessId)
+  );
 }
 
 const graphHeight = computed(() => {
-  const nodeCount = Math.max(1, flattenedNodes.value.length);
+  const nodeCount = Math.max(1, positionedNodes.value.length);
   return (
     paddingTop.value +
     paddingBottom.value +
@@ -134,15 +125,12 @@ const positionedNodes = computed(() => {
   const centeredX = Math.round((currentStageWidth - nodeWidth.value) / 2);
   const x = Math.max(paddingLeft.value + Math.round(parallelRailWidth.value * 0.52), centeredX);
   let nodeIndex = 0;
-  layoutRows.value.forEach((row = {}, rankIndex) => {
-    const rowNodes = Array.isArray(row?.nodes) ? row.nodes : [];
-    rowNodes.forEach((nodeItem = {}, colIndex) => {
+  layoutRows.value.forEach(({ nodes }) => {
+    nodes.forEach((nodeItem) => {
       positioned.push({
         ...nodeItem,
         _rowIndex: nodeIndex,
-        _rankIndex: rankIndex,
-        _rankSize: rowNodes.length,
-        _colIndex: colIndex,
+        _rankSize: nodes.length,
         _x: x,
         _y: paddingTop.value + nodeIndex * (nodeHeight.value + nodeGapY.value),
       });
@@ -152,9 +140,7 @@ const positionedNodes = computed(() => {
   return positioned;
 });
 
-const effectiveSelectedDialogProcessId = computed(() =>
-  text(props.selectedDialogProcessId || innerSelectedDialogProcessId.value),
-);
+const effectiveSelectedDialogProcessId = computed(() => text(props.selectedDialogProcessId));
 
 const selectedNode = computed(
   () =>
@@ -237,15 +223,18 @@ function buildWorkflowEdgeSegment({ fromNode = {}, toNode = {}, highlighted = fa
   return buildCenterSegment({ fromNode, toNode, highlighted });
 }
 
+const nodeBySemanticId = computed(
+  () =>
+    new Map(positionedNodes.value.map((nodeItem) => [resolveSemanticNodeId(nodeItem), nodeItem])),
+);
+
 const edgeSegments = computed(() => {
   const segments = [];
   const selectedRowIndex = Number(selectedNode.value?._rowIndex ?? -1);
-  const nodeBySemanticId = new Map(
-    positionedNodes.value.map((nodeItem) => [resolveSemanticNodeId(nodeItem), nodeItem]),
-  );
+  const nodesById = nodeBySemanticId.value;
   for (const flowto of props.flowtos) {
-    const fromNode = nodeBySemanticId.get(text(flowto?.from));
-    const toNode = nodeBySemanticId.get(text(flowto?.to));
+    const fromNode = nodesById.get(text(flowto?.from));
+    const toNode = nodesById.get(text(flowto?.to));
     if (!fromNode || !toNode) continue;
     const minRow = Math.min(fromNode._rowIndex, toNode._rowIndex);
     segments.push(

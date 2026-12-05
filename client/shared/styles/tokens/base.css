@@ -42,6 +42,7 @@
   --noobot-duration-fast: 0.16s;
   --noobot-duration-normal: 0.2s;
   --noobot-duration-slow: 0.3s;
+  --noobot-duration-spin: 0.9s;
   --noobot-duration-pulse: 1.25s;
   --noobot-duration-breathe: 2.4s;
   --noobot-ease-linear: linear;

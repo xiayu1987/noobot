@@ -16,6 +16,15 @@ import ECompositeNodeStateProcessHandleWay from "../../state/proc/fschange/enums
 import EStateNodeStateProcessHandleWay from "../../state/proc/fschange/enums/state-node-state-process-handle-way.js";
 import { isFunction } from "@noobot/shared/value";
 
+const CLEAR_PARTICIPANTS_BY_STATE_TRANSITION = new Map([
+  [EStateNodeStateProcessHandleWay.start, false],
+  [EStateNodeStateProcessHandleWay.end, false],
+  [EStateNodeStateProcessHandleWay.forwardStateChange, false],
+  [EStateNodeStateProcessHandleWay.open, true],
+  [EStateNodeStateProcessHandleWay.close, true],
+  [EStateNodeStateProcessHandleWay.backwardStateChange, true],
+]);
+
 class BizinstBox {
   constructor() {
     this.bizinst = null;
@@ -129,47 +138,24 @@ class BizinstBox {
   _saveStateNodeState(process) {
     const handleWay = process.getStateNodeStateProcessHandleWay();
     const stateNodeState = process.getNodeState();
+    const currentState = this.bizinst.getState().getCurrentState();
 
     if (handleWay === EStateNodeStateProcessHandleWay.takePartIn) {
-      this.bizinst.getState().getCurrentState().getStateNodeStates().push(stateNodeState);
+      currentState.getStateNodeStates().push(stateNodeState);
+      return;
     }
 
-    if (
-      [
-        EStateNodeStateProcessHandleWay.start,
-        EStateNodeStateProcessHandleWay.end,
-        EStateNodeStateProcessHandleWay.forwardStateChange,
-      ].includes(handleWay)
-    ) {
-      this.bizinst
-        .getState()
-        .getCurrentState()
-        .setCurrentStateSourceType(ECurrentStateSourceType.currentBizinst);
-      const sourceInfo = new SourceInfo();
-      sourceInfo.setModelState(stateNodeState);
-      sourceInfo.setSourceHandleWay(handleWay);
-      sourceInfo.setModelStateType(EModelStateType.StateNodeState);
-      this.bizinst.getState().getCurrentState().setSourceInfo(sourceInfo);
-    }
+    const clearsParticipants = CLEAR_PARTICIPANTS_BY_STATE_TRANSITION.get(handleWay);
+    if (clearsParticipants === undefined)
+      throw new TypeError(`Unknown state-node transition: ${handleWay}`);
 
-    if (
-      [
-        EStateNodeStateProcessHandleWay.open,
-        EStateNodeStateProcessHandleWay.close,
-        EStateNodeStateProcessHandleWay.backwardStateChange,
-      ].includes(handleWay)
-    ) {
-      this.bizinst
-        .getState()
-        .getCurrentState()
-        .setCurrentStateSourceType(ECurrentStateSourceType.currentBizinst);
-      const sourceInfo = new SourceInfo();
-      sourceInfo.setModelState(stateNodeState);
-      sourceInfo.setSourceHandleWay(handleWay);
-      sourceInfo.setModelStateType(EModelStateType.StateNodeState);
-      this.bizinst.getState().getCurrentState().setSourceInfo(sourceInfo);
-      this.bizinst.getState().getCurrentState().setStateNodeStates([]);
-    }
+    currentState.setCurrentStateSourceType(ECurrentStateSourceType.currentBizinst);
+    const sourceInfo = new SourceInfo();
+    sourceInfo.setModelState(stateNodeState);
+    sourceInfo.setSourceHandleWay(handleWay);
+    sourceInfo.setModelStateType(EModelStateType.StateNodeState);
+    currentState.setSourceInfo(sourceInfo);
+    if (clearsParticipants) currentState.setStateNodeStates([]);
   }
 
   _saveDiscoverModelState(process) {
@@ -189,22 +175,24 @@ class BizinstBox {
 
   _saveAddStepState(process) {
     const actionNodeState = process.getActionNodeState();
-    const stepState = process.getStepState();
     const handleStepState = process.getHandleStepState();
-
-    const actionNodeStates = this.bizinst.getState().getBizinstModel().getActionNodeStates() || [];
-    for (const item of actionNodeStates) {
-      if (item === actionNodeState) {
-        item.getStepStates().push(stepState);
-        item.setStepStates(item.getStepStates().sort((a, b) => a.getIndex() - b.getIndex()));
-
-        const currentSteps = this.bizinst.getState().getCurrentState().getCurrentStepStates();
-        currentSteps.push(stepState);
-        const idx = currentSteps.indexOf(handleStepState);
-        if (idx >= 0) currentSteps.splice(idx, 1);
-        break;
-      }
+    const state = this.bizinst.getState();
+    const stepStates = actionNodeState.getStepStates();
+    const insertionIndex = process.getIndex();
+    if (
+      !state.getBizinstModel().getActionNodeStates().includes(actionNodeState) ||
+      stepStates[insertionIndex - 1] !== handleStepState
+    ) {
+      throw new Error("new workflow step must follow the handled step in its action node");
     }
+    const currentSteps = state.getCurrentState().getCurrentStepStates();
+    const handledIndex = currentSteps.indexOf(handleStepState);
+    if (handledIndex < 0) throw new Error("handled workflow step is not current");
+
+    const stepState = process.getStepState();
+    stepStates.splice(insertionIndex, 0, stepState);
+    currentSteps.splice(handledIndex, 1);
+    currentSteps.push(stepState);
   }
 
   saveProcess() {

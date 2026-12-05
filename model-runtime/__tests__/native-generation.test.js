@@ -120,6 +120,7 @@ for (const streaming of [false, true]) {
       const result = await ctx.run();
       assert.equal(result.artifacts[0].url, source.url || "");
       assert.equal(result.artifacts[0].contentBase64, source.b64_json || "");
+      assert.equal(result.artifacts[0].mimeType, source.url ? null : "image/png");
     });
   }
 }

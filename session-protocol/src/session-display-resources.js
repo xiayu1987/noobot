@@ -60,8 +60,8 @@ export function requireSessionDisplayResourceRequest(request) {
       throw new TypeError("Resource source selection requires a key");
     requireResourceCursor(request);
   } else if (resource.kind === "key") {
-    exactObject(resource, ["kind", "key", "latest"], "resource key selection");
-    if (!isCanonicalText(resource.key) || typeof resource.latest !== "boolean")
+    exactObject(resource, ["kind", "key"], "resource key selection");
+    if (!isCanonicalText(resource.key) || request.limit < 2)
       throw new TypeError("Invalid resource key selection");
   } else if (resource.kind === "revision") {
     exactObject(resource, ["kind", "mutationId"], "resource revision selection");
@@ -70,11 +70,34 @@ export function requireSessionDisplayResourceRequest(request) {
   return request;
 }
 
+function requireTurnResourceOwnership({ summary, records }, { message }) {
+  requireDisplayArtifactSummary(summary, records.length);
+  const { status, ownerPresentationMessageId } = summary;
+  if (
+    (ownerPresentationMessageId !== null && ownerPresentationMessageId !== message.id) ||
+    (status === "assigned" ? records.length === 0 : records.length !== 0)
+  )
+    throw new TypeError("Turn artifact records do not match their display ownership");
+}
+
+function requireBoundResourceSources({ nextCursor, records, boundMessageUid }) {
+  if (
+    nextCursor !== null ||
+    records.length > (boundMessageUid === null ? 1 : 2) ||
+    new Set(records.map((record) => record.messageUid)).size !== records.length ||
+    (boundMessageUid !== null &&
+      (!isCanonicalText(boundMessageUid) || records[0]?.messageUid !== boundMessageUid))
+  )
+    throw new TypeError("Invalid bound and latest resource sources");
+}
+
 export function requireSessionDisplayResourceResponse(page, request) {
   requireSessionDisplayResourceRequest(request);
   const isTurn = request.resource.kind === "turn";
   const fields = ["generation", "position", "records", "nextCursor"];
   if (isTurn) fields.push("summary");
+  const isKey = request.resource.kind === "key";
+  if (isKey) fields.push("boundMessageUid");
   exactObject(page, fields, "display resources");
   if (
     !Number.isSafeInteger(page.generation) ||
@@ -97,20 +120,14 @@ export function requireSessionDisplayResourceResponse(page, request) {
     messageReadJsonBytes(page) > request.maxBytes
   )
     throw new TypeError("Invalid or oversized display resource response");
-  if (isTurn) {
-    requireDisplayArtifactSummary(page.summary, page.records.length);
-    const { status, ownerPresentationMessageId } = page.summary;
-    if (
-      (ownerPresentationMessageId !== null && ownerPresentationMessageId !== request.message.id) ||
-      (status === "assigned" ? page.records.length === 0 : page.records.length !== 0)
-    )
-      throw new TypeError("Turn artifact records do not match their display ownership");
-  }
+  if (isTurn) requireTurnResourceOwnership(page, request);
+  if (isKey) requireBoundResourceSources(page);
   if (
-    ["key", "revision"].includes(request.resource.kind) &&
+    request.resource.kind === "revision" &&
     (page.records.length > 1 || page.nextCursor !== null)
-  )
-    throw new TypeError("A resource seek must return at most one authoritative source");
+  ) {
+    throw new TypeError("A resource revision seek must return at most one authoritative source");
+  }
   requireResourceContinuation(page, request);
   return page;
 }

@@ -30,6 +30,10 @@ import { ERROR_LEVEL, recoverableToolError } from "../../shared/errors/index.js"
 import { ERROR_CODE } from "../../shared/errors/constants.js";
 import { projectToolPathRef } from "../core/check-tool-input.js";
 import { toToolJsonResult } from "../core/tool-json-result.js";
+import {
+  assertSessionFilePublisher,
+  publishMutationOutputs,
+} from "../core/session-file-publication.js";
 import { registerResource } from "../core/resource-broker.js";
 import { tTool } from "../core/tool-i18n.js";
 import { TOOL_NAME } from "../constants/index.js";
@@ -158,6 +162,11 @@ function buildPatchSchema(agentContext, runtime) {
       .optional()
       .default(false)
       .describe(tTool(runtime, "tools.patch_file.fieldDryRun")),
+    publishPaths: z
+      .array(z.string().min(1))
+      .min(1)
+      .optional()
+      .describe(tTool(runtime, "tools.patch_file.fieldPublishPaths")),
     riskLevel: createRiskLevelSchema(runtime, "tools.patch_file.fieldRiskLevel"),
   });
 }
@@ -468,6 +477,7 @@ function buildPatchResult({
   mutations,
   outputResources,
   adaptations,
+  publication,
 }) {
   return toToolJsonResult(TOOL_NAME.PATCH_FILE, {
     ok: true,
@@ -498,6 +508,7 @@ function buildPatchResult({
     ],
     mutations,
     outputResources,
+    ...publication,
   });
 }
 
@@ -508,8 +519,16 @@ async function runPatchFile({
   mutationScopeId,
   args,
   readVersions,
+  identity,
 }) {
-  const { dryRun, riskLevel, contentEncoding, baseVersions } = args;
+  const { dryRun, riskLevel, contentEncoding, baseVersions, publishPaths } = args;
+  if (publishPaths !== undefined) {
+    if (dryRun || new Set(publishPaths).size !== publishPaths.length)
+      throw recoverableToolError("publishPaths must be unique and cannot be used with dryRun", {
+        code: ERROR_CODE.RECOVERABLE_INVALID_INPUT,
+      });
+    assertSessionFilePublisher(runtime, identity);
+  }
   const prepared = await preparePatchExecution({ ...args, agentContext });
   const patchResources = prepared.targets
     .flatMap((item) => [
@@ -544,7 +563,7 @@ async function runPatchFile({
   const stripAppliesToTargets = prepared.targets.some((item) =>
     [item.oldPath, item.newPath].filter(Boolean).some((value) => !isAbsolutePathAnyPlatform(value)),
   );
-  const { plans, mutations } = await withFileMutationLocks(
+  const { plans, mutations, outputs } = await withFileMutationLocks(
     prepared.targets
       .flatMap((item) => [item.resolvedOldPath, item.resolvedNewPath])
       .filter(Boolean),
@@ -561,6 +580,16 @@ async function runPatchFile({
         encoding: args.encoding,
       });
       if (plans.failure) return { plans };
+      const selected = new Set(publishPaths);
+      const outputs = plans.writePlans.flatMap((plan) => {
+        if (!selected.delete(locatorDisplayPath(mutationLocator(plan.pathRef)))) return [];
+        return [{ pathRef: plan.pathRef, bytes: encodeFileText(plan.content, plan.encoding) }];
+      });
+      if (selected.size)
+        throw recoverableToolError("publishPaths may select only patch write destinations", {
+          code: ERROR_CODE.RECOVERABLE_INVALID_INPUT,
+          details: { paths: [...selected] },
+        });
       const mutations = dryRun
         ? []
         : await applyPatchMutations({
@@ -569,10 +598,16 @@ async function runPatchFile({
             workspaceIo,
             mutationScopeId,
           });
-      return { plans, mutations };
+      return { plans, mutations, outputs };
     },
   );
   if (plans.failure) return plans.failure;
+  const publication = await publishMutationOutputs({
+    runtime,
+    identity,
+    toolId: TOOL_NAME.PATCH_FILE,
+    outputs,
+  });
   const outputResources = await registerPatchResources({
     agentContext,
     writePlans: plans.writePlans,
@@ -588,6 +623,7 @@ async function runPatchFile({
     ...plans,
     mutations,
     outputResources,
+    publication,
   });
 }
 
@@ -602,6 +638,7 @@ export function createPatchFileTool({ agentContext, runtime, workspaceIo, mutati
         mutationScopeId,
         args,
         readVersions: config.configurable?.patchReadVersions,
+        identity: config.configurable?.transferIdentity,
       }),
     {
       name: TOOL_NAME.PATCH_FILE,
