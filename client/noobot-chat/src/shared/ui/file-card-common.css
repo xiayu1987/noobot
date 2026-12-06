@@ -116,8 +116,3 @@
 .base-file-card.is-previewable {
   cursor: pointer;
 }
-
-.base-file-card[role="button"]:focus-visible {
-  outline: 2px solid var(--noobot-accent-border);
-  outline-offset: 1px;
-}

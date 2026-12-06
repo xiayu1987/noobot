@@ -29,6 +29,28 @@ const fixture = `<!doctype html>
   app.mount('#app');
 </script>`;
 
+const safeConfirmFixture = `<!doctype html>
+<div id="app"></div>
+<script type="module">
+  import { createApp, h, ref } from 'vue';
+  import ElementPlus from 'element-plus';
+  import 'element-plus/dist/index.css';
+  import '/src/shared/styles/style.css';
+  import ComposerMoreOptions from '/src/modules/composer/components/ComposerMoreOptions.vue';
+  import { useLocale } from '/src/shared/i18n/useLocale.js';
+  useLocale().setLocale('zh-CN');
+  const safeConfirm = ref(false);
+  const safeConfirmLevel = ref('low');
+  createApp({ render: () => h(ComposerMoreOptions, {
+    safeConfirm: safeConfirm.value,
+    safeConfirmLevel: safeConfirmLevel.value,
+    streamOutput: true,
+    resolveScenarioLabel: (scenario) => scenario.key,
+    'onUpdate:safeConfirm': (value) => { safeConfirm.value = value; },
+    'onUpdate:safeConfirmLevel': (value) => { safeConfirmLevel.value = value; },
+  }) }).use(ElementPlus).mount('#app');
+</script>`;
+
 async function readComposerStyles(page) {
   return page.evaluate(() => {
     const style = (selector, pseudo) => getComputedStyle(document.querySelector(selector), pseudo);
@@ -72,7 +94,7 @@ async function readComposerStyles(page) {
   });
 }
 
-test("composer styles follow theme and width", { timeout: 60000 }, async (t) => {
+async function startComposerStylesFixture(t, html) {
   const root = fileURLToPath(new URL("../..", import.meta.url));
   const server = await createTestViteServer(t, {
     configFile: false,
@@ -83,16 +105,21 @@ test("composer styles follow theme and width", { timeout: 60000 }, async (t) => 
   });
   server.middlewares.use("/__composer-styles", async (_request, response) => {
     response.setHeader("Content-Type", "text/html");
-    response.end(await server.transformIndexHtml("/__composer-styles", fixture));
+    response.end(await server.transformIndexHtml("/__composer-styles", html));
   });
   await server.listen();
+  return `${server.resolvedUrls.local[0]}__composer-styles`;
+}
+
+test("composer styles follow theme and width", { timeout: 60000 }, async (t) => {
+  const url = await startComposerStylesFixture(t, fixture);
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ reducedMotion: "reduce" });
     for (const width of [1200, 390]) {
       await page.setViewportSize({ width, height: 800 });
       for (const theme of ["dark", "light"]) {
-        await page.goto(`${server.resolvedUrls.local[0]}__composer-styles`);
+        await page.goto(url);
         await page.locator(".chat-input textarea").waitFor();
         await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme);
         const formInput = page.locator(".interaction-form input");
@@ -124,6 +151,39 @@ test("composer styles follow theme and width", { timeout: 60000 }, async (t) => 
           const wrapper = document.querySelector(".interaction-form .el-input__wrapper.is-focus");
           return wrapper && getComputedStyle(wrapper).boxShadow !== "none";
         });
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("safe confirmation labels clear the hovered slider thumb", { timeout: 60000 }, async (t) => {
+  const url = await startComposerStylesFixture(t, safeConfirmFixture);
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    for (const width of [1200, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(url);
+      await page.getByText("非安全确认", { exact: true }).click({ timeout: 5000 });
+      const slider = page.getByRole("slider");
+      const thumb = slider.locator(".el-slider__button");
+      for (const [index, label] of ["低", "中", "高", "最高"].entries()) {
+        if (index > 0) await slider.press("ArrowRight");
+        assert.equal(await slider.getAttribute("aria-valuenow"), String(index));
+        await thumb.hover();
+        const thumbBottom = await thumb.evaluate(async (element) => {
+          await Promise.allSettled(element.getAnimations().map((animation) => animation.finished));
+          return element.getBoundingClientRect().bottom;
+        });
+        const mark = page
+          .getByText(label, { exact: true })
+          .and(page.locator(".el-slider__marks-text"));
+        const markBox = await mark.boundingBox();
+        assert.ok(markBox, `Missing ${label} at ${width}px`);
+        const gap = markBox.y - thumbBottom;
+        assert.ok(gap >= 6, `${label} at ${width}px: gap ${gap}px`);
       }
     }
   } finally {

@@ -9,9 +9,8 @@
     "./ui/model-picker": "./ui/ModelPicker.vue",
     "./ui/supplier-brand": "./ui/SupplierBrand.vue",
     "./theme": "./theme/useTheme.js",
-    "./styles/theme.css": "./styles/theme.css",
+    "./styles/app.css": "./styles/app.css",
     "./styles/typography.css": "./styles/tokens/typography.css",
-    "./styles/element-plus.css": "./styles/element-plus.css",
     "./electron-main": "./electron/main.js"
   },
   "scripts": {

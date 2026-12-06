@@ -120,7 +120,20 @@ test(
           });
           await page.waitForFunction(() => document.querySelector('[data-index="99"]'));
           const last = page.locator('[data-index="99"] .base-file-card');
-          await last.click();
+          if (kind === "attachments") {
+            await page.keyboard.press("Tab");
+            await last.focus();
+            assert.deepEqual(
+              await last.evaluate((el) => {
+                const style = getComputedStyle(el);
+                return [el.matches(":focus-visible"), style.outlineStyle, style.outlineOffset];
+              }),
+              [true, "solid", "2px"],
+            );
+            await last.press("Enter");
+          } else {
+            await last.click();
+          }
           await last.locator(".attachment-download-btn").click();
           const actions = await page.evaluate(() => window.actions);
           assert.deepEqual(actions, [

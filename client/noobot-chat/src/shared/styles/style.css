@@ -3,7 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-@import "@noobot/client-shared/styles/theme.css";
+@import "@noobot/client-shared/styles/app.css";
 @import "./tokens/semantic.css";
 @import "./tokens/theme-light.css";
 @import "./global/base.css";
@@ -16,5 +16,4 @@
 @import "./components/workspace-controls.css";
 @import "./components/workspace-panel.css";
 @import "./components/chat.css";
-@import "@noobot/client-shared/styles/element-plus.css";
 @import "./global/responsive.css";

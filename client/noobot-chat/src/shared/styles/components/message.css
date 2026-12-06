@@ -77,8 +77,8 @@
 
 .noobot-subtle-row:focus-visible,
 .noobot-subtle-list .el-anchor__link:focus-visible {
-  outline: 2px solid var(--noobot-accent);
-  outline-offset: -2px;
+  outline: var(--noobot-focus-outline);
+  outline-offset: var(--noobot-focus-outline-inset);
 }
 
 .noobot-navigation-popover.el-popover.el-popper {

@@ -106,11 +106,13 @@
 ### EN
 
 - **Frontend must handle long content + mobile layout**.
+- Load Element Plus base CSS first, then `@noobot/client-shared/styles/app.css`, then app and component styles. The shared entry owns cross-client theme tokens, base styles, and Element Plus overrides. Page and component styles own local layout; use shared tokens instead of restating control sizes or focus styles.
 - **Display limit != counter limit** (e.g., show last 10, count keeps increasing).
 
 ### 中文
 
 - **前端必须适配长内容与移动端布局**。
+- 加载顺序为 Element Plus 基础样式、`@noobot/client-shared/styles/app.css`、应用及组件样式。共享入口统一管理跨端主题令牌、基础样式和 Element Plus 覆盖。页面和组件只负责局部布局，控件尺寸和焦点样式复用共享令牌，不另写一套。
 - **展示条数限制不等于计数限制**（如只显示 10 条，但计数持续累加）。
 
 ---

@@ -10,7 +10,13 @@
         <span>{{ messages.hero.logTitle }}</span
         ><span class="log-dots"><i></i><i></i><i></i></span></div
     ></template>
-    <pre ref="logRef">{{ text }}</pre>
+    <pre
+      ref="logRef"
+      class="log-panel__output"
+      tabindex="0"
+      role="region"
+      :aria-label="messages.hero.logTitle"
+      >{{ text }}</pre>
   </el-card>
 </template>
 

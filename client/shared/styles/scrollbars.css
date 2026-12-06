@@ -24,26 +24,16 @@
   background: transparent;
 }
 
-*:hover {
+:where(:hover, :focus-visible, :has(:focus-visible)) {
   scrollbar-color: var(--noobot-scrollbar-thumb) transparent;
 }
 
-*:hover::-webkit-scrollbar-thumb {
+:where(:hover, :focus-visible, :has(:focus-visible))::-webkit-scrollbar-thumb {
   background: var(--noobot-scrollbar-thumb);
 }
 
 *::-webkit-scrollbar-thumb:hover {
   background: var(--noobot-scrollbar-thumb-hover);
-}
-
-*:focus-visible,
-*:has(:focus-visible) {
-  scrollbar-color: var(--noobot-scrollbar-thumb) transparent;
-}
-
-*:focus-visible::-webkit-scrollbar-thumb,
-*:has(:focus-visible)::-webkit-scrollbar-thumb {
-  background: var(--noobot-scrollbar-thumb);
 }
 
 @media (forced-colors: active) {

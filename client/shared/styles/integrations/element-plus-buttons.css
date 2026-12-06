@@ -15,6 +15,13 @@ button,
   transition: var(--noobot-transition-colors);
 }
 
+.el-button:focus-visible,
+.el-button.is-text:not(.is-disabled):focus-visible {
+  outline: var(--noobot-focus-outline);
+  outline-offset: var(--noobot-focus-outline-offset);
+  transition: var(--noobot-transition-colors);
+}
+
 .el-button:not(:disabled):hover {
   transform: none;
   filter: none;

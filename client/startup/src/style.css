@@ -1,11 +1,5 @@
-:root {
-  font-family: var(--noobot-font-sans);
-  background: var(--noobot-app-bg);
-}
-body {
-  margin: 0;
-  min-height: 100vh;
-}
+@import "@noobot/client-shared/styles/app.css";
+
 button,
 input {
   font: inherit;
@@ -15,8 +9,6 @@ input {
   display: grid;
   place-items: center;
   padding: var(--noobot-space-3xl);
-  color: var(--noobot-text-main);
-  background: var(--noobot-app-bg);
 }
 .startup-card {
   width: min(960px, 100%);
@@ -107,10 +99,6 @@ p {
   font-size: var(--noobot-font-size-xs);
   font-weight: var(--noobot-font-weight-bold);
 }
-.supplier-option:focus-visible {
-  outline: 2px solid var(--noobot-text-accent);
-  outline-offset: 2px;
-}
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -126,15 +114,11 @@ p {
   background: var(--noobot-panel-muted);
 }
 .setup-form .el-form-item__label {
-  max-width: 100%;
-  height: auto;
-  overflow-wrap: anywhere;
   font-family: var(--noobot-font-mono);
-  font-size: var(--noobot-font-size-sm);
 }
 .setup-form .el-input__wrapper,
 .setup-form .el-textarea__inner {
-  min-height: 44px;
+  min-height: var(--noobot-control-height-xl);
 }
 .setup-form .el-textarea__inner {
   resize: none;
@@ -146,15 +130,12 @@ p {
   border-top: 1px solid var(--noobot-divider);
 }
 .setup-form > .actions .el-button {
-  min-height: 44px;
+  min-height: var(--noobot-control-height-xl);
   margin-left: 0;
 }
 .setup-form .el-form-item {
   min-width: 0;
   margin-bottom: 0;
-}
-.setup-form .el-form-item__content {
-  min-width: 0;
 }
 .setup-form small {
   width: 100%;
@@ -249,8 +230,9 @@ small {
   font-weight: var(--noobot-font-weight-semibold);
   letter-spacing: var(--noobot-letter-spacing-subtle);
 }
-pre {
+.log-panel__output {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   height: 168px;
   overflow: auto;
   margin: 0;
@@ -259,7 +241,9 @@ pre {
   font-family: var(--noobot-font-mono);
   font-size: var(--noobot-font-size-xs);
   line-height: var(--noobot-line-height-body);
-  scrollbar-color: var(--noobot-text-secondary) transparent;
+}
+.log-panel__output:focus-visible {
+  outline-offset: var(--noobot-focus-outline-inset);
 }
 @media (max-width: 768px) {
   .startup-shell {

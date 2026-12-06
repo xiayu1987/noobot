@@ -161,6 +161,11 @@
   line-height: var(--noobot-line-height-body);
 }
 
+.el-form-item--label-top > .el-form-item__label {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 .el-form-item__content {
   color: var(--noobot-text-secondary);
 }

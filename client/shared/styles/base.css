@@ -4,6 +4,16 @@
  * SPDX-License-Identifier: MIT
  */
 
+:root {
+  font-family: var(--noobot-font-sans);
+  background: var(--noobot-app-bg);
+  color: var(--noobot-text-main);
+}
+
+body {
+  margin: 0;
+}
+
 * {
   box-sizing: border-box;
 }

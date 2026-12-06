@@ -426,7 +426,33 @@ function inspectDirectory(directory) {
   }
 }
 
+function inspectStyleEntry(relativePath, sharedImport) {
+  const source = fs.readFileSync(path.join(repoRoot, relativePath), "utf8");
+  const css = source.replace(/\/\*[\s\S]*?\*\//g, "").trimStart();
+  const imports = Array.from(css.matchAll(/^\s*@import\s+["']([^"']+)["']/gm), (match) => match[1]);
+  if (!css.startsWith("@import") || imports[0] !== sharedImport) {
+    violations.push(`${relativePath}: first style must import ${sharedImport}`);
+  }
+  if (imports.lastIndexOf(sharedImport) > 0) {
+    violations.push(`${relativePath}: ${sharedImport} must only be loaded once`);
+  }
+  return imports;
+}
+
 sourceRoots.forEach(inspectDirectory);
+for (const entry of [
+  "client/noobot-chat/src/shared/styles/style.css",
+  "client/startup/src/style.css",
+]) {
+  inspectStyleEntry(entry, "@noobot/client-shared/styles/app.css");
+}
+const sharedAppEntry = "client/shared/styles/app.css";
+const sharedAppImports = inspectStyleEntry(sharedAppEntry, "./theme.css");
+if (sharedAppImports.length !== 2 || sharedAppImports[1] !== "./element-plus.css") {
+  violations.push(
+    `${sharedAppEntry}: load only the shared theme and Element Plus integration in order`,
+  );
+}
 const sharedIntegrationRoot = path.join(repoRoot, "client/shared/styles/integrations");
 const sharedIntegrationEntry = fs.readFileSync(
   path.join(repoRoot, "client/shared/styles/element-plus.css"),

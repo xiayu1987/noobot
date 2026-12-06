@@ -1,16 +1,12 @@
 html,
 body,
 #app {
-  margin: 0;
   width: 100%;
   height: 100%;
-  font-family: var(--noobot-font-sans);
 }
 
 body {
   overflow: hidden;
-  background: var(--noobot-app-bg);
-  color: var(--noobot-text-main);
 }
 
 .mermaidTooltip {

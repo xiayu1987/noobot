@@ -148,11 +148,6 @@
   background: var(--noobot-danger-soft);
 }
 
-:is(.noobot-flat-icon-btn, .noobot-flat-inline-icon-btn):focus-visible {
-  outline: 2px solid var(--noobot-border-primary);
-  outline-offset: 2px;
-}
-
 :is(.noobot-flat-icon-btn, .noobot-flat-inline-icon-btn):disabled {
   cursor: not-allowed;
   opacity: var(--noobot-btn-muted-disabled-opacity);

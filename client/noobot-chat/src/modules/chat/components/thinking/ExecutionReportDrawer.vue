@@ -401,8 +401,6 @@ watch(
   cursor: pointer;
 }
 .execution-report-usage-details summary:focus-visible {
-  outline: 2px solid var(--noobot-accent);
-  outline-offset: 2px;
   border-radius: var(--noobot-radius-sm);
 }
 .execution-report-usage-details summary:hover {

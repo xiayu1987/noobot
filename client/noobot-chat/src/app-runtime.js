@@ -6,8 +6,9 @@
 import { createApp } from "vue";
 import { createPinia } from "pinia";
 import { ElMessage } from "element-plus";
-import App from "./app/shell/App.vue";
+import "element-plus/dist/index.css";
 import "./shared/styles/style.css";
+import App from "./app/shell/App.vue";
 import { installElementPlusComponents, installFrontendPlugins } from "./app/entrypoints.js";
 import { installGlobalErrorBoundary } from "./app/globalErrorBoundary.js";
 

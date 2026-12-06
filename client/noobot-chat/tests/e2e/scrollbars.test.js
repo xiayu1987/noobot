@@ -115,6 +115,13 @@ test(
     await page.emulateMedia({ reducedMotion: "reduce" });
     assert.equal(await bar.evaluate((el) => getComputedStyle(el).transitionDuration), "0s");
     await page.emulateMedia({ forcedColors: "active" });
+    await native.hover();
+    assert.ok(await native.evaluate((el) => el.matches(":hover")));
+    assert.equal(await native.evaluate((el) => getComputedStyle(el).scrollbarColor), "auto");
+    await page.mouse.move(319, 899);
+    await page.keyboard.press("Tab");
+    await native.focus();
+    assert.ok(await native.evaluate((el) => el.matches(":focus-visible")));
     assert.equal(await native.evaluate((el) => getComputedStyle(el).scrollbarColor), "auto");
 
     const hybrid = await browser.newContext({

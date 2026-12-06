@@ -348,13 +348,14 @@ const composerExtensionBaseProps = computed(() => ({
 }
 
 .safe-confirm-level-slider {
+  height: auto;
   min-width: 0;
   padding: 0 var(--noobot-space-xs);
 }
 
 .safe-confirm-level-slider :deep(.el-slider__runway) {
   height: 4px;
-  margin: var(--noobot-space-lg) 0 var(--noobot-space-2xl);
+  margin: var(--noobot-space-lg) 0 var(--noobot-space-3xl);
 }
 
 .safe-confirm-level-slider :deep(.el-slider__bar) {
@@ -372,7 +373,8 @@ const composerExtensionBaseProps = computed(() => ({
 }
 
 .safe-confirm-level-slider :deep(.el-slider__marks-text) {
-  margin-top: var(--noobot-space-xs);
+  top: 100%;
+  margin-top: var(--noobot-space-xl);
   color: var(--noobot-text-secondary);
   font-size: var(--noobot-font-size-xs);
   font-weight: var(--noobot-font-weight-medium);

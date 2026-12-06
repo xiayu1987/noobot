@@ -41,7 +41,6 @@ import {
   ElTree,
   ElUpload,
 } from "element-plus";
-import "element-plus/dist/index.css";
 import { registerExternalFrontendPlugins } from "../plugins/auto-register.js";
 
 const asyncVueComponent = (loader) => defineAsyncComponent(loader);

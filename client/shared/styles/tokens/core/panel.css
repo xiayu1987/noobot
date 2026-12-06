@@ -6,6 +6,7 @@
     0 12px 32px color-mix(in srgb, var(--noobot-base-black) 22%, transparent);
   --noobot-focus-outline: 2px solid var(--noobot-accent);
   --noobot-focus-outline-offset: 2px;
+  --noobot-focus-outline-inset: calc(-1 * var(--noobot-focus-outline-offset));
   --noobot-runtime-glow: 0 0 9px color-mix(in srgb, var(--noobot-accent) 24%, transparent);
   --noobot-runtime-border: color-mix(in srgb, var(--noobot-accent) 38%, var(--noobot-panel-border));
   --noobot-runtime-glow-peak: 0 0 12px color-mix(in srgb, var(--noobot-accent) 32%, transparent);

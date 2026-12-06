@@ -221,11 +221,6 @@ function select(alias) {
   border-color: var(--noobot-accent);
   background: var(--noobot-surface-primary-soft);
 }
-.model-picker-content :deep(.el-button:focus-visible),
-.model-picker-option:focus-visible {
-  outline: var(--noobot-focus-outline);
-  outline-offset: var(--noobot-focus-outline-offset);
-}
 :global(.noobot-side-drawer.model-picker-drawer .el-drawer__body) {
   display: flex;
   min-height: 0;

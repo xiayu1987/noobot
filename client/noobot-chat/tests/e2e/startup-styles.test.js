@@ -18,7 +18,7 @@ test(
   async (t) => {
     const root = fileURLToPath(new URL("../../../startup", import.meta.url));
     const main = await readFile(`${root}/src/main.js`, "utf8");
-    const imports = main.slice(0, main.indexOf("import App from"));
+    const imports = main.slice(0, main.indexOf('import "./style.css";'));
     const fullImports = imports
       .replace(/import "element-plus\/es\/components\/[^\"]+";\n/g, "")
       .replace(
@@ -33,18 +33,20 @@ test(
       server: { host: "127.0.0.1", port: 0 },
     });
     server.middlewares.use("/__styles", async (req, res) => {
-      const styleEntry = req.url.includes("chat")
+      const isChat = req.url.includes("chat");
+      const styleEntry = isChat
         ? "/@fs/" +
           fileURLToPath(new URL("../../src/shared/styles/style.css", import.meta.url)).replaceAll(
             "\\",
             "/",
           )
         : "/src/style.css";
+      const styleImports = req.url.includes("components") ? imports : fullImports;
       const html = await server.transformIndexHtml(
         "/__styles",
         `<!doctype html>
       <div id="app"></div><script type="module">
-      ${req.url.includes("full") ? fullImports : imports}
+      ${styleImports}
       import { h } from 'vue';
       import ModelPicker from '@noobot/client-shared/ui/model-picker';
       import { listBuiltinConfigParams } from '@noobot/agent-config-protocol';
@@ -57,7 +59,7 @@ test(
           h(ElCheckbox, { value: 'b', disabled: true }, () => 'Disabled'),
         ]),
         h(ElForm, { labelPosition: 'top' }, () => [
-          h(ElFormItem, { label: 'Name', error: 'Required' }, () => h(ElInput, { modelValue: 'User' })),
+          h(ElFormItem, { label: 'LONG_UNBROKEN_FIELD_NAME'.repeat(5), error: 'Required' }, () => h(ElInput, { modelValue: 'User' })),
           h(ElFormItem, { label: 'Language' }, () => h(ElSelect, { modelValue: 'en', id: 'language' }, () => [
             h(ElOption, { value: 'en', label: 'English' }),
             h(ElOption, { value: 'zh', label: 'Chinese' }),
@@ -121,6 +123,7 @@ test(
         await page.setViewportSize({ width, height: 900 });
         for (const theme of ["light", "dark"]) {
           const samples = [];
+          const baseStyles = [];
           for (const mode of ["full", "components", "chat"]) {
             await page.goto(`${server.resolvedUrls.local[0]}__styles?${mode}`);
             await page.locator(".model-picker-trigger").waitFor();
@@ -133,6 +136,16 @@ test(
                 "*, *::before, *::after { transition: none !important; animation: none !important; }",
             });
             await page.mouse.move(0, 899);
+            baseStyles.push(
+              await page.evaluate(() => {
+                const root = getComputedStyle(document.documentElement);
+                const body = getComputedStyle(document.body);
+                return [root.backgroundColor, body.color, body.fontFamily, body.margin];
+              }),
+            );
+            const label = page.locator(".el-form-item__label").first();
+            await expect(label).toHaveCSS("overflow-wrap", "anywhere");
+            assert.ok(await label.evaluate((el) => el.scrollWidth <= el.clientWidth));
             const states = [await snapshot()];
             await page.locator(".el-select__wrapper").click();
             await page.locator(".el-select-dropdown").waitFor({ state: "visible" });
@@ -168,18 +181,27 @@ test(
                 path: `${process.env.NOOBOT_VISUAL_DIR}/picker-chat-${width}-${theme}.png`,
               });
             }
-            await page
+            const filter = page
               .locator(".model-picker-filter")
               .first()
-              .getByRole("button", { name: "OpenAI", exact: true })
-              .click();
-            assert.equal(await page.locator(".model-picker-option").count(), 1);
-            assert.match(await page.locator(".model-picker-option").innerText(), /OpenAI/);
+              .getByRole("button", { name: "OpenAI", exact: true });
+            await page.keyboard.press("Tab");
+            await filter.focus();
+            await filter.press("Enter");
+            const option = page.locator(".model-picker-option");
+            await expect(option).toHaveCount(1);
+            await expect(option).toContainText("OpenAI");
+            for (const control of [filter, option]) {
+              await control.focus();
+              await expect(control).toHaveCSS("outline-style", "solid");
+              await expect(control).toHaveCSS("outline-offset", "2px");
+            }
             await page.locator(".model-picker-default").click();
             await page.locator(".model-picker-drawer").waitFor({ state: "hidden" });
             samples.push(states);
           }
           assert.deepEqual(samples[1], samples[0], `${theme} ${width}px styles match full CSS`);
+          assert.deepEqual(baseStyles[2], baseStyles[1], `${theme} ${width}px shared page styles`);
         }
       }
       assert.deepEqual(errors, []);
@@ -208,10 +230,11 @@ test(
         `<!doctype html>
       <meta name="viewport" content="width=device-width,initial-scale=1">
       <div id="app"></div><script type="module">
-      ${main.slice(0, main.indexOf("import App from"))}
+      ${main.slice(0, main.indexOf('import "./style.css";'))}
       import { h, ref } from 'vue';
       import ConfigSetupForm from '/src/components/ConfigSetupForm.vue';
       import StartupHero from '/src/components/StartupHero.vue';
+      import StartupLogPanel from '/src/components/StartupLogPanel.vue';
       import { useStartupBridge } from '/src/composables/useStartupBridge.js';
       import ModelPicker from '@noobot/client-shared/ui/model-picker';
       import { listBuiltinConfigParams } from '@noobot/agent-config-protocol';
@@ -236,6 +259,7 @@ test(
             'onUpdate:values': value => values.value = value, messages: startupMessages[language] }),
           h(ModelPicker, { translate, modelValue: 'OpenAI flagship', drawerSize: innerWidth > 768 ? '600px' : '100%',
             options: [...new Set(params.filter(item => item.group === 'model').map(item => item.supplier))].map(supplier => ({ alias: supplier + ' flagship', model: supplier + '-model', supplier })) }),
+          h(StartupLogPanel, { text: 'long-unbroken-log-line'.repeat(150), messages: startupMessages[language] }),
         ])]),
       ]);
       } });
@@ -260,8 +284,9 @@ test(
       await page.setViewportSize({ width, height: width <= 375 ? 640 : 1000 });
       for (const theme of ["light", "dark"]) {
         for (const language of ["zh-CN", "en-US"]) {
-          const messages = (await import("../../../startup/src/locales/messages.js"))
-            .startupMessages[language].config;
+          const startupMessages = (await import("../../../startup/src/locales/messages.js"))
+            .startupMessages[language];
+          const messages = startupMessages.config;
           await page.goto(`${server.resolvedUrls.local[0]}__setup?lang=${language}`);
           await page.getByRole("tab", { name: messages.builtinParams, exact: true }).waitFor();
           if (width === 320) {
@@ -285,6 +310,17 @@ test(
             content:
               "*, *::before, *::after { transition: none !important; animation: none !important; }",
           });
+          if (width === 320) {
+            const log = page.getByRole("region", { name: startupMessages.hero.logTitle });
+            await expect(log).toBeVisible();
+            assert.ok(await log.evaluate((el) => el.scrollWidth <= el.clientWidth));
+            await page.locator(".model-picker-trigger").press("Tab");
+            await expect(log).toBeFocused();
+            await expect(log).toHaveCSS("outline-style", "solid");
+            await expect(log).toHaveCSS("outline-offset", "-2px");
+            await log.press("ArrowDown");
+            await expect.poll(() => log.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+          }
           const tabHeaders = page.locator(".setup-form .noobot-tabs > .el-tabs__header");
           await expect(tabHeaders).toHaveCount(2);
           for (const header of await tabHeaders.all()) {

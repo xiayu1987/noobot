@@ -31,13 +31,12 @@ test(
       <div id="app"></div><script type="module">
       import { createApp, h } from 'vue';
       import { ElButton } from 'element-plus';
-      import 'element-plus/dist/index.css';
       ${
         chat
-          ? "import '/src/shared/styles/style.css';"
+          ? `import 'element-plus/dist/index.css';
+      import '/src/shared/styles/style.css';`
           : `
-      import '@noobot/client-shared/styles/theme.css';
-      import '@noobot/client-shared/styles/element-plus.css';
+      import 'element-plus/es/components/button/style/css';
       import 'fixture-startup-style';`
       }
       createApp({ render: () => h('div', [
@@ -146,6 +145,21 @@ test(
             assert.equal(baseStyle.outlineStyle, "solid");
             assert.equal(baseStyle.outlineWidth, "2px");
             assert.equal(baseStyle.outlineOffset, "2px");
+            for (const id of ["primary", "text", "icon"]) {
+              const control = page.locator(`#${id}`);
+              await control.focus();
+              const focus = await control.evaluate((element) => {
+                const style = getComputedStyle(element);
+                return [
+                  element.matches(":focus-visible"),
+                  style.outlineStyle,
+                  style.outlineWidth,
+                  style.outlineColor,
+                  style.outlineOffset,
+                ];
+              });
+              assert.deepEqual(focus, [true, "solid", "2px", baseStyle.outlineColor, "2px"], id);
+            }
             assert.notEqual(baseStyle.selectionBackground, "rgba(0, 0, 0, 0)");
             baseStyles.push(baseStyle);
             assert.equal(

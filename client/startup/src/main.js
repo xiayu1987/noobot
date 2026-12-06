@@ -34,10 +34,8 @@ import "element-plus/es/components/select/style/css";
 import "element-plus/es/components/tag/style/css";
 import "element-plus/es/components/tabs/style/css";
 import "@noobot/client-shared/theme";
-import "@noobot/client-shared/styles/theme.css";
-import "@noobot/client-shared/styles/element-plus.css";
-import App from "./app/App.vue";
 import "./style.css";
+import App from "./app/App.vue";
 
 const app = createApp(App);
 for (const component of [

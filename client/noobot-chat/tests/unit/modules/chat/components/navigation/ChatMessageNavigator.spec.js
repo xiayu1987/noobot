@@ -60,8 +60,9 @@ describe("ChatMessageNavigator theme colors", () => {
 
   it("keeps the current state restrained without markers or position shifts", () => {
     expect(navigatorSource).toContain(':marker="false"');
-    expect(sharedStyles).toContain(".noobot-subtle-list .el-anchor__link:focus-visible");
-    expect(sharedStyles).toContain("outline-offset: -2px;");
+    expect(sharedStyles).toMatch(
+      /\.noobot-subtle-list \.el-anchor__link:focus-visible\s*\{[^}]*outline-offset: var\(--noobot-focus-outline-inset\);/,
+    );
     expect(navigatorSource).not.toContain(":deep(.el-anchor__link::before)");
     expect(navigatorSource).not.toContain("transform: translateX(");
   });
