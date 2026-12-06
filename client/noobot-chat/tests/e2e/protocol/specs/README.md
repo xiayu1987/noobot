@@ -75,7 +75,7 @@ the final answer.
 
 - `002`～`008`：连接、发送、附件、停止、快照和连续继续；PBE-001、004、005 分别合并到 PBE-002、006、007。
 - `009`～`012`：已合并到 PBE-029 的单 Session resend 链路，覆盖保留、移除和新增附件。
-- `013`～`015`：刷新 reconnect、并发 reconnect 和双页面状态一致性。
+- `013`～`015`：刷新 reconnect、并发 reconnect 和双页面状态一致性；PBE-061 验证首轮完成后重连失败一次，同页恢复发送。
 - `016`～`017`：Harness 自然完成、Hook 中断和 Model Context。
 - `021`～`026`：Session 恢复、版本冲突、停止幂等、断网和非法协议拒绝。
 - `027`～`032`：插件协议、Session 协议、本地 Session 刷新和 Workflow 生命周期。

@@ -228,63 +228,79 @@ describe("createReconnectCoordinator", () => {
     ]);
   });
 
-  it("reports a failed direct execution restore to the user and the session log", async () => {
-    const registry = createTurnRuntimeRegistryState();
-    registry.sessions["s-1"] = {
-      activeTurnScopeId: "turn-1",
-      turns: { "turn-1": { sessionId: "s-1", turnScopeId: "turn-1", state: "processing" } },
-    };
-    const executionId = deriveAgentExecutionId({ turnScopeId: "turn-1" });
-    expect(
-      applyExecutionProjection(registry, {
-        executionId,
-        executionKind: "agent",
-        rootExecutionId: executionId,
-        sessionId: "s-1",
-        turnScopeId: "turn-1",
-        revision: 1,
-        sequence: 1,
-        state: "processing",
-      }).applied,
-    ).toBe(true);
-    const logSessionSystemEvent = vi.fn();
-    const notify = vi.fn();
-    const requestSessionNavigation = vi.fn();
-    const coordinator = createReconnectCoordinator({
-      requestSessionNavigation,
-      activeSession: ref({
-        sessionId: "s-1",
-        parentSessionId: ROOT_PARENT_SESSION_ID,
-        messages: [],
-      }),
-      turnRuntimeRegistry: ref(registry),
-      chatWebSocketClient: {
-        reconnect: vi.fn(async () => {}),
-        requestJson: vi.fn(async () => {
-          throw new Error("query rejected");
+  it.each([false, true])(
+    "requires live execution restore only for a running turn; terminal: %s",
+    async (terminal) => {
+      const registry = createTurnRuntimeRegistryState();
+      registry.sessions["s-1"] = {
+        activeTurnScopeId: "turn-1",
+        turns: {
+          "turn-1": {
+            sessionId: "s-1",
+            turnScopeId: "turn-1",
+            state: terminal ? "completed" : "processing",
+            terminal: terminal ? "completed" : null,
+          },
+        },
+      };
+      const executionId = deriveAgentExecutionId({ turnScopeId: "turn-1" });
+      expect(
+        applyExecutionProjection(registry, {
+          executionId,
+          executionKind: "agent",
+          rootExecutionId: executionId,
+          sessionId: "s-1",
+          turnScopeId: "turn-1",
+          revision: 1,
+          sequence: 1,
+          state: "processing",
+        }).applied,
+      ).toBe(true);
+      const logSessionSystemEvent = vi.fn();
+      const notify = vi.fn();
+      const requestSessionNavigation = vi.fn();
+      const requestJson = vi.fn(async () => {
+        throw new Error("query rejected");
+      });
+      const coordinator = createReconnectCoordinator({
+        requestSessionNavigation,
+        activeSession: ref({
+          sessionId: "s-1",
+          parentSessionId: ROOT_PARENT_SESSION_ID,
+          messages: [],
         }),
-      },
-      reconnectReplay: {
-        applyReconnectData: vi.fn(),
-        applyReconnectEvent: vi.fn(async () => ({ applied: true })),
-      },
-      resolveActiveTurn: () => selectTurnRuntimeByScope(registry, "s-1", "turn-1"),
-      logSessionSystemEvent,
-      notify,
-      translate: (key) => key,
-    });
+        turnRuntimeRegistry: ref(registry),
+        chatWebSocketClient: {
+          reconnect: vi.fn(async () => {}),
+          requestJson,
+        },
+        reconnectReplay: {
+          applyReconnectData: vi.fn(),
+          applyReconnectEvent: vi.fn(async () => ({ applied: true })),
+        },
+        resolveActiveTurn: () => selectTurnRuntimeByScope(registry, "s-1", "turn-1"),
+        logSessionSystemEvent,
+        notify,
+        translate: (key) => key,
+      });
 
-    await expect(coordinator.handleReconnect()).resolves.toBe(false);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+      await expect(coordinator.handleReconnect()).resolves.toBe(terminal);
+      if (terminal) {
+        expect(requestJson).not.toHaveBeenCalled();
+        expect(logSessionSystemEvent).not.toHaveBeenCalled();
+        expect(notify).not.toHaveBeenCalled();
+        return;
+      }
 
-    expect(logSessionSystemEvent).toHaveBeenCalledWith("reconnect.execution_restore_failed", {
-      executionId,
-      rootExecutionId: executionId,
-      error: "query rejected",
-    });
-    expect(notify).toHaveBeenCalledWith({
-      type: "warning",
-      message: "infra.reconnectExecutionRestoreFailed",
-    });
-  });
+      expect(logSessionSystemEvent).toHaveBeenCalledWith("reconnect.execution_restore_failed", {
+        executionId,
+        rootExecutionId: executionId,
+        error: "query rejected",
+      });
+      expect(notify).toHaveBeenCalledWith({
+        type: "warning",
+        message: "infra.reconnectExecutionRestoreFailed",
+      });
+    },
+  );
 });

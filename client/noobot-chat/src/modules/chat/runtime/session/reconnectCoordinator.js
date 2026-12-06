@@ -161,7 +161,7 @@ export function createReconnectCoordinator({
         if (currentSession?.sessionId !== reconnectSessionId) return false;
         requestSessionNavigation(reconnectSessionId);
         const currentTurn = resolveActiveTurn();
-        if (currentTurn === null) return true;
+        if (currentTurn === null || currentTurn.terminal) return true;
         const execution = selectTurnExecution(
           turnRuntimeRegistry.value,
           reconnectSessionId,

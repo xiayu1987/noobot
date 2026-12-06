@@ -19,7 +19,11 @@ import {
   readSessionTurnMessages,
   waitForSessionExecutionEventTree,
 } from "../helpers/persistence-audit.js";
-import { waitForCommand, waitForLifecycle } from "../helpers/scenario-assertions.js";
+import {
+  commandsForSession,
+  waitForCommand,
+  waitForLifecycle,
+} from "../helpers/scenario-assertions.js";
 import { stopAfterModelInvocation, uniquePrompt } from "../helpers/turn-scenarios.js";
 import { PROTOCOL_TIMEOUTS } from "../helpers/protocol-timeouts.js";
 import { decodeWebSocketPayload, findLifecycleEnvelopes } from "../helpers/websocket-capture.js";
@@ -262,4 +266,52 @@ test("@core PBE-014 reconnect 与新 Continue 并发", async ({
     0,
     continued.identity.turnScopeId,
   );
+});
+
+test("@core PBE-061 首轮结束后重连失败一次，同页恢复发送", async ({
+  noobot,
+  protocolCapture,
+}, testInfo) => {
+  const { page, sessionId } = noobot;
+  await sendMessage(page, uniquePrompt(testInfo, "Do not call tools. Reply with: FIRST"));
+  const first = await waitForCommand(protocolCapture, sessionId, "turn.send");
+  await waitForNaturalCompletion({
+    page,
+    capture: protocolCapture,
+    sessionId,
+    turnScopeId: first.identity.turnScopeId,
+  });
+
+  await page
+    .locator(".chat-input textarea")
+    .fill(uniquePrompt(testInfo, "Do not call tools. Reply with: SECOND"));
+  const sendButton = page.locator(".send-btn");
+  await expect(sendButton).toBeEnabled();
+  const receivedAtStart = protocolCapture.websocketReceived.length;
+  await page.evaluate(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === "string" && JSON.parse(data).action === "reconnect") {
+        WebSocket.prototype.send = send;
+        throw new Error("Injected one-shot reconnect send failure");
+      }
+      return send.call(this, data);
+    };
+    window.dispatchEvent(new Event("online"));
+  });
+  await expect(page.getByText(/断线重连失败|Reconnect failed/)).toBeVisible();
+  await expect(sendButton).toBeDisabled();
+  await expect(sendButton).toBeEnabled();
+  await waitForReconnect(protocolCapture, receivedAtStart);
+
+  const offset = commandsForSession(protocolCapture, sessionId).length;
+  await sendButton.click();
+  const second = await waitForCommand(protocolCapture, sessionId, "turn.send", offset);
+  expect(second.identity.turnScopeId).not.toBe(first.identity.turnScopeId);
+  await waitForNaturalCompletion({
+    page,
+    capture: protocolCapture,
+    sessionId,
+    turnScopeId: second.identity.turnScopeId,
+  });
 });

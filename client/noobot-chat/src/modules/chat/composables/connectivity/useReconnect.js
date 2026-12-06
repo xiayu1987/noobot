@@ -14,14 +14,27 @@ export function useReconnect({ connected, activeSession, hasActiveSession, handl
   const failedSessions = ref(new WeakSet());
   const lastReconnectAttemptAt = ref(0);
   const cooldownMs = frontendConfig.reconnect.signalCooldownMs;
+  let retryTimer = null;
+  let disposed = false;
 
-  async function reconnectActiveSession({ force = false } = {}) {
-    if (!connected.value) return false;
+  function scheduleRetry(session) {
+    if (disposed || activeSession.value !== session) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (activeSession.value !== session) return;
+      void reconnectActiveSession({ force: true }, false).catch(() => false);
+    }, cooldownMs);
+  }
+
+  async function reconnectActiveSession({ force = false } = {}, allowRetry = true) {
+    if (disposed || !connected.value) return false;
     if (!hasActiveSession()) return false;
     if (reconnectPromise.value) return reconnectPromise.value;
     const now = nowMs();
     if (!force && now - lastReconnectAttemptAt.value < cooldownMs) return;
     lastReconnectAttemptAt.value = now;
+    clearTimeout(retryTimer);
+    retryTimer = null;
     const session = activeSession.value;
     try {
       reconnectPromise.value = handleReconnect();
@@ -34,6 +47,7 @@ export function useReconnect({ connected, activeSession, hasActiveSession, handl
       throw error;
     } finally {
       reconnectPromise.value = null;
+      if (allowRetry && failedSessions.value.has(session)) scheduleRetry(session);
     }
   }
 
@@ -71,6 +85,8 @@ export function useReconnect({ connected, activeSession, hasActiveSession, handl
   });
 
   onBeforeUnmount(() => {
+    disposed = true;
+    clearTimeout(retryTimer);
     removeListeners();
   });
   return {
