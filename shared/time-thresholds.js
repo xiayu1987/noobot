@@ -169,7 +169,6 @@ export const DEFAULT_TIME_THRESHOLDS = deepFreeze({
     sessionLogDebugTtlMs: TIME_TIERS.fiveSecondsMs,
     monotonicActionStopTimeoutMs: TIME_TIERS.hookMs,
     monotonicActionStopPollIntervalMs: 50,
-    panelResizeThrottleMs: TIME_TIERS.uiThrottleMs,
     micMaxDurationSeconds: TIME_TIERS.micDurationSeconds,
     terminalTurnRetentionMs: TIME_TIERS.oneDayMs,
     admissionRetryMinDelayMs: 250,

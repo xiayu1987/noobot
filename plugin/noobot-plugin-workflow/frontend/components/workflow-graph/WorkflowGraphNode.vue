@@ -244,7 +244,7 @@ function handleClick(nodeItem = {}, clickable = true) {
   background: color-mix(in srgb, var(--noobot-msg-assistant-bg) 82%, var(--noobot-accent) 18%);
 }
 
-@media (max-width: 480px) {
+@media (--noobot-extra-narrow) {
   .workflow-node {
     padding: var(--noobot-space-xs);
     gap: var(--noobot-space-xs);

@@ -413,7 +413,7 @@ function handleNodeClick(nodeItem = {}) {
   background: color-mix(in srgb, var(--noobot-status-running) 72%, transparent);
 }
 
-@media (max-width: 480px) {
+@media (--noobot-extra-narrow) {
   .workflow-canvas-graph {
     width: 100%;
   }

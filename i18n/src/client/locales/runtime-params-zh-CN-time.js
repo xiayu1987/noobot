@@ -417,10 +417,6 @@ export default {
       name: "客户端单调动作停止轮询间隔",
       description: "客户端单调动作停止轮询间隔使用的执行间隔。",
     },
-    panelResizeThrottleMs: {
-      name: "客户端面板调整尺寸节流",
-      description: "客户端面板调整尺寸节流使用的执行间隔。",
-    },
     micMaxDurationSeconds: {
       name: "客户端麦克风最大持续时间秒",
       description: "客户端麦克风最大持续时间秒使用的持续时长。",

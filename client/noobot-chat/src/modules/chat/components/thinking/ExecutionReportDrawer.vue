@@ -6,11 +6,7 @@
 <script setup>
 import { computed, ref, watch } from "vue";
 import BaseDrawerSection from "../../../../shared/ui/BaseDrawerSection.vue";
-import {
-  BaseEmptyHint,
-  BaseLoadingState,
-  useMobileViewport,
-} from "../../../../shared/public-api/ui.js";
+import { BaseEmptyHint, BaseLoadingState, SideDrawer } from "../../../../shared/public-api/ui.js";
 import { getMessageDialogProcessId, getMessageSessionId } from "../../model/messageIdentity.js";
 import { buildExecutionReportView } from "../../model/executionReportModel.js";
 import { useOverlayHistory } from "../../../../shared/composables/useOverlayHistory.js";
@@ -32,7 +28,6 @@ useOverlayHistory(
 const loading = ref(false);
 const errorText = ref("");
 const report = ref(null);
-const { drawerSize } = useMobileViewport();
 const view = computed(() => buildExecutionReportView(report.value, props.translate));
 const metaSections = computed(() =>
   [
@@ -89,13 +84,10 @@ watch(
 </script>
 
 <template>
-  <el-drawer
+  <SideDrawer
     :model-value="visible"
     :title="translate('message.executionReport')"
-    direction="rtl"
-    :size="drawerSize"
-    append-to-body
-    class="execution-report-drawer workspace-drawer noobot-side-drawer"
+    class="execution-report-drawer"
     @update:model-value="emit('update:visible', $event)"
   >
     <BaseLoadingState v-if="loading" :text="translate('message.executionReportLoading')" />
@@ -288,7 +280,7 @@ watch(
         </ol>
       </BaseDrawerSection>
     </div>
-  </el-drawer>
+  </SideDrawer>
 </template>
 
 <style scoped>

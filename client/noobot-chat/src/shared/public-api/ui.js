@@ -25,11 +25,6 @@ export { default as BaseTabPanelBody } from "../ui/BaseTabPanelBody.vue";
 export { default as BaseThinkingLogLine } from "../ui/BaseThinkingLogLine.vue";
 export { default as BaseThinkingPanelShell } from "../ui/BaseThinkingPanelShell.vue";
 export { default as BaseZoomControls } from "../ui/BaseZoomControls.vue";
-export {
-  DESKTOP_DRAWER_SIZE,
-  MOBILE_DRAWER_SIZE,
-  MOBILE_MEDIA_QUERY,
-  resolveDrawerSize,
-  useMobileViewport,
-} from "../composables/useMobileViewport.js";
+export { default as ModalDialog } from "@noobot/client-shared/ui/modal-dialog";
+export { default as SideDrawer } from "@noobot/client-shared/ui/side-drawer";
 export { useOverlayHistory } from "../composables/useOverlayHistory.js";

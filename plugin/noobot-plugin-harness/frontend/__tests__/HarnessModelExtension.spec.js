@@ -9,10 +9,6 @@ import { ComposerQuickSettingSlider } from "noobot-chat/plugin-api/ui";
 import HarnessModelExtension from "../components/HarnessModelExtension.vue";
 import { createElementPlusMountOptions } from "../../../../client/noobot-chat/tests/unit/fixtures/elementPlusStubs.js";
 
-vi.mock("../../../../client/noobot-chat/src/shared/composables/useMobileViewport.js", () => ({
-  useMobileViewport: () => ({ drawerSize: "72%" }),
-}));
-
 function mountHarnessModelExtension(props = {}) {
   const { pluginConfig = {}, patch = vi.fn(), ...componentProps } = props;
   return mount(HarnessModelExtension, {

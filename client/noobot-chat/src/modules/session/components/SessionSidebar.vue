@@ -458,7 +458,7 @@ const { translate } = useLocale();
   transform: translateX(0);
 }
 
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .sidebar.mobile .connection-panel {
     width: calc(100% - 2 * var(--noobot-space-sm));
   }

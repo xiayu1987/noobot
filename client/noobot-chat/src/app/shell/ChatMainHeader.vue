@@ -302,7 +302,7 @@ function handleHeaderAction(command = "") {
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .mobile-menu-btn {
     display: inline-flex;
   }
@@ -323,7 +323,7 @@ function handleHeaderAction(command = "") {
   }
 }
 
-@media (max-width: 1080px) {
+@media (--noobot-header-narrow) {
   .desktop-header-actions {
     display: none;
   }

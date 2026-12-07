@@ -107,23 +107,3 @@
   letter-spacing: var(--noobot-letter-spacing-wide);
   text-transform: uppercase;
 }
-
-.noobot-workspace-layout .row-input .el-input__wrapper {
-  background: color-mix(in srgb, var(--noobot-panel-bg) 52%, transparent);
-  border: 1px solid transparent;
-  box-shadow: none;
-  transition:
-    background var(--noobot-duration-fast) var(--noobot-ease-standard),
-    border-color var(--noobot-duration-fast) var(--noobot-ease-standard);
-}
-
-.noobot-workspace-layout .row-input .el-input__wrapper:hover,
-.noobot-workspace-layout .row-input .el-input__wrapper.is-focus {
-  background: var(--noobot-panel-bg);
-  border-color: color-mix(in srgb, var(--noobot-accent) 34%, transparent);
-}
-
-.noobot-workspace-layout .row-input .el-input__inner {
-  color: var(--noobot-text-main);
-  font-size: var(--noobot-font-size-md);
-}

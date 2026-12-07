@@ -29,7 +29,7 @@ import {
 } from "../../../infrastructure/api/connectors/connectorApi.js";
 import { useLocale } from "../../../shared/i18n/useLocale.js";
 import BaseLoadingState from "../../../shared/ui/BaseLoadingState.vue";
-import { DESKTOP_DRAWER_SIZE } from "../../../shared/composables/useMobileViewport.js";
+import SideDrawer from "@noobot/client-shared/ui/side-drawer";
 import { useOverlayHistory } from "../../../shared/composables/useOverlayHistory.js";
 import { text } from "@noobot/shared/value";
 
@@ -39,7 +39,6 @@ const props = defineProps({
   fetcher: { type: Function, required: true },
   compact: { type: Boolean, default: false },
   showHeader: { type: Boolean, default: true },
-  drawerSize: { type: [String, Number], default: DESKTOP_DRAWER_SIZE },
 });
 const emit = defineEmits(["changed"]);
 const { translate } = useLocale();
@@ -286,13 +285,10 @@ watch(() => [props.connected, props.userId], refresh);
       />
     </div>
 
-    <el-drawer
+    <SideDrawer
       v-model="dialogVisible"
       :title="translate('connectors.add')"
-      direction="rtl"
-      :size="drawerSize"
-      append-to-body
-      class="connector-add-drawer workspace-drawer noobot-side-drawer"
+      class="connector-add-drawer"
     >
       <el-form
         class="connector-add-form noobot-loading-host"
@@ -366,7 +362,7 @@ watch(() => [props.connected, props.userId], refresh);
           translate("connectors.connect")
         }}</el-button></template
       >
-    </el-drawer>
+    </SideDrawer>
   </section>
 </template>
 
@@ -499,7 +495,7 @@ watch(() => [props.connected, props.userId], refresh);
   width: 100%;
 }
 
-@media (max-width: 640px) {
+@media (--noobot-narrow) {
   .type-grid {
     grid-template-columns: 1fr;
     gap: 0;

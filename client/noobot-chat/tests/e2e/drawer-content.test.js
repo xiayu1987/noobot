@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import vue from "@vitejs/plugin-vue";
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 import { createTestViteServer } from "./helpers/vite-server.js";
 
 test(
@@ -239,6 +239,14 @@ test(
           assert.deepEqual(styles[0], styles[1], `shared styles at ${width}px ${locale} ${theme}`);
         }
       }
+    }
+    await page.evaluate(() => window.mountDrawer("report", "en-US", "dark"));
+    const reportDrawer = page.locator(".execution-report-drawer");
+    for (const width of [769, 768, 769]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect
+        .poll(async () => (await reportDrawer.boundingBox())?.width)
+        .toBeCloseTo(width === 768 ? width : width * 0.72, 1);
     }
     assert.deepEqual(errors, []);
   },

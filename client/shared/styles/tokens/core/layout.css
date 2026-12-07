@@ -57,7 +57,7 @@
   --noobot-floating-action-gap: 52px;
 }
 
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   :root {
     --noobot-content-gutter: var(--noobot-space-md);
     --noobot-workspace-head-padding: 0 var(--noobot-space-md);

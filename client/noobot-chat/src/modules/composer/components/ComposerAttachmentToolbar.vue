@@ -229,7 +229,7 @@ defineExpose({
   flex-shrink: 0;
 }
 
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .attachment-pill {
     max-width: 140px;
   }

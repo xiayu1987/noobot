@@ -414,7 +414,7 @@ onBeforeUnmount(() => {
   overflow: auto;
 }
 
-@media (max-width: 960px) {
+@media (--noobot-panel-narrow) {
   .session-artifact-panel {
     --noobot-mobile-artifact-top: calc(
       var(--noobot-space-xl) + var(--noobot-control-height-xl) + var(--noobot-space-xs) +

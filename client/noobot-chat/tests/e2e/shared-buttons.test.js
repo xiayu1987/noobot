@@ -200,16 +200,15 @@ test(
       import 'element-plus/dist/index.css';
       import '/src/shared/styles/style.css';
       import ThinkingPanelDetails from '/src/modules/chat/components/thinking/ThinkingPanelDetails.vue';
-      import { useMobileViewport } from '/src/shared/composables/useMobileViewport.js';
+      import SideDrawer from '@noobot/client-shared/ui/side-drawer';
       import { activateRuntimeParams, createDefaultRuntimeParamsDocument } from '@noobot/shared/runtime-params';
       import { translateMessageKey } from '/src/shared/i18n/messageCatalog.js';
       activateRuntimeParams(createDefaultRuntimeParamsDocument());
       const translate = (key, values) => translateMessageKey('en-US', key, values);
       const noop = () => {};
       const app = createApp({ setup() {
-        const { drawerSize } = useMobileViewport();
         const lastPage = ref(false);
-        return () => h(ElDrawer, { modelValue: true, size: drawerSize.value, class: 'noobot-side-drawer' }, () =>
+        return () => h(SideDrawer, { modelValue: true }, () =>
           h(ThinkingPanelDetails, {
             messageItem: {}, translate, getTreePrefix: noop, getDetailKey: noop,
             isExpanded: () => false, toggleExpanded: noop,
@@ -221,7 +220,7 @@ test(
           }),
         );
       } });
-      app.component('ElButton', ElButton).component('ElTabs', ElTabs).component('ElTabPane', ElTabPane);
+      app.component('ElButton', ElButton).component('ElTabs', ElTabs).component('ElTabPane', ElTabPane).component('ElDrawer', ElDrawer);
       app.mount('#app');
       </script>`,
       );

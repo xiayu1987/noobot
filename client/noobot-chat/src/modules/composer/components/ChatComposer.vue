@@ -5,7 +5,7 @@
 -->
 <script setup>
 import { computed, ref, watch } from "vue";
-import { useMobileViewport } from "../../../shared/composables/useMobileViewport.js";
+import SideDrawer from "@noobot/client-shared/ui/side-drawer";
 import ConnectorSelectorPanel from "./ConnectorSelectorPanel.vue";
 import ComposerAttachmentToolbar from "./ComposerAttachmentToolbar.vue";
 import ComposerSelectedTags from "./ComposerSelectedTags.vue";
@@ -65,7 +65,6 @@ const attachmentToolbarRef = ref();
 const localMorePanelVisible = ref(false);
 const fileDragDepth = ref(0);
 const { translate } = useLocale();
-const { drawerSize } = useMobileViewport();
 
 const effectiveMorePanelVisible = computed({
   get: () =>
@@ -318,14 +317,11 @@ defineExpose({
     />
 
     <div class="composer">
-      <el-drawer
+      <SideDrawer
         v-model="effectiveMorePanelVisible"
         :title="translate('common.moreActions')"
-        :size="drawerSize"
-        direction="rtl"
-        append-to-body
         destroy-on-close
-        class="workspace-drawer noobot-side-drawer composer-more-drawer"
+        class="composer-more-drawer"
       >
         <div class="noobot-side-drawer__content">
           <ConnectorSelectorPanel
@@ -373,7 +369,7 @@ defineExpose({
             @toggle-plugin="onPluginToggle"
           />
         </div>
-      </el-drawer>
+      </SideDrawer>
 
       <ComposerInputActions
         :model-value="modelValue"
@@ -492,7 +488,7 @@ defineExpose({
   box-shadow: var(--noobot-focus-ring), var(--noobot-shadow-raised);
 }
 
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .composer-wrapper {
     --composer-row-gap: var(--noobot-space-xs);
     --composer-icon-size: var(--noobot-control-icon-size);

@@ -312,7 +312,7 @@ describe("AppShell chat message navigator", () => {
     expect(appShellSource).toContain(
       '@update:mobile-chat-navigator-visible="mobileChatNavigatorVisible = $event"',
     );
-    expect(appShellDrawersSource).toContain('class="chat-message-nav-drawer noobot-side-drawer"');
+    expect(appShellDrawersSource).toContain('class="chat-message-nav-drawer"');
     expect(chatMessageNavigatorStateSource).toContain("if (isMobile.value) {");
     expect(chatMessageNavigatorStateSource).toContain("mobileChatNavigatorVisible.value = false;");
   });
@@ -386,7 +386,6 @@ describe("AppShell chat message navigator", () => {
     );
     expect(appShellLayoutSource).toContain('data-testid="mobile-feature-panel-trigger"');
     expect(appShellLayoutSource).toContain('data-testid="mobile-feature-panel"');
-    expect(appShellLayoutSource).toContain('class="mobile-feature-drawer noobot-side-drawer"');
     expect(appShellLayoutSource).toContain(':title="featurePanelTitle"');
     expect(appShellLayoutSource).toContain(':point="EXTENSION_POINTS.RIGHT_TOOL_PANEL"');
     expect(appShellLayoutSource).toContain("--mobile-floating-trigger-index: 2;");
@@ -423,12 +422,7 @@ describe("AppShell chat message navigator", () => {
     expect(appShellLayoutSource).toContain(":class=\"{ 'is-collapsed': !connectorVisible }\"");
     expect(appShellLayoutSource).toContain("<ConnectorManager");
     expect(appShellLayoutSource).toContain(':fetcher="authFetch"');
-    expect(appShellLayoutSource).toContain(':drawer-size="resolveDrawerSize(isMobile)"');
-    expect(appShellLayoutSource).not.toContain("isMobile ? '100%' : '72%'");
-    expect(connectorManagerSource).toContain(':size="drawerSize"');
-    expect(connectorManagerSource).toContain(
-      'class="connector-add-drawer workspace-drawer noobot-side-drawer"',
-    );
+    expect(connectorManagerSource).toContain('class="connector-add-drawer"');
     expect(connectorManagerSource).not.toContain('size="min(520px, 92vw)"');
     expect(appShellLayoutSource).toMatch(
       /class="chat-message-nav-toggle"[\s\S]*?translate\("common\.hideChatNavigator"\)/,

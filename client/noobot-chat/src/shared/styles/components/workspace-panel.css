@@ -58,48 +58,18 @@
   flex-direction: column;
 }
 
-.noobot-editor-textarea .el-textarea {
-  height: 100%;
-}
-
-.noobot-editor-textarea .el-textarea__inner {
+.noobot-editor-textarea > .el-textarea__inner {
   height: 100%;
   min-height: 180px;
   overflow: auto;
-  background: color-mix(in srgb, var(--noobot-surface-sidebar) 38%, transparent);
-  color: var(--noobot-text-main);
-  border: none;
-  border-color: var(--noobot-panel-border);
-  box-shadow: none;
   border-radius: 0 0 var(--noobot-radius-lg) var(--noobot-radius-lg);
   padding: var(--noobot-space-xl);
   font-family: var(--noobot-font-mono);
   font-size: var(--noobot-msg-caption-font-size);
   line-height: var(--noobot-line-height-body);
-  resize: none;
 }
 
-.noobot-editor-textarea .el-textarea__inner::placeholder {
-  color: var(--noobot-text-secondary);
-}
-
-.noobot-editor-textarea .el-textarea__inner:focus {
-  outline: none;
-}
-
-@media (max-width: 768px) {
-  .settings-tabs {
-    height: auto;
-    overflow: visible;
-  }
-
-  .settings-tabs .el-tabs__content,
-  .settings-tabs .el-tab-pane {
-    height: auto;
-    min-height: auto;
-    overflow: visible;
-  }
-
+@media (--noobot-mobile) {
   .noobot-workspace-layout {
     grid-template-columns: 1fr;
     height: auto;
@@ -112,7 +82,6 @@
   .noobot-workspace-panel {
     height: auto;
     min-height: auto;
-    overflow: visible;
   }
 
   .noobot-workspace-layout .panel-body {
@@ -131,18 +100,13 @@
     overflow: visible;
   }
 
-  .noobot-workspace-layout .noobot-editor-textarea {
+  :where(.noobot-workspace-layout) .noobot-editor-textarea {
     height: auto;
     display: block;
     min-height: 240px;
   }
 
-  .noobot-workspace-layout .noobot-editor-textarea .el-textarea {
-    height: auto;
-  }
-
-  .noobot-workspace-layout .noobot-editor-textarea .el-textarea__inner {
-    box-sizing: border-box;
+  :where(.noobot-workspace-layout) .noobot-editor-textarea > .el-textarea__inner {
     min-height: 240px;
     overflow: hidden;
     padding: 0;
@@ -166,6 +130,18 @@
   .noobot-workspace-layout .mobile-actions {
     display: inline-flex;
   }
+}
+
+.noobot-editor-textarea--fill {
+  display: flex;
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+}
+
+.noobot-editor-textarea--fill > .el-textarea__inner {
+  min-height: 0;
+  overflow: auto;
 }
 
 .noobot-workspace-layout .el-card {

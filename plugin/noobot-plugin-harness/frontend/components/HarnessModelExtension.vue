@@ -186,7 +186,7 @@ function isHarnessStepModelDisabled(stepKey = "") {
   box-shadow: none;
 }
 
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .plugin-model-grid {
     grid-template-columns: 1fr;
   }

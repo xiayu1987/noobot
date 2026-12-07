@@ -3,24 +3,12 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
-import { MOBILE_BREAKPOINT, resolveDrawerSize } from "./useMobileViewport.js";
-
-function useThrottledResize(handler, delayMs = TIME_THRESHOLDS.client.panelResizeThrottleMs) {
-  let timer = null;
-  function throttled() {
-    if (timer) return;
-    timer = setTimeout(() => {
-      timer = null;
-      handler();
-    }, delayMs);
-  }
-  return throttled;
-}
+import { onBeforeUnmount, onMounted, ref } from "vue";
+import { MOBILE_MEDIA_QUERY } from "@noobot/client-shared/styles/responsive-breakpoints";
 
 export function usePanelState() {
-  const isMobile = ref(false);
+  const mobileViewport = window.matchMedia(MOBILE_MEDIA_QUERY);
+  const isMobile = ref(mobileViewport.matches);
   const sidebarCollapsed = ref(false);
   const mobileSidebarOpen = ref(false);
   const workspaceVisible = ref(false);
@@ -29,9 +17,9 @@ export function usePanelState() {
   const configParamsVisible = ref(false);
   const quarantinedSessionsVisible = ref(false);
 
-  function updateViewportState() {
-    isMobile.value = window.innerWidth <= MOBILE_BREAKPOINT;
-    if (!isMobile.value) {
+  function updateViewportState({ matches }) {
+    isMobile.value = matches;
+    if (!matches) {
       mobileSidebarOpen.value = false;
     }
   }
@@ -91,17 +79,12 @@ export function usePanelState() {
     quarantinedSessionsVisible.value = true;
   }
 
-  const drawerSize = computed(() => resolveDrawerSize(isMobile.value));
-
-  const throttledResize = useThrottledResize(updateViewportState);
-
   onMounted(() => {
-    updateViewportState();
-    window.addEventListener("resize", throttledResize);
+    mobileViewport.addEventListener("change", updateViewportState);
   });
 
   onBeforeUnmount(() => {
-    window.removeEventListener("resize", throttledResize);
+    mobileViewport.removeEventListener("change", updateViewportState);
   });
 
   return {
@@ -113,7 +96,6 @@ export function usePanelState() {
     userSettingsVisible,
     configParamsVisible,
     quarantinedSessionsVisible,
-    drawerSize,
     toggleSidebar,
     closeMobileSidebar,
     openMobileSidebar,

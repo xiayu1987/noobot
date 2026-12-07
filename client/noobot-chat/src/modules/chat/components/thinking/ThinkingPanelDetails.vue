@@ -426,15 +426,9 @@ watch(
   box-sizing: border-box;
   color: var(--noobot-text-main);
 }
-.thinking-details-tabs > :deep(.el-tabs__header) {
-  z-index: 1;
-}
-.thinking-details-tabs > :deep(.el-tabs__content > .el-tab-pane) {
-  height: 100%;
-}
 .thinking-details-scroll-body {
-  height: 100%;
   min-height: 0;
+  flex: 1 1 auto;
   overflow: auto;
   overflow-x: hidden;
   overflow-anchor: none;

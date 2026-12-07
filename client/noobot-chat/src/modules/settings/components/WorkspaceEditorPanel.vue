@@ -87,7 +87,7 @@ defineExpose({ getTextarea });
               :model-value="content"
               type="textarea"
               resize="none"
-              class="editor-input noobot-editor-textarea"
+              class="noobot-editor-textarea noobot-editor-textarea--fill"
               :disabled="loadingFile"
               :placeholder="translate('settings.startEdit')"
               @update:model-value="emit('update:content', $event)"
@@ -111,18 +111,7 @@ defineExpose({ getTextarea });
   overflow: hidden;
 }
 
-.editor-input {
-  flex: 1;
-  min-height: 0;
-}
-
-.editor-input :deep(.el-textarea__inner) {
-  height: 100%;
-  min-height: 0;
-  overflow: auto;
-}
-
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .workspace-editor {
     height: 70dvh;
     min-height: 0;
@@ -133,17 +122,6 @@ defineExpose({ getTextarea });
     flex: 1;
     min-height: 0;
     overflow: hidden;
-  }
-
-  .workspace-editor .editor-input {
-    height: 100%;
-    min-height: 0;
-    display: flex;
-  }
-
-  .workspace-editor .editor-input :deep(.el-textarea__inner) {
-    min-height: 0;
-    overflow: auto;
   }
 }
 </style>

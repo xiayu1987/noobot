@@ -419,10 +419,6 @@ export default {
       name: "Client monotonic action stop poll interval",
       description: "Execution interval for client monotonic action stop poll interval.",
     },
-    panelResizeThrottleMs: {
-      name: "Client panel resize throttle",
-      description: "Execution interval for client panel resize throttle.",
-    },
     micMaxDurationSeconds: {
       name: "Client mic max duration seconds",
       description: "Duration used by client mic max duration seconds.",

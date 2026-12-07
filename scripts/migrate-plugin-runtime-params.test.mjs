@@ -230,7 +230,7 @@ test("offline migration upgrades old schemas, reports removals, and preserves st
       { encoding: "utf8", timeout: 10000 },
     );
   const key = "quantity.memory.maxItems";
-  for (const schemaVersion of new Set([1, 2, 3, RUNTIME_PARAMS_SCHEMA_VERSION])) {
+  for (const schemaVersion of [1, 2, 3, 4, RUNTIME_PARAMS_SCHEMA_VERSION]) {
     const keys = [
       "turn.harness.modeThresholds.full.analysisTurns",
       "plugin:harness:programmingAnalysisTurns",
@@ -252,6 +252,7 @@ test("offline migration upgrades old schemas, reports removals, and preserves st
   }
   const oldV2 = "quantity.client.executionLogDisplayLimit";
   const oldV3 = "length.artifact.artifactEventJournalCacheBytes";
+  const oldV5 = "time.client.panelResizeThrottleMs";
   const history = [
     {
       revision: 1,
@@ -260,6 +261,7 @@ test("offline migration upgrades old schemas, reports removals, and preserves st
       changes: [
         { key: oldV2, before: 10, after: 25 },
         { key: oldV3, before: 1, after: 2 },
+        { key: oldV5, before: 150, after: 275 },
       ],
     },
   ];
@@ -267,6 +269,7 @@ test("offline migration upgrades old schemas, reports removals, and preserves st
     [1, { [oldV2]: 25, [oldV3]: 2 }],
     [2, { [oldV3]: 2 }],
     [3, {}],
+    [4, { [oldV5]: 275 }],
   ]) {
     const document = {
       schemaVersion,
@@ -298,6 +301,17 @@ test("offline migration upgrades old schemas, reports removals, and preserves st
     assert.equal(started.status, 0, started.stderr);
     assert.deepEqual(JSON.parse(started.stdout), { [key]: 42 });
   }
+  const invalidV4 = JSON.stringify({
+    schemaVersion: 4,
+    revision: 0,
+    overrides: { [oldV5]: 0 },
+    history: [],
+  });
+  fs.writeFileSync(file, invalidV4);
+  const failedV4 = run("--startup");
+  assert.equal(failedV4.status, 1, failedV4.stderr);
+  assert.ok(failedV4.stderr.includes(`invalid value for ${oldV5}`));
+  assert.equal(fs.readFileSync(file, "utf8"), invalidV4);
   for (const overrides of [{ [oldV2]: -1 }, { [oldV3]: 2147483648 }, { [key]: "42" }, []]) {
     const stored = JSON.stringify({ schemaVersion: 1, revision: 0, overrides, history: [] });
     fs.writeFileSync(file, stored);

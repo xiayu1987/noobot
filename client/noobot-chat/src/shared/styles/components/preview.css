@@ -1,16 +1,3 @@
-.noobot-side-drawer.noobot-file-preview-drawer .el-drawer__body {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: 0;
-  overflow: hidden;
-}
-
-.noobot-file-preview-drawer .el-drawer__title {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 .noobot-file-preview-drawer .preview-body {
   box-sizing: border-box;
   height: 100%;
@@ -37,7 +24,7 @@
   flex: 1 1 auto;
 }
 
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .noobot-file-preview-drawer .preview-body {
     padding: var(--noobot-space-md);
     padding-bottom: max(var(--noobot-space-md), env(safe-area-inset-bottom));

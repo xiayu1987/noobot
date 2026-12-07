@@ -107,12 +107,20 @@
 
 - **Frontend must handle long content + mobile layout**.
 - Load Element Plus base CSS first, then `@noobot/client-shared/styles/app.css`, then app and component styles. The shared entry owns cross-client theme tokens, base styles, and Element Plus overrides. Page and component styles own local layout; use shared tokens instead of restating control sizes or focus styles.
+- Use the shared `SideDrawer` component for right-side drawers. Its CSS owns responsive width; consumers supply content and interaction, not width or viewport calculations. Application styling consumes `--noobot-*` design tokens rather than using Element Plus variables as its theme API.
+- Use the shared `ModalDialog` for centered dialogs. Consumers choose the standard or `compact` variant and own only dialog content and actions; responsive sizing and dialog chrome belong to the shared overlay stylesheet.
+- Use `noobot-tabs` for tabs, `noobot-tabs--wrap` for wrapping labels, and `noobot-tabs--contained` when panes must fill the available space beneath a fixed header. Consumers size the tab group and style their own content; only shared tab CSS may target Element Plus tab internals.
+- Use named Noobot media queries for viewport widths (e.g. `@media (--noobot-mobile)`). The shared responsive media contract supplies both the build-time CSS queries and the app shell's `matchMedia` query. Container queries remain local to the component they size.
 - **Display limit != counter limit** (e.g., show last 10, count keeps increasing).
 
 ### 中文
 
 - **前端必须适配长内容与移动端布局**。
 - 加载顺序为 Element Plus 基础样式、`@noobot/client-shared/styles/app.css`、应用及组件样式。共享入口统一管理跨端主题令牌、基础样式和 Element Plus 覆盖。页面和组件只负责局部布局，控件尺寸和焦点样式复用共享令牌，不另写一套。
+- 右侧抽屉统一使用共享 `SideDrawer`。响应式宽度由共享 CSS 管理，调用方只负责内容和交互，不传宽度或自行判断视口。应用样式使用 `--noobot-*` 设计令牌，不把 Element Plus 变量当作应用主题接口。
+- 居中弹窗统一使用共享 `ModalDialog`。调用方只选择标准或 `compact` 变体，并负责内容与操作；响应式尺寸和弹窗外壳由共享浮层样式管理。
+- 标签页统一使用 `noobot-tabs`；标签需要换行时使用 `noobot-tabs--wrap`，面板需要填满固定标签栏下方的可用空间时使用 `noobot-tabs--contained`。调用方只决定标签组的外部尺寸并维护自身内容样式；仅共享标签页样式可访问 Element Plus 内部选择器。
+- 视口宽度使用 Noobot 命名媒体查询（如 `@media (--noobot-mobile)`）。CSS 构建和应用壳层的 `matchMedia` 共用同一份响应式协议；容器查询仍由对应组件管理。
 - **展示条数限制不等于计数限制**（如只显示 10 条，但计数持续累加）。
 
 ---

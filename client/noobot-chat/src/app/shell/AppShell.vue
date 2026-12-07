@@ -72,7 +72,6 @@ const {
   userSettingsVisible,
   configParamsVisible,
   quarantinedSessionsVisible,
-  drawerSize,
   toggleSidebar,
   closeMobileSidebar,
   openMobileSidebar,
@@ -660,7 +659,6 @@ const drawerPanels = computed(() =>
     />
     <AppShellDrawers
       :drawer-panels="drawerPanels"
-      :drawer-size="drawerSize"
       :is-mobile="isMobile"
       :mobile-chat-navigator-visible="mobileChatNavigatorVisible"
       :chat-message-nav-items="chatMessageNavItems"
@@ -684,14 +682,7 @@ const drawerPanels = computed(() =>
   overscroll-behavior: none;
 }
 
-:deep(.workspace-drawer .el-tree) {
-  --el-tree-node-hover-bg-color: var(--noobot-surface-item-hover);
-  --el-tree-text-color: var(--noobot-text-main);
-  --el-tree-expand-icon-color: var(--noobot-text-secondary);
-  background: transparent;
-}
-
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .app-shell-root {
     min-height: 100svh;
   }

@@ -43,7 +43,7 @@
   --noobot-msg-table-cell-padding-x: var(--noobot-space-md);
 }
 
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   :root {
     --noobot-msg-list-edge-gap: var(--noobot-space-xl);
     --noobot-msg-list-row-gap: var(--noobot-space-lg);

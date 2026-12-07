@@ -124,7 +124,7 @@ function commit(value) {
   box-shadow: none;
 }
 
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .quick-setting-slider {
     flex-wrap: wrap;
     gap: var(--noobot-space-xs);

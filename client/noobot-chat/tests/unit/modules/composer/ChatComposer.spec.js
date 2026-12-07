@@ -13,10 +13,6 @@ import { useComposerMediaCapture } from "../../../../src/modules/composer/compos
 import { createComposerMountOptions } from "./composerElementPlusStubs.js";
 import BaseModelPicker from "../../../../src/shared/ui/BaseModelPicker.vue";
 
-vi.mock("../../../../src/shared/composables/useMobileViewport.js", () => ({
-  useMobileViewport: () => ({ drawerSize: "72%" }),
-}));
-
 const messageMock = vi.hoisted(() => ({
   error: vi.fn(),
   info: vi.fn(),

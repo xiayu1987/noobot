@@ -376,7 +376,7 @@ watch(
 </script>
 
 <template>
-  <el-tabs v-model="activeTab" class="settings-tabs noobot-tabs">
+  <el-tabs v-model="activeTab" class="settings-tabs noobot-tabs noobot-tabs--contained">
     <el-tab-pane :label="translate('settings.userSettings')" name="users">
       <SettingsJsonListEditorLayout
         v-model="usersJsonText"
@@ -409,13 +409,13 @@ watch(
                   >✕</el-button
                 >
               </div>
-              <el-input v-model="item.userId" placeholder="userId" clearable class="row-input" />
+              <el-input v-model="item.userId" placeholder="userId" clearable />
               <div class="code-row">
                 <el-input
                   v-model="item.connectCode"
                   placeholder="connectCode"
                   clearable
-                  class="row-input"
+                  class="connect-code-input"
                 />
                 <el-button
                   class="dark-btn noobot-action-btn noobot-icon-button noobot-flat-icon-btn"
@@ -505,7 +505,7 @@ watch(
                 type="textarea"
                 :autosize="{ minRows: 8 }"
                 resize="none"
-                class="editor-input noobot-editor-textarea"
+                class="noobot-editor-textarea"
                 :placeholder="translate('settings.startEdit')"
               />
               <div v-else class="empty-tip">
@@ -530,7 +530,7 @@ watch(
   gap: var(--noobot-space-xs);
 }
 
-.code-row .row-input {
+.connect-code-input {
   flex: 1;
 }
 

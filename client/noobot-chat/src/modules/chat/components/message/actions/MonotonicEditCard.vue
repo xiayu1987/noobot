@@ -373,21 +373,8 @@ defineExpose({ focusTextarea });
 
 .monotonic-edit-textarea :deep(.el-textarea__inner) {
   padding: var(--noobot-space-lg) var(--noobot-space-xl);
-  border-radius: var(--noobot-radius-xs);
-  color: var(--noobot-text-main);
-  background: var(--noobot-control-bg);
-  border: none;
   font-size: var(--noobot-font-size-md);
   line-height: var(--noobot-line-height-body);
-  transition:
-    color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    background-color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    box-shadow var(--noobot-duration-normal) var(--noobot-ease-standard);
-}
-
-.monotonic-edit-textarea :deep(.el-textarea__inner:hover),
-.monotonic-edit-textarea :deep(.el-textarea__inner:focus) {
-  background: var(--noobot-surface-soft-hover);
 }
 
 .monotonic-edit-attachments {
@@ -635,7 +622,7 @@ button.monotonic-attachment-preview {
   line-height: var(--noobot-line-height-none);
 }
 
-@media (max-width: 640px) {
+@media (--noobot-narrow) {
   .monotonic-edit-card {
     padding: var(--noobot-space-md);
   }

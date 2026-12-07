@@ -189,7 +189,7 @@ watch(
     <template #tree-top>
       <el-input
         v-model="search"
-        class="row-input runtime-search"
+        class="runtime-search"
         :placeholder="translate('runtimeParams.search')"
         clearable
       />
@@ -291,7 +291,7 @@ watch(
           <el-input-number
             v-if="row.editable"
             v-model="draft[row.key]"
-            class="row-input runtime-input"
+            class="runtime-input"
             :min="row.minimum"
             :max="row.maximum"
             :precision="0"

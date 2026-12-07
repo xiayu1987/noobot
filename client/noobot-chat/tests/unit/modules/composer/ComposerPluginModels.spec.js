@@ -3,7 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { defineComponent, nextTick } from "vue";
 import { mount } from "@vue/test-utils";
 import ComposerMoreOptions from "../../../../src/modules/composer/components/ComposerMoreOptions.vue";
@@ -13,10 +13,6 @@ import {
 } from "../../../../src/extensions/extension-registry.js";
 import { EXTENSION_POINTS } from "@noobot/plugin-protocol/frontend";
 import { createComposerMountOptions } from "./composerElementPlusStubs.js";
-
-vi.mock("../../../../src/shared/composables/useMobileViewport.js", () => ({
-  useMobileViewport: () => ({ drawerSize: "72%" }),
-}));
 
 const ModelExtension = defineComponent({
   props: ["pluginContext"],

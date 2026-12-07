@@ -19,7 +19,7 @@ import {
   runtimeParamUnit,
 } from "./runtime-param-policy.js";
 
-export const RUNTIME_PARAMS_SCHEMA_VERSION = 4;
+export const RUNTIME_PARAMS_SCHEMA_VERSION = 5;
 export const RUNTIME_PARAMS_API = "/internal/admin/runtime-params";
 export const RUNTIME_PARAMS_SNAPSHOT_API = "/internal/runtime-params/snapshot";
 export const PLUGIN_RUNTIME_PARAM_PREFIX = "plugin:";

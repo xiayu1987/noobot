@@ -4,6 +4,7 @@
   SPDX-License-Identifier: MIT
 -->
 <script setup>
+import ModalDialog from "@noobot/client-shared/ui/modal-dialog";
 import { useLocale } from "../../../shared/i18n/useLocale.js";
 import { useOverlayHistory } from "../../../shared/composables/useOverlayHistory.js";
 
@@ -31,26 +32,23 @@ const { translate } = useLocale();
     @change="emit('camera-capture-change', $event)"
   />
 
-  <el-dialog
+  <ModalDialog
     v-model="visible"
     :title="translate('composer.cameraDialogTitle')"
-    width="min(92vw, 520px)"
-    append-to-body
-    class="flat-dialog"
     @closed="emit('stop-camera-preview')"
   >
     <div class="camera-preview-wrap">
       <video ref="cameraVideoRef" class="camera-preview" autoplay playsinline muted />
     </div>
     <template #footer>
-      <el-button class="flat-btn" @click="emit('stop-camera-preview')">
+      <el-button @click="emit('stop-camera-preview')">
         {{ translate("common.cancel") }}
       </el-button>
-      <el-button class="flat-btn" type="primary" @click="emit('capture-photo-from-camera')">
+      <el-button type="primary" @click="emit('capture-photo-from-camera')">
         {{ translate("composer.capturePhoto") }}
       </el-button>
     </template>
-  </el-dialog>
+  </ModalDialog>
 </template>
 
 <style scoped>

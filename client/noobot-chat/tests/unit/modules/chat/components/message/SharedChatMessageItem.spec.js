@@ -94,7 +94,6 @@ describe("SharedChatMessageItem", () => {
     expect(drawers).toHaveLength(2);
     for (const drawer of drawers) {
       expect(drawer.attributes("direction")).toBe("rtl");
-      expect(drawer.attributes("size")).toBe("72%");
       expect(drawer.attributes("append-to-body")).toBeDefined();
       expect(drawer.classes()).toContain("noobot-side-drawer");
       expect(drawer.classes()).toContain("noobot-file-preview-drawer");

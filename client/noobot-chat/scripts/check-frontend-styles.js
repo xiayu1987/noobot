@@ -6,20 +6,55 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { clientFilePath as path } from "@noobot/client-shared/path-resolver";
-import { RESPONSIVE_BREAKPOINTS } from "../src/shared/composables/useMobileViewport.js";
+import { RESPONSIVE_MEDIA } from "@noobot/client-shared/styles/responsive-breakpoints";
 import { text } from "@noobot/shared/value";
+import { discoverPluginFrontendDirectories } from "./plugin-frontend-directories.js";
 
-const allowedBreakpoints = new Set(RESPONSIVE_BREAKPOINTS);
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(projectRoot, "../..");
+const sharedIntegrationRoot = path.join(repoRoot, "client/shared/styles/integrations");
+const sharedDrawerStyles = path.join(sharedIntegrationRoot, "element-plus-drawers.css");
+const sharedOverlayStyles = path.join(sharedIntegrationRoot, "element-plus-overlays.css");
+const sharedTabStyles = path.join(sharedIntegrationRoot, "element-plus-tabs.css");
+const overlayContracts = [
+  {
+    component: "SideDrawer",
+    tags: /<(?<tag>el-drawer|ElDrawer|SideDrawer|side-drawer)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/g,
+    rawTags: /^(?:el-drawer|ElDrawer)$/,
+    layout:
+      /\s(?::|v-bind:)?(?:size|direction|resizable|append-to-body|appendToBody|append-to|appendTo|header-class|headerClass|body-class|bodyClass|footer-class|footerClass|style)(?=[\s=/>])/,
+    chrome:
+      /\.(?:el-drawer|noobot-side-drawer)(?![\w-])|\.el-drawer__|\.noobot-side-drawer--|--el-drawer-[\w-]+\s*:/,
+    styleFiles: [sharedDrawerStyles, sharedOverlayStyles],
+  },
+  {
+    component: "ModalDialog",
+    tags: /<(?<tag>el-dialog|ElDialog|ModalDialog|modal-dialog)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/g,
+    rawTags: /^(?:el-dialog|ElDialog)$/,
+    layout:
+      /\s(?::|v-bind:)?(?:width|top|fullscreen|append-to-body|appendToBody|append-to|appendTo|class|style)(?=[\s=/>])/,
+    chrome:
+      /\.(?:el-dialog|noobot-modal-dialog)(?![\w-])|\.el-dialog__|\.noobot-modal-dialog--|--el-dialog-[\w-]+\s*:/,
+    styleFiles: [sharedOverlayStyles],
+  },
+].map((contract) => ({
+  ...contract,
+  filePath: path.join(repoRoot, `client/shared/ui/${contract.component}.vue`),
+}));
+const sharedChromeContracts = [
+  ...overlayContracts,
+  {
+    component: "noobot-tabs",
+    chrome: /\.(?:el-tabs|el-tab-pane)(?![\w-])|\.(?:el-tabs__|el-tabs--)|--el-tabs?-[\w-]+\s*:/,
+    styleFiles: [sharedTabStyles],
+  },
+];
 const sourceRoots = [
   path.join(projectRoot, "src"),
   path.join(repoRoot, "client/shared/ui"),
   path.join(repoRoot, "client/shared/styles"),
   path.join(repoRoot, "client/startup/src"),
-  path.join(repoRoot, "plugin/noobot-plugin-harness/frontend"),
-  path.join(repoRoot, "plugin/noobot-plugin-workflow/frontend"),
-  path.join(repoRoot, "plugin/noobot-plugin-character/frontend"),
+  ...discoverPluginFrontendDirectories(path.join(repoRoot, "plugin")),
 ];
 const inspectedExtensions = new Set([".css", ".js", ".jsx", ".ts", ".tsx", ".vue"]);
 const tokenLocations = [
@@ -53,21 +88,19 @@ const formContractFiles = [
     ],
   },
   {
-    filePath: path.join(repoRoot, "client/shared/styles/integrations/element-plus-overlays.css"),
-    selectors: [".el-drawer", ".el-dialog", ".el-message-box", ".el-collapse"],
+    filePath: sharedOverlayStyles,
+    selectors: [".el-drawer", ".noobot-modal-dialog.el-dialog", ".el-message-box", ".el-collapse"],
   },
   {
-    filePath: path.join(repoRoot, "client/shared/styles/integrations/element-plus-drawers.css"),
+    filePath: sharedDrawerStyles,
     selectors: [
-      ".noobot-side-drawer .el-drawer__header",
-      ".noobot-side-drawer .el-drawer__body",
-      ".noobot-side-drawer__header",
-      ".noobot-side-drawer__body",
-      ".noobot-side-drawer-modal",
+      ".noobot-side-drawer > .el-drawer__header",
+      ".noobot-side-drawer > .el-drawer__body",
+      ".noobot-side-drawer--content-scroll > .el-drawer__body",
     ],
   },
   {
-    filePath: path.join(repoRoot, "client/shared/styles/integrations/element-plus-tabs.css"),
+    filePath: sharedTabStyles,
     selectors: [
       ".noobot-tabs > .el-tabs__header .el-tabs__item:focus-visible",
       ".noobot-tabs--wrap > .el-tabs__header .el-tabs__nav",
@@ -76,7 +109,7 @@ const formContractFiles = [
   },
   {
     filePath: path.join(repoRoot, "client/shared/styles/integrations/element-plus-mobile.css"),
-    selectors: [".noobot-select-popper", ".noobot-dropdown-popper", ".el-drawer", ".el-dialog"],
+    selectors: [".noobot-select-popper", ".noobot-dropdown-popper"],
   },
 ];
 const iconButtonContract = {
@@ -129,15 +162,15 @@ function getStyleRegions(filePath, source) {
     : [{ source, offset: 0 }];
 }
 
-function inspectEmptyStyleRules(filePath, source) {
-  for (const region of getStyleRegions(filePath, source)) {
+function inspectEmptyStyleRules(filePath, source, regions) {
+  for (const region of regions) {
     inspectEmptyStyleRegion(filePath, source, region);
   }
 }
 
-function inspectSharedButtonRules(filePath, source) {
-  if (isInside(path.join(repoRoot, "client/shared/styles/integrations"), filePath)) return;
-  for (const region of getStyleRegions(filePath, source)) {
+function inspectSharedButtonRules(filePath, source, regions) {
+  if (isInside(sharedIntegrationRoot, filePath)) return;
+  for (const region of regions) {
     inspectSharedButtonRegion(filePath, source, region);
   }
 }
@@ -171,8 +204,8 @@ function inspectEmptyStyleRegion(filePath, source, region) {
   }
 }
 
-function inspectAnimationTokens(filePath, source) {
-  for (const region of getStyleRegions(filePath, source)) {
+function inspectAnimationTokens(filePath, source, regions) {
+  for (const region of regions) {
     inspectAnimationRegion(filePath, source, region);
   }
 }
@@ -198,8 +231,8 @@ function inspectAnimationRegion(filePath, source, region) {
   }
 }
 
-function inspectSpacing(filePath, source) {
-  for (const region of getStyleRegions(filePath, source)) {
+function inspectSpacing(filePath, source, regions) {
+  for (const region of regions) {
     const css = region.source.replace(/\/\*[\s\S]*?\*\//g, (comment) =>
       comment.replace(/[^\r\n]/g, " "),
     );
@@ -273,23 +306,26 @@ function inspectIconOnlyButtons(filePath, source) {
   }
 }
 
-function inspectResponsiveBreakpoints(filePath, source) {
-  for (const match of source.matchAll(/@media[^{]*?\(\s*max-width\s*:\s*(\d+)px\s*\)/g)) {
-    const breakpoint = Number(match[1]);
-    if (allowedBreakpoints.has(breakpoint)) continue;
-    const lineNumber = source.slice(0, match.index).split(/\r?\n/).length;
-    violations.push(
-      `${path.relative(repoRoot, filePath)}:${lineNumber}: responsive breakpoint ${breakpoint}px must use the shared ladder (${RESPONSIVE_BREAKPOINTS.join(", ")})`,
-    );
+function inspectResponsiveBreakpoints(filePath, source, regions) {
+  for (const region of regions) {
+    for (const match of region.source.matchAll(/@media\s+([^{}]+)/g)) {
+      inspectResponsiveMedia(filePath, source, region.offset + match.index, match[1]);
+    }
   }
-  for (const match of source.matchAll(/@media[^{]*?\(\s*min-width\s*:\s*(\d+)px\s*\)/g)) {
-    const breakpoint = Number(match[1]);
-    if (allowedBreakpoints.has(breakpoint - 1)) continue;
-    const lineNumber = source.slice(0, match.index).split(/\r?\n/).length;
-    violations.push(
-      `${path.relative(repoRoot, filePath)}:${lineNumber}: min-width ${breakpoint}px must complement the shared ladder (${RESPONSIVE_BREAKPOINTS.map((value) => value + 1).join(", ")})`,
-    );
+}
+
+function inspectResponsiveMedia(filePath, source, offset, query) {
+  const names = [...query.matchAll(/\(\s*(--noobot-[\w-]+)\s*\)/g)];
+  if (
+    !/\bwidth\b/.test(query) &&
+    names.every(([, name]) => Object.hasOwn(RESPONSIVE_MEDIA, name))
+  ) {
+    return;
   }
+  const lineNumber = source.slice(0, offset).split(/\r?\n/).length;
+  violations.push(
+    `${path.relative(repoRoot, filePath)}:${lineNumber}: viewport width queries must use the shared responsive media (${Object.keys(RESPONSIVE_MEDIA).join(", ")})`,
+  );
 }
 
 function inspectFixedLayers(filePath, source) {
@@ -308,6 +344,16 @@ function inspectFixedLayers(filePath, source) {
 }
 
 function inspectStyleLine(filePath, line, index) {
+  if (/\bvar\(\s*--el-/.test(line) && !isInside(sharedIntegrationRoot, filePath)) {
+    violations.push(
+      `${path.relative(repoRoot, filePath)}:${index + 1}: use Noobot design tokens outside the Element Plus integration`,
+    );
+  }
+  if (/--noobot-side-drawer-width\s*:/.test(line) && filePath !== sharedDrawerStyles) {
+    violations.push(
+      `${path.relative(repoRoot, filePath)}:${index + 1}: side drawer width is owned by the shared drawer stylesheet`,
+    );
+  }
   if (sharedLayoutToken.test(line) && !isTokenDeclaration(filePath, line)) {
     violations.push(
       `${path.relative(repoRoot, filePath)}:${index + 1}: shared layout and message spacing tokens must be declared in style token directories`,
@@ -327,35 +373,69 @@ function inspectStyleLine(filePath, line, index) {
 function inspectFile(filePath) {
   const source = fs.readFileSync(filePath, "utf8");
   source.split(/\r?\n/).forEach((line, index) => inspectStyleLine(filePath, line, index));
-  if (filePath.endsWith(".css") || filePath.endsWith(".vue")) {
-    inspectTypography(filePath, source);
-    inspectEmptyStyleRules(filePath, source);
-    inspectAnimationTokens(filePath, source);
-    inspectSpacing(filePath, source);
-    inspectResponsiveBreakpoints(filePath, source);
-    inspectFixedLayers(filePath, source);
-    inspectSharedButtonRules(filePath, source);
-  } else if (typographyTemplateFiles.includes(filePath)) {
-    inspectTypography(filePath, source);
-  }
-
-  if (filePath.endsWith(".vue")) {
-    inspectIconOnlyButtons(filePath, source);
-    inspectIconButtonVariants(filePath, source);
-  }
-
-  if (
-    path.extname(filePath).toLowerCase() !== ".vue" ||
-    !sourceRoots.some((root) => isInside(root, filePath))
-  )
+  const isVue = filePath.endsWith(".vue");
+  if (!isVue && !filePath.endsWith(".css")) {
+    if (typographyTemplateFiles.includes(filePath)) inspectTypography(filePath, source);
     return;
-  inspectElementPlusStyleContracts(filePath, source);
-  inspectRichContentContract(filePath, source);
+  }
+  const regions = getStyleRegions(filePath, source);
+  inspectTypography(filePath, source);
+  inspectEmptyStyleRules(filePath, source, regions);
+  inspectAnimationTokens(filePath, source, regions);
+  inspectSpacing(filePath, source, regions);
+  inspectResponsiveBreakpoints(filePath, source, regions);
+  inspectFixedLayers(filePath, source);
+  inspectSharedButtonRules(filePath, source, regions);
+  inspectSharedChromeStyles(filePath, source, regions);
+  if (isVue) inspectVueFile(filePath, source, regions);
 }
 
-function inspectRichContentContract(filePath, source) {
+function inspectVueFile(filePath, source, regions) {
+  inspectIconOnlyButtons(filePath, source);
+  inspectIconButtonVariants(filePath, source);
+  inspectElementPlusStyleContracts(filePath, source);
+  inspectOverlayContracts(filePath, source);
+  inspectRichContentContract(filePath, source, regions);
+}
+
+function inspectOverlayContracts(filePath, source) {
+  for (const contract of overlayContracts) {
+    if (filePath === contract.filePath) continue;
+    inspectOverlayTags(filePath, source, contract);
+  }
+}
+
+function inspectOverlayTags(filePath, source, contract) {
+  for (const match of source.matchAll(contract.tags)) {
+    if (!contract.rawTags.test(match.groups.tag) && !contract.layout.test(match[0])) continue;
+    const lineNumber = source.slice(0, match.index).split(/\r?\n/).length;
+    violations.push(
+      `${path.relative(repoRoot, filePath)}:${lineNumber}: use the shared ${contract.component} without overriding its layout`,
+    );
+  }
+}
+
+function inspectSharedChromeStyles(filePath, source, regions) {
+  for (const contract of sharedChromeContracts) {
+    if (contract.styleFiles.includes(filePath)) continue;
+    inspectSharedChromeRegions(filePath, source, regions, contract);
+  }
+}
+
+function inspectSharedChromeRegions(filePath, source, regions, contract) {
+  for (const region of regions) {
+    const match = contract.chrome.exec(region.source);
+    if (!match) continue;
+    const lineNumber = source.slice(0, region.offset + match.index).split(/\r?\n/).length;
+    violations.push(
+      `${path.relative(repoRoot, filePath)}:${lineNumber}: ${contract.component} shell styling belongs to the shared styles`,
+    );
+  }
+}
+
+function inspectRichContentContract(filePath, source, regions) {
   if (!/class="[^"]*\bnoobot-rich-content\b/.test(source)) return;
-  for (const region of getStyleRegions(filePath, source)) {
+  for (const region of regions) {
     const css = region.source.replace(/\/\*[\s\S]*?\*\//g, (comment) =>
       comment.replace(/[^\r\n]/g, " "),
     );
@@ -417,7 +497,6 @@ function inspectElementPlusStyleContract(filePath, source, { pattern, requiredCl
 }
 
 function inspectDirectory(directory) {
-  if (!fs.existsSync(directory)) return;
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const filePath = path.join(directory, entry.name);
     if (entry.isDirectory()) inspectDirectory(filePath);
@@ -453,7 +532,6 @@ if (sharedAppImports.length !== 2 || sharedAppImports[1] !== "./element-plus.css
     `${sharedAppEntry}: load only the shared theme and Element Plus integration in order`,
   );
 }
-const sharedIntegrationRoot = path.join(repoRoot, "client/shared/styles/integrations");
 const sharedIntegrationEntry = fs.readFileSync(
   path.join(repoRoot, "client/shared/styles/element-plus.css"),
   "utf8",
@@ -492,6 +570,6 @@ if (violations.length) {
   process.exitCode = 1;
 } else {
   console.log(
-    "[frontend-styles] ok: tokens, transitions, tabs, dropdown poppers and form controls use the shared style contract",
+    "[frontend-styles] ok: tokens, transitions, overlays, tabs, dropdown poppers and form controls use the shared style contract",
   );
 }

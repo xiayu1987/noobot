@@ -51,7 +51,7 @@ p {
 .config-category-tabs {
   margin-top: var(--noobot-space-xl);
 }
-.config-category-tabs > .el-tabs__content {
+.config-category-pane {
   padding: var(--noobot-space-sm) 0;
 }
 .config-param-group {
@@ -245,7 +245,7 @@ small {
 .log-panel__output:focus-visible {
   outline-offset: var(--noobot-focus-outline-inset);
 }
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .startup-shell {
     padding: var(--noobot-space-sm) var(--noobot-space-md);
   }

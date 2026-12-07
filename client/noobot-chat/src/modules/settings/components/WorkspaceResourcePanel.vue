@@ -283,6 +283,11 @@ const loadAllNode = (node, resolve, reject) => loadDirectoryNode(node, resolve, 
   flex: 0 0 auto;
 }
 
+/* The workspace panel owns the border; the accordion has no border to overlap. */
+.resource-collapse > :deep(.resource-collapse-item:last-child) {
+  margin-bottom: 0;
+}
+
 .resource-collapse :deep(.resource-collapse-item--active) {
   flex: 1;
 }
@@ -304,7 +309,7 @@ const loadAllNode = (node, resolve, reject) => loadDirectoryNode(node, resolve, 
   margin-top: auto;
 }
 
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .resource-collapse {
     height: auto;
     min-height: auto;

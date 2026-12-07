@@ -616,7 +616,7 @@ watch(
   overflow: hidden;
 }
 
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .workspace-layout {
     overflow: visible;
   }

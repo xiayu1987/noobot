@@ -72,7 +72,7 @@ defineEmits(["zoom-in", "zoom-out", "zoom-reset"]);
   text-align: center;
 }
 
-@media (max-width: 480px) {
+@media (--noobot-extra-narrow) {
   .base-zoom-toolbar {
     align-items: center;
     gap: var(--noobot-space-xs);

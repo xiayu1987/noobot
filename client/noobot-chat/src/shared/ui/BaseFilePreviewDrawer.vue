@@ -4,30 +4,26 @@
   SPDX-License-Identifier: MIT
 -->
 <script setup>
-import { useMobileViewport } from "../composables/useMobileViewport.js";
+import SideDrawer from "@noobot/client-shared/ui/side-drawer";
 import { OVERLAY_ROUTE, useOverlayHistory } from "../composables/useOverlayHistory.js";
 
 defineProps({ title: { type: String, required: true } });
 const visible = defineModel({ type: Boolean, required: true });
 const emit = defineEmits(["closed"]);
-const { drawerSize } = useMobileViewport();
 useOverlayHistory(visible, () => (visible.value = false), {
   route: OVERLAY_ROUTE.FILE_PREVIEW,
 });
 </script>
 
 <template>
-  <el-drawer
+  <SideDrawer
     v-model="visible"
     :title="title"
-    direction="rtl"
-    :size="drawerSize"
-    append-to-body
-    class="noobot-file-preview-drawer noobot-side-drawer"
-    modal-class="noobot-side-drawer-modal"
+    content-scroll
+    class="noobot-file-preview-drawer"
     destroy-on-close
     @closed="emit('closed')"
   >
     <slot />
-  </el-drawer>
+  </SideDrawer>
 </template>

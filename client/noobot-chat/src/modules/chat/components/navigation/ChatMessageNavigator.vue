@@ -120,7 +120,7 @@ watch(
   line-height: var(--noobot-line-height-balanced);
 }
 
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .chat-message-navigator {
     max-height: calc(100dvh - 120px);
     padding: var(--noobot-space-xs) var(--noobot-space-sm);

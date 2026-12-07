@@ -383,7 +383,7 @@ const composerExtensionBaseProps = computed(() => ({
   white-space: nowrap;
 }
 
-@media (max-width: 640px) {
+@media (--noobot-narrow) {
   .safe-confirm-level {
     grid-template-columns: 1fr;
     row-gap: var(--noobot-space-3xs);
@@ -494,7 +494,7 @@ const composerExtensionBaseProps = computed(() => ({
   color: var(--noobot-text-secondary);
 }
 
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .composer-options,
   .composer-toggle-panel,
   .model-select-card,
@@ -539,7 +539,7 @@ const composerExtensionBaseProps = computed(() => ({
   }
 }
 
-@media (max-width: 480px) {
+@media (--noobot-extra-narrow) {
   .model-select-card {
     display: flex;
     padding-block: var(--noobot-space-sm);

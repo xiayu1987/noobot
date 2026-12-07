@@ -7,10 +7,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import WorkflowNodeSessionDrawer from "../components/workflow-message-card/WorkflowNodeSessionDrawer.vue";
 
-vi.mock("noobot-chat/plugin-api/ui", () => ({
+vi.mock("noobot-chat/plugin-api/ui", async (importOriginal) => ({
+  SideDrawer: (await importOriginal()).SideDrawer,
   BaseEmptyHint: { template: "<div />" },
   BaseMessageErrorAlert: { template: "<div />" },
-  useMobileViewport: () => ({ drawerSize: "80%" }),
 }));
 vi.mock("noobot-chat/plugin-api/chat-ui", () => ({
   AgentExecutionView: { template: "<div />" },

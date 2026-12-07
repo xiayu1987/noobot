@@ -375,7 +375,7 @@
   }
 }
 
-@media (max-width: 640px) {
+@media (--noobot-narrow) {
   .message-status-steps {
     padding: var(--noobot-space-lg) var(--noobot-space-md) var(--noobot-space-xs);
   }

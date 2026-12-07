@@ -27,7 +27,7 @@
           :model-value="form.model"
           :options="modelOptions"
           :translate="translateModelPicker"
-          drawer-size="min(480px, 100vw)"
+          compact-drawer
           :allow-default="false"
           :placeholder="messages.setup.model"
           @update:model-value="updateField('model', $event)"

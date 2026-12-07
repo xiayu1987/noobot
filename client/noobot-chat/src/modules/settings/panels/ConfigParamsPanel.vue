@@ -342,7 +342,11 @@ watch(
 </script>
 
 <template>
-  <el-tabs v-model="activeScope" class="settings-tabs noobot-tabs" @tab-change="onScopeChanged">
+  <el-tabs
+    v-model="activeScope"
+    class="settings-tabs noobot-tabs noobot-tabs--contained"
+    @tab-change="onScopeChanged"
+  >
     <el-tab-pane
       v-for="scopeItem in visibleScopes"
       :key="scopeItem.name"
@@ -393,12 +397,12 @@ watch(
               <div class="row-header">
                 <span class="user-idx param-index">Param {{ idx + 1 }}</span>
               </div>
-              <el-input v-model="item.key" readonly class="row-input param-key-input" />
+              <el-input v-model="item.key" readonly class="param-key-input" />
               <el-input
                 v-model="item.value"
                 :placeholder="translate('settings.paramValue')"
                 clearable
-                class="row-input param-value-input"
+                class="param-value-input"
               />
             </div>
             <div v-if="!params.length" class="empty-tip list-empty-tip">

@@ -61,6 +61,12 @@ export async function activate(host) {
 
 插件不能访问前端内部 registry，也不能注册 Manifest 未声明的扩展。重复的 `point + id` 在同一插件激活事务中直接失败。
 
+插件需要右侧抽屉时，从 `noobot-chat/plugin-api/ui` 导入 `SideDrawer`，通过 `v-model` 管理可见性，提供 `title`、默认内容和可选的 `#footer`。标准变体在移动端铺满视口宽度；`compact` 在所有视口下均受共享宽度上限约束，空间不足时铺满视口。`destroy-on-close` 在关闭后销毁内容；`opened`、`closed` 在对应过渡结束后触发。抽屉统一挂载到 `body`，默认由抽屉主体滚动；内容有独立滚动区时使用 `content-scroll`，由该滚动区负责滚动。不要直接使用 `el-drawer`、转传 Element Plus 布局属性或覆盖抽屉外壳样式。
+
+居中弹窗从同一入口导入 `ModalDialog`，使用 `v-model`、`title`、默认内容及可选的 `#footer`。桌面需要较窄弹窗时使用 `compact`；移动端由共享样式统一适配。`closed` 在关闭过渡结束后触发，可用于资源清理。不直接使用 `el-dialog`，不覆盖弹窗外壳样式。
+
+插件局部样式需要按视口调整时，遵循[共享媒体查询约定](../../../CODING-STANDARD.md#7-frontend--前端规范)，由宿主构建展开；如果布局只取决于插件自身的可用宽度，使用容器查询。
+
 ## 3）当前扩展点
 
 扩展点的唯一枚举维护在 `plugin-protocol/src/frontend.js`：

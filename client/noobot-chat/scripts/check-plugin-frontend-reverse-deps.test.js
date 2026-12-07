@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
+import { tmpdir } from "node:os";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { clientFilePath as path } from "@noobot/client-shared/path-resolver";
@@ -12,10 +13,20 @@ import {
   allowedPluginApiSpecifiers,
   inspectFrontendSource,
 } from "./check-plugin-frontend-reverse-deps.js";
+import { discoverPluginFrontendDirectories } from "./plugin-frontend-directories.js";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(projectRoot, "../..");
 const fixtureImporter = path.resolve(repoRoot, "plugin/example/frontend/index.js");
+
+test("discovers a new plugin frontend without registering its name in the guards", async (t) => {
+  const pluginRoot = await fs.mkdtemp(path.join(tmpdir(), "noobot-plugin-frontends-"));
+  t.after(() => fs.rm(pluginRoot, { recursive: true }));
+  const frontend = path.join(pluginRoot, "new-plugin", "frontend");
+  await fs.mkdir(frontend, { recursive: true });
+  await fs.mkdir(path.join(pluginRoot, "server-only"));
+  assert.deepEqual(discoverPluginFrontendDirectories(pluginRoot), [frontend]);
+});
 
 test("accepts exported plugin API imports and ignores incidental source text", async () => {
   const source = [

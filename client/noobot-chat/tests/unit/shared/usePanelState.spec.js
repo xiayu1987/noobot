@@ -5,13 +5,16 @@
  */
 import { defineComponent, h } from "vue";
 import { mount } from "@vue/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MOBILE_MEDIA_QUERY } from "@noobot/client-shared/styles/responsive-breakpoints";
 import { usePanelState } from "../../../src/shared/composables/usePanelState.js";
 
 let wrapper = null;
 
-function mountPanelState(width) {
-  Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+function mountPanelState(matches) {
+  const viewport = Object.assign(new EventTarget(), { matches });
+  const matchMedia = vi.fn(() => viewport);
+  vi.stubGlobal("matchMedia", matchMedia);
   let panelState;
   wrapper = mount(
     defineComponent({
@@ -21,17 +24,19 @@ function mountPanelState(width) {
       },
     }),
   );
-  return panelState;
+  expect(matchMedia).toHaveBeenCalledExactlyOnceWith(MOBILE_MEDIA_QUERY);
+  return { state: panelState, viewport };
 }
 
 afterEach(() => {
   wrapper?.unmount();
   wrapper = null;
+  vi.unstubAllGlobals();
 });
 
 describe("usePanelState", () => {
   it("preserves the desktop connector tool when opening a drawer", () => {
-    const state = mountPanelState(1280);
+    const { state } = mountPanelState(false);
 
     state.openConnectors();
     state.openWorkspace();
@@ -41,7 +46,7 @@ describe("usePanelState", () => {
   });
 
   it("keeps mobile drawers mutually exclusive", () => {
-    const state = mountPanelState(390);
+    const { state } = mountPanelState(true);
 
     state.openConnectors();
     state.openWorkspace();
@@ -51,7 +56,7 @@ describe("usePanelState", () => {
   });
 
   it("closes the desktop connector when resetting every panel", () => {
-    const state = mountPanelState(1280);
+    const { state } = mountPanelState(false);
 
     state.openConnectors();
     state.closeAllPanels();
@@ -60,7 +65,7 @@ describe("usePanelState", () => {
   });
 
   it("replaces the mobile sidebar with the quarantine drawer", () => {
-    const state = mountPanelState(390);
+    const { state } = mountPanelState(true);
     state.openMobileSidebar();
     state.openQuarantinedSessions();
 
@@ -68,5 +73,20 @@ describe("usePanelState", () => {
     expect(state.quarantinedSessionsVisible.value).toBe(true);
     state.openWorkspace();
     expect(state.quarantinedSessionsVisible.value).toBe(false);
+  });
+
+  it("updates immediately at the media boundary and detaches when unmounted", () => {
+    const { state, viewport } = mountPanelState(true);
+    state.openMobileSidebar();
+    expect(state.mobileSidebarOpen.value).toBe(true);
+
+    viewport.dispatchEvent(Object.assign(new Event("change"), { matches: false }));
+    expect(state.isMobile.value).toBe(false);
+    expect(state.mobileSidebarOpen.value).toBe(false);
+
+    wrapper.unmount();
+    wrapper = null;
+    viewport.dispatchEvent(Object.assign(new Event("change"), { matches: true }));
+    expect(state.isMobile.value).toBe(false);
   });
 });

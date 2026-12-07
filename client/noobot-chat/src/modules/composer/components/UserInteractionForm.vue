@@ -197,7 +197,7 @@ watch(
   min-width: 88px;
 }
 
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .interaction-card {
     margin-bottom: var(--noobot-space-sm);
     padding: var(--noobot-space-md);

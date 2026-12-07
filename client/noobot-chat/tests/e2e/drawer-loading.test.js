@@ -42,7 +42,8 @@ test(
       <div id="app"></div><script type="module">
       import { createApp, h, reactive } from 'vue';
       import { createPinia } from 'pinia';
-      import ElementPlus, { ElDrawer } from 'element-plus';
+      import ElementPlus from 'element-plus';
+      import SideDrawer from '@noobot/client-shared/ui/side-drawer';
       import 'element-plus/dist/index.css';
       import '/src/shared/styles/style.css';
       import Drawer from '/src/shared/ui/BaseFilePreviewDrawer.vue';
@@ -77,8 +78,7 @@ test(
         };
         configureAuthenticatedFetcher(fetcher);
         const wrap = body => h(Drawer, { modelValue: true, title: kind }, () => body);
-        const settingsWrap = body => h(ElDrawer, { modelValue: true, title: kind, size: innerWidth <= 768 ? '100%' : '72%',
-          class: 'workspace-drawer noobot-side-drawer', appendToBody: true }, () => body);
+        const settingsWrap = body => h(SideDrawer, { modelValue: true, title: kind }, () => body);
         window.drawerApp = createApp({ render: () => {
           if (kind === 'mutation-diff') return h(Message, { messageItem, allMessages: [messageItem], userId: 'test',
             renderMarkdown: value => value, formatTime: translate, formatFileSize: translate,
@@ -91,8 +91,7 @@ test(
             isImageMime: () => false, resolveStateBoxLabel: translate, resolveStepLabel: translate,
             resolveStatusClass: translate, resolveStatusLabel: translate, stepHasSession: () => false });
           if (kind.startsWith('connector-')) {
-            const manager = h(Connectors, { userId: 'test', connected: true, fetcher,
-              drawerSize: innerWidth <= 768 ? '100%' : '72%' });
+            const manager = h(Connectors, { userId: 'test', connected: true, fetcher });
             return kind === 'connector-add' ? manager : settingsWrap(manager);
           }
           if (kind === 'settings') return settingsWrap(h(Layout, { loading: state.loading }, () =>
@@ -145,6 +144,22 @@ test(
           const drawer = page.locator(".el-drawer:visible").last();
           const loading = drawer.locator(".noobot-loading-state");
           await loading.waitFor({ state: "visible" });
+          const contentScroll = ["preview", "rendering", "mutation-diff", "workflow"].includes(
+            kind,
+          );
+          const geometry = await drawer.evaluate((node) => {
+            const body = node.querySelector(":scope > .el-drawer__body");
+            return {
+              teleported: node.closest(".el-overlay").parentElement === document.body,
+              overflow: getComputedStyle(body).overflowY,
+            };
+          });
+          assert.equal(geometry.teleported, true, `${kind} mounts at the common overlay root`);
+          assert.equal(
+            geometry.overflow,
+            contentScroll ? "hidden" : "auto",
+            `${kind} scroll owner`,
+          );
           await page.waitForFunction(
             () => !document.querySelector('[class*="-enter-"], [class*="-leave-"]'),
           );

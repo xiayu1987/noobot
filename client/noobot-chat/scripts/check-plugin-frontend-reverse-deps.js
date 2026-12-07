@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { init, parse } from "es-module-lexer";
 import { clientFilePath as path } from "@noobot/client-shared/path-resolver";
 import { vueScriptRegions } from "../../../scripts/lib/vue-script-regions.mjs";
+import { discoverPluginFrontendDirectories } from "./plugin-frontend-directories.js";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(scriptDir, "..");
@@ -81,12 +82,7 @@ export async function inspectFrontendSource(filePath, content) {
 
 async function walkFiles(rootDir) {
   const output = [];
-  let entries = [];
-  try {
-    entries = await fs.readdir(rootDir, { withFileTypes: true });
-  } catch {
-    return output;
-  }
+  const entries = await fs.readdir(rootDir, { withFileTypes: true });
   for (const entry of entries) {
     if (entry.isDirectory() && ignoredDirectories.has(entry.name)) continue;
     const absolute = path.resolve(rootDir, entry.name);
@@ -98,16 +94,8 @@ async function walkFiles(rootDir) {
 }
 
 async function checkPluginFrontendBoundaries() {
-  let pluginDirs = [];
-  try {
-    pluginDirs = await fs.readdir(pluginRoot, { withFileTypes: true });
-  } catch {
-    return [];
-  }
   const violations = [];
-  for (const dirent of pluginDirs) {
-    if (!dirent.isDirectory()) continue;
-    const frontendDir = path.resolve(pluginRoot, dirent.name, "frontend");
+  for (const frontendDir of discoverPluginFrontendDirectories(pluginRoot)) {
     for (const filePath of await walkFiles(frontendDir)) {
       const content = await fs.readFile(filePath, "utf8");
       for (const violation of await inspectFrontendSource(filePath, content)) {

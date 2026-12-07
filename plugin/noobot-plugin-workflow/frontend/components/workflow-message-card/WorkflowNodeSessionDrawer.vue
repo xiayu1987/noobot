@@ -9,7 +9,7 @@ import {
   BaseEmptyHint,
   BaseLoadingState,
   BaseMessageErrorAlert,
-  useMobileViewport,
+  SideDrawer,
 } from "noobot-chat/plugin-api/ui";
 import { AgentExecutionView, ChatMessageItem } from "noobot-chat/plugin-api/chat-ui";
 import { resolveMessageViewKey } from "@noobot/event-protocol/message-event";
@@ -53,7 +53,6 @@ const props = defineProps({
 
 const viewerVisible = defineModel("viewerVisible", { type: Boolean, default: false });
 
-const { drawerSize } = useMobileViewport();
 const messageScrollRef = ref(null);
 const followRealtime = ref(true);
 const expandedExecutionIds = ref(new Set());
@@ -206,17 +205,12 @@ defineEmits(["runtime-step-click", "execution-select", "open-thinking-details"])
 </script>
 
 <template>
-  <el-drawer
+  <SideDrawer
     v-model="viewerVisible"
-    direction="rtl"
-    :size="drawerSize"
     destroy-on-close
-    :append-to-body="true"
+    content-scroll
     :title="translate('workflow.nodeSessionTitle', { sessionId: selectedNodeSessionId || '' })"
-    modal-class="noobot-side-drawer-modal"
-    body-class="noobot-side-drawer__body workflow-node-session-drawer__body"
-    header-class="noobot-side-drawer__header"
-    class="workflow-node-session-drawer noobot-side-drawer"
+    class="workflow-node-session-drawer"
   >
     <el-scrollbar
       ref="messageScrollRef"
@@ -405,15 +399,10 @@ defineEmits(["runtime-step-click", "execution-select", "open-thinking-details"])
         </template>
       </div>
     </el-scrollbar>
-  </el-drawer>
+  </SideDrawer>
 </template>
 
 <style>
-.workflow-node-session-drawer__body {
-  display: flex;
-  flex-direction: column;
-}
-
 .workflow-node-session-content {
   position: relative;
   flex: 1 1 auto;
@@ -427,7 +416,7 @@ defineEmits(["runtime-step-click", "execution-select", "open-thinking-details"])
   min-height: 0;
 }
 
-.workflow-node-session-drawer__body .workflow-node-empty {
+.workflow-node-session-content .workflow-node-empty {
   color: var(--noobot-text-secondary);
   font-size: var(--noobot-font-size-sm);
 }

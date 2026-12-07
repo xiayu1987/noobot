@@ -70,7 +70,7 @@ test(
         h(ElTag, {}, () => 'Status'),
         h(ElIcon, {}, () => h('svg', { viewBox: '0 0 24 24' })),
         h(ModelPicker, {
-          translate: key => key.split('.').at(-1), drawerSize: '100%',
+          translate: key => key.split('.').at(-1),
           options: [...new Set(listBuiltinConfigParams().filter(item => item.group === 'model').map(item => item.supplier))].map(supplier => ({ alias: supplier, supplier })),
         }),
       ]) });
@@ -152,7 +152,9 @@ test(
             states.push(await snapshot());
             await page.getByRole("option", { name: "Chinese", exact: true }).click();
             await page.locator(".model-picker-trigger").click();
-            await page.locator(".model-picker-drawer").waitFor({ state: "visible" });
+            const drawer = page.locator(".model-picker-drawer");
+            await drawer.waitFor({ state: "visible" });
+            if (width === 600) await expect(drawer).toHaveCSS("width", "600px");
             states.push(await snapshot());
             assert.equal(await page.locator(".model-picker-search .el-input__wrapper").count(), 1);
             for (const filter of await page.locator(".model-picker-filter").all()) {
@@ -257,7 +259,7 @@ test(
           h('div', { class: 'content' }, [
           h(ConfigSetupForm, { requiredParams: params, values: values.value,
             'onUpdate:values': value => values.value = value, messages: startupMessages[language] }),
-          h(ModelPicker, { translate, modelValue: 'OpenAI flagship', drawerSize: innerWidth > 768 ? '600px' : '100%',
+          h(ModelPicker, { translate, modelValue: 'OpenAI flagship', compactDrawer: true,
             options: [...new Set(params.filter(item => item.group === 'model').map(item => item.supplier))].map(supplier => ({ alias: supplier + ' flagship', model: supplier + '-model', supplier })) }),
           h(StartupLogPanel, { text: 'long-unbroken-log-line'.repeat(150), messages: startupMessages[language] }),
         ])]),
@@ -401,7 +403,9 @@ test(
               !document.querySelector('[class*="-enter-"], [class*="-leave-"]')
             );
           });
-          assert.equal(await page.locator(".model-picker-drawer .supplier-brand img").count(), 0);
+          const picker = page.locator(".model-picker-drawer");
+          await expect(picker).toHaveCSS("width", `${Math.min(480, width)}px`);
+          assert.equal(await picker.locator(".supplier-brand img").count(), 0);
           assert.equal(await page.locator(".model-picker-drawer .supplier-brand-name").count(), 18);
           assert.equal(
             await page.locator(".supplier-brand-mark, .supplier-brand-initial").count(),
@@ -425,12 +429,27 @@ test(
             "Focus must not impersonate selection",
           );
           const last = page.locator(".model-picker-option").last();
+          const scrollArea = picker.locator(".model-picker-content");
           await last.scrollIntoViewIfNeeded();
           const lastBounds = await last.boundingBox();
           assert.ok(
             lastBounds.y >= 0 && lastBounds.y + lastBounds.height <= page.viewportSize().height + 1,
-            `Last model is reachable: ${JSON.stringify({ width, theme, language, lastBounds, viewport: page.viewportSize(), scroll: await page.locator(".model-picker-list").evaluate((el) => ({ top: el.scrollTop, height: el.clientHeight, total: el.scrollHeight })) })}`,
+            `Last model is reachable: ${JSON.stringify({ width, theme, language, lastBounds, viewport: page.viewportSize(), scroll: await scrollArea.evaluate((el) => ({ top: el.scrollTop, height: el.clientHeight, total: el.scrollHeight })) })}`,
           );
+          if (width === 1200 && theme === "light" && language === "zh-CN") {
+            for (const mobileWidth of [600, 768]) {
+              await page.setViewportSize({ width: mobileWidth, height: 640 });
+              await expect(picker).toHaveCSS("width", "480px");
+              await scrollArea.evaluate((element) => {
+                element.scrollTop = 0;
+              });
+              await expect(last).not.toBeInViewport();
+              await last.scrollIntoViewIfNeeded();
+              await expect(last).toBeInViewport({ ratio: 1 });
+              assert.ok(await scrollArea.evaluate((element) => element.scrollTop > 0));
+            }
+            await page.setViewportSize({ width, height: 1000 });
+          }
           if (process.env.NOOBOT_VISUAL_DIR && language === "zh-CN" && width !== 320) {
             await page.screenshot({
               path: `${process.env.NOOBOT_VISUAL_DIR}/picker-end-${width}-${theme}.png`,
@@ -439,7 +458,7 @@ test(
           await selected.scrollIntoViewIfNeeded();
           await page.mouse.move(0, 0);
           await unselected.evaluate((el) => el.blur());
-          await page.locator(".model-picker-content").evaluate((el) => {
+          await scrollArea.evaluate((el) => {
             el.scrollTop = 0;
           });
           if (process.env.NOOBOT_VISUAL_DIR && language === "zh-CN" && width !== 320) {

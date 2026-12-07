@@ -1,32 +1,31 @@
-.noobot-side-drawer__header {
-  background: var(--noobot-panel-head-bg);
-  border-bottom: 1px solid var(--noobot-divider);
+.noobot-side-drawer.el-drawer:not(.noobot-side-drawer--compact) {
+  --noobot-side-drawer-width: 72%;
 }
 
-.noobot-side-drawer__title {
-  color: var(--noobot-text-strong);
-  font-weight: var(--noobot-font-weight-semibold);
+.noobot-side-drawer.el-drawer.noobot-side-drawer--compact {
+  --noobot-side-drawer-width: min(480px, 100vw);
 }
 
-.noobot-side-drawer .el-drawer__header,
-.noobot-side-drawer__header {
+.noobot-side-drawer > .el-drawer__header {
+  flex: 0 0 auto;
   margin-bottom: 0;
   padding: var(--noobot-space-lg) var(--noobot-space-xl);
   color: var(--noobot-text-strong);
 }
 
-.noobot-side-drawer .el-drawer__body,
-.noobot-side-drawer__body {
+.noobot-side-drawer .el-drawer__title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.noobot-side-drawer > .el-drawer__body {
+  min-height: 0;
   background: var(--noobot-panel-bg);
   padding: var(--noobot-space-xs);
   box-sizing: border-box;
   overflow: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
-}
-
-.noobot-side-drawer-modal {
-  background: var(--noobot-mask-bg);
 }
 
 .noobot-side-drawer__content {
@@ -57,12 +56,16 @@
   margin: 0;
 }
 
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .noobot-side-drawer__content {
     padding: var(--noobot-space-md);
     padding-bottom: calc(var(--noobot-space-md) + env(safe-area-inset-bottom));
     padding-left: max(var(--noobot-space-md), env(safe-area-inset-left));
     padding-right: max(var(--noobot-space-md), env(safe-area-inset-right));
+  }
+
+  .noobot-side-drawer.el-drawer:not(.noobot-side-drawer--compact) {
+    --noobot-side-drawer-width: 100%;
   }
 
   .noobot-side-drawer.el-drawer {
@@ -71,15 +74,15 @@
     flex-direction: column;
   }
 
-  .noobot-side-drawer .el-drawer__header,
-  .noobot-side-drawer__header {
-    flex: 0 0 auto;
-  }
-
-  .noobot-side-drawer .el-drawer__body,
-  .noobot-side-drawer__body {
+  .noobot-side-drawer > .el-drawer__body {
     flex: 1 1 auto;
-    min-height: 0;
     padding: 0;
   }
+}
+
+.noobot-side-drawer--content-scroll > .el-drawer__body {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
 }

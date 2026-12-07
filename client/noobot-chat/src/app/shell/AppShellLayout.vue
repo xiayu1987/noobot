@@ -21,7 +21,7 @@ import {
 import ExtensionOutlet from "../../extensions/components/ExtensionOutlet.vue";
 import { EXTENSION_POINTS } from "@noobot/plugin-protocol/frontend";
 import { resolveExtensionPoint } from "../../extensions/extension-registry.js";
-import { resolveDrawerSize } from "../../shared/composables/useMobileViewport.js";
+import SideDrawer from "@noobot/client-shared/ui/side-drawer";
 import { useOverlayHistory } from "../../shared/composables/useOverlayHistory.js";
 import { text } from "@noobot/shared/value";
 
@@ -342,7 +342,6 @@ defineExpose({
               :user-id="userId"
               :connected="connected"
               :fetcher="authFetch"
-              :drawer-size="resolveDrawerSize(isMobile)"
               :show-header="true"
               compact
               @changed="emit('connector-registry-changed')"
@@ -426,13 +425,10 @@ defineExpose({
           <el-icon><Grid /></el-icon>
         </el-button>
       </Teleport>
-      <el-drawer
+      <SideDrawer
         v-if="isMobile"
         :model-value="connectorVisible"
         :title="translate('connectors.management')"
-        direction="rtl"
-        :size="resolveDrawerSize(isMobile)"
-        class="connector-overview-drawer noobot-side-drawer"
         @update:model-value="connectorVisible && emit('toggle-connectors-visible')"
       >
         <ConnectorManager
@@ -440,17 +436,13 @@ defineExpose({
           :user-id="userId"
           :connected="connected"
           :fetcher="authFetch"
-          :drawer-size="resolveDrawerSize(isMobile)"
           @changed="emit('connector-registry-changed')"
         />
-      </el-drawer>
-      <el-drawer
+      </SideDrawer>
+      <SideDrawer
         v-if="isMobile && hasFeaturePanel"
         :model-value="featurePanelVisible"
         :title="featurePanelTitle"
-        direction="rtl"
-        :size="resolveDrawerSize(isMobile)"
-        class="mobile-feature-drawer noobot-side-drawer"
         data-testid="mobile-feature-panel"
         @update:model-value="handleMobileFeaturePanelUpdate"
       >
@@ -459,7 +451,7 @@ defineExpose({
           :context="featurePanelContext"
           :extra-props="featurePanelContext"
         />
-      </el-drawer>
+      </SideDrawer>
 
       <div
         class="chat-composer-body"
@@ -565,7 +557,7 @@ defineExpose({
   overscroll-behavior: none;
 }
 
-@media (min-width: 961px) {
+@media (--noobot-panel-wide) {
   .chat-content-body.right-tool-panel-docked,
   .chat-composer-body.right-tool-panel-docked {
     padding-right: var(--noobot-side-panel-docked-reserve);
@@ -816,7 +808,7 @@ defineExpose({
   line-height: var(--noobot-line-height-none);
 }
 
-@media (max-width: 960px) {
+@media (--noobot-panel-narrow) {
   .chat-message-nav-panel {
     display: none;
   }
@@ -830,7 +822,7 @@ defineExpose({
   display: none;
 }
 
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .mobile-mask {
     display: block;
     position: fixed;

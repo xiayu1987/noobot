@@ -224,7 +224,7 @@ function onInputKeydown(event) {
   color: var(--noobot-text-secondary);
 }
 
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .stop-float-btn {
     top: -50px;
     width: 40px;
@@ -236,7 +236,7 @@ function onInputKeydown(event) {
   }
 }
 
-@media (max-width: 480px) {
+@media (--noobot-extra-narrow) {
   .composer-row {
     gap: var(--noobot-space-2xs);
     grid-template-columns: repeat(4, auto) minmax(0, 1fr);

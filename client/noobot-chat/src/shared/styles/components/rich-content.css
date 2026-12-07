@@ -1,14 +1,14 @@
 .noobot-preview-surface .hljs-keyword,
 .noobot-preview-surface .hljs-literal,
 .noobot-preview-surface .hljs-number {
-  color: var(--el-color-primary);
+  color: var(--noobot-accent);
 }
 .noobot-preview-surface .hljs-string,
 .noobot-preview-surface .hljs-attr {
-  color: var(--el-color-success);
+  color: var(--noobot-status-success);
 }
 .noobot-preview-surface .hljs-comment {
-  color: var(--el-text-color-secondary);
+  color: var(--noobot-text-secondary);
 }
 
 .noobot-rich-content {

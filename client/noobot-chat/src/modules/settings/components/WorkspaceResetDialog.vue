@@ -4,6 +4,7 @@
   SPDX-License-Identifier: MIT
 -->
 <script setup>
+import ModalDialog from "@noobot/client-shared/ui/modal-dialog";
 import { useOverlayHistory } from "../../../shared/composables/useOverlayHistory.js";
 
 const props = defineProps({
@@ -29,12 +30,10 @@ useOverlayHistory(
 </script>
 
 <template>
-  <el-dialog
+  <ModalDialog
     :model-value="visible"
     :title="title"
-    width="min(92vw, 420px)"
-    append-to-body
-    class="workspace-reset-dialog"
+    compact
     @update:model-value="$emit('update:visible', $event)"
   >
     <div class="reset-dialog-tip noobot-flat-card">
@@ -74,29 +73,10 @@ useOverlayHistory(
         {{ translate("settings.confirmReset") }}
       </el-button>
     </template>
-  </el-dialog>
+  </ModalDialog>
 </template>
 
 <style scoped>
-:deep(.workspace-reset-dialog .el-dialog__header) {
-  border-bottom: 1px solid var(--noobot-divider);
-  margin-right: 0;
-  padding-bottom: var(--noobot-space-md);
-}
-
-:deep(.workspace-reset-dialog .el-dialog__title) {
-  color: var(--noobot-text-main);
-  font-weight: var(--noobot-font-weight-semibold);
-}
-
-:deep(.workspace-reset-dialog .el-dialog__body) {
-  padding-top: var(--noobot-space-lg);
-}
-
-:deep(.workspace-reset-dialog .el-dialog__footer) {
-  border-top: 1px solid var(--noobot-divider);
-}
-
 .reset-section-group {
   margin-top: var(--noobot-space-xs);
   display: grid;
@@ -133,7 +113,7 @@ useOverlayHistory(
   color: var(--noobot-text-secondary);
 }
 
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .reset-section-group {
     grid-template-columns: 1fr;
     gap: var(--noobot-space-xs);
@@ -141,27 +121,6 @@ useOverlayHistory(
 
   .reset-dialog-toolbar {
     justify-content: space-between;
-  }
-
-  :deep(.workspace-reset-dialog .el-dialog) {
-    width: calc(100vw - 24px);
-    max-width: 560px;
-    margin-top: 8vh;
-  }
-
-  :deep(.workspace-reset-dialog .el-dialog__body) {
-    padding-left: var(--noobot-space-lg);
-    padding-right: var(--noobot-space-lg);
-  }
-
-  :deep(.workspace-reset-dialog .el-dialog__footer) {
-    padding: var(--noobot-space-sm) var(--noobot-space-lg) var(--noobot-space-lg);
-    display: flex;
-    gap: var(--noobot-space-xs);
-  }
-
-  :deep(.workspace-reset-dialog .el-dialog__footer .el-button) {
-    flex: 1;
   }
 }
 </style>

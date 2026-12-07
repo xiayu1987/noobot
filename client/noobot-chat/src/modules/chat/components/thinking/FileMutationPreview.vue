@@ -242,16 +242,6 @@ async function openCompactPreview(mutation) {
   min-width: 0;
   overflow: hidden;
 }
-.file-mutation-preview > .noobot-tabs > :deep(.el-tabs__content) {
-  display: flex;
-}
-.file-mutation-preview > .noobot-tabs > :deep(.el-tabs__content > .el-tab-pane) {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  min-width: 0;
-  overflow: auto;
-}
 .mutation-select {
   width: min(100%, 28rem);
   margin-bottom: var(--noobot-space-sm);

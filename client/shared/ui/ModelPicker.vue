@@ -4,6 +4,7 @@
   SPDX-License-Identifier: MIT
 -->
 <script setup>
+import SideDrawer from "./SideDrawer.vue";
 import { computed, ref } from "vue";
 import { normalizeClientModelOptions } from "@noobot/agent-config-protocol";
 import { MODEL_GENERATION_OUTPUT_TYPES, sortModelsByReleaseDate } from "@noobot/model-protocol";
@@ -11,7 +12,7 @@ import SupplierBrand from "./SupplierBrand.vue";
 
 const props = defineProps({
   translate: { type: Function, required: true },
-  drawerSize: { type: String, required: true },
+  compactDrawer: Boolean,
   modelValue: { type: String, default: "" },
   options: { type: Array, default: () => [] },
   disabled: { type: Boolean, default: false },
@@ -88,15 +89,13 @@ function select(alias) {
         <path d="m9 5 7 7-7 7" />
       </svg>
     </button>
-    <el-drawer
+    <SideDrawer
       v-model="visible"
       :title="title || translate('composer.modelSelection')"
-      direction="rtl"
-      :size="drawerSize"
-      append-to-body
+      :compact="compactDrawer"
+      content-scroll
       destroy-on-close
-      class="noobot-side-drawer model-picker-drawer"
-      modal-class="noobot-side-drawer-modal"
+      class="model-picker-drawer"
     >
       <div class="model-picker-content">
         <el-input
@@ -197,7 +196,7 @@ function select(alias) {
           </p>
         </div>
       </div>
-    </el-drawer>
+    </SideDrawer>
   </div>
 </template>
 
@@ -220,12 +219,6 @@ function select(alias) {
   color: var(--noobot-text-accent);
   border-color: var(--noobot-accent);
   background: var(--noobot-surface-primary-soft);
-}
-:global(.noobot-side-drawer.model-picker-drawer .el-drawer__body) {
-  display: flex;
-  min-height: 0;
-  padding: 0;
-  overflow: hidden;
 }
 .model-picker-search :deep(.el-input__wrapper) {
   min-height: var(--noobot-control-height-xl);
@@ -423,7 +416,7 @@ function select(alias) {
   font-size: var(--noobot-font-size-sm);
   line-height: var(--noobot-line-height-body);
 }
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .model-picker-content {
     padding: var(--noobot-space-md);
     gap: var(--noobot-space-sm);

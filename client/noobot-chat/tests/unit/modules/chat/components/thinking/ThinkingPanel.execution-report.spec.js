@@ -16,27 +16,11 @@ const getReport = vi.fn();
 
 const drawerStub = {
   "el-drawer": {
-    props: ["modelValue", "title", "direction", "size"],
+    props: ["modelValue", "title", "direction"],
     template:
-      '<div v-if="modelValue" class="execution-report-drawer" :data-title="title" :data-direction="direction" :data-size="size"><slot /></div>',
+      '<div v-if="modelValue" class="execution-report-drawer" :data-title="title" :data-direction="direction"><slot /></div>',
   },
 };
-
-function installMatchMedia(initialMatches) {
-  const listeners = new Set();
-  const mediaQuery = {
-    matches: initialMatches,
-    addEventListener: (_type, listener) => listeners.add(listener),
-    removeEventListener: (_type, listener) => listeners.delete(listener),
-  };
-  window.matchMedia = vi.fn(() => mediaQuery);
-  return {
-    change(matches) {
-      mediaQuery.matches = matches;
-      listeners.forEach((listener) => listener({ matches }));
-    },
-  };
-}
 
 const finishedMessage = {
   role: "assistant",
@@ -122,29 +106,6 @@ describe("ThinkingPanel execution report", () => {
   beforeEach(() => {
     localStorage.clear();
     getReport.mockReset();
-    installMatchMedia(false);
-  });
-
-  it("keeps the drawer width in sync with the viewport while open", async () => {
-    const viewport = installMatchMedia(false);
-    getReport.mockResolvedValue(null);
-    const wrapper = mountThinkingPanel(
-      finishedMessage,
-      { fetchExecutionReport: getReport },
-      { stubs: drawerStub },
-    );
-
-    await findReportButton(wrapper).trigger("click");
-    await flushPromises();
-    expect(wrapper.find(".execution-report-drawer").attributes("data-size")).toBe("72%");
-
-    viewport.change(true);
-    await flushPromises();
-    expect(wrapper.find(".execution-report-drawer").attributes("data-size")).toBe("100%");
-
-    viewport.change(false);
-    await flushPromises();
-    expect(wrapper.find(".execution-report-drawer").attributes("data-size")).toBe("72%");
   });
 
   it("opens the right drawer and renders every report dimension", async () => {

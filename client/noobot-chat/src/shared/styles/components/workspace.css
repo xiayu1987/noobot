@@ -81,17 +81,15 @@
 }
 
 .settings-tabs {
-  height: calc(100vh - 80px);
+  height: 100%;
   box-sizing: border-box;
   padding: var(--noobot-space-sm) var(--noobot-space-lg) 0;
 }
 
-.settings-tabs .el-tabs__content {
-  height: calc(100% - 52px);
-}
-
-.settings-tabs .el-tab-pane {
-  height: 100%;
+@media (--noobot-mobile) {
+  .settings-tabs {
+    height: auto;
+  }
 }
 
 .noobot-workspace-layout .list-empty-tip {

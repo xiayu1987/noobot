@@ -24,8 +24,43 @@
   border-radius: var(--noobot-radius-lg);
 }
 
-.el-dialog {
+.noobot-modal-dialog.el-dialog {
+  --el-dialog-width: 520px;
+  --el-dialog-padding-primary: var(--noobot-space-xl);
   overflow: hidden;
+}
+
+.noobot-modal-dialog.el-dialog:where(.noobot-modal-dialog--compact) {
+  --el-dialog-width: 420px;
+}
+
+.noobot-modal-dialog > .el-dialog__body {
+  padding-block: var(--noobot-space-lg);
+  color: var(--noobot-text-main);
+}
+
+.noobot-modal-dialog > .el-dialog__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--noobot-space-sm);
+  padding: var(--noobot-space-lg) 0 0;
+  border-top: 1px solid var(--noobot-divider);
+}
+
+.noobot-modal-dialog > .el-dialog__footer > .el-button + .el-button {
+  margin-inline-start: 0;
+}
+
+@media (--noobot-mobile) {
+  .noobot-modal-dialog.el-dialog {
+    --el-dialog-width: calc(100% - 2 * var(--noobot-space-sm));
+    --el-dialog-margin-top: 5vh;
+  }
+
+  .noobot-modal-dialog > .el-dialog__footer > .el-button {
+    flex: 1 0 auto;
+  }
 }
 
 .el-message-box__message,
@@ -60,6 +95,10 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+.el-collapse-item__header:focus-visible {
+  outline-offset: var(--noobot-focus-outline-inset);
+}
+
 .el-collapse-item__header:active,
 .el-collapse-item__header:focus,
 .el-collapse-item__header.focusing,
@@ -69,15 +108,51 @@
 
 .el-empty {
   --el-empty-fill-color-0: var(--noobot-panel-bg);
-  --el-empty-fill-color-1: color-mix(in srgb, var(--noobot-text-secondary) 4%, var(--noobot-panel-bg));
-  --el-empty-fill-color-2: color-mix(in srgb, var(--noobot-text-secondary) 8%, var(--noobot-panel-bg));
-  --el-empty-fill-color-3: color-mix(in srgb, var(--noobot-text-secondary) 12%, var(--noobot-panel-bg));
-  --el-empty-fill-color-4: color-mix(in srgb, var(--noobot-text-secondary) 16%, var(--noobot-panel-bg));
-  --el-empty-fill-color-5: color-mix(in srgb, var(--noobot-text-secondary) 20%, var(--noobot-panel-bg));
-  --el-empty-fill-color-6: color-mix(in srgb, var(--noobot-text-secondary) 24%, var(--noobot-panel-bg));
-  --el-empty-fill-color-7: color-mix(in srgb, var(--noobot-text-secondary) 28%, var(--noobot-panel-bg));
-  --el-empty-fill-color-8: color-mix(in srgb, var(--noobot-text-secondary) 32%, var(--noobot-panel-bg));
-  --el-empty-fill-color-9: color-mix(in srgb, var(--noobot-text-secondary) 36%, var(--noobot-panel-bg));
+  --el-empty-fill-color-1: color-mix(
+    in srgb,
+    var(--noobot-text-secondary) 4%,
+    var(--noobot-panel-bg)
+  );
+  --el-empty-fill-color-2: color-mix(
+    in srgb,
+    var(--noobot-text-secondary) 8%,
+    var(--noobot-panel-bg)
+  );
+  --el-empty-fill-color-3: color-mix(
+    in srgb,
+    var(--noobot-text-secondary) 12%,
+    var(--noobot-panel-bg)
+  );
+  --el-empty-fill-color-4: color-mix(
+    in srgb,
+    var(--noobot-text-secondary) 16%,
+    var(--noobot-panel-bg)
+  );
+  --el-empty-fill-color-5: color-mix(
+    in srgb,
+    var(--noobot-text-secondary) 20%,
+    var(--noobot-panel-bg)
+  );
+  --el-empty-fill-color-6: color-mix(
+    in srgb,
+    var(--noobot-text-secondary) 24%,
+    var(--noobot-panel-bg)
+  );
+  --el-empty-fill-color-7: color-mix(
+    in srgb,
+    var(--noobot-text-secondary) 28%,
+    var(--noobot-panel-bg)
+  );
+  --el-empty-fill-color-8: color-mix(
+    in srgb,
+    var(--noobot-text-secondary) 32%,
+    var(--noobot-panel-bg)
+  );
+  --el-empty-fill-color-9: color-mix(
+    in srgb,
+    var(--noobot-text-secondary) 36%,
+    var(--noobot-panel-bg)
+  );
 }
 
 .el-alert--primary {

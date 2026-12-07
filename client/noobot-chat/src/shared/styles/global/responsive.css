@@ -1,4 +1,4 @@
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .noobot-action-btn {
     min-height: var(--noobot-control-height-md);
   }

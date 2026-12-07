@@ -6,11 +6,10 @@
 <script setup>
 import { ref } from "vue";
 import ChatMessageNavigator from "../../modules/chat/components/navigation/ChatMessageNavigator.vue";
-import { DESKTOP_DRAWER_SIZE } from "../../shared/composables/useMobileViewport.js";
+import SideDrawer from "@noobot/client-shared/ui/side-drawer";
 
 defineProps({
   drawerPanels: { type: Array, default: () => [] },
-  drawerSize: { type: [String, Number], default: DESKTOP_DRAWER_SIZE },
   isMobile: { type: Boolean, default: false },
   mobileChatNavigatorVisible: { type: Boolean, default: false },
   chatMessageNavItems: { type: Array, default: () => [] },
@@ -38,30 +37,25 @@ function handleMobileNavigatorClose() {
 </script>
 
 <template>
-  <el-drawer
+  <SideDrawer
     v-for="drawer in drawerPanels"
     :key="drawer.key"
     :model-value="drawer.model.value"
     @update:model-value="emit('drawer-model-update', drawer, $event)"
     :title="drawer.title"
-    :size="drawerSize"
-    direction="rtl"
     destroy-on-close
-    class="workspace-drawer noobot-side-drawer"
   >
     <component :is="drawer.component" v-bind="drawer.props" v-on="drawer.listeners" />
-  </el-drawer>
+  </SideDrawer>
 
-  <el-drawer
+  <SideDrawer
     v-if="isMobile"
     :model-value="mobileChatNavigatorVisible"
     @update:model-value="emit('update:mobile-chat-navigator-visible', $event)"
     :title="translate('common.chatNavigator')"
     @opened="handleMobileNavigatorOpen"
     @closed="handleMobileNavigatorClose"
-    direction="rtl"
-    :size="drawerSize"
-    class="chat-message-nav-drawer noobot-side-drawer"
+    class="chat-message-nav-drawer"
   >
     <ChatMessageNavigator
       :items="chatMessageNavItems"
@@ -70,5 +64,5 @@ function handleMobileNavigatorClose() {
       :sync-current-into-view="mobileNavigatorOpened"
       @select="emit('select-chat-message-nav-item', $event)"
     />
-  </el-drawer>
+  </SideDrawer>
 </template>

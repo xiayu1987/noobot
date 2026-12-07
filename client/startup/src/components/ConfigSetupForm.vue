@@ -9,7 +9,11 @@
       {{ messages.config.intro }}
     </p>
     <el-tabs v-model="activeTab" class="config-category-tabs noobot-tabs noobot-tabs--wrap">
-      <el-tab-pane :label="messages.config.builtinParams" name="builtin">
+      <el-tab-pane
+        :label="messages.config.builtinParams"
+        name="builtin"
+        class="config-category-pane"
+      >
         <el-tabs v-model="builtinTab" class="noobot-tabs noobot-tabs--wrap">
           <el-tab-pane v-if="suppliers.length" :label="messages.config.modelParams" name="model">
             <section class="config-param-group">
@@ -59,7 +63,7 @@
           </el-tab-pane>
         </el-tabs>
       </el-tab-pane>
-      <el-tab-pane :label="messages.config.customParams" name="custom">
+      <el-tab-pane :label="messages.config.customParams" name="custom" class="config-category-pane">
         <div class="form-grid">
           <ConfigParamField
             v-for="item in customParams"

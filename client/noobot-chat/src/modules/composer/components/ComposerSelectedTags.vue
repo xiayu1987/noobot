@@ -133,7 +133,7 @@ function onRemoveUpload(clientAttachmentId) {
   outline: none;
 }
 
-@media (max-width: 768px) {
+@media (--noobot-mobile) {
   .selected-connectors-row {
     margin-bottom: var(--noobot-space-xs);
     overflow-x: auto;

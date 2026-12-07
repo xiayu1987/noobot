@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { mount } from "@vue/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { defineComponent, h, nextTick, ref } from "vue";
 import BaseFilePreviewDrawer from "../../../src/shared/ui/BaseFilePreviewDrawer.vue";
 import MonotonicEditCard from "../../../src/modules/chat/components/message/actions/MonotonicEditCard.vue";
@@ -13,22 +13,6 @@ import { OVERLAY_DEPTH_STATE_KEY } from "../../../src/shared/composables/useOver
 
 function waitForPopState() {
   return new Promise((resolve) => window.addEventListener("popstate", resolve, { once: true }));
-}
-
-function mockViewport(matches) {
-  let change;
-  const mediaQuery = {
-    matches,
-    addEventListener: vi.fn((event, listener) => {
-      change = listener;
-    }),
-    removeEventListener: vi.fn(),
-  };
-  vi.stubGlobal(
-    "matchMedia",
-    vi.fn(() => mediaQuery),
-  );
-  return (matches) => change({ matches });
 }
 
 function mountDrawer() {
@@ -52,23 +36,16 @@ function mountDrawer() {
   return { visible, wrapper: mount(Host, { global: { stubs: { "el-drawer": true } } }) };
 }
 
-afterEach(() => vi.unstubAllGlobals());
-
 describe("BaseFilePreviewDrawer", () => {
-  it("uses full width on mobile and updates to the shared desktop size", async () => {
-    const resize = mockViewport(true);
+  it("uses the shared right-side drawer contract", () => {
     const { wrapper } = mountDrawer();
-    await nextTick();
-    expect(wrapper.get("el-drawer-stub").attributes("size")).toBe("100%");
-    resize(false);
-    await nextTick();
-    expect(wrapper.get("el-drawer-stub").attributes("size")).toBe("72%");
-    expect(wrapper.get("el-drawer-stub").attributes("direction")).toBe("rtl");
+    const drawer = wrapper.get("el-drawer-stub");
+    expect(drawer.classes()).toContain("noobot-side-drawer");
+    expect(drawer.attributes("direction")).toBe("rtl");
     wrapper.unmount();
   });
 
   it("opens one pseudo route, closes on Back, and restores the parent route", async () => {
-    mockViewport(false);
     history.replaceState({}, "", "/?session=preview-test&panel=workspace");
     const { wrapper, visible } = mountDrawer();
     visible.value = true;
@@ -85,7 +62,6 @@ describe("BaseFilePreviewDrawer", () => {
   });
 
   it("rewinds the pseudo route when the close button updates the model", async () => {
-    mockViewport(false);
     const { wrapper, visible } = mountDrawer();
     visible.value = true;
     await nextTick();
@@ -98,7 +74,6 @@ describe("BaseFilePreviewDrawer", () => {
   });
 
   it("routes edit attachment images through the same preview drawer", async () => {
-    mockViewport(true);
     const wrapper = mount(MonotonicEditCard, {
       props: { editAttachments: [{ name: "image.png", previewUrl: "blob:preview-image" }] },
       global: {

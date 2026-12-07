@@ -6,10 +6,13 @@
   "exports": {
     "./path-resolver": "./path-resolver.js",
     "./ui/loading-status": "./ui/LoadingStatus.vue",
+    "./ui/modal-dialog": "./ui/ModalDialog.vue",
     "./ui/model-picker": "./ui/ModelPicker.vue",
+    "./ui/side-drawer": "./ui/SideDrawer.vue",
     "./ui/supplier-brand": "./ui/SupplierBrand.vue",
     "./theme": "./theme/useTheme.js",
     "./styles/app.css": "./styles/app.css",
+    "./styles/responsive-breakpoints": "./styles/responsive-breakpoints.js",
     "./styles/typography.css": "./styles/tokens/typography.css",
     "./electron-main": "./electron/main.js"
   },

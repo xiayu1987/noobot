@@ -43,6 +43,7 @@ test(
       activateRuntimeParams(createDefaultRuntimeParamsDocument());
       window.emptyFrames = [];
       window.mountMutation = (content = '<h1>Written snapshot</h1>', fileName = 'written.html', inline = false) => {
+        document.querySelector('#app').classList.remove('noobot-workspace-layout');
         const mutation = { mutationId: 'written-file', fileName, locator: {view: 'workspace', path: fileName}, additions: 1, deletions: 0 };
         window.previewApp = createApp({ render: () => h(inline ? MutationPreview : MutationFile, {
           ...(inline ? { mutations: [mutation] } : { mutation }),
@@ -57,6 +58,7 @@ test(
           if (!frame.getAttribute('srcdoc')) window.emptyFrames.push(frame.outerHTML);
       }).observe(document.querySelector('#app'), { childList: true, subtree: true, attributes: true });
       window.mountPreview = (content, workspace = false) => {
+        document.querySelector('#app').classList.toggle('noobot-workspace-layout', workspace);
         window.previewState = reactive({
           descriptor: { name: 'page.html', type: 'html', language: 'plaintext' },
           textContent: content, loading: false, active: true,
@@ -258,10 +260,11 @@ test(
           true,
         );
         await page.getByRole("tab").nth(1).click();
-        assert.equal(
-          await page.locator("textarea").evaluate((node) => node.scrollHeight > node.clientHeight),
-          true,
-        );
+        const source = page.locator("textarea");
+        assert.equal(await source.evaluate((node) => getComputedStyle(node).overflowY), "auto");
+        await source.hover();
+        await page.mouse.wheel(0, 400);
+        await page.waitForFunction(() => document.querySelector("textarea").scrollTop > 0);
         assert.equal(
           await page
             .locator(".preview-page")
