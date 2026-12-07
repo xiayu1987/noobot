@@ -161,8 +161,12 @@ describe("ThinkingPanel canonical details", () => {
     expect(wrapper.get(block).text()).toContain("verified current step");
   });
 
-  it("emits details from a canonical tool timeline", async () => {
-    const wrapper = mountThinkingPanel({ role: "assistant", toolTimeline: toolTimeline() });
+  it("opens details from the published summary before loading the timeline", async () => {
+    const wrapper = mountThinkingPanel({
+      role: "assistant",
+      turnScopeId: "turn-summary",
+      hasThinkingDetails: true,
+    });
     const button = wrapper.find("button");
     expect(button.exists()).toBe(true);
     await button.trigger("click");
@@ -172,28 +176,31 @@ describe("ThinkingPanel canonical details", () => {
     );
   });
 
-  it("counts the canonical timeline and ignores a stale count field", () => {
+  it("uses the published total with a partial timeline", () => {
     const messageItem = {
       role: "assistant",
       turnScopeId: "turn-count",
       thinkingDetailCount: 20,
+      thinkingDetailGeneration: 3,
       toolTimeline: toolTimeline(),
     };
     const wrapper = mountThinkingPanel(messageItem);
 
-    expect(wrapper.vm.getThinkingDetailCount(messageItem)).toBe(2);
+    expect(wrapper.vm.getThinkingDetailCount(messageItem)).toBe(20);
   });
 
-  it("uses the same rendered event cardinality for the detail button and drawer", async () => {
+  it("keeps the published detail total separate from the loaded execution count", async () => {
     const messageItem = {
       role: "assistant",
       turnScopeId: "turn-execution-count",
+      thinkingDetailCount: 20,
+      thinkingDetailGeneration: 1,
       toolTimeline: toolTimeline(),
     };
     const wrapper = await mountSnapshotPanel(messageItem);
 
-    expect(wrapper.vm.getThinkingDetailCount(messageItem)).toBe(2);
-    expect(wrapper.find(".tab-pane").attributes("data-label")).toContain("2");
+    expect(wrapper.vm.getThinkingDetailCount(messageItem)).toBe(20);
+    expect(wrapper.find(".tab-pane").attributes("data-label")).toBe("Execution Records (2)");
   });
 
   it("renders canonical call and result in details mode", async () => {

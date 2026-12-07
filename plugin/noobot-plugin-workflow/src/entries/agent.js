@@ -11,6 +11,7 @@ export function activate(host, config) {
   const disposers = registerWorkflowAgentHooks({
     hookManager: { on: host.hooks.register, emit: host.hooks.emit },
     policy: host.policy,
+    runtimeParams: host.runtimeParams,
     config,
   });
   return createPluginActivationResult({

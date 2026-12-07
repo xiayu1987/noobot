@@ -1,0 +1,23 @@
+{
+  "entry": "src/entries/agent.js",
+  "contributes": {
+    "capabilityModel": true,
+    "hooks": {
+      "registers": [
+        {
+          "id": "workflow_before_agent_dispatch",
+          "point": "bot.before_agent_dispatch"
+        }
+      ],
+      "emits": ["workflow.node_agent_execute"]
+    },
+    "executionIntent": {
+      "kind": "workflow",
+      "idPrefix": "workflow",
+      "originType": "workflow",
+      "originIdKey": "workflowRunId",
+      "stage": "planning"
+    },
+    "scopedSessionRoots": ["session"]
+  }
+}

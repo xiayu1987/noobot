@@ -32,7 +32,7 @@ async function rebuildWindow(context, after, limit) {
       const artifacts = bindArtifactIndex(plan);
       for (const { envelope, ordinal } of events) await artifacts.update(envelope, ordinal, true);
       await plan.apply();
-      return { action: "commit", mutations, result: {} };
+      return mutations;
     },
     "Artifact directory upgrade was not committed",
   );

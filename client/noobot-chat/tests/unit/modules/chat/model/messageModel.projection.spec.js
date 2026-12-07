@@ -170,11 +170,13 @@ describe("messageModel projections", () => {
         content: "done",
         hasThinkingDetails: true,
         thinkingDetailCount: 2,
+        thinkingDetailGeneration: 3,
       },
       { sessionId: "session-1" },
     );
 
     expect(message.hasThinkingDetails).toBe(true);
-    expect(Object.hasOwn(message, "thinkingDetailCount")).toBe(false);
+    expect(message.thinkingDetailCount).toBe(2);
+    expect(message.thinkingDetailGeneration).toBe(3);
   });
 });

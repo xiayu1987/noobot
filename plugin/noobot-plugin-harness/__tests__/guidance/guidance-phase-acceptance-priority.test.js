@@ -5,6 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { harnessRuntimeParams } from "../helpers/runtime-params-fixture.js";
 
 import {
   createPlanningHandler,
@@ -68,7 +69,7 @@ test("phase acceptance is deferred (not lost) when same-turn plan update has hig
   assert.equal(agentContext.bindings.extensions.harness.state.counters.phaseAcceptanceTurns, 0);
 });
 
-test("planning and phase acceptance use canonical per-run thresholds", async () => {
+test("planning and phase acceptance use registered thresholds", async () => {
   const handler = createPlanningHandler({ shouldProcessPrimaryToolHooks: () => true });
   const agentContext = createPlanningAgentContext({
     counters: { llmTurns: 0, planUpdateTurns: 0, phaseAcceptanceTurns: 0 },
@@ -91,9 +92,11 @@ test("planning and phase acceptance use canonical per-run thresholds", async () 
     },
     meta: {
       harness: {
-        frontendThresholdsEnabled: true,
-        planning: { planUpdate: { triggerTurnsThreshold: 1 } },
-        acceptance: { phase: { triggerTurnsThreshold: 1 } },
+        runtimeParams: {
+          ...harnessRuntimeParams,
+          fullPlanUpdateTriggerTurns: 1,
+          fullPhaseAcceptanceTriggerTurns: 1,
+        },
       },
     },
   });
@@ -102,7 +105,7 @@ test("planning and phase acceptance use canonical per-run thresholds", async () 
     (item = {}) => item?.event === "planning_revision_scheduled_by_turn_threshold",
   );
   assert.equal(planningEvent?.detail?.triggerTurns, 1);
-  assert.equal(planningEvent?.detail?.thresholdSource, "runtime");
+  assert.equal(planningEvent?.detail?.thresholdSource, "registered");
   assert.equal(agentContext.bindings.extensions.harness.state.counters.phaseAcceptanceTurns, 1);
 
   agentContext.bindings.extensions.harness.state.pending.planRevision = false;
@@ -121,9 +124,11 @@ test("planning and phase acceptance use canonical per-run thresholds", async () 
     },
     meta: {
       harness: {
-        frontendThresholdsEnabled: true,
-        planning: { planUpdate: { triggerTurnsThreshold: 99 } },
-        acceptance: { phase: { triggerTurnsThreshold: 1 } },
+        runtimeParams: {
+          ...harnessRuntimeParams,
+          fullPlanUpdateTriggerTurns: 99,
+          fullPhaseAcceptanceTriggerTurns: 1,
+        },
       },
     },
   });
@@ -131,5 +136,5 @@ test("planning and phase acceptance use canonical per-run thresholds", async () 
     (item = {}) => item?.event === "phase_acceptance_scheduled_by_turn_threshold",
   );
   assert.equal(acceptanceEvent?.detail?.triggerTurns, 1);
-  assert.equal(acceptanceEvent?.detail?.thresholdSource, "runtime");
+  assert.equal(acceptanceEvent?.detail?.thresholdSource, "registered");
 });

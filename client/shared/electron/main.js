@@ -10,7 +10,7 @@ import { resolveRuntimeTopology } from "@noobot/runtime-topology-protocol/ports"
 import { WORKSPACE_ROOT_LAYOUT } from "@noobot/workspace-protocol/layout";
 import { initializeRuntimeParams } from "@noobot/shared/runtime-params-node";
 import { clientFilePath as path } from "../path-resolver.js";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 import { appendEarlyLog, createStartupLogger, installEarlyDiagnostics } from "./runtime/logging.js";
 import { createDesktopConfigManager } from "./runtime/config.js";
@@ -69,6 +69,7 @@ let pendingConfigResolve = null;
 let pendingSuperAdminResolve = null;
 let pendingDependencyResolve = null;
 let desktopConfigState = null;
+let initializedRuntimeWorkspace;
 
 function resolveDesktopLanguage() {
   return desktopConfigState?.superAdmin?.language === "en-US" ? "en-US" : "zh-CN";
@@ -98,14 +99,30 @@ const {
 });
 
 const setDesktopConfigState = (state) => {
-  if (desktopConfigState === null) {
-    initializeRuntimeParams(
-      path.join(state.workspaceRootPath, WORKSPACE_ROOT_LAYOUT.RUNTIME_PARAMS_FILE),
-    );
-  }
   desktopConfigState = state;
   refreshTrayMenu();
 };
+
+async function prepareDesktopRuntimeParams({ workspaceRootPath, globalConfigPath }, { offline }) {
+  if (initializedRuntimeWorkspace === workspaceRootPath) return;
+  if (initializedRuntimeWorkspace !== undefined) {
+    throw new Error("Restart Noobot before switching the runtime parameter workspace.");
+  }
+  if (offline) {
+    const backendRoot = app.isPackaged ? packagedBackendRoot : repoRoot;
+    const migrationEntry = pathToFileURL(
+      path.join(backendRoot, "service/runtime-params-migration.js"),
+    );
+    const { migrateServiceRuntimeParams } = await import(migrationEntry.href);
+    await migrateServiceRuntimeParams({
+      workspaceRoot: workspaceRootPath,
+      globalConfigPath,
+      startup: true,
+    });
+  }
+  initializeRuntimeParams(path.join(workspaceRootPath, WORKSPACE_ROOT_LAYOUT.RUNTIME_PARAMS_FILE));
+  initializedRuntimeWorkspace = workspaceRootPath;
+}
 
 function sendStatus(status) {
   const language = resolveDesktopLanguage();
@@ -187,6 +204,7 @@ const { ensureServiceStarted, stopManagedService, setBackendRecoveredHandler } =
     ensureDesktopGlobalConfig,
     getDesktopConfigState: () => desktopConfigState,
     setDesktopConfigState,
+    prepareRuntimeParams: prepareDesktopRuntimeParams,
     requestSuperAdminConfig,
     requestMissingConfigParams,
     requestDependencySetup,

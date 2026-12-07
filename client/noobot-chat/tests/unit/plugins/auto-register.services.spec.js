@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const captured = vi.hoisted(() => ({
   contexts: [],
+  identities: [],
   activate: null,
   publish: vi.fn(() => []),
   replacePlugin: vi.fn(() => []),
@@ -40,21 +41,19 @@ const captured = vi.hoisted(() => ({
 vi.mock("../../../src/plugins/generated/external-entries.js", () => ({
   externalFrontendPluginEntries: [
     {
-      pluginId: captured.manifest.id,
-      name: captured.manifest.name,
-      version: captured.manifest.version,
       manifest: captured.manifest,
       componentLoaders: {
         "security-boundary-card": async () => ({ default: captured.component }),
       },
-      module: {
-        activate(context) {
+      loadModule: async () => ({
+        activate(context, config, identity) {
           captured.contexts.push(context);
+          captured.identities.push(identity);
           context.contributeExtension("message.card.pre", { id: "security-boundary-card" });
-          if (typeof captured.activate === "function") return captured.activate(context);
+          if (typeof captured.activate === "function") return captured.activate(context, config);
           return { protocolVersion: 2, pluginId: captured.manifest.id, surface: "frontend" };
         },
-      },
+      }),
     },
   ],
 }));
@@ -85,6 +84,7 @@ describe("external frontend plugin service boundary", () => {
     await import("@noobot/shared/testing/runtime-params");
     ({ registerExternalFrontendPlugins } = await import("../../../src/plugins/auto-register.js"));
     captured.contexts.length = 0;
+    captured.identities.length = 0;
     captured.activate = null;
     captured.publish.mockReset();
     captured.publish.mockReturnValue([]);
@@ -99,7 +99,15 @@ describe("external frontend plugin service boundary", () => {
     expect(Object.keys(services)).toEqual(["authenticatedRequest"]);
     expect(services.attachments).toBeUndefined();
     expect(Object.isFrozen(services)).toBe(true);
-    expect(captured.contexts[0].pluginMeta.protocolVersion).toBe(2);
+    expect(captured.contexts[0]).not.toHaveProperty("pluginMeta");
+    expect(captured.identities).toEqual([
+      {
+        id: captured.manifest.id,
+        name: captured.manifest.name,
+        version: captured.manifest.version,
+      },
+    ]);
+    expect(Object.isFrozen(captured.identities[0])).toBe(true);
   });
 
   it("materializes manifest component modules as async Vue components", async () => {

@@ -23,7 +23,6 @@ import {
   isExecutionAbortError,
 } from "@noobot/session-protocol";
 import { SESSION_CALLER } from "@noobot/shared/session-caller";
-import { normalizeTrimmedStringList } from "./session-execution-engine-utils.js";
 import {
   createDetachedTerminalReceipt,
   createScopedSubSessionEventListener,
@@ -53,13 +52,10 @@ function assertDetachedSubSessionStrategy(strategy = {}) {
 
 export function createDetachedSubSessionRunner({
   runInWorkspace,
-  workspaceService = null,
-  configService = null,
   sessionRunner = null,
   session = null,
   attachmentService,
   mergeRunConfigPluginPolicy = null,
-  prepareRunConfig = null,
   now,
 } = {}) {
   if (!isFunction(runInWorkspace)) {
@@ -70,13 +66,10 @@ export function createDetachedSubSessionRunner({
   }
   const dependencies = {
     runInWorkspace,
-    workspaceService,
-    configService,
     sessionRunner,
     session,
     attachmentService,
     mergeRunConfigPluginPolicy,
-    prepareRunConfig,
     now,
   };
   return (request = {}) => runDetachedSubSession(dependencies, request);
@@ -114,10 +107,7 @@ async function executeDetachedLifecycle(dependencies, request, runtime, identity
   return projectDetachedResult(result, identity, terminalLifecycle);
 }
 
-function assertDetachedRunnerDependencies({ sessionRunner, session, prepareRunConfig }) {
-  if (!isFunction(prepareRunConfig)) {
-    throw new Error("detached sub-session runner requires prepareRunConfig");
-  }
+function assertDetachedRunnerDependencies({ sessionRunner, session }) {
   if (!isFunction(sessionRunner?.runSession)) {
     throw new Error("detached sub-session runner requires the main SessionExecutionRunner");
   }
@@ -197,18 +187,6 @@ async function prepareDetachedExecution(dependencies, request, inheritedRuntime,
     inheritedRunConfig,
     identity,
   );
-  const userConfig = await loadSubSessionUserConfig({
-    workspaceService: dependencies.workspaceService,
-    configService: dependencies.configService,
-    userId: identity.userId,
-  });
-  const effectiveRunConfig = dependencies.prepareRunConfig({
-    userId: identity.userId,
-    runConfig: mergedRunConfig,
-    userConfig,
-  });
-  assertPreparedRunConfig(effectiveRunConfig);
-  bindDetachedMessageIdentity(effectiveRunConfig, mergedRunConfig);
   const subSessionAttachments = await transferCanonicalAttachmentsToSubSession({
     attachmentService: dependencies.attachmentService,
     userId: identity.userId,
@@ -222,8 +200,7 @@ async function prepareDetachedExecution(dependencies, request, inheritedRuntime,
   );
   return {
     message: text(request.message),
-    mergedRunConfig,
-    effectiveRunConfig,
+    runConfig: mergedRunConfig,
     subSessionAttachments,
     systemMessages,
   };
@@ -259,17 +236,9 @@ function createDetachedRunConfig(
   const presentationMessageId = createPresentationMessageId();
   config.presentationMessageId = presentationMessageId;
   for (const key of ["hookManager", "hooks", "botHookManager", "botHooks"]) delete config[key];
+  delete config.pluginActivationScope;
+  delete config.pluginQuickSettings;
   return config;
-}
-
-function assertPreparedRunConfig(config) {
-  if (isPlainObject(config)) return;
-  throw new Error("detached sub-session prepareRunConfig must return a run config object");
-}
-
-function bindDetachedMessageIdentity(effectiveRunConfig, mergedRunConfig) {
-  effectiveRunConfig.commandId = mergedRunConfig.commandId;
-  effectiveRunConfig.presentationMessageId = mergedRunConfig.presentationMessageId;
 }
 
 async function resolveDetachedSystemMessages(systemMessageFactory, attachments) {
@@ -285,24 +254,16 @@ async function resolveDetachedSystemMessages(systemMessageFactory, attachments) 
 
 async function createDetachedLifecycle(dependencies, request, identity, prepared) {
   const { session, now } = dependencies;
-  const runtimePluginState = buildRuntimePluginState({
-    effectiveRunConfig: prepared.effectiveRunConfig,
-    disabledPlugins: request.strategy?.disabledPlugins,
-  });
   const persistenceScope = createSessionPersistenceScope({
     scopeId: identity.executionId,
     parentSessionId: identity.parentSessionId,
     relativeDir: identity.relativeDir,
     allowedRoot: identity.allowedRoot,
   });
-  const lifecycleIdentity = createLifecycleIdentity(
-    identity,
-    prepared.mergedRunConfig,
-    persistenceScope,
-  );
+  const lifecycleIdentity = createLifecycleIdentity(identity, prepared.runConfig, persistenceScope);
   return {
     persistenceScope,
-    metadata: createDetachedMetadata(request, identity, runtimePluginState),
+    metadata: createDetachedMetadata(request, identity),
     factListener: createExecutionEventListener({
       sessionManager: session,
       userId: identity.userId,
@@ -318,7 +279,7 @@ async function createDetachedLifecycle(dependencies, request, identity, prepared
   };
 }
 
-function createDetachedMetadata(request, identity, runtimePluginState) {
+function createDetachedMetadata(request, identity) {
   return {
     userId: identity.userId,
     sessionId: identity.subSessionId,
@@ -326,7 +287,6 @@ function createDetachedMetadata(request, identity, runtimePluginState) {
     parentDialogProcessId: identity.parentDialogProcessId,
     dialogProcessId: identity.subDialogProcessId,
     ...request.metadata,
-    runtimePluginState,
   };
 }
 
@@ -414,7 +374,7 @@ async function executeDetachedSession(dependencies, identity, prepared, lifecycl
     abortSignal: identity.abortSignal,
     userInteractionBridge: identity.userInteractionBridge,
     userInterjectionPort: null,
-    runConfig: prepared.effectiveRunConfig,
+    runConfig: prepared.runConfig,
     turnScopeId: identity.turnScopeId,
     persistenceScope: lifecycle.persistenceScope,
   });
@@ -551,38 +511,4 @@ function clearParentTurnTransactionIdentity(runConfig = {}) {
   delete runConfig.reuseExistingUserTurn;
   delete runConfig.presentationMessageId;
   return runConfig;
-}
-
-async function loadSubSessionUserConfig({
-  workspaceService = null,
-  configService = null,
-  userId = "",
-} = {}) {
-  const workspacePath = workspaceService.getWorkspacePath(userId);
-  return configService.loadUserConfig(workspacePath);
-}
-
-function buildRuntimePluginState({ effectiveRunConfig = {}, disabledPlugins = [] } = {}) {
-  const selectedPlugins = normalizeTrimmedStringList(effectiveRunConfig?.selectedPlugins);
-  const plugins =
-    effectiveRunConfig?.plugins && typeof effectiveRunConfig.plugins === "object"
-      ? effectiveRunConfig.plugins
-      : {};
-  return {
-    selectedPlugins,
-    plugins: Object.fromEntries(
-      selectedPlugins.map((pluginId) => [
-        pluginId,
-        {
-          enabled: plugins?.[pluginId]?.enabled === true,
-          mode: text(plugins?.[pluginId]?.mode).toLowerCase(),
-        },
-      ]),
-    ),
-    hookManagersReady: Boolean(
-      effectiveRunConfig?.hookManager && effectiveRunConfig?.botHookManager,
-    ),
-    disabledPlugins: normalizeTrimmedStringList(disabledPlugins),
-    scope: "detached_sub_session",
-  };
 }

@@ -32,14 +32,14 @@ export async function partitionRepositoryPerformanceFixture(t) {
     pageRecords: 32,
     quotaBytes: 256 * 1024 * 1024,
   });
+  const storageBudget = { journalLimits, maxJournals: 1 };
   const open = () => {
     const config = { workspaceRoot };
     const runtime = createPartitionSessionServices(config, {
       now: () => timestamp,
       attachmentService: new AttachmentService(config),
       scopedSessionRoots: TEST_SCOPED_SESSION_ROOTS,
-      journalLimits,
-      maxJournals: 1,
+      ...storageBudget,
     });
     const repository = runtime.repositories.sessionRepository;
     return {
@@ -74,6 +74,7 @@ export async function partitionRepositoryPerformanceFixture(t) {
       return services;
     },
     scope,
+    storageBudget,
     async reopen() {
       await services.runtime.close();
       services = open();

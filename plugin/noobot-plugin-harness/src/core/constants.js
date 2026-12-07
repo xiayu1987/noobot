@@ -4,23 +4,15 @@
  * SPDX-License-Identifier: MIT
  */
 import { HOOK_PHASE_STATUS } from "@noobot/hook-protocol/phase-status";
-import { resolvePluginDataRelativePath } from "@noobot/workspace-protocol";
-
-export const PLUGIN_ID = "harness";
-export const PLUGIN_NAME = "noobot-plugin-harness";
-export const PLUGIN_VERSION = "4.5.0";
+import { HARNESS_PLUGIN_DATA_RELATIVE_PATH } from "@noobot/workspace-protocol";
 
 export const HARNESS_PLANNING_GUIDANCE_MODE = Object.freeze({
   SEPARATE_MODEL: "separate_model",
   INJECT: "inject",
 });
 
-const HARNESS_DATA_SCOPE = Object.freeze({
-  RUNS: "runs",
-});
-
 export function resolveHarnessRunsRelativePath() {
-  return resolvePluginDataRelativePath(PLUGIN_ID, HARNESS_DATA_SCOPE.RUNS);
+  return `${HARNESS_PLUGIN_DATA_RELATIVE_PATH}/runs`;
 }
 
 export const HARNESS_RUN_STATUS = Object.freeze({

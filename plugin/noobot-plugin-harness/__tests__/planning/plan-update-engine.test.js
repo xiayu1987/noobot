@@ -14,15 +14,15 @@ import {
   writePlanUpdateCaptureContext,
 } from "../../src/capabilities/handlers/planning/plan-update-engine.js";
 import { setCaptureFlagStateWithMeta } from "../../src/capabilities/pending-cleanup.js";
-import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
+import { harnessRuntimeParams as runtimeParams } from "../helpers/runtime-params-fixture.js";
 import {
   createHarnessBucket,
   requireHarnessPlanUpdateStage,
 } from "../../src/core/bucket-contract.js";
 
 const PLAN_UPDATE_POLICY = Object.freeze({
-  MAX_ATTEMPTS_REVISION: TURN_THRESHOLDS.harness.planning.planUpdateRevisionMaxAttempts,
-  MAX_ATTEMPTS_REFINEMENT: TURN_THRESHOLDS.harness.planning.planUpdateRefinementMaxAttempts,
+  MAX_ATTEMPTS_REVISION: runtimeParams.planUpdateRevisionMaxAttempts,
+  MAX_ATTEMPTS_REFINEMENT: runtimeParams.planUpdateRefinementMaxAttempts,
 });
 
 test("plan update stage requires an exact declared stage before state changes", () => {
@@ -36,7 +36,7 @@ test("plan update stage requires an exact declared stage before state changes", 
       /invalid_harness_state:planUpdateStage/,
     );
     for (const operation of [
-      () => canAttemptPlanUpdate({}, state, { increment: true, stage }),
+      () => canAttemptPlanUpdate({}, state, { runtimeParams, increment: true, stage }),
       () => setPendingPlanUpdate(state, { active: true, stage, targetMainStepIndexes: [1] }),
       () => setPendingPlanUpdate(state, { active: false, stage }),
       () => writePlanUpdateCaptureContext(state, { stage, targetMainStepIndexes: [1] }),
@@ -59,8 +59,14 @@ test("capture context validates all fields before writing", () => {
 
 test("canAttemptPlanUpdate increments revision/refinement counters independently", () => {
   const { state } = createHarnessBucket();
-  assert.equal(canAttemptPlanUpdate({}, state, { increment: true, stage: "revision" }), true);
-  assert.equal(canAttemptPlanUpdate({}, state, { increment: true, stage: "refinement" }), true);
+  assert.equal(
+    canAttemptPlanUpdate({}, state, { runtimeParams, increment: true, stage: "revision" }),
+    true,
+  );
+  assert.equal(
+    canAttemptPlanUpdate({}, state, { runtimeParams, increment: true, stage: "refinement" }),
+    true,
+  );
   assert.equal(resolvePlanUpdateAttempts(state, { stage: "revision" }), 1);
   assert.equal(resolvePlanUpdateAttempts(state, { stage: "refinement" }), 1);
   assert.equal(state.counters.planRevisionAttempts, 1);
@@ -75,14 +81,26 @@ test("canAttemptPlanUpdate respects stage-specific max attempts", () => {
       planRefinementAttempts: PLAN_UPDATE_POLICY.MAX_ATTEMPTS_REFINEMENT,
     },
   };
-  assert.equal(canAttemptPlanUpdate({}, state, { increment: false, stage: "revision" }), false);
-  assert.equal(canAttemptPlanUpdate({}, state, { increment: false, stage: "refinement" }), false);
+  assert.equal(
+    canAttemptPlanUpdate({}, state, { runtimeParams, increment: false, stage: "revision" }),
+    false,
+  );
+  assert.equal(
+    canAttemptPlanUpdate({}, state, { runtimeParams, increment: false, stage: "refinement" }),
+    false,
+  );
 });
 
 test("fresh stage counters permit revision/refinement independently", () => {
   const { state } = createHarnessBucket();
-  assert.equal(canAttemptPlanUpdate({}, state, { increment: false, stage: "revision" }), true);
-  assert.equal(canAttemptPlanUpdate({}, state, { increment: false, stage: "refinement" }), true);
+  assert.equal(
+    canAttemptPlanUpdate({}, state, { runtimeParams, increment: false, stage: "revision" }),
+    true,
+  );
+  assert.equal(
+    canAttemptPlanUpdate({}, state, { runtimeParams, increment: false, stage: "refinement" }),
+    true,
+  );
 });
 
 test("setPendingPlanUpdate manages independent revision/refinement pending fields", () => {

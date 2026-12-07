@@ -41,7 +41,7 @@ import { text } from "@noobot/shared/value";
 
 const ACCEPTANCE_EVENTS = WORKFLOW_PARAMS.logging.events.acceptance;
 
-export function maybeInjectPhaseAcceptancePrompt(ctx = {}) {
+export function maybeInjectPhaseAcceptancePrompt(ctx, runtimeParams) {
   const holder = ensureHarnessBucket(ctx);
   if (!holder) return false;
   const { bucket, state } = holder;
@@ -49,7 +49,8 @@ export function maybeInjectPhaseAcceptancePrompt(ctx = {}) {
   const messages = resolveModelMessages(ctx);
   if (!messages) return false;
   const locale = state.locale || LOCALE.ZH_CN;
-  const { scenario, dynamicPolicyPrompt } = resolveScenarioPolicyFlagsFromContext(ctx);
+  const scenarioPolicy = resolveScenarioPolicyFlagsFromContext(ctx, runtimeParams);
+  const { scenario, dynamicPolicyPrompt } = scenarioPolicy;
   const {
     summaryReportsContents,
     planContextContent,
@@ -62,6 +63,7 @@ export function maybeInjectPhaseAcceptancePrompt(ctx = {}) {
     phase: true,
     requestPayload: buildPhaseAcceptanceRequestPayload({ bucket, state }),
     ctx,
+    scenarioPolicy,
   });
   pushRoleMessage(ctx, messages, "system", protocolContent);
   for (const content of summaryReportsContents) {
@@ -126,12 +128,13 @@ export async function runPhaseAcceptanceBySeparateModel(
   const shouldRunFromPending = state.pending.phaseAcceptance === true;
   const shouldRun = forceRun === true || shouldRunFromPending;
   if (!shouldRun) return false;
+  const runtimeParams = meta.harness?.runtimeParams;
   if (!shouldUseSeparateModel(meta)) {
-    return forceRun === true ? false : maybeInjectPhaseAcceptancePrompt(ctx);
+    return forceRun === true ? false : maybeInjectPhaseAcceptancePrompt(ctx, runtimeParams);
   }
   const invoker = readCapabilityModelInvoker(meta);
   const locale = state.locale || LOCALE.ZH_CN;
-  const scenarioPolicy = resolveScenarioPolicyFlagsFromContext(ctx);
+  const scenarioPolicy = resolveScenarioPolicyFlagsFromContext(ctx, runtimeParams);
   const {
     summaryReportsContents,
     planContextContent,
@@ -144,6 +147,7 @@ export async function runPhaseAcceptanceBySeparateModel(
     phase: true,
     requestPayload: buildPhaseAcceptanceRequestPayload({ bucket, state }),
     ctx,
+    scenarioPolicy,
     includeWorkflowPolicy: false,
   });
   const agentMessages = filterHistoricalSummaryRelayMessages(
@@ -158,6 +162,7 @@ export async function runPhaseAcceptanceBySeparateModel(
   let response = null;
   try {
     response = await invokeCapabilityModel({
+      runtimeParams,
       invoker,
       invokePayload: {
         purpose: "phase_acceptance",
@@ -217,6 +222,7 @@ export async function runPhaseAcceptanceBySeparateModel(
     domain: CAPABILITY_DOMAIN.ACCEPTANCE,
   });
   relaySeparateModelOutputAsUserMessage(ctx, {
+    runtimeParams,
     locale,
     purpose: "phase_acceptance",
     content: responseText,
@@ -248,7 +254,7 @@ export async function ensurePhaseAcceptanceBeforeFinalAcceptance(ctx = {}, meta 
     return false;
   }
   const locale = state.locale || LOCALE.ZH_CN;
-  const scenarioPolicy = resolveScenarioPolicyFlagsFromContext(ctx);
+  const scenarioPolicy = resolveScenarioPolicyFlagsFromContext(ctx, meta.harness?.runtimeParams);
   const requestPayload = buildPhaseAcceptanceRequestPayload({ bucket, state });
   const {
     summaryReportsContents,
@@ -262,6 +268,7 @@ export async function ensurePhaseAcceptanceBeforeFinalAcceptance(ctx = {}, meta 
     phase: true,
     requestPayload,
     ctx,
+    scenarioPolicy,
     includeWorkflowPolicy: false,
   });
   if (!shouldUseSeparateModel(meta)) {
@@ -279,6 +286,7 @@ export async function ensurePhaseAcceptanceBeforeFinalAcceptance(ctx = {}, meta 
   let response = null;
   try {
     response = await invokeCapabilityModel({
+      runtimeParams: meta.harness?.runtimeParams,
       invoker,
       invokePayload: {
         purpose: "phase_acceptance_before_final",

@@ -101,6 +101,7 @@ export async function createFixture({
       startupEvents.push(`status:${status.phase}`);
     },
     getDesktopConfigState: () => desktopConfigState,
+    prepareRuntimeParams: async () => {},
     setDesktopConfigState: (state) => {
       desktopConfigState = state;
     },
@@ -111,12 +112,7 @@ export async function createFixture({
       const target = String(url || "");
       if (packaged) {
         if (target.includes(":10061")) {
-          return {
-            ok: true,
-            json: async () => ({
-              ok: hasLiveChild("service/app.js"),
-            }),
-          };
+          return mockServiceHealth(hasLiveChild("service/app.js"));
         }
         if (target.includes(":10062")) {
           return {
@@ -127,7 +123,7 @@ export async function createFixture({
           };
         }
       }
-      return { ok: true, json: async () => ({ ok: hasLiveChild() }) };
+      return mockServiceHealth(hasLiveChild());
     },
     spawnProcess: (command, args, options) => {
       const child = createMockChildProcess();
@@ -159,5 +155,27 @@ export async function createFixture({
       }
       await rm(rootDir, { recursive: true, force: true });
     },
+  };
+}
+
+export function mockServiceHealth(listening, ready = listening) {
+  if (!listening) throw Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" });
+  return Response.json({ ok: ready });
+}
+
+export function withPlatform(platform, fn) {
+  const original = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: platform });
+  return Promise.resolve()
+    .then(fn)
+    .finally(() => Object.defineProperty(process, "platform", original));
+}
+
+export function mockStartingService(isReady) {
+  let listening = false;
+  return async () => {
+    if (listening) return mockServiceHealth(true, await isReady());
+    listening = true;
+    return mockServiceHealth(false);
   };
 }

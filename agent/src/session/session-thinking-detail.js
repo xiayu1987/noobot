@@ -60,6 +60,7 @@ export async function readSessionThinkingDetail({
           ...key,
           generation: page.generation,
           messageCount: page.messageCount,
+          thinkingDetailCount: page.thinkingDetailCount,
           messages: page.records.map(({ message }) => message),
           lifecycle: page.lifecycle,
           activityTimeline: page.activityTimeline,

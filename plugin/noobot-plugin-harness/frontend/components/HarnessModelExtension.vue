@@ -5,7 +5,11 @@
 -->
 <script setup>
 import { computed } from "vue";
-import { BaseModelOptionsSection, BaseModelPicker } from "noobot-chat/plugin-api/ui";
+import {
+  BaseModelOptionsSection,
+  BaseModelPicker,
+  ComposerQuickSettingSlider,
+} from "noobot-chat/plugin-api/ui";
 import { useHarnessLocale } from "../i18n/index.js";
 import { text } from "@noobot/shared/value";
 
@@ -33,38 +37,6 @@ function getHarnessStepModel(stepKey = "") {
   return text(pluginConfig.value?.stepModels?.[stepKey]);
 }
 
-function normalizeGuidanceAnalysisIntensity(value = 10) {
-  const num = Number(value);
-  if (!Number.isFinite(num)) return 10;
-  return Math.min(10, Math.max(1, Math.round(num)));
-}
-
-function mapGuidanceAnalysisIntensityToTurnsThreshold(value = 10) {
-  return 11 - normalizeGuidanceAnalysisIntensity(value);
-}
-
-function mapGuidanceAnalysisTurnsThresholdToIntensity(value = 1) {
-  const num = Number(value);
-  if (!Number.isFinite(num)) return 10;
-  const turnsThreshold = Math.min(10, Math.max(1, Math.round(num)));
-  return 11 - turnsThreshold;
-}
-
-function getGuidanceAnalysisIntensity() {
-  return mapGuidanceAnalysisTurnsThresholdToIntensity(
-    pluginConfig.value?.guidance?.analysis?.turnsThreshold,
-  );
-}
-
-const guidanceAnalysisIntensity = computed({
-  get() {
-    return getGuidanceAnalysisIntensity();
-  },
-  set(value) {
-    onGuidanceAnalysisIntensityChange(value);
-  },
-});
-
 function onHarnessStepModelChange(stepKey = "", value = "") {
   const key = text(stepKey);
   if (!key) return;
@@ -78,7 +50,7 @@ function onHarnessStepModelChange(stepKey = "", value = "") {
   const nextStepModels = { ...currentStepModels };
   if (nextValue) nextStepModels[key] = nextValue;
   else delete nextStepModels[key];
-  patchPluginConfig({ ...currentConfig, stepModels: nextStepModels });
+  patchPluginConfig({ stepModels: nextStepModels });
 }
 
 function isHarnessCapabilityEnabled(capabilityKey = "") {
@@ -105,30 +77,7 @@ function onHarnessCapabilityEnabledChange(capabilityKey = "", value = true) {
   nextCapability.enabled = enabled;
   if (Object.keys(nextCapability).length) nextProfile[key] = nextCapability;
   else delete nextProfile[key];
-  patchPluginConfig({ ...currentHarness, capabilityProfile: nextProfile });
-}
-
-function onGuidanceAnalysisIntensityChange(value = 10) {
-  const turnsThreshold = mapGuidanceAnalysisIntensityToTurnsThreshold(value);
-  const currentHarness = pluginConfig.value;
-  const currentGuidance =
-    currentHarness.guidance && typeof currentHarness.guidance === "object"
-      ? currentHarness.guidance
-      : {};
-  const currentAnalysis =
-    currentGuidance.analysis && typeof currentGuidance.analysis === "object"
-      ? currentGuidance.analysis
-      : {};
-  patchPluginConfig({
-    ...currentHarness,
-    guidance: {
-      ...currentGuidance,
-      analysis: {
-        ...currentAnalysis,
-        turnsThreshold,
-      },
-    },
-  });
+  patchPluginConfig({ capabilityProfile: nextProfile });
 }
 
 function canToggleHarnessCapability(stepKey = "") {
@@ -150,7 +99,12 @@ function isHarnessStepModelDisabled(stepKey = "") {
     :empty-text="hasModelOptions ? '' : translate('modelExtension.empty')"
   >
     <div class="plugin-model-grid">
-      <div v-for="stepItem in HARNESS_MODEL_STEPS" :key="stepItem.key" class="plugin-model-field">
+      <div
+        v-for="stepItem in HARNESS_MODEL_STEPS"
+        :key="stepItem.key"
+        :data-harness-step="stepItem.key"
+        class="plugin-model-field"
+      >
         <span class="plugin-model-label">{{ stepItem.label }}</span>
         <el-radio-group
           v-if="canToggleHarnessCapability(stepItem.key)"
@@ -164,31 +118,11 @@ function isHarnessStepModelDisabled(stepKey = "") {
             translate("modelExtension.disabled")
           }}</el-radio-button>
         </el-radio-group>
-        <div
+        <ComposerQuickSettingSlider
           v-else-if="stepItem.key === 'guidance'"
-          class="plugin-guidance-analysis-control"
-          @click.stop
-          @mousedown.stop
-          @pointerdown.stop
-          @touchstart.stop
-        >
-          <span class="plugin-guidance-analysis-title">
-            {{ translate("modelExtension.guidanceAnalysisIntensity") }}
-            <strong>{{ getGuidanceAnalysisIntensity() }}</strong>
-          </span>
-          <el-slider
-            v-model="guidanceAnalysisIntensity"
-            :min="1"
-            :max="10"
-            :step="1"
-            show-stops
-            size="small"
-            @click.stop
-            @mousedown.stop
-            @pointerdown.stop
-            @touchstart.stop
-          />
-        </div>
+          :plugin-id="pluginContext.pluginId"
+          setting-id="analysisTurns"
+        />
         <BaseModelPicker
           :model-value="getHarnessStepModel(stepItem.key)"
           :options="modelOptions"
@@ -252,74 +186,9 @@ function isHarnessStepModelDisabled(stepKey = "") {
   box-shadow: none;
 }
 
-.plugin-guidance-analysis-control {
-  display: flex;
-  align-items: center;
-  gap: var(--noobot-space-md);
-  width: 100%;
-  height: 28px;
-  min-height: 28px;
-  padding: 0;
-  box-sizing: border-box;
-  border: 0;
-  background: transparent;
-}
-
-.plugin-guidance-analysis-title {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  gap: var(--noobot-space-xs);
-  max-width: 42%;
-  font-size: var(--noobot-font-size-xs);
-  line-height: var(--noobot-line-height-compact);
-  color: var(--noobot-text-secondary);
-  white-space: nowrap;
-}
-
-.plugin-guidance-analysis-title strong {
-  color: var(--noobot-text-accent);
-  font-size: var(--noobot-font-size-sm);
-  font-weight: var(--noobot-font-weight-bold);
-}
-
-.plugin-guidance-analysis-control :deep(.el-slider) {
-  --el-slider-height: 4px;
-  --el-slider-button-size: 13px;
-  flex: 1 1 auto;
-  width: auto;
-  min-width: 0;
-  height: 28px;
-  margin: 0;
-  padding: 0 var(--noobot-space-xs);
-  box-sizing: border-box;
-}
-
-.plugin-guidance-analysis-control :deep(.el-slider__runway) {
-  margin: var(--noobot-space-md) 0;
-}
-
-.plugin-guidance-analysis-control :deep(.el-slider__stop) {
-  width: 3px;
-  height: 3px;
-}
-
-.plugin-guidance-analysis-control :deep(.el-slider__button) {
-  box-shadow: none;
-}
-
 @media (max-width: 768px) {
   .plugin-model-grid {
     grid-template-columns: 1fr;
-  }
-  .plugin-guidance-analysis-control {
-    height: auto;
-    flex-wrap: wrap;
-    gap: var(--noobot-space-xs);
-  }
-  .plugin-guidance-analysis-title {
-    max-width: 100%;
-    white-space: normal;
   }
 }
 </style>

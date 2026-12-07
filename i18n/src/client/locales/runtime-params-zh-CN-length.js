@@ -87,10 +87,6 @@ export default {
       name: "上下文阶段摘要消息",
       description: "上下文阶段摘要消息使用的长度或容量阈值。",
     },
-    harnessSummaryMessageChars: {
-      name: "上下文Harness摘要消息",
-      description: "上下文Harness摘要消息使用的长度或容量阈值。",
-    },
   },
   semanticTransfer: {
     directChars: {
@@ -229,20 +225,6 @@ export default {
       description: "数据处理Responses文件输入使用的长度或容量阈值。",
     },
   },
-  harness: {
-    jsonlFileBytes: {
-      name: "HarnessJSONL文件",
-      description: "HarnessJSONL文件使用的长度或容量阈值。",
-    },
-    jsonlMaxBufferBytes: {
-      name: "HarnessJSONL最大缓冲区",
-      description: "HarnessJSONL最大缓冲区使用的长度或容量阈值。",
-    },
-    relayInjectionMaxChars: {
-      name: "Harness中继注入最大",
-      description: "Harness中继注入最大使用的长度或容量阈值。",
-    },
-  },
   pluginMessage: {
     payloadBytes: {
       name: "插件消息载荷",
@@ -336,10 +318,6 @@ export default {
       name: "展示附件扩展",
       description: "展示附件扩展使用的长度或容量阈值。",
     },
-    planningRawOutputPreviewChars: {
-      name: "展示规划原始输出预览",
-      description: "展示规划原始输出预览使用的长度或容量阈值。",
-    },
     toolResultTraceChars: {
       name: "展示工具结果跟踪",
       description: "展示工具结果跟踪使用的长度或容量阈值。",
@@ -348,35 +326,9 @@ export default {
       name: "展示MCP任务结果预览",
       description: "展示MCP任务结果预览使用的长度或容量阈值。",
     },
-    harnessPreviewChars: {
-      name: "展示Harness预览",
-      description: "展示Harness预览使用的长度或容量阈值。",
-    },
     sessionSummaryArrayItemChars: {
       name: "展示会话摘要数组条目",
       description: "展示会话摘要数组条目使用的长度或容量阈值。",
-    },
-  },
-  contextPreview: {
-    planningContextGoalChars: {
-      name: "上下文预览规划上下文目标",
-      description: "上下文预览规划上下文目标使用的长度或容量阈值。",
-    },
-    workflowCompactTextChars: {
-      name: "上下文预览工作流压缩文本",
-      description: "上下文预览工作流压缩文本使用的长度或容量阈值。",
-    },
-    workflowResultTextChars: {
-      name: "上下文预览工作流结果文本",
-      description: "上下文预览工作流结果文本使用的长度或容量阈值。",
-    },
-    workflowSemanticTextPreviewChars: {
-      name: "上下文预览工作流语义文本预览",
-      description: "上下文预览工作流语义文本预览使用的长度或容量阈值。",
-    },
-    harnessDynamicPolicyPromptChars: {
-      name: "上下文预览Harness动态策略提示词",
-      description: "上下文预览Harness动态策略提示词使用的长度或容量阈值。",
     },
   },
 };

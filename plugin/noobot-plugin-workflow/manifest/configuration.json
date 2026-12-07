@@ -1,0 +1,7 @@
+{
+  "removedOptions": ["miniRunnerMaxTurns"],
+  "defaults": {
+    "enabled": true,
+    "mode": "off"
+  }
+}

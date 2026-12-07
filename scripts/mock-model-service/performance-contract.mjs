@@ -6,6 +6,7 @@
 import { DEVELOPMENT_THRESHOLDS } from "../lib/development-thresholds.mjs";
 
 export const PERF_SCENARIO = "harness-mixed-session-v1";
+export const PERF_REPORT_VERSION = 3;
 const PERF_REPETITIONS = 6;
 const PERF_LONG_REPETITIONS = 38;
 export const PERF_STOP_CONTINUE_CYCLES = 2;

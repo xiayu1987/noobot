@@ -3,11 +3,16 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { flushAllManifests, flushAllJsonlBuffers } from "../store/store.js";
+import { flushRunArtifacts } from "../store/store.js";
 import { cleanupRunsBySessionIds } from "../utils/cleanup.js";
-import { injectPrompt, lockPolicyPromptForMainFlow, traceHook } from "../tracing/buffer-manager.js";
+import {
+  injectPrompt,
+  lockPolicyPromptForMainFlow,
+  resolveFlushReasonByPoint,
+  traceHook,
+} from "../tracing/buffer-manager.js";
 import { safeError } from "../data/record-builders.js";
-import { emitHarnessHookProgress, isPrimaryExecutionScope } from "./context.js";
+import { createRunPaths, emitHarnessHookProgress, isPrimaryExecutionScope } from "./context.js";
 import { HOOK_POINT, requireSessionDeletionHookContext } from "@noobot/hook-protocol";
 import { applyAgentResolvedModelMessages } from "./model-message-context.js";
 import { isHookRuntimeEventVerboseEnabled } from "@noobot/shared/runtime-events-config";
@@ -88,14 +93,14 @@ export function createRegisterHarnessHooks(deps = {}) {
   const injectPromptFn = deps.injectPrompt || injectPrompt;
   const traceHookFn = deps.traceHook || traceHook;
   const safeErrorFn = deps.safeError || safeError;
-  const flushAllManifestsFn = deps.flushAllManifests || flushAllManifests;
-  const flushAllJsonlBuffersFn = deps.flushAllJsonlBuffers || flushAllJsonlBuffers;
+  const flushRunArtifactsFn = deps.flushRunArtifacts || flushRunArtifacts;
   const sessionCleanupPoints = deps.sessionCleanupPoints || HARNESS_SESSION_CLEANUP_POINTS;
   const cleanupRunsBySessionIdsFn = deps.cleanupRunsBySessionIds || cleanupRunsBySessionIds;
 
   return function registerHarnessHooks({ hookManager, options, capabilityRuntime, plugin }) {
     const disposers = [];
     const verboseHookRuntimeEvents = isHookRuntimeEventVerboseEnabled();
+    const emitProgress = (ctx, event, data) => emitHarnessHookProgressFn(ctx, event, data, plugin);
 
     for (const point of tracePoints) {
       disposers.push(
@@ -106,13 +111,13 @@ export function createRegisterHarnessHooks(deps = {}) {
             migrateHarnessBucket(ctx);
             const startedAt = Date.now();
             if (verboseHookRuntimeEvents) {
-              emitHarnessHookProgressFn(ctx, "hook_start", { point });
+              emitProgress(ctx, "hook_start", { point });
             }
             try {
               const globalBootstrap = async () => {
                 if (point !== HOOK_POINT.AGENT.BEFORE_LLM_CALL) return;
                 await injectPromptFn(point, ctx, options);
-                emitHarnessHookProgressFn(ctx, "global_bootstrap_done", { point });
+                emitProgress(ctx, "global_bootstrap_done", { point });
               };
               await capabilityRuntime.runHook(
                 point,
@@ -127,32 +132,28 @@ export function createRegisterHarnessHooks(deps = {}) {
               if (point === HOOK_POINT.AGENT.AFTER_LLM_CALL) {
                 lockPolicyPromptForMainFlow(ctx);
               }
-              emitHarnessHookProgressFn(ctx, "capability_runtime_done", { point });
+              emitProgress(ctx, "capability_runtime_done", { point });
 
               if (
                 point !== HOOK_POINT.AGENT.BEFORE_LLM_CALL &&
                 shouldInjectPromptAtPointFn(point, options)
               ) {
                 await injectPromptFn(point, ctx, options);
-                emitHarnessHookProgressFn(ctx, "prompt_injected", { point });
+                emitProgress(ctx, "prompt_injected", { point });
               }
               applyAgentResolvedModelMessages(point, ctx, options);
 
               const traceResult = await traceHookFn(point, ctx, options, plugin);
-              emitHarnessHookProgressFn(
-                ctx,
-                verboseHookRuntimeEvents ? "hook_end" : "hook_summary",
-                {
-                  point,
-                  status: traceResult?.fsmRejected === true ? "rejected" : "ok",
-                  durationMs: Date.now() - startedAt,
-                  fsmState: traceResult?.fsmState,
-                  fsmRejected: traceResult?.fsmRejected === true,
-                },
-              );
+              emitProgress(ctx, verboseHookRuntimeEvents ? "hook_end" : "hook_summary", {
+                point,
+                status: traceResult?.fsmRejected === true ? "rejected" : "ok",
+                durationMs: Date.now() - startedAt,
+                fsmState: traceResult?.fsmState,
+                fsmRejected: traceResult?.fsmRejected === true,
+              });
               return traceResult;
             } catch (error) {
-              emitHarnessHookProgressFn(ctx, "hook_error", { point, error: safeErrorFn(error) });
+              emitProgress(ctx, "hook_error", { point, error: safeErrorFn(error) });
               throw error;
             }
           },
@@ -166,21 +167,18 @@ export function createRegisterHarnessHooks(deps = {}) {
     }
 
     for (const point of flushPoints) {
+      const reason = resolveFlushReasonByPoint(point);
       disposers.push(
         hookManager.on(
           point,
-          async () => {
-            await flushAllManifestsFn();
-            await flushAllJsonlBuffersFn();
+          async (ctx) => {
+            if (!isPrimaryExecutionScopeFn(ctx)) return;
+            await flushRunArtifactsFn(createRunPaths(ctx, options), reason);
           },
           {
             id: `${plugin.name}.flush.${point}`,
-            priority: Number.isFinite(Number(options?.flushHookPriority))
-              ? Number(options.flushHookPriority)
-              : 5,
-            timeoutMs: Number.isFinite(Number(options?.flushHookTimeoutMs))
-              ? Math.max(1, Number(options.flushHookTimeoutMs))
-              : 2000,
+            priority: options.flushHookPriority,
+            timeoutMs: options.flushHookTimeoutMs,
           },
         ),
       );
@@ -196,12 +194,12 @@ export function createRegisterHarnessHooks(deps = {}) {
             const cleanup = await cleanupRunsBySessionIdsFn(basePath, sessionIds, {
               signal: invocation?.signal,
             });
-            emitHarnessHookProgressFn(ctx, "session_cleanup_done", { point, ...cleanup });
+            emitProgress(ctx, "session_cleanup_done", { point, ...cleanup });
           },
           {
             id: `${plugin.name}.cleanup.${point}`,
             priority: 10,
-            timeoutMs: Math.max(2000, Number(options?.timeoutMs) || 0),
+            timeoutMs: options.timeoutMs,
           },
         ),
       );

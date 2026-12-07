@@ -64,6 +64,23 @@ function finalAssistantText(page) {
     .getByText("CASE013-OK", { exact: true });
 }
 
+async function dropReplyFrames(page, turnScopeId) {
+  let droppedFinal = false;
+  await page.routeWebSocket("**/api/agent-proxy/ws", (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage((message) => {
+      const { data } = decodeWebSocketPayload(message) ?? {};
+      const eventType = data?.payload?.eventType;
+      if (data?.identity?.turnScopeId === turnScopeId) {
+        if (eventType === "authoritative_final_content") droppedFinal = true;
+        if (["llm_delta", "authoritative_final_content"].includes(eventType)) return;
+      }
+      socket.send(message);
+    });
+  });
+  return () => droppedFinal;
+}
+
 test("@core PBE-013 运行中刷新后执行记录可展开并收敛到终态", async ({
   noobot,
   protocolCapture,
@@ -77,6 +94,7 @@ test("@core PBE-013 运行中刷新后执行记录可展开并收敛到终态", 
   await liveToolLine.locator(".base-thinking-log-line__text").click();
   await expect(liveToolLine.locator(".base-thinking-log-line__detail")).not.toBeEmpty();
   await liveToolLine.locator(".base-thinking-log-line__text").click();
+  const didDropFinal = await dropReplyFrames(noobot.page, turnScopeId);
   const reconnectRequests = [];
   const captureReconnectRequest = (request) => reconnectRequests.push(request.url());
   noobot.page.on("request", captureReconnectRequest);
@@ -131,6 +149,8 @@ test("@core PBE-013 运行中刷新后执行记录可展开并收敛到终态", 
   const persistedAssistants = (
     await readSessionTurnMessages(noobot.userId, noobot.sessionId)
   ).filter((message) => message.role === "assistant" && message.turnScopeId === turnScopeId);
+  expect(didDropFinal()).toBe(true);
+  expect(persistedAssistants.some((message) => message.content === "CASE013-OK")).toBe(true);
   const persistedTools = persistedAssistants.flatMap((message) => message.toolTimeline || []);
   const persistedDetailCount = persistedAssistants.reduce(
     (count, message) => count + countCanonicalThinkingDetailEvents(message),
@@ -169,6 +189,7 @@ test("@core PBE-060 刷新并切走后，后台完成的最终正文在切回时
   test.setTimeout(PROTOCOL_TIMEOUTS.model + PROTOCOL_TIMEOUTS.audit);
   const { page, sessionId } = noobot;
   const turnScopeId = await startDelayedReply(noobot, protocolCapture, testInfo);
+  const didDropFinal = await dropReplyFrames(page, turnScopeId);
   await reloadAndWaitForReconnect(page, protocolCapture);
   await expect(page.locator(".stop-float-btn")).toBeVisible();
 
@@ -188,6 +209,8 @@ test("@core PBE-060 刷新并切走后，后台完成的最终正文在切回时
     completionOffset,
   );
   await expect(originalSession).not.toHaveAttribute("aria-current", "true");
+  expect(didDropFinal()).toBe(true);
+  await expect(finalAssistantText(page)).toHaveCount(0);
 
   await originalSession.click();
   await expect(originalSession).toHaveAttribute("aria-current", "true");

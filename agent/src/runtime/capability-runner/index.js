@@ -6,7 +6,6 @@
 import { resolveEffectiveProvider, adaptToolsForBinding } from "../../models/index.js";
 import { executeToolCallInTurn } from "../tool-execution/tool-runner.js";
 import { getSessionIdsFromAgentContext } from "../../context/agent-context-accessor.js";
-import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
 import { MODEL_CONTEXT_SEQUENCE_POLICY } from "@noobot/model-protocol";
 import { validateConfigSnapshot } from "@noobot/agent-config-protocol";
 import {
@@ -34,11 +33,9 @@ export function createAgentCapabilityModelInvoker({
   const flowPrefix = requireCapabilityFlowPrefix(pluginId);
   const effectiveConfig = validateConfigSnapshot(configSnapshot).config;
   const baseAllowPolicy = resolveAllowPolicy(toolAllowlist);
-  const turnCap = TURN_THRESHOLDS.capability.miniRunnerMaxToolTurns;
-  const maxTurnCount =
-    Number.isFinite(Number(maxTurns)) && Number(maxTurns) > 0
-      ? Math.min(Number(maxTurns), turnCap)
-      : turnCap;
+  if (!Number.isSafeInteger(maxTurns) || maxTurns < 1) {
+    throw new TypeError("capability invoker requires a positive integer maxTurns");
+  }
 
   return async function capabilityModelInvoker({
     purpose,
@@ -97,7 +94,7 @@ export function createAgentCapabilityModelInvoker({
       messages: runMessages,
       binding,
       allowPolicy,
-      maxTurns: maxTurnCount,
+      maxTurns,
       executeToolCall: executeToolCallFn,
       locale,
       execution,

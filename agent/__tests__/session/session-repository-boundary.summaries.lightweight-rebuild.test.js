@@ -507,7 +507,8 @@ test("partition display projection preserves chat content without a second persi
     assert.equal(assistantMessage.content.endsWith(assistantContentTail), true);
     assert.equal(assistantMessage.content.includes(`${assistantContentTail}…`), false);
     assert.equal(assistantMessage.hasThinkingDetails, true);
-    assert.equal(Object.hasOwn(assistantMessage, "thinkingDetailCount"), false);
+    assert.equal(assistantMessage.thinkingDetailCount, 3);
+    assert.equal(assistantMessage.thinkingDetailGeneration, generation);
     assert.equal(countCanonicalThinkingDetailEvents(assistantDetail), 3);
     assert.equal("realtimeLogs" in assistantMessage, false);
     assert.equal("completedToolLogs" in assistantMessage, false);
@@ -551,7 +552,8 @@ test("partition display projection preserves chat content without a second persi
     );
     assert.equal(toolOnlyAssistantMessage.content, "tool only final answer");
     assert.equal(toolOnlyAssistantMessage.hasThinkingDetails, true);
-    assert.equal(Object.hasOwn(toolOnlyAssistantMessage, "thinkingDetailCount"), false);
+    assert.equal(toolOnlyAssistantMessage.thinkingDetailCount, 3);
+    assert.equal(toolOnlyAssistantMessage.thinkingDetailGeneration, generation);
     assert.equal(countCanonicalThinkingDetailEvents(toolOnlyDetail), 3);
     assert.equal("realtimeLogs" in toolOnlyAssistantMessage, false);
     assert.equal("completedToolLogs" in toolOnlyAssistantMessage, false);

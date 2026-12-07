@@ -48,6 +48,7 @@ export const HARNESS_I18N_KEYSET = Object.freeze({
   RELAY: Object.freeze({
     SEPARATE_MODEL_PREFIX: "separateModelRelayPrefix",
     CAPABILITY_BOUNDARY_NOTICE: "separateModelRelayCapabilityBoundaryNotice",
+    CHECKPOINT_BOUNDARY_NOTICE: "separateModelRelayCheckpointBoundaryNotice",
     SCRIPT_CONTENT_RISK_NOTICE: "separateModelScriptContentRiskNotice",
     CONTENT_TRUNCATED_NOTICE: "separateModelRelayContentTruncatedNotice",
   }),

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { BotManager } from "#agent/bot";
+import { PLUGIN_RUNTIME_PARAM_CONSUMER_STATE } from "@noobot/plugin-protocol";
 import { createPartitionSessionServices } from "noobot-agent/session";
 import { assertWorkspaceStorageReady } from "noobot-agent/workspace-session-storage";
 import { resolveConfiguredSuperUserId } from "../deps/agent-utils.js";
@@ -213,6 +214,10 @@ export async function createAppDependencies({
     openVSCodeService,
     buildHttpModuleDependencies: () => ({
       pluginRootDir: startupContext.paths.pluginRootDir,
+      readAgentRuntimeParamReceipt: (pluginId, paramId) =>
+        bot
+          ? bot.readPluginRuntimeParamReceipt(pluginId, paramId)
+          : { state: PLUGIN_RUNTIME_PARAM_CONSUMER_STATE.UNCONFIRMED },
       bot: serviceBotAccess,
       runBotOperation: serviceBotAccess.runOperation,
       openVSCodeService,

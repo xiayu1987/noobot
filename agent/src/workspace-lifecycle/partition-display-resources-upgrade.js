@@ -78,7 +78,7 @@ async function rebuildRows(context, after, length) {
             `display:presentation:${JSON.stringify(row.presentationMessageId)}`,
           );
       await plan.apply();
-      return { action: "commit", mutations, result: {} };
+      return mutations;
     },
     "Display resource identity upgrade was not committed",
   );
@@ -143,7 +143,7 @@ async function rebuildArtifacts(context, after, length) {
       const plan = createPartitionIndexMutations(view, mutations);
       await stageDisplayResourceSources(plan, [], sources);
       await plan.apply();
-      return { action: "commit", mutations, result: {} };
+      return mutations;
     },
     "Artifact resource upgrade was not committed",
   );

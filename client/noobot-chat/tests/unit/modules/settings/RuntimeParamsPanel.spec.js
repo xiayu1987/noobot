@@ -5,14 +5,14 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
-import { defineComponent, h } from "vue";
+import { defineComponent, h, ref } from "vue";
 import RuntimeParamsPanel from "../../../../src/modules/settings/panels/RuntimeParamsPanel.vue";
 import { SettingsActionGroup } from "../../../../src/modules/settings/public-api.js";
 import { createElementPlusMountOptions } from "../../fixtures/elementPlusStubs.js";
 
 const message = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("../../../../src/shared/i18n/useLocale.js", () => ({
-  useLocale: () => ({ translate: (key) => key }),
+  useLocale: () => ({ locale: ref("en-US"), translate: (key) => key }),
 }));
 vi.mock("element-plus", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -24,6 +24,7 @@ const fixedKey = "length.crypto.keyBytes";
 const snapshot = {
   ok: true,
   revision: 3,
+  catalogRevision: "catalog-1",
   activeRevision: 2,
   restartRequired: true,
   catalog: [
@@ -131,7 +132,11 @@ describe("runtime parameter administration", () => {
     await command("restoreAll");
     expect(wrapper.find('[data-test="runtime-changes"]').text()).toContain("42 → 30");
     await command("save");
-    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ revision: 3, overrides: {} });
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({
+      revision: 3,
+      catalogRevision: "catalog-1",
+      overrides: {},
+    });
     expect(message.success).toHaveBeenCalledWith("runtimeParams.saved");
     expect(wrapper.find('[data-test="runtime-changes"]').exists()).toBe(false);
   });
@@ -149,6 +154,42 @@ describe("runtime parameter administration", () => {
     expect(message.error).toHaveBeenCalledWith("runtimeParams.errors.RUNTIME_PARAMS_CONFLICT");
     await command("reload");
     expect(wrapper.find('[data-test="runtime-changes"]').exists()).toBe(false);
+  });
+
+  it("shows draft-dependent host bounds and submits associated changes together", async () => {
+    const hostKey = "time.capability.harnessHookMinTimeoutMs";
+    const pluginKey = "plugin:example:timeoutMs";
+    const rowTemplate = snapshot.catalog[0];
+    const initial = {
+      ...snapshot,
+      catalog: [
+        { ...rowTemplate, key: hostKey, defaultValue: 5, savedValue: 5 },
+        { ...rowTemplate, key: pluginKey, atLeastCore: hostKey, defaultValue: 6, savedValue: 6 },
+      ],
+    };
+    const fetcher = vi.fn().mockResolvedValue(response(initial));
+    await setup(fetcher);
+    const change = (id, value) => {
+      const input = row(id).findComponent({ name: "ElInputNumberTestStub" });
+      input.vm.$attrs["onUpdate:modelValue"](value);
+    };
+
+    expect(row(pluginKey).text()).toContain("5–");
+    change(pluginKey, 3);
+    await flushPromises();
+    expect(row(pluginKey).find('[data-test="runtime-out-of-range"]').exists()).toBe(true);
+    await command("save");
+    expect(fetcher).toHaveBeenCalledOnce();
+
+    change(hostKey, 2);
+    await flushPromises();
+    expect(row(pluginKey).text()).toContain("2–");
+    expect(row(pluginKey).find('[data-test="runtime-out-of-range"]').exists()).toBe(false);
+    await command("save");
+    expect(JSON.parse(fetcher.mock.calls[1][1].body).overrides).toEqual({
+      [hostKey]: 2,
+      [pluginKey]: 3,
+    });
   });
 
   it("filters rows by category or module scope and by search keyword", async () => {

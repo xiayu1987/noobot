@@ -1,0 +1,85 @@
+[
+  {
+    "kind": "operatorSetting",
+    "id": "timeoutMs",
+    "type": "integer",
+    "unit": "milliseconds",
+    "minimum": 1,
+    "maximum": 2147483647,
+    "defaultValue": 300000,
+    "consumers": ["agent", "service"],
+    "messages": {
+      "en-US": {
+        "name": "Harness hook timeout",
+        "description": "Maximum wait for harness hook timeout."
+      },
+      "zh-CN": {
+        "name": "Harness钩子超时",
+        "description": "Harness钩子超时的最长等待时间。"
+      }
+    },
+    "hostConstraint": "agentHookDeadline"
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "capabilityModelTimeoutMs",
+    "type": "integer",
+    "unit": "milliseconds",
+    "minimum": 1,
+    "maximum": 2147483647,
+    "defaultValue": 180000,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Harness capability model timeout",
+        "description": "Maximum wait for harness capability model timeout."
+      },
+      "zh-CN": {
+        "name": "Harness能力模型超时",
+        "description": "Harness能力模型超时的最长等待时间。"
+      }
+    },
+    "atMost": "timeoutMs",
+    "reserve": "capabilityModelHookGraceMs"
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "capabilityModelHookGraceMs",
+    "type": "integer",
+    "unit": "milliseconds",
+    "minimum": 1,
+    "maximum": 2147483647,
+    "defaultValue": 5000,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Harness capability model hook grace",
+        "description": "Waiting period used by harness capability model hook grace."
+      },
+      "zh-CN": {
+        "name": "Harness能力模型钩子宽限",
+        "description": "Harness能力模型钩子宽限使用的等待时长。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "flushHookTimeoutMs",
+    "type": "integer",
+    "unit": "milliseconds",
+    "minimum": 1,
+    "maximum": 2147483647,
+    "defaultValue": 2000,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Harness flush hook timeout",
+        "description": "Maximum wait for harness flush hook timeout."
+      },
+      "zh-CN": {
+        "name": "Harness刷盘钩子超时",
+        "description": "Harness刷盘钩子超时的最长等待时间。"
+      }
+    }
+  }
+]

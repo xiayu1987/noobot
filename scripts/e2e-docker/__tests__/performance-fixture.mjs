@@ -6,6 +6,7 @@
 import {
   PERF_ROUNDS,
   PERF_SCENARIO,
+  PERF_REPORT_VERSION,
   PERF_PLUGINS,
   PERF_HARNESS,
   PERF_STOP_CONTINUE_CYCLES,
@@ -13,9 +14,9 @@ import {
   performanceRound,
 } from "../../mock-model-service/performance-contract.mjs";
 import { PERF_ALL_TOOLS } from "../../mock-model-service/scenario.mjs";
-import { DEFAULT_TURN_THRESHOLDS } from "../../../shared/turn-thresholds.js";
 import {
   HARNESS_MAIN_RELAYS,
+  HARNESS_PARAM_DEFAULTS,
   HARNESS_REQUIRED_EVENTS,
   HARNESS_THRESHOLD_FIELDS,
 } from "../performance-harness.mjs";
@@ -37,8 +38,8 @@ function sample(plan) {
           event,
           detail: {
             thresholdMode: "full",
-            thresholdSource: "fallback",
-            triggerTurns: DEFAULT_TURN_THRESHOLDS.harness.modeThresholds.full[field],
+            thresholdSource: field === "analysisTurns" ? "quickSetting" : "registered",
+            triggerTurns: HARNESS_PARAM_DEFAULTS[field],
           },
         })),
       ],
@@ -72,7 +73,7 @@ function sample(plan) {
 
 export function performanceReportFixture() {
   return {
-    version: 2,
+    version: PERF_REPORT_VERSION,
     scenario: PERF_SCENARIO,
     plan: PERF_ROUNDS,
     plugins: PERF_PLUGINS,

@@ -147,6 +147,7 @@ function createContext({
 
 function createInvoker(options = {}) {
   return createAgentCapabilityModelInvoker({
+    maxTurns: 5,
     pluginId: "noobot-plugin-test",
     configSnapshot: createConfigSnapshot(),
     resolveEffectiveProviderFn: () => modelSpec,
@@ -190,6 +191,7 @@ test("mini-runner resolves default, explicit, missing and disabled providers fro
   runtime.globalConfig = { defaultProvider: "disabled" };
   runtime.userConfig = { defaultProvider: "disabled" };
   const invoke = createAgentCapabilityModelInvoker({
+    maxTurns: 5,
     pluginId: "noobot-plugin-test",
     configSnapshot,
   });
@@ -310,6 +312,7 @@ test("mini-runner isolates explicit model selection and plugin headers", async (
   const { ctx } = createContext({ modelPort });
   let resolvedName = "";
   const invoker = createAgentCapabilityModelInvoker({
+    maxTurns: 5,
     enableToolBinding: false,
     pluginId: "noobot-plugin-test",
     configSnapshot: createConfigSnapshot(),

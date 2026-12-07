@@ -17,11 +17,8 @@ import { createAppDependencies } from "./create-app-dependencies.js";
 import { createServiceGlobalConfigSource } from "../services/global-config-source.js";
 import { upgradeGlobalConfig } from "./upgrade-global-config.js";
 import { ConnectorSecretVault } from "../security/connector-secret-vault.js";
-import {
-  applyStartupRuntimeEnv,
-  loadStartupContext,
-  safeStartupContextForLog,
-} from "../services/startup-context-service.js";
+import { safeStartupContextForLog } from "../services/startup-context-service.js";
+import { readInitializedStartupContext } from "./initialize-runtime-params.js";
 import { buildWorkspaceTree } from "../services/workspace-tree-service.js";
 
 function createConnectorRuntime({ serviceBotAccess, workspaceRootPath, connectorSecretVault }) {
@@ -45,12 +42,10 @@ function createConnectorRuntime({ serviceBotAccess, workspaceRootPath, connector
 }
 
 export async function createHeadlessRuntime({
-  argv = process.argv,
   cwd = process.cwd(),
   startupSource = "service",
 } = {}) {
-  const startupContext = await loadStartupContext({ argv, cwd, env: process.env });
-  applyStartupRuntimeEnv(startupContext, { env: process.env });
+  const startupContext = readInitializedStartupContext();
   void writeRuntimeEvent({
     scope: RUNTIME_EVENT_SCOPES.STARTUP,
     source: startupSource,

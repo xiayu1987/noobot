@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
-import { activeRuntimeParams } from "@noobot/shared/runtime-params";
+import { activeRuntimeParams, coreRuntimeParamOverrides } from "@noobot/shared/runtime-params";
 import { cp, mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
@@ -406,7 +406,9 @@ function buildNativeTaskScript({
   libreOfficeExecutable,
 }) {
   const timeoutMs = TIME_THRESHOLDS.tools.executeScriptTimeoutMs;
-  return `import { activateRuntimeParams } from ${JSON.stringify(import.meta.resolve("@noobot/shared/runtime-params"))};\nactivateRuntimeParams(${JSON.stringify(activeRuntimeParams())});\nconst { createNativeScriptRuntime, executeNativeScriptBody } = await import(${JSON.stringify(new URL("./native-script-runtime.js", import.meta.url).href)});\nimport { publishNativeScriptFailure, publishNativeScriptResult } from ${JSON.stringify(new URL("./native-script-result.js", import.meta.url).href)};\nconst runtime = await createNativeScriptRuntime({ inputRoot: ${JSON.stringify(inputRoot)}, outputRoot: ${JSON.stringify(outputRoot)}, tempRoot: ${JSON.stringify(tempRoot)}, inputMap: ${JSON.stringify(inputMap)}, args: ${JSON.stringify(scriptArguments)}, timeoutMs: ${timeoutMs}, libreOfficeExecutable: ${JSON.stringify(libreOfficeExecutable)} });\ntry { const scriptResult = await executeNativeScriptBody({ body: ${JSON.stringify(body)}, capabilities: runtime.capabilities, timeoutMs: ${timeoutMs} }); await publishNativeScriptResult(scriptResult); } catch (error) { await publishNativeScriptFailure(error); } finally { await runtime.close(); }`;
+  const { schemaVersion, revision, overrides } = activeRuntimeParams();
+  const snapshot = { schemaVersion, revision, overrides: coreRuntimeParamOverrides(overrides) };
+  return `import { activateRuntimeParams } from ${JSON.stringify(import.meta.resolve("@noobot/shared/runtime-params"))};\nactivateRuntimeParams(${JSON.stringify(snapshot)});\nconst { createNativeScriptRuntime, executeNativeScriptBody } = await import(${JSON.stringify(new URL("./native-script-runtime.js", import.meta.url).href)});\nimport { publishNativeScriptFailure, publishNativeScriptResult } from ${JSON.stringify(new URL("./native-script-result.js", import.meta.url).href)};\nconst runtime = await createNativeScriptRuntime({ inputRoot: ${JSON.stringify(inputRoot)}, outputRoot: ${JSON.stringify(outputRoot)}, tempRoot: ${JSON.stringify(tempRoot)}, inputMap: ${JSON.stringify(inputMap)}, args: ${JSON.stringify(scriptArguments)}, timeoutMs: ${timeoutMs}, libreOfficeExecutable: ${JSON.stringify(libreOfficeExecutable)} });\ntry { const scriptResult = await executeNativeScriptBody({ body: ${JSON.stringify(body)}, capabilities: runtime.capabilities, timeoutMs: ${timeoutMs} }); await publishNativeScriptResult(scriptResult); } catch (error) { await publishNativeScriptFailure(error); } finally { await runtime.close(); }`;
 }
 
 async function measureNativeOutputs(outputRoot, succeeded) {

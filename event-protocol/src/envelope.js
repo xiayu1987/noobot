@@ -17,6 +17,8 @@ const ENVELOPE_SECTION_FIELDS = Object.freeze({
     "revision",
     "aggregateVersion",
     "authorityPosition",
+    "thinkingDetailCount",
+    "thinkingDetailGeneration",
   ]),
   producer: Object.freeze(["type", "id"]),
 });
@@ -125,6 +127,18 @@ const ENVELOPE_RULES = Object.freeze([
     predicate: (value) => value === undefined || (Number.isSafeInteger(value) && value > 0),
     error: "invalid_authority_position",
   },
+  {
+    section: "ordering",
+    field: "thinkingDetailCount",
+    predicate: (value) => value === undefined || (Number.isSafeInteger(value) && value >= 0),
+    error: "invalid_thinking_detail_count",
+  },
+  {
+    section: "ordering",
+    field: "thinkingDetailGeneration",
+    predicate: (value) => value === undefined || (Number.isSafeInteger(value) && value > 0),
+    error: "invalid_thinking_detail_generation",
+  },
   { field: "producer", predicate: isPlainObject, error: "invalid_producer" },
   {
     section: "producer",
@@ -144,6 +158,9 @@ export function validateEventEnvelope(value) {
     const owner = section ? value[section] : value;
     return !predicate(owner?.[field]);
   }).map(({ error }) => error);
+  const { thinkingDetailCount, thinkingDetailGeneration } = value.ordering ?? {};
+  if ((thinkingDetailCount === undefined) !== (thinkingDetailGeneration === undefined))
+    errors.push("incomplete_thinking_detail_count");
   return Object.freeze({ valid: errors.length === 0, errors: Object.freeze(errors) });
 }
 

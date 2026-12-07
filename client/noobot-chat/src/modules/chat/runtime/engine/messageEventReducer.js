@@ -46,6 +46,7 @@ import {
 import { sealTransferEnvelopes } from "@noobot/semantic-transfer-protocol";
 import { getMessageTransferEnvelopes } from "../../model/transferEnvelopes.js";
 import { getMessageAttachments } from "../../model/messageModel.js";
+import { selectLatestThinkingDetailFacts } from "../../model/thinkingDetailCount.js";
 
 export const MESSAGE_EVENT_REDUCE_RESULT = Object.freeze({
   APPLIED: "applied",
@@ -100,6 +101,8 @@ function applyToolEvent(targetMessage, event) {
 export function reduceMessageEvent({ targetMessage, state, event }) {
   if (conflicts(targetMessage, event))
     return { result: MESSAGE_EVENT_REDUCE_RESULT.MESSAGE_IDENTITY_CONFLICT };
+  if (event.ordering.thinkingDetailGeneration !== undefined)
+    Object.assign(targetMessage, selectLatestThinkingDetailFacts(targetMessage, event.ordering));
 
   if (hasConsumedMessageEvent(state, event.identity.eventId)) {
     return { result: MESSAGE_EVENT_REDUCE_RESULT.DUPLICATE };

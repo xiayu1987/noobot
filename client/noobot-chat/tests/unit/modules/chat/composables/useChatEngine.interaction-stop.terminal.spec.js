@@ -160,9 +160,13 @@ describe("useChatEngine.interaction-stop: terminal", () => {
           releaseResponse = (payload) => resolve(jsonResponse({ ok: true, ...payload }));
         }),
     );
-    const { engine, turnRuntimeRegistry, sessions } = createHarness({
+    const onTerminalResolutionCommitted = vi.fn(() => {
+      expect(sessions.value[0].aggregateVersion).toBe(7);
+      expect(deps.requestTurnNavigation).toHaveBeenCalledWith({ sessionId, turnScopeId });
+    });
+    const { engine, turnRuntimeRegistry, sessions, deps } = createHarness({
       sessionId,
-      deps: { authFetch: terminalResolutionFetcher },
+      deps: { authFetch: terminalResolutionFetcher, onTerminalResolutionCommitted },
     });
 
     const first = engine.resolveTurnTerminalState(sessionId, turnScopeId, terminalTurn);
@@ -204,6 +208,9 @@ describe("useChatEngine.interaction-stop: terminal", () => {
     const second = await engine.resolveTurnTerminalState(sessionId, turnScopeId, terminalTurn);
     expect(second).toMatchObject({ applied: true });
     expect(terminalResolutionFetcher).toHaveBeenCalledTimes(1);
+    expect(onTerminalResolutionCommitted).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ sessionId, turnScopeId, turn: terminalTurn }),
+    );
     expect(sessions.value[0]).toMatchObject({ sessionId });
     expect(
       projectTurnRuntimeView(

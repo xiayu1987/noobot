@@ -9,6 +9,7 @@ import {
   SECURITY_RISK_LEVELS,
   normalizeSecurityRiskLevel,
 } from "@noobot/security-assessment-protocol";
+import { isPluginQuickSettingsSelection } from "@noobot/plugin-protocol";
 import { isPlainObject, text } from "@noobot/shared/value";
 const SUMMARY_POLICY_FIELDS = Object.freeze([
   { key: "phaseSummaryLoopTurns", error: "invalid_phase_summary_loop_turns" },
@@ -30,6 +31,7 @@ const PREFERENCE_KEYS = new Set([
   "selectedModel",
   "memoryModel",
   "pluginModelConfig",
+  "pluginQuickSettings",
   "summaryPolicy",
   "selectedPlugins",
 ]);
@@ -80,6 +82,10 @@ export function createRunPreferences(input = {}) {
   );
   const normalizedPluginModelConfig = pluginModelConfig(input.pluginModelConfig);
   const normalizedSummaryPolicy = summaryPolicy(input.summaryPolicy);
+  const { pluginQuickSettings } = input;
+  if (pluginQuickSettings !== undefined && !isPluginQuickSettingsSelection(pluginQuickSettings)) {
+    throw new TypeError("invalid_plugin_quick_settings");
+  }
   return {
     allowUserInteraction: input.allowUserInteraction !== false,
     safeConfirm: input.safeConfirm !== false,
@@ -92,6 +98,9 @@ export function createRunPreferences(input = {}) {
     selectedModel: clean(input.selectedModel),
     memoryModel: clean(input.memoryModel),
     ...(normalizedPluginModelConfig ? { pluginModelConfig: normalizedPluginModelConfig } : {}),
+    ...(pluginQuickSettings === undefined
+      ? {}
+      : { pluginQuickSettings: { ...pluginQuickSettings } }),
     ...(normalizedSummaryPolicy ? { summaryPolicy: normalizedSummaryPolicy } : {}),
     selectedPlugins: stringList(input.selectedPlugins),
   };
@@ -138,6 +147,12 @@ export function validateRunPreferences(preferences) {
     !isPlainObject(preferences.pluginModelConfig)
   ) {
     errors.push("invalid_plugin_model_config");
+  }
+  if (
+    Object.hasOwn(preferences, "pluginQuickSettings") &&
+    !isPluginQuickSettingsSelection(preferences.pluginQuickSettings)
+  ) {
+    errors.push("invalid_plugin_quick_settings");
   }
   if (Object.prototype.hasOwnProperty.call(preferences, "summaryPolicy")) {
     errors.push(...validateSummaryPolicy(preferences.summaryPolicy));

@@ -234,32 +234,6 @@ export default {
       description: "桌面端日志保留数量使用的数量阈值。",
     },
   },
-  harness: {
-    jsonlFlushMaxSize: {
-      name: "HarnessJSONL刷盘最大大小",
-      description: "HarnessJSONL刷盘最大大小使用的数量阈值。",
-    },
-    jsonlMaxBufferEntries: {
-      name: "HarnessJSONL最大缓冲区条目",
-      description: "HarnessJSONL最大缓冲区条目使用的数量阈值。",
-    },
-    jsonlMaxFiles: {
-      name: "HarnessJSONL最大文件",
-      description: "HarnessJSONL最大文件使用的数量阈值。",
-    },
-    maxRuns: {
-      name: "Harness最大运行",
-      description: "Harness最大运行使用的数量阈值。",
-    },
-    completedDialogIds: {
-      name: "Harness已完成对话标识",
-      description: "Harness已完成对话标识使用的数量阈值。",
-    },
-    incrementalMessageCacheEntries: {
-      name: "Harness增量消息缓存条目",
-      description: "Harness增量消息缓存条目使用的数量阈值。",
-    },
-  },
   client: {
     resendDebugLimit: {
       name: "客户端重发调试上限",

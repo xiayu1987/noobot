@@ -22,6 +22,7 @@
     "test": "node ../scripts/run-with-isolated-tmp.mjs node --test __tests__/*.test.js"
   },
   "dependencies": {
+    "@noobot/plugin-protocol": "file:../plugin-protocol",
     "@noobot/security-assessment-protocol": "file:../security-assessment-protocol",
     "@noobot/session-protocol": "file:../session-protocol",
     "@noobot/shared": "file:../shared"

@@ -15,7 +15,7 @@ import {
   createTestSummaryMessageBlocks,
   TestModelMessageRuntimeHelpers as ModelMessageRuntimeHelpers,
 } from "../helpers/public-runtime-fixtures.js";
-import { registerHarnessCore } from "../../src/index.js";
+import { registerHarnessCore } from "../helpers/runtime-params-fixture.js";
 import { createGuidanceHandler } from "../helpers/context-aware-handler-fixtures.js";
 
 function assertFlatCapabilityMessages(messages = []) {

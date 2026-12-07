@@ -8,6 +8,11 @@ import {
   normalizeSecurityRiskLevel,
 } from "@noobot/security-assessment-protocol";
 import { isPlainObject, text, isObjectLike } from "@noobot/shared/value";
+import {
+  isPluginQuickSettingsSelection,
+  migratePluginQuickSettingPreferences,
+} from "@noobot/plugin-protocol";
+import { externalFrontendPluginEntries } from "../../plugins/generated/external-entries.js";
 
 export const UI_PREFERENCE_STORAGE_KEYS = Object.freeze({
   userId: "noobot_user_id",
@@ -24,7 +29,7 @@ export const UI_PREFERENCE_STORAGE_KEYS = Object.freeze({
   pluginPreferences: "noobot_plugin_preferences",
 });
 
-export const PLUGIN_PREFERENCES_VERSION = 1;
+export const PLUGIN_PREFERENCES_VERSION = 2;
 
 const LEGACY_PLUGIN_PREFERENCE_STORAGE_KEYS = Object.freeze({
   global: "noobot_plugin_model_config",
@@ -47,15 +52,6 @@ export function readStorageValue(key, fallback = "") {
 export function writeStorageValue(key, value) {
   try {
     getStorage()?.setItem?.(key, String(value));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function removeStorageValue(key) {
-  try {
-    getStorage()?.removeItem?.(key);
     return true;
   } catch {
     return false;
@@ -303,39 +299,89 @@ export function persistMemoryModelPreference(value = "", scenarioKey = "") {
   );
 }
 
+function readPluginPreferenceRecord(key) {
+  const raw = getStorage()?.getItem(key);
+  if (raw == null) return undefined;
+  const record = JSON.parse(raw);
+  if (!isPlainObject(record)) throw new TypeError(`invalid plugin preference record: ${key}`);
+  return record;
+}
+
 function rebuildPluginPreferencesFromLegacy() {
-  const scenarios = normalizePluginModelConfigByScenarioPreference(
-    readJsonStorageValue(LEGACY_PLUGIN_PREFERENCE_STORAGE_KEYS.byScenario, {}),
-  );
-  const legacyGlobal = normalizePluginModelConfig(
-    readJsonStorageValue(LEGACY_PLUGIN_PREFERENCE_STORAGE_KEYS.global, {}),
-  );
+  const scenarios = readPluginPreferenceRecord(LEGACY_PLUGIN_PREFERENCE_STORAGE_KEYS.byScenario);
+  const legacyGlobal = readPluginPreferenceRecord(LEGACY_PLUGIN_PREFERENCE_STORAGE_KEYS.global);
+  if (!scenarios && !legacyGlobal) return undefined;
   const defaultScenarioKey = normalizeScenarioPreferenceKey("");
-  if (Object.keys(legacyGlobal).length && !scenarios[defaultScenarioKey]) {
-    scenarios[defaultScenarioKey] = legacyGlobal;
-  }
-  return { version: PLUGIN_PREFERENCES_VERSION, scenarios };
+  return { ...(legacyGlobal && { [defaultScenarioKey]: legacyGlobal }), ...scenarios };
 }
 
 function writePluginPreferences(preferences) {
-  const written = writeJsonStorageValue(UI_PREFERENCE_STORAGE_KEYS.pluginPreferences, preferences);
-  for (const legacyKey of Object.values(LEGACY_PLUGIN_PREFERENCE_STORAGE_KEYS)) {
-    removeStorageValue(legacyKey);
+  return (
+    Boolean(getStorage()) &&
+    writeJsonStorageValue(UI_PREFERENCE_STORAGE_KEYS.pluginPreferences, preferences)
+  );
+}
+
+function migratePluginPreferences(scenarios) {
+  const modelOptions = new Map();
+  const quickSettings = [];
+  for (const [rawScenario, plugins] of Object.entries(scenarios)) {
+    const scenario = normalizeScenarioPreferenceKey(rawScenario);
+    if (!isPlainObject(plugins) || modelOptions.has(scenario)) {
+      throw new TypeError(`invalid legacy plugin preference scenario: ${rawScenario}`);
+    }
+    const { options, selection } = migratePluginQuickSettingPreferences(
+      externalFrontendPluginEntries,
+      scenario,
+      plugins,
+    );
+    modelOptions.set(scenario, normalizePluginModelConfig(options));
+    if (Object.keys(selection).length) quickSettings.push([scenario, selection]);
   }
-  return written;
+  const migrated = {
+    version: PLUGIN_PREFERENCES_VERSION,
+    scenarios: Object.fromEntries(modelOptions),
+    ...(quickSettings.length ? { quickSettings: Object.fromEntries(quickSettings) } : {}),
+  };
+  if (!writePluginPreferences(migrated)) throw new Error("plugin_preferences_migration_not_saved");
+  for (const key of Object.values(LEGACY_PLUGIN_PREFERENCE_STORAGE_KEYS))
+    getStorage().removeItem(key);
+  return migrated;
 }
 
 export function loadPluginPreferences() {
-  const stored = readJsonStorageValue(UI_PREFERENCE_STORAGE_KEYS.pluginPreferences, null);
-  if (stored?.version === PLUGIN_PREFERENCES_VERSION && isPlainObject(stored.scenarios)) {
-    return {
-      version: PLUGIN_PREFERENCES_VERSION,
-      scenarios: normalizePluginModelConfigByScenarioPreference(stored.scenarios),
-    };
+  const stored = readPluginPreferenceRecord(UI_PREFERENCE_STORAGE_KEYS.pluginPreferences);
+  if (!stored) {
+    const legacy = rebuildPluginPreferencesFromLegacy();
+    return legacy
+      ? migratePluginPreferences(legacy)
+      : { version: PLUGIN_PREFERENCES_VERSION, scenarios: {} };
   }
-  const rebuilt = rebuildPluginPreferencesFromLegacy();
-  writePluginPreferences(rebuilt);
-  return rebuilt;
+  if (![1, PLUGIN_PREFERENCES_VERSION].includes(stored.version)) {
+    throw new TypeError(`unsupported plugin preferences version: ${stored.version}`);
+  }
+  if (!isPlainObject(stored.scenarios) || !Object.values(stored.scenarios).every(isPlainObject)) {
+    throw new TypeError("invalid plugin preference scenarios");
+  }
+  if (stored.version === 1) return migratePluginPreferences(stored.scenarios);
+  if (
+    Object.hasOwn(stored, "quickSettings") &&
+    (!isPlainObject(stored.quickSettings) ||
+      !Object.values(stored.quickSettings).every(isPluginQuickSettingsSelection))
+  ) {
+    throw new TypeError("invalid_plugin_quick_settings");
+  }
+  return { ...stored, scenarios: normalizePluginModelConfigByScenarioPreference(stored.scenarios) };
+}
+
+export function persistPluginQuickSettings(scenario, values) {
+  if (!isPluginQuickSettingsSelection(values)) throw new TypeError("invalid_plugin_quick_settings");
+  const preferences = loadPluginPreferences();
+  preferences.quickSettings = {
+    ...preferences.quickSettings,
+    [normalizeScenarioPreferenceKey(scenario)]: values,
+  };
+  if (!writePluginPreferences(preferences)) throw new Error("plugin_quick_settings_not_saved");
 }
 
 export function readPluginModelConfigPreference(scenarioKey = "") {

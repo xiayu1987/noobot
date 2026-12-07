@@ -3,13 +3,115 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { createTestModelResponse } from "../helpers/public-runtime-fixtures.js";
+import {
+  createTestModelResponse,
+  createTestResolveModelMessages,
+} from "../helpers/public-runtime-fixtures.js";
+import { harnessRuntimeParams } from "../helpers/runtime-params-fixture.js";
 import {
   assert,
   createAgentHookManager,
   registerHarnessCore,
   test,
 } from "../helpers/harness-planning-helper.js";
+
+for (const attempts of [1, 3]) {
+  test(`separate planning uses one resolved input per attempt, with configured previews and limit ${attempts}`, async () => {
+    const hookManager = createAgentHookManager();
+    const resolveMessages = createTestResolveModelMessages();
+    const goal = "Review the scoped planning goal";
+    const output = "Unstructured planning response";
+    const summaries = [];
+    const modelInputs = [];
+    let resolutions = 0;
+    const runtimeParams = {
+      ...harnessRuntimeParams,
+      planningCaptureMaxAttempts: attempts,
+      planningContextGoalChars: attempts + 8,
+      planningRawOutputPreviewChars: attempts + 10,
+    };
+    registerHarnessCore(
+      { hookManager, runtimeParams },
+      {
+        promptPolicy: false,
+        trace: false,
+        planningGuidanceMode: "separate_model",
+        resolveModelMessages: (request) => {
+          const messages = resolveMessages(request);
+          if (request.purpose !== "planning") return messages;
+          resolutions += 1;
+          return messages.map((message) =>
+            message.role === "user" ? { ...message, content: goal } : message,
+          );
+        },
+        capabilityModelInvoker: async ({ purpose, messages }) => {
+          if (purpose !== "planning") return createTestModelResponse(output);
+          const input = messages.map(({ content }) => content).join("\n");
+          modelInputs.push(input);
+          const match = input.match(/"latestUserGoal": "([^"]+)"/);
+          assert.ok(match, "planning input must include the goal preview");
+          summaries.push(match[1]);
+          return createTestModelResponse(output);
+        },
+      },
+    );
+    const agentContext = { bindings: { extensions: { harness: {} } } };
+    for (let index = 0; index <= attempts; index += 1) {
+      await hookManager.emit("agent.before_llm_call", {
+        agentContext,
+        messageBlocks: {
+          system: [],
+          history: [],
+          incremental: [{ role: "user", content: "Do not use the main agent projection" }],
+        },
+      });
+    }
+    const logs = agentContext.bindings.extensions.harness.logs.planning;
+    assert.equal(
+      modelInputs.length,
+      attempts,
+      JSON.stringify(logs.map(({ event, detail }) => ({ event, detail }))),
+    );
+    assert.equal(resolutions, modelInputs.length);
+    for (const input of modelInputs) assert.ok(input.includes(`【用户目标】\n${goal}`));
+    assert.deepEqual(summaries, Array(attempts).fill(`${goal.slice(0, attempts + 8)}...`));
+    const excerpts = logs
+      .filter(({ event }) => event === "planning_raw_output_recorded")
+      .map(({ detail }) => detail.preview);
+    assert.deepEqual(excerpts, Array(attempts).fill(`${output.slice(0, attempts + 10)}...`));
+    assert.equal(
+      logs.filter(({ event }) => event === "planning_checklist_retry_scheduled_by_separate_model")
+        .length,
+      attempts - 1,
+    );
+  });
+}
+
+test("injected planning limits the context goal preview without truncating the task", async () => {
+  const hookManager = createAgentHookManager();
+  const planningContextGoalChars = 12;
+  const goal = "Review the complete original task";
+  registerHarnessCore(
+    { hookManager, runtimeParams: { ...harnessRuntimeParams, planningContextGoalChars } },
+    { planningGuidanceMode: "inject", trace: false, promptPolicy: false },
+  );
+  const ctx = {
+    messageBlocks: {
+      system: [],
+      history: [],
+      incremental: [{ role: "user", content: goal }],
+    },
+    agentContext: { bindings: { extensions: { harness: {} } } },
+  };
+
+  await hookManager.emit("agent.before_llm_call", ctx);
+
+  const { system, incremental } = ctx.modelContext.messageBlocks;
+  const summary = system.find(({ content }) => content.includes('"latestUserGoal"'));
+  const task = incremental.find(({ content }) => content.includes("harness-planning-bootstrap"));
+  assert.ok(summary.content.includes(`"latestUserGoal": "${goal.slice(0, 12)}..."`));
+  assert.ok(task.content.includes(`【用户目标】\n${goal}`));
+});
 
 test("harness planning prompt includes current tool names and descriptions", async () => {
   const hookManager = createAgentHookManager();
@@ -287,8 +389,11 @@ test("harness planning separate model keeps latest user goal in planning context
   );
 
   const ctx = {
-    messageBlocks: { system: [], history: [], incremental: [] },
-    userMessage: "查找最适合组织的人",
+    messageBlocks: {
+      system: [],
+      history: [],
+      incremental: [{ role: "user", content: "查找最适合组织的人" }],
+    },
     agentContext: {
       bindings: { tools: [{ name: "read_file", invoke: async () => ({ ok: true }) }] },
     },

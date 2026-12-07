@@ -24,8 +24,8 @@ MOCK_PROJECT="$ROOT_DIR/scripts/mock-model-service"
 MOCK_CONTAINER="${CONTAINER}-mock"
 MOCK_HOSTNAME="$(cd "$ROOT_DIR" && node --input-type=module -e 'import { MOCK_MODEL } from "./scripts/mock-model-service/scenario.mjs"; console.log(MOCK_MODEL.hostname)')"
 
-TOPOLOGY_EXPORTS="$(cd "$ROOT_DIR" && env -i PATH="$PATH" node ./scripts/lib/runtime-topology-cli.mjs --shell)"
-eval "$TOPOLOGY_EXPORTS"
+source "$ROOT_DIR/scripts/lib/runtime-topology-env.sh"
+noobot_import_runtime_environment env -i PATH="$PATH" node "$ROOT_DIR/scripts/lib/runtime-topology-cli.mjs" --environment
 CLIENT_PORT="${NOOBOT_TOPOLOGY_CLIENT_ADDR##*:}"
 SERVICE_PORT="$PORT"
 
@@ -125,7 +125,7 @@ start_mock() {
 }
 
 start_service() {
-  node "$SCRIPT_DIR/prepare-workspace.mjs" "$SOURCE_WORKSPACE" "$E2E_WORKSPACE" "$ROOT_DIR/service/config/global.config.json" || return 1
+  node "$SCRIPT_DIR/prepare-workspace.mjs" "$SOURCE_WORKSPACE" "$E2E_WORKSPACE" "$ROOT_DIR/service/config/global.config.json" "${E2E_PROTOCOL_SUITE:-}" || return 1
   mkdir -p "${E2E_WORKSPACE}.mutation-locks" || return 1
   mkdir -p "$RESULTS_DIR" || return 1
   docker run -d --rm --name "$CONTAINER" --network "$NETWORK" \
@@ -202,7 +202,7 @@ cmd_test() {
   else
     unset NOOBOT_E2E_PERF
   fi
-  cmd_restart
+  E2E_PROTOCOL_SUITE="$suite" cmd_restart
   export NOOBOT_E2E_BASE_URL="http://127.0.0.1:${CLIENT_PORT}"
   export NOOBOT_E2E_USER_ID="${NOOBOT_E2E_USER_ID:-admin}"
   export NOOBOT_E2E_MODEL_ALIAS="${NOOBOT_E2E_MODEL_ALIAS:-gpt_6_1_sol}"

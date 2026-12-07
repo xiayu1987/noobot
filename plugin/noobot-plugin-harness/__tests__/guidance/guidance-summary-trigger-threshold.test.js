@@ -5,6 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { harnessRuntimeParams } from "../helpers/runtime-params-fixture.js";
 
 import {
   createGuidanceHandler,
@@ -112,7 +113,7 @@ test("task acceptance pauses planning and guidance only while its review is runn
   );
 });
 
-test("guidance summary uses the canonical per-run threshold and records its source", async () => {
+test("guidance summary uses the registered threshold and records its source", async () => {
   const handler = createGuidanceHandler({ shouldProcessPrimaryToolHooks: () => true });
   const agentContext = createPlanningAgentContext({ counters: { summaryTurns: 1 } });
   const ctx = {
@@ -130,8 +131,7 @@ test("guidance summary uses the canonical per-run threshold and records its sour
     ctx,
     meta: {
       harness: {
-        frontendThresholdsEnabled: true,
-        guidance: { summary: { turnsThreshold: 1 } },
+        runtimeParams: { ...harnessRuntimeParams, fullSummaryTurns: 1 },
       },
     },
   });
@@ -140,7 +140,7 @@ test("guidance summary uses the canonical per-run threshold and records its sour
     (item = {}) => item?.event === "summary_scheduled_by_turn_threshold",
   );
   assert.equal(event?.detail?.triggerTurns, 1);
-  assert.equal(event?.detail?.thresholdSource, "runtime");
+  assert.equal(event?.detail?.thresholdSource, "registered");
 });
 
 test("guidance summary threshold by chars is independent from plan update attempts", async () => {

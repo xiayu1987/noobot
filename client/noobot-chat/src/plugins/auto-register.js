@@ -27,7 +27,7 @@ import {
   createDeclaredFrontendComponentLoader,
   validateDeclaredFrontendComponentLoaders,
 } from "@noobot/plugin-runtime/contributions";
-import { text, isFunction } from "@noobot/shared/value";
+import { isFunction } from "@noobot/shared/value";
 
 let activeScope = null;
 let lifecycleOperation = Promise.resolve();
@@ -40,7 +40,7 @@ function runLifecycleOperation(operation) {
 
 function loadedFrontendEntries() {
   return externalFrontendPluginEntries.map((item) => {
-    const pluginId = text(item?.pluginId);
+    const pluginId = item.manifest.id;
     const componentLoaders = validateDeclaredFrontendComponentLoaders(
       item.manifest,
       item.componentLoaders,
@@ -49,17 +49,13 @@ function loadedFrontendEntries() {
       pluginId,
       manifest: item.manifest,
       surface: PLUGIN_SURFACE.FRONTEND,
-      item,
       componentLoaders,
-      async activate(host, config) {
-        const pluginModule =
-          typeof item?.loadModule === "function" ? await item.loadModule() : item?.module;
+      async activate(host, config, identity) {
+        const pluginModule = await item.loadModule();
         if (!isFunction(pluginModule?.activate)) {
-          throw new Error(
-            `[frontend-plugin] ${String(item?.name || pluginId).trim()} must export activate`,
-          );
+          throw new Error(`[frontend-plugin] ${item.manifest.name} must export activate`);
         }
-        return pluginModule.activate(host, config);
+        return pluginModule.activate(host, config, identity);
       },
     };
   });
@@ -81,12 +77,6 @@ async function activateFrontendPluginGeneration() {
         entry,
         publicContext: {
           extensionPoints: EXTENSION_POINTS,
-          pluginMeta: Object.freeze({
-            pluginId: entry.pluginId,
-            name: String(entry.item?.name || entry.pluginId).trim(),
-            version: text(entry.item?.version),
-            protocolVersion: entry.manifest.protocolVersion,
-          }),
           logger: console,
         },
         capabilityAdapters: {
@@ -166,7 +156,7 @@ async function activateFrontendPluginGeneration() {
       runtimeContributionIds: runtimeContributions.map((item) => item.id),
     });
     console.info(
-      `[frontend-plugin] registered ${entry.item?.name || entry.pluginId}: ${committed.length} contributions`,
+      `[frontend-plugin] registered ${entry.manifest.name}: ${committed.length} contributions`,
     );
   }
   return scope;

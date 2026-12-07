@@ -11,4 +11,5 @@ source "$ROOT_DIR/scripts/runtime-process-config.sh"
 
 [[ -d "$SERVICE_DIR" ]] || { echo "Backend directory not found: $SERVICE_DIR" >&2; exit 1; }
 
-(cd "$SERVICE_DIR" && PM2_HOME="$PM2_HOME_DIR" npx --no-install pm2 stop "${NOOBOT_PM2_APP_NAMES[@]}")
+noobot_load_pm2_app_names "$ROOT_DIR"
+run_pm2 stop "${NOOBOT_PM2_APP_NAMES[@]}"

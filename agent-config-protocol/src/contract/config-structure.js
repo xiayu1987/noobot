@@ -319,7 +319,6 @@ const PLUGINS_STRUCTURE = object(
       timeoutMs: integer({ minimum: 1, policy: GLOBAL_ONLY }),
       maxAutoTransitions: integer({ minimum: 1, policy: GLOBAL_ONLY }),
       maxParallelNodeAgents: integer({ minimum: 1, policy: GLOBAL_ONLY }),
-      miniRunnerMaxTurns: integer({ minimum: 1, policy: GLOBAL_ONLY }),
     }),
     character: object({
       enabled: boolean(),

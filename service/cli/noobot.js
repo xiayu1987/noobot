@@ -129,7 +129,7 @@ export async function runCli({
     ...io,
   };
   const interactive = Boolean(streams.stdin.isTTY && streams.stderr.isTTY);
-  const { startupArgs, cliArgs } = splitStartupArgs(argv);
+  const { cliArgs } = splitStartupArgs(argv);
   let invocation;
   try {
     invocation = parseCliArgs(cliArgs, { interactive });
@@ -147,7 +147,6 @@ export async function runCli({
   }
 
   const runtime = await createHeadlessRuntime({
-    argv: startupArgs,
     cwd: serviceRoot,
     startupSource: "cli",
   });

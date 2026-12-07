@@ -11,7 +11,6 @@ import {
 import { resolveWorkflowRuntimeFromContext } from "./runtime.js";
 import { resolveWorkflowRunIdentity } from "../workflow-run-identity.js";
 import { resolveWorkflowLocaleFromContext, tWorkflow, WORKFLOW_I18N_KEYSET } from "../i18n.js";
-import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 import { ATTACHMENT_SOURCE } from "@noobot/attachment-protocol/identity";
 import {
   TRANSFER_REASON,
@@ -33,7 +32,7 @@ export function resolveSubSessionFinalOutput(subSession) {
   return assertSessionExecutionResult(subSession.result).answer;
 }
 
-export function stripHarnessReviewAppendix(inputText = "") {
+function stripHarnessReviewAppendix(inputText = "") {
   const raw = text(inputText);
   if (!raw) return "";
   const markerIndex = raw.search(/(?:^|\n)\s*\[Harness-Review\]\s*(?:\n|$)/);
@@ -61,17 +60,6 @@ function buildWorkflowTransferReferenceBlock(transferPayload, ctx) {
     "",
     ...lines,
   ].join("\n");
-}
-
-export function truncateWorkflowResultText(
-  rawText = "",
-  maxLength = LENGTH_THRESHOLDS.contextPreview.workflowResultTextChars,
-) {
-  const raw = text(rawText);
-  const fallback = LENGTH_THRESHOLDS.contextPreview.workflowResultTextChars;
-  const limit = Number.isFinite(Number(maxLength)) ? Math.max(200, Number(maxLength)) : fallback;
-  if (raw.length <= limit) return raw;
-  return `${raw.slice(0, limit).trim()}\n\n...`;
 }
 
 function composeWorkflowFinalContent({ semanticText = "", attachmentPathBlock = "" } = {}) {

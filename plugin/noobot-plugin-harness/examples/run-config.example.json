@@ -6,7 +6,6 @@
       "promptPolicy": true,
       "writeContextSnapshot": true,
       "writePrompts": true,
-      "maxPreviewChars": 1200,
       "capabilityProfile": {
         "planning": {
           "mode": "planned"
@@ -22,7 +21,6 @@
         "acceptance": "qwen3_6_plus",
         "default": "qwen3_6_plus"
       },
-      "miniRunnerMaxTurns": 50,
       "miniRunnerToolAllowlist": ["read_context", "search_memory"],
       "acceptance": {
         "semanticValidation": true

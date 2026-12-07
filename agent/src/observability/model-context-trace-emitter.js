@@ -20,5 +20,6 @@ export function emitModelContextTrace(eventListener, stage, buildPayload) {
   return emitEvent(eventListener, MODEL_CONTEXT_TRACE.EVENT, {
     ...buildPayload(),
     stage: normalizedStage,
+    protocolVersion: MODEL_CONTEXT_TRACE.STAGE_PROTOCOL_VERSION,
   });
 }

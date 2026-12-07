@@ -15,6 +15,28 @@ const buildViewMessage = (message, options) =>
   buildMessage(message, { ...options, userId: "admin" });
 
 describe("messageModel conversation folding", () => {
+  it("preserves the latest authoritative thinking count in either fragment order", () => {
+    const fragment = {
+      ts: "2026-01-01T00:00:00.000Z",
+      role: "assistant",
+      turnScopeId: "client-turn:count",
+      dialogProcessId: "dp-count",
+      content: "answer",
+    };
+    const older = { ...fragment, thinkingDetailCount: 3, thinkingDetailGeneration: 4 };
+    const newer = { ...fragment, thinkingDetailCount: 0, thinkingDetailGeneration: 5 };
+    for (const fragments of [
+      [older, newer],
+      [newer, older],
+    ]) {
+      const messages = foldConversationMessages(fragments, (message) =>
+        buildViewMessage(message, { sessionId: "session-1" }),
+      );
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toMatchObject({ thinkingDetailCount: 0, thinkingDetailGeneration: 5 });
+    }
+  });
+
   it("does not merge a new pending assistant placeholder with previous turn state", () => {
     const messages = foldConversationMessages(
       [

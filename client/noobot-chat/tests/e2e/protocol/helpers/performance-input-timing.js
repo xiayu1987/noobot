@@ -12,9 +12,34 @@ export async function installPerformanceInputTiming(page) {
     const lifecycles = new Map();
     const lifecycleEvents = new Map();
     const observedSockets = new WeakSet();
+    const completion = new Map();
+    window.noobotPerformanceCompletionTiming = completion;
     window.noobotPerformanceInputTiming = commands;
     window.noobotPerformanceLifecycleTiming = lifecycles;
     window.noobotPerformanceLifecycleEventTiming = lifecycleEvents;
+    const startupWork = [];
+    const startupObserver = new PerformanceObserver((list) => {
+      startupWork.push(...list.getEntries());
+    });
+    startupObserver.observe({ entryTypes: ["longtask", "long-animation-frame"] });
+    window.noobotPerformanceStartupWork = (fromMs, toMs) => {
+      startupWork.push(...startupObserver.takeRecords());
+      const overlaps = startupWork.filter(
+        (entry) => entry.startTime < toMs && entry.startTime + entry.duration > fromMs,
+      );
+      startupWork.length = 0;
+      return overlaps.map((entry) => ({
+        type: entry.entryType,
+        startMs: entry.startTime,
+        durationMs: entry.duration,
+        scripts: entry.scripts?.map((script) => ({
+          invoker: script.invoker,
+          sourceURL: script.sourceURL,
+          sourceFunctionName: script.sourceFunctionName,
+          durationMs: script.duration,
+        })),
+      }));
+    };
     document.addEventListener(
       "click",
       (event) => {
@@ -26,6 +51,33 @@ export async function installPerformanceInputTiming(page) {
       },
       true,
     );
+    function observeCompletion(turnScopeId) {
+      const timing = completion.get(turnScopeId);
+      if (!timing) return;
+      const visible = (element) => {
+        const { width, height } = element.getBoundingClientRect();
+        return width > 0 && height > 0 && getComputedStyle(element).visibility === "visible";
+      };
+      const check = () => {
+        for (const stop of document.querySelectorAll(".stop-float-btn")) {
+          if (visible(stop)) return;
+        }
+        for (const paragraph of document.querySelectorAll("p")) {
+          if (!paragraph.textContent.includes(timing.marker) || !visible(paragraph)) continue;
+          timing.visibleAtMs = performance.now();
+          observer.disconnect();
+          return;
+        }
+      };
+      const observer = new MutationObserver(check);
+      observer.observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        characterData: true,
+      });
+      queueMicrotask(check);
+    }
     const send = WebSocket.prototype.send;
     WebSocket.prototype.send = function (data) {
       if (!observedSockets.has(this)) {
@@ -42,6 +94,7 @@ export async function installPerformanceInputTiming(page) {
             events.set(eventType, receivedAtMs);
             if (!lifecycleEvents.has(turnScopeId)) lifecycleEvents.set(turnScopeId, new Map());
             lifecycleEvents.get(turnScopeId).set(eventType, timeStamp);
+            if (eventType === "turn.completed") observeCompletion(turnScopeId);
           }
         });
       }
@@ -57,6 +110,12 @@ export async function installPerformanceInputTiming(page) {
         sentAtMs,
         turnScopeId: command.identity.turnScopeId,
       });
+      if (selector === ".send-btn" && window.noobotPerformanceCompletionMarker) {
+        completion.set(command.identity.turnScopeId, {
+          marker: window.noobotPerformanceCompletionMarker,
+        });
+        delete window.noobotPerformanceCompletionMarker;
+      }
       clicks.delete(selector);
       return result;
     };
@@ -71,8 +130,15 @@ export async function readPerformanceInputTiming(page, commandId) {
     const eventTimes = window.noobotPerformanceLifecycleEventTiming.get(input.turnScopeId);
     return {
       ...input,
+      timeOriginEpochMs: performance.timeOrigin,
       lifecycleReceivedAtMs: Object.fromEntries(events || []),
       lifecycleEventAtMs: Object.fromEntries(eventTimes || []),
+      startupWork: window.noobotPerformanceStartupWork(
+        input.eventAtMs,
+        events?.get("turn.processing_started"),
+      ),
+      completionVisibleAtMs: window.noobotPerformanceCompletionTiming.get(input.turnScopeId)
+        ?.visibleAtMs,
     };
   }, commandId);
   expect(timing?.clickAtMs, "browser must observe the real click").toBeGreaterThan(0);

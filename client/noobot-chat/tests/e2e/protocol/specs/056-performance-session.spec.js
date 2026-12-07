@@ -52,6 +52,7 @@ import {
 } from "../../../../../../scripts/mock-model-service/scenario.mjs";
 import {
   PERF_SCENARIO,
+  PERF_REPORT_VERSION,
   PERF_ROUNDS,
   PERF_PLUGINS,
   PERF_HARNESS,
@@ -139,6 +140,9 @@ async function runRound(noobot, capture, testInfo, round, connectorId, previous 
         `NOOBOT_PERF_CASE:${filePath} NOOBOT_PERF_ROUND:${round} NOOBOT_PERF_CONNECTOR:${connectorId}`,
       ),
     );
+  await noobot.page.evaluate((marker) => {
+    window.noobotPerformanceCompletionMarker = marker;
+  }, `NOOBOT-PERF-DONE:${filePath}`);
   const frameOffset = capture.websocketReceived.length;
   const clickAtMs = performance.now();
   await noobot.page.locator(".send-btn").click();
@@ -170,6 +174,7 @@ async function runRound(noobot, capture, testInfo, round, connectorId, previous 
     frameOffset,
   });
   expect(completion.eventType, JSON.stringify(completion.failure || {})).toBe("turn.completed");
+  const uiAssertionStartedAtMs = performance.now();
   await expect(
     noobot.page
       .locator("body:not(:has(.stop-float-btn:visible))")
@@ -253,10 +258,16 @@ async function runRound(noobot, capture, testInfo, round, connectorId, previous 
   );
   expect(firstTool, "first tool must reach the browser").toBeTruthy();
   const browserTiming = await readPerformanceInputTiming(noobot.page, command.commandId);
+  const terminalEventAtMs = browserTiming.lifecycleEventAtMs["turn.completed"];
+  expect(terminalEventAtMs, "browser must timestamp the terminal event").toBeGreaterThan(0);
+  expect(
+    browserTiming.completionVisibleAtMs,
+    "browser must observe the completed UI",
+  ).toBeGreaterThanOrEqual(terminalEventAtMs);
   const metrics = {
     acceptedMs: browserClickToLifecycle(browserTiming, "turn.action_accepted"),
     processingMs: browserClickToLifecycle(browserTiming, "turn.processing_started"),
-    uiReadyMs: Math.max(0, uiAtMs - terminal),
+    uiReadyMs: browserTiming.completionVisibleAtMs - terminalEventAtMs,
   };
   const toolSamples = Object.fromEntries(
     PERF_ALL_TOOLS.map((name) => [
@@ -353,6 +364,8 @@ async function runRound(noobot, capture, testInfo, round, connectorId, previous 
       clickToCommandMs: sent.atMs - clickAtMs,
       clickToVisibleCompletionMs: uiAtMs - clickAtMs,
       clickToTerminalMs: terminal - clickAtMs,
+      terminalCaptureToAssertionMs: uiAssertionStartedAtMs - terminal,
+      uiAssertionMs: uiAtMs - uiAssertionStartedAtMs,
       firstToolMs: firstTool.atMs - clickAtMs,
       browser: browserTiming,
     },
@@ -443,12 +456,12 @@ async function savePerformanceReport(testInfo, { samples, gate, stopContinues, h
     output,
     JSON.stringify(
       {
-        version: 2,
+        version: PERF_REPORT_VERSION,
         mode: process.env.NOOBOT_E2E_PERF_MODE || "verify",
         scope: testInfo.project.metadata.performanceMode,
         scenario: PERF_SCENARIO,
         clock:
-          "Lifecycle input latency uses the browser click event and WebSocket receipt on the browser clock. Suite elapsed time, locator timing and UI assertions use the Playwright worker clock. Fixture setup is bounded by the Playwright test timeout.",
+          "Lifecycle input and terminal-to-visible-DOM timings use the browser clock. Suite elapsed, locator and assertion timings are measured separately on the Playwright worker clock.",
         plugins: PERF_PLUGINS,
         plan:
           testInfo.project.metadata.performanceMode === "single"

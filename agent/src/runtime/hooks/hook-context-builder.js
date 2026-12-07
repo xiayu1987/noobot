@@ -7,8 +7,8 @@ import { withHookRuntimeMeta } from "../../extensions/hooks/index.js";
 import { emitEvent } from "../../events/index.js";
 import { emitModelContextTrace } from "../../observability/model-context-trace-emitter.js";
 import {
-  summarizeDiagnosticBlocks,
-  summarizeDiagnosticMessages,
+  summarizeDiagnosticBlockSequences,
+  summarizeDiagnosticMessageSequence,
 } from "@noobot/context-protocol/assembly/diagnostics";
 import {
   attachModelContext,
@@ -96,8 +96,8 @@ function emitHookContextTrace(point, runtime, context) {
     point: normalizedPoint,
     mode: context.mode,
     turn: context.turn,
-    contextBlocks: summarizeDiagnosticBlocks(context.modelContext?.messageBlocks),
-    contextMessages: summarizeDiagnosticMessages(context.modelContext?.messages),
+    contextBlocks: summarizeDiagnosticBlockSequences(context.modelContext?.messageBlocks),
+    contextMessages: summarizeDiagnosticMessageSequence(context.modelContext?.messages),
   }));
 }
 

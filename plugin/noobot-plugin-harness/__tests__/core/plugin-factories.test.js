@@ -3,13 +3,17 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { harnessRuntimeParams } from "../helpers/runtime-params-fixture.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 
 import { createPluginRuntimeContextFactory, assertHookManager } from "../../src/core/context.js";
 import { formatHarnessCoreError, HARNESS_CORE_ERROR } from "../../src/core/error-messages.js";
 import { createHarnessCoreFactory, createHarnessRegistration } from "../../src/core/plugin.js";
-import { PLUGIN_NAME, PLUGIN_VERSION } from "../../src/core/constants.js";
+import { PLUGIN_NAME, PLUGIN_VERSION } from "../../src/index.js";
+
+const identity = Object.freeze({ name: PLUGIN_NAME, version: PLUGIN_VERSION });
+const errorContext = { pluginName: PLUGIN_NAME };
 
 test("createPluginRuntimeContextFactory wires injected deps and keeps normalized planning guidance mode", () => {
   const calls = [];
@@ -40,6 +44,7 @@ test("createPluginRuntimeContextFactory wires injected deps and keeps normalized
   });
 
   const api = {
+    runtimeParams: harnessRuntimeParams,
     hookManager,
     policy: {
       patch: (policy = {}) => {
@@ -62,15 +67,15 @@ test("createPluginRuntimeContextFactory wires injected deps and keeps normalized
 
 test("assertHookManager throws on invalid manager", () => {
   assert.throws(
-    () => assertHookManager(null),
+    () => assertHookManager(null, errorContext),
     /hookManager with \.on\(point, handler, options\) is required/,
   );
-  assert.doesNotThrow(() => assertHookManager({ on() {} }));
+  assert.doesNotThrow(() => assertHookManager({ on() {} }, errorContext));
 });
 
 test("assertHookManager supports zh-CN localized error", () => {
   assert.throws(
-    () => assertHookManager(null, { locale: "zh-CN" }),
+    () => assertHookManager(null, { ...errorContext, locale: "zh-CN" }),
     /需要提供支持 \.on\(point, handler, options\) 的 hookManager/,
   );
 });
@@ -102,7 +107,7 @@ test("createHarnessRegistration returns early when disabled", () => {
     },
   });
 
-  const result = registerHarnessCore({}, {});
+  const result = registerHarnessCore({}, {}, identity);
   assert.deepEqual(result, { name: PLUGIN_NAME, version: PLUGIN_VERSION, disposers: [] });
   assert.equal(registerHarnessHooksCalled, false);
 });
@@ -127,7 +132,7 @@ test("createHarnessRegistration uses injected collaborators on happy path", () =
     },
   });
 
-  const result = registerHarnessCore({ hookManager }, { enabled: true });
+  const result = registerHarnessCore({ hookManager }, { enabled: true }, identity);
 
   assert.equal(result.name, PLUGIN_NAME);
   assert.equal(result.version, PLUGIN_VERSION);
@@ -150,11 +155,15 @@ test("createHarnessRegistration patches denyToolNames via unified policy api", (
     registerHarnessHooks: () => [],
   });
 
-  const result = registerHarnessCore({
-    policy: {
-      patch: (policyPatch = {}) => calls.push(policyPatch),
+  const result = registerHarnessCore(
+    {
+      policy: {
+        patch: (policyPatch = {}) => calls.push(policyPatch),
+      },
     },
-  });
+    {},
+    identity,
+  );
 
   assert.equal(result.name, PLUGIN_NAME);
   assert.deepEqual(calls, [{ denyToolNames: ["task_summary"] }]);
@@ -165,7 +174,7 @@ test("createHarnessCoreFactory binds normalized options into register", () => {
   const normalized = { enabled: true, trace: false };
   const expectedRegistration = { name: "x", version: "y", disposers: [] };
 
-  const createHarnessCore = createHarnessCoreFactory({
+  const createHarnessCore = createHarnessCoreFactory(identity, {
     normalizeOptions: (userOptions) => {
       calls.push(["normalizeOptions", userOptions]);
       return normalized;

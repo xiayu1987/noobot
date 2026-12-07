@@ -87,7 +87,7 @@ export {
   requiresImmediatePartitionProjection,
 } from "./partition-journal-capacity.js";
 
-export const PARTITION_JOURNAL_FORMAT = "noobot.partition-journal-prototype/103";
+export const PARTITION_JOURNAL_FORMAT = "noobot.partition-journal-prototype/104";
 
 const partitionFormatUpgrades = new Map(
   [
@@ -100,6 +100,7 @@ const partitionFormatUpgrades = new Map(
     [100, { rebuildTitles: false, migrateMetadata: false, rebuildContext: false }],
     [101, { rebuildTitles: false, migrateMetadata: false, rebuildContext: false }],
     [102, { rebuildTitles: false, migrateMetadata: false, rebuildContext: false }],
+    [103, { rebuildTitles: false, migrateMetadata: false, rebuildContext: false }],
   ].map(([version, steps]) => [
     `noobot.partition-journal-prototype/${version}`,
     Object.freeze({
@@ -279,11 +280,15 @@ const utf8 = new TextEncoder();
 const decodeUtf8 = new TextDecoder("utf-8", { fatal: true });
 const packedSlot = 0;
 const maxSlotExpansion = 8;
-const standaloneSlotWireDictionary = utf8.encode(
+const persistedSlotDictionarySuffix =
   "display:deps:display:row:display:statisticsdisplay:presentation:display:order:" +
-    "display:assistant-count:assistantsassistantpresentation-messageuserMessageUidcontextCandidateskeys00000000000000" +
-    '"15":"message","17":[],"14":"assistant","41":"","67":"","68":"","69":"","70":"","46":false' +
-    '"24":1,"25":{"26":[1]}',
+  "display:assistant-count:assistantsassistantpresentation-messageuserMessageUidcontextCandidateskeys00000000000000" +
+  '"15":"message","17":[],"14":"assistant","41":"","67":"","68":"","69":"","70":"","46":false' +
+  '"24":1,"25":{"26":[1]}';
+const standaloneSlotWireDictionary = utf8.encode(
+  '"thinking-details",["page",""],["dialog",["assistants",""],["assistant-final",' +
+    '"display:identity:[\\"assistant\\",\\"presentation-","display:deps:[\\"' +
+    persistedSlotDictionarySuffix,
 );
 
 function frameCorrupt() {

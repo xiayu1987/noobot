@@ -27,7 +27,8 @@ import {
   createPluginHostFacade,
   getNoobotPluginRuntime,
   listLoadedNoobotPluginEntries,
-  refreshNoobotPluginRuntime,
+  loadNoobotPluginRuntimeCandidate,
+  readPluginRuntimeParamReceipt,
 } from "@noobot/plugin-runtime";
 import {
   RUNTIME_EVENT_CATEGORIES,
@@ -35,6 +36,7 @@ import {
   writeRuntimeEvent,
 } from "@noobot/runtime-events";
 import { text, isFunction } from "@noobot/shared/value";
+import { HTTP_STATUS } from "#agent/constants";
 
 function reportPluginEvent(record = {}) {
   void writeRuntimeEvent({
@@ -48,7 +50,34 @@ function reportPluginEvent(record = {}) {
   });
 }
 
-function createRouteGeneration({ context = {} } = {}) {
+function createGenerationOperations() {
+  let running = 0;
+  let drained;
+  return {
+    async run(operation) {
+      if (drained) {
+        throw Object.assign(new Error("Service plugin generation is retiring"), {
+          code: "RUNTIME_CLOSED",
+          statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
+        });
+      }
+      running += 1;
+      try {
+        return await operation();
+      } finally {
+        running -= 1;
+        if (running === 0) drained?.resolve();
+      }
+    },
+    drain() {
+      drained ??= Promise.withResolvers();
+      if (running === 0) drained.resolve();
+      return drained.promise;
+    },
+  };
+}
+
+function createRouteGeneration(context, operations) {
   if (!isFunction(context?.enforceUserScopeParam))
     throw new TypeError("service plugin routes require an enforceUserScopeParam guard");
   if (!isFunction(context.runBotOperation))
@@ -59,7 +88,6 @@ function createRouteGeneration({ context = {} } = {}) {
   const endpointKeys = new Set();
   const routes = [];
   return Object.freeze({
-    router,
     routes,
     stage(entry, routeId, handler) {
       if (!isFunction(handler)) throw new TypeError(`plugin route handler is required: ${routeId}`);
@@ -82,7 +110,9 @@ function createRouteGeneration({ context = {} } = {}) {
           register.call(
             router,
             routePath,
-            jsonRoute((req, res) => context.runBotOperation(() => handler(req, res))),
+            jsonRoute((req, res) =>
+              operations.run(() => context.runBotOperation(() => handler(req, res))),
+            ),
           );
       }
       return router;
@@ -92,7 +122,7 @@ function createRouteGeneration({ context = {} } = {}) {
 
 export function createServicePluginHost({
   loadPluginRuntime = getNoobotPluginRuntime,
-  refreshPluginRuntime = refreshNoobotPluginRuntime,
+  refreshPluginRuntime = loadNoobotPluginRuntimeCandidate,
   pluginRootDir = "",
 } = {}) {
   const runtimeOptions = {
@@ -101,10 +131,8 @@ export function createServicePluginHost({
   };
   let runtimePromise = null;
   let activationPromise = null;
-  let activeScope = null;
-  let activeRuntime = null;
-  let activeHookManager = createHookManager();
-  let activeRouter = express.Router();
+  let activeGeneration = null;
+  let retirementFailure = null;
   let mountedApp = null;
   let activationContext = null;
   let lifecycleGeneration = 0;
@@ -119,6 +147,7 @@ export function createServicePluginHost({
 
   function load({ refresh = false } = {}) {
     if (refresh) return refreshPluginRuntime(runtimeOptions);
+    if (activeGeneration) return activeGeneration.runtime;
     if (!runtimePromise) runtimePromise = loadPluginRuntime(runtimeOptions);
     return runtimePromise;
   }
@@ -129,14 +158,19 @@ export function createServicePluginHost({
     if (mountedApp && mountedApp !== app)
       throw new Error("service plugin host cannot mount on multiple applications");
     if (!mountedApp) {
-      app.use((req, res, next) => activeRouter(req, res, next));
+      app.use((req, res, next) => {
+        if (!activeGeneration) return next();
+        return activeGeneration.router(req, res, next);
+      });
       mountedApp = app;
     }
   }
 
   async function activatePlugins({ app, context = {}, refresh = false } = {}) {
     if (lifecycleState !== "active") throw new Error("service plugin host is disposed");
-    if (activationPromise && !refresh) return activationPromise;
+    if (!refresh && (activationPromise || activeGeneration)) {
+      throw new Error("service plugin routes are already being registered or active");
+    }
     const operationGeneration = lifecycleGeneration;
     const previousOperation = activationPromise;
     const operation = (async () => {
@@ -148,6 +182,11 @@ export function createServicePluginHost({
         }
       }
       assertLifecycleOwnership(operationGeneration);
+      if (retirementFailure) {
+        throw new Error("Service plugin retirement failed; restart before refreshing again", {
+          cause: retirementFailure.error,
+        });
+      }
       mountDispatcher(app);
       const runtime = await load({ refresh });
       assertLifecycleOwnership(operationGeneration);
@@ -158,7 +197,8 @@ export function createServicePluginHost({
         );
       }
       const candidateHooks = createHookManager();
-      const generation = createRouteGeneration({ context });
+      const operations = createGenerationOperations();
+      const generation = createRouteGeneration(context, operations);
       const scope = await createPluginActivationScope({
         entries: listLoadedNoobotPluginEntries(runtime),
         lifecycleSink: reportPluginEvent,
@@ -240,14 +280,24 @@ export function createServicePluginHost({
       } catch (error) {
         await scope.dispose({ cause: error });
       }
-      const previousScope = activeScope;
-      activeScope = scope;
-      activeRuntime = runtime;
-      activeHookManager = candidateHooks;
-      activeRouter = candidateRouter;
+      const previous = activeGeneration;
+      activeGeneration = {
+        scope,
+        runtime,
+        hooks: candidateHooks,
+        router: candidateRouter,
+        operations,
+      };
       activationContext = { app, context };
-      if (previousScope) await previousScope.dispose();
-      return runtime;
+      if (!previous) return { runtime, scope };
+      await previous.operations.drain();
+      try {
+        await previous.scope.dispose();
+      } catch (error) {
+        retirementFailure = Object.freeze({ status: "failed", error });
+        return Object.freeze({ runtime, retirement: retirementFailure });
+      }
+      return Object.freeze({ runtime, retirement: Object.freeze({ status: "completed" }) });
     })();
     activationPromise = operation;
     try {
@@ -258,11 +308,20 @@ export function createServicePluginHost({
   }
 
   return Object.freeze({
+    readRuntimeParamReceipt(pluginId, paramId) {
+      return readPluginRuntimeParamReceipt(
+        activeGeneration?.runtime ?? null,
+        pluginId,
+        paramId,
+        Boolean(activeGeneration?.scope.getActivation(pluginId)),
+      );
+    },
+
     async registerServiceRoutes(app, context = {}) {
-      const runtime = await activatePlugins({ app, context });
+      const { runtime, scope } = await activatePlugins({ app, context });
       return listLoadedNoobotPluginEntries(runtime).map((entry) => ({
         pluginId: entry.pluginId,
-        activation: activeScope.getActivation(entry.pluginId),
+        activation: scope.getActivation(entry.pluginId),
       }));
     },
 
@@ -272,13 +331,16 @@ export function createServicePluginHost({
     },
 
     async getPluginDiagnostics({ refresh = false } = {}) {
-      const runtime = refresh ? await load({ refresh: true }) : activeRuntime || (await load());
+      const runtime = await load({ refresh });
       return buildNoobotPluginDiagnostics(runtime);
     },
 
     listSessionDeletionHandlers() {
-      if (!activeScope) throw new Error("service plugins must be activated during HTTP startup");
-      return activeHookManager.list(HOOK_POINT.SERVICE.AFTER_SESSION_DELETE).map(({ id }) => id);
+      if (!activeGeneration)
+        throw new Error("service plugins must be activated during HTTP startup");
+      return activeGeneration.hooks
+        .list(HOOK_POINT.SERVICE.AFTER_SESSION_DELETE)
+        .map(({ id }) => id);
     },
 
     async emitAfterSessionDelete({
@@ -288,18 +350,21 @@ export function createServicePluginHost({
       deletedSessionIds,
       pluginHandlerIds,
     }) {
-      if (!activeScope) throw new Error("service plugins must be activated during HTTP startup");
+      const generation = activeGeneration;
+      if (!generation) throw new Error("service plugins must be activated during HTTP startup");
       const basePath = text(bot.getWorkspacePath(userId));
-      const result = await activeHookManager.emit(
-        HOOK_POINT.SERVICE.AFTER_SESSION_DELETE,
-        requireSessionDeletionHookContext({
-          userId,
-          deletionKey,
-          deletedSessionIds,
-          basePath,
-          executionScope: "primary",
-        }),
-        { handlerIds: pluginHandlerIds },
+      const result = await generation.operations.run(() =>
+        generation.hooks.emit(
+          HOOK_POINT.SERVICE.AFTER_SESSION_DELETE,
+          requireSessionDeletionHookContext({
+            userId,
+            deletionKey,
+            deletedSessionIds,
+            basePath,
+            executionScope: "primary",
+          }),
+          { handlerIds: pluginHandlerIds },
+        ),
       );
       requireSessionDeletionHookCompletion(result);
     },
@@ -310,6 +375,9 @@ export function createServicePluginHost({
       lifecycleState = "disposing";
       lifecycleGeneration += 1;
       const pendingOperation = activationPromise;
+      const generation = activeGeneration;
+      activeGeneration = null;
+      const drained = generation?.operations.drain();
       disposalPromise = (async () => {
         if (pendingOperation) {
           try {
@@ -318,13 +386,11 @@ export function createServicePluginHost({
             void 0;
           }
         }
-        const scope = activeScope;
-        activeScope = null;
-        activeRuntime = null;
-        activeHookManager = createHookManager();
-        activeRouter = express.Router();
         try {
-          if (scope) await scope.dispose();
+          if (generation) {
+            await drained;
+            await generation.scope.dispose();
+          }
         } finally {
           lifecycleState = "disposed";
         }

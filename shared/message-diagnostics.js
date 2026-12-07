@@ -229,17 +229,22 @@ export function summarizeDiagnosticMessages(
   };
 }
 
-export function summarizeDiagnosticBlocks(
-  blocks = null,
-  { limit = QUANTITY_THRESHOLDS.diagnostics.modelContextPreviewLimit } = {},
-) {
+export function summarizeDiagnosticMessageSequence(messages) {
+  const source = Array.isArray(messages) ? messages : [];
+  const { fingerprintProtocolVersion, sequenceHash } = fingerprintDiagnosticMessages(source);
+  return {
+    count: source.length,
+    ...summarizeMessageDimensions(source),
+    fingerprintProtocolVersion,
+    sequenceHash,
+  };
+}
+
+export function summarizeDiagnosticBlockSequences(blocks) {
   const safeBlocks = isPlainObject(blocks) ? blocks : {};
   return {
-    system: summarizeDiagnosticMessages(safeBlocks.system, { limit, block: "system" }),
-    history: summarizeDiagnosticMessages(safeBlocks.history, { limit, block: "history" }),
-    incremental: summarizeDiagnosticMessages(safeBlocks.incremental, {
-      limit,
-      block: "incremental",
-    }),
+    system: summarizeDiagnosticMessageSequence(safeBlocks.system),
+    history: summarizeDiagnosticMessageSequence(safeBlocks.history),
+    incremental: summarizeDiagnosticMessageSequence(safeBlocks.incremental),
   };
 }

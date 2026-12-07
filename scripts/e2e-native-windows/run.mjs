@@ -15,6 +15,8 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import { toProcessEnv } from "../../runtime-topology-protocol/src/ports.js";
 import { DEVELOPMENT_THRESHOLDS } from "../lib/development-thresholds.mjs";
+import { prepareNativeRuntimeParams } from "./prepare-runtime-params.mjs";
+import { WORKSPACE_ROOT_LAYOUT } from "@noobot/workspace-protocol/layout";
 
 const { values } = parseArgs({
   options: {
@@ -94,10 +96,8 @@ async function prepareRun() {
   const reference = /^\$\{([^}]+)\}$/.exec(model.base_url);
   assert(reference, "Model base_url must reference config-params.json");
   const upstream = new URL(sourceParams.values[reference[1]]);
-  const packagedTemplate = path.join(
-    path.dirname(values.executable),
-    "resources/backend/user-template/default-user",
-  );
+  const packagedBackend = path.join(path.dirname(values.executable), "resources/backend");
+  const packagedTemplate = path.join(packagedBackend, "user-template/default-user");
   assert.deepEqual(
     templateHashes(packagedTemplate),
     templateHashes(current.workspace_template_path),
@@ -162,6 +162,7 @@ async function prepareRun() {
     sourceParams,
     upstream,
     reference,
+    packagedBackend,
     packagedTemplate,
     out,
     profile,
@@ -282,11 +283,43 @@ async function provisionDatabase(context) {
   Object.assign(context, { mysqlPort, publicKey });
 }
 
+async function prepareSuiteConfig({
+  current,
+  code,
+  endpoint,
+  workspace,
+  configPath,
+  packagedBackend,
+}) {
+  const { MCP_TEST_SERVICE } = await import("../mcp-test-service/config.mjs");
+  fs.mkdirSync(path.dirname(configPath), { recursive: true });
+  fs.mkdirSync(workspace, { recursive: true });
+  const config = structuredClone(current);
+  config.super_admin = { user_id: "native_e2e", connect_code: code };
+  config.mcp_servers = {
+    ...config.mcp_servers,
+    [MCP_TEST_SERVICE.name]: {
+      type: "streamableHttp",
+      name: MCP_TEST_SERVICE.name,
+      description: "Isolated E2E echo service",
+      isActive: true,
+      baseUrl: endpoint,
+    },
+  };
+  config.workspace_root = workspace;
+  writeJson(configPath, config);
+  const runtimeParams = await prepareNativeRuntimeParams({
+    sourceRoot: current.workspace_root,
+    workspaceRoot: workspace,
+    globalConfigPath: configPath,
+    pluginRootDir: path.join(packagedBackend, "plugin"),
+  });
+  return { config, runtimeParams };
+}
+
 async function executeSuite(context) {
   const {
-    current,
     code,
-    endpoint,
     workspace,
     configPath,
     out,
@@ -305,28 +338,7 @@ async function executeSuite(context) {
     packagedTemplate,
     reference,
   } = context;
-  const { MCP_TEST_SERVICE } = await import("../mcp-test-service/config.mjs");
-  fs.mkdirSync(path.dirname(configPath), { recursive: true });
-  fs.mkdirSync(workspace, { recursive: true });
-  const config = structuredClone(current);
-  config.super_admin = { user_id: "native_e2e", connect_code: code };
-  config.mcp_servers = {
-    ...config.mcp_servers,
-    [MCP_TEST_SERVICE.name]: {
-      type: "streamableHttp",
-      name: MCP_TEST_SERVICE.name,
-      description: "Isolated E2E echo service",
-      isActive: true,
-      baseUrl: endpoint,
-    },
-  };
-  config.workspace_root = workspace;
-  writeJson(configPath, config);
-  const runtimeParams = path.join(workspace, "runtime-params.json");
-  const sourceRuntimeParams = path.join(current.workspace_root, "runtime-params.json");
-  if (fs.existsSync(sourceRuntimeParams)) fs.copyFileSync(sourceRuntimeParams, runtimeParams);
-  const { initializeRuntimeParams } = await import("../../shared/runtime-params-node.js");
-  initializeRuntimeParams(runtimeParams);
+  const { config, runtimeParams } = await prepareSuiteConfig(context);
   const requestLogs = path.join(out, "model-proxy-logs");
   process.env.NOOBOT_MODEL_PROXY_LOG_DIR = requestLogs;
   const { loadConfig } = await import("../../model-proxy/src/config.js");
@@ -421,12 +433,27 @@ async function executeSuite(context) {
     isDeepStrictEqual(readJson(path.join(workspace, "config-params.json")), params),
     "Unexpected runtime parameter changes",
   );
+  const runtimeParamsPath = path.join(workspace, WORKSPACE_ROOT_LAYOUT.RUNTIME_PARAMS_FILE);
+  if (runtimeParams.fileExpected) {
+    assert.deepEqual(
+      readJson(runtimeParamsPath),
+      runtimeParams.expected,
+      "Unexpected desktop runtime parameter document",
+    );
+  } else {
+    assert(
+      !fs.existsSync(runtimeParamsPath),
+      "Desktop unexpectedly wrote a default runtime parameter file",
+    );
+  }
   writeJson(path.join(out, "configuration-audit.json"), {
     status: "passed",
     model: alias,
     providersIdentical: true,
     multimodalIdentical: true,
     parametersIdenticalExceptAuditProxy: true,
+    runtimeParamsSourceSchemaVersion: runtimeParams.sourceSchemaVersion,
+    runtimeParamsEffectiveSchemaVersion: runtimeParams.expected.schemaVersion,
     templateContentsIdentical: true,
   });
   status.state = "passed";

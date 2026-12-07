@@ -8,6 +8,8 @@ import assert from "node:assert/strict";
 import fs, { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import {
   createContributionTransaction,
   createDeclaredFrontendComponentLoader,
@@ -108,27 +110,41 @@ test("extension registry keeps the previous registration when a replacement is i
   assert.deepEqual(registryIds(registry, "post"), ["owned-post"]);
 });
 
+async function writeIndexedManifest(pluginDir, { entries, contributes, requires, ...identity }) {
+  const fragments = { requires: "./requires.json" };
+  const write = (name, value) => writeFile(path.join(pluginDir, name), JSON.stringify(value));
+  await write(fragments.requires, requires);
+  for (const [surface, entry] of Object.entries(entries)) {
+    fragments[surface] = `./${surface}.json`;
+    await write(fragments[surface], { entry, contributes: contributes[surface] });
+  }
+  if (contributes.runtimeParams) {
+    fragments.runtimeParams = ["./parameters.json"];
+    await write(fragments.runtimeParams[0], contributes.runtimeParams);
+  }
+  const manifestPath = path.join(pluginDir, "manifest.json");
+  await write("manifest.json", { manifestFormatVersion: 1, ...identity, fragments });
+  return manifestPath;
+}
+
 test("runtime loads only Manifest V2 activate entries", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "noobot-plugin-runtime-"));
   const pluginDir = path.join(root, "example");
   await mkdir(pluginDir);
-  await writeFile(
-    path.join(pluginDir, "manifest.json"),
-    JSON.stringify({
-      protocolVersion: 2,
-      id: "example",
-      name: "example",
-      version: "1.0.0",
-      entries: { agent: "agent.mjs" },
-      contributes: {
-        agent: {
-          hooks: { registers: [{ id: "before-turn", point: "agent.before_turn" }], emits: [] },
-        },
+  await writeIndexedManifest(pluginDir, {
+    protocolVersion: 2,
+    id: "example",
+    name: "example",
+    version: "1.0.0",
+    entries: { agent: "agent.mjs" },
+    contributes: {
+      agent: {
+        hooks: { registers: [{ id: "before-turn", point: "agent.before_turn" }], emits: [] },
       },
-      requires: { ports: ["hooks.register"], permissions: [], authenticatedRoutes: [] },
-      enabledByDefault: true,
-    }),
-  );
+    },
+    requires: { ports: ["hooks.register"], permissions: [], authenticatedRoutes: [] },
+    enabledByDefault: true,
+  });
   await writeFile(
     path.join(pluginDir, "agent.mjs"),
     `export function activate(){return {protocolVersion:2,pluginId:"example",surface:"agent",dispose(){}}}`,
@@ -139,6 +155,71 @@ test("runtime loads only Manifest V2 activate entries", async () => {
   const entry = resolveLoadedNoobotPlugin(runtime, "example");
   assert.equal(entry.pluginId, "example");
   assert.equal(typeof entry.activate, "function");
+});
+
+async function createExternalRuntimeParamPlugin(t) {
+  const root = await mkdtemp(path.join(os.tmpdir(), "noobot-plugin-snapshot-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const pluginDir = path.join(root, "example");
+  await mkdir(pluginDir);
+  const manifest = {
+    protocolVersion: 2,
+    id: "example",
+    name: "Example",
+    version: "1.0.0",
+    entries: { agent: "agent.mjs" },
+    contributes: {
+      agent: {
+        hooks: { registers: [{ id: "before-turn", point: "agent.before_turn" }], emits: [] },
+      },
+      runtimeParams: [
+        {
+          kind: "operatorSetting",
+          id: "limit",
+          type: "integer",
+          unit: "count",
+          minimum: 1,
+          maximum: 10,
+          defaultValue: 2,
+          consumers: ["agent"],
+          messages: {
+            "en-US": { name: "Limit", description: "Operation limit" },
+            "zh-CN": { name: "上限", description: "操作上限" },
+          },
+        },
+      ],
+    },
+    requires: { ports: ["hooks.register"], permissions: [], authenticatedRoutes: [] },
+    enabledByDefault: true,
+  };
+  const manifestPath = await writeIndexedManifest(pluginDir, manifest);
+  return { root, pluginDir, manifestPath, manifest };
+}
+
+test("a consumer without an initialized parameter snapshot is rejected before importing its entry", async (t) => {
+  const { root, pluginDir } = await createExternalRuntimeParamPlugin(t);
+  await writeFile(path.join(pluginDir, "agent.mjs"), 'throw new Error("entry was imported");');
+  const runtime = await loadNoobotPlugins({ pluginRootDir: root, surface: "agent" });
+  assert.equal(runtime.loadedCount, 0);
+  assert.deepEqual(
+    runtime.errors.map(({ message }) => message),
+    ["runtime parameter snapshot missing plugin:example:limit for agent"],
+  );
+});
+
+test("external plugin parameters register before entry import and survive rejected refreshes", async (t) => {
+  const { root, manifestPath } = await createExternalRuntimeParamPlugin(t);
+  const probe = fileURLToPath(
+    new URL("./helpers/runtime-params-lifecycle-probe.js", import.meta.url),
+  );
+  for (const phase of ["register", "uninstalled"]) {
+    const child = spawnSync(process.execPath, [probe, root, manifestPath, phase], {
+      encoding: "utf8",
+      timeout: 10000,
+    });
+    assert.equal(child.error, undefined, phase);
+    assert.equal(child.status, 0, `${phase}: ${child.stderr}`);
+  }
 });
 
 test("capability facade exposes only surface-declared host ports", () => {
@@ -509,20 +590,17 @@ test("scoped session root declarations come from every installed manifest withou
   const root = await mkdtemp(path.join(os.tmpdir(), "noobot-plugin-runtime-roots-"));
   const writeManifest = async (id, agent, extra = {}) => {
     await mkdir(path.join(root, id));
-    await writeFile(
-      path.join(root, id, "manifest.json"),
-      JSON.stringify({
-        protocolVersion: 2,
-        id,
-        name: id,
-        version: "1.0.0",
-        enabledByDefault: true,
-        entries: { agent: "missing-entry.mjs" },
-        contributes: { agent },
-        requires: { ports: [], permissions: [], authenticatedRoutes: [] },
-        ...extra,
-      }),
-    );
+    await writeIndexedManifest(path.join(root, id), {
+      protocolVersion: 2,
+      id,
+      name: id,
+      version: "1.0.0",
+      enabledByDefault: true,
+      entries: { agent: "missing-entry.mjs" },
+      contributes: { agent },
+      requires: { ports: [], permissions: [], authenticatedRoutes: [] },
+      ...extra,
+    });
   };
   try {
     await writeManifest(
@@ -540,12 +618,22 @@ test("scoped session root declarations come from every installed manifest withou
       collectNoobotPluginScopedSessionRootDeclarations({ pluginRootDir: root }),
       /scoped session roots must be unique/,
     );
+    const emptyRoot = path.join(root, "empty");
+    await mkdir(emptyRoot);
     assert.deepEqual(
-      await collectNoobotPluginScopedSessionRootDeclarations({
-        pluginRootDir: path.join(root, "absent"),
-      }),
+      await collectNoobotPluginScopedSessionRootDeclarations({ pluginRootDir: emptyRoot }),
       [],
     );
+    const absentRoot = path.join(root, "absent");
+    await assert.rejects(
+      collectNoobotPluginScopedSessionRootDeclarations({ pluginRootDir: absentRoot }),
+      {
+        code: "ENOENT",
+      },
+    );
+    await assert.rejects(loadNoobotPlugins({ pluginRootDir: absentRoot, surface: "agent" }), {
+      code: "ENOENT",
+    });
 
     const obstructedRoot = path.join(root, "obstructed-root");
     await writeFile(obstructedRoot, "obstruction");
@@ -595,4 +683,31 @@ test("scoped session root declarations come from every installed manifest withou
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("duplicate plugin ids are rejected before selecting or importing a surface", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "noobot-plugin-duplicate-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const surface of ["agent", "service"]) {
+    const pluginDir = path.join(root, surface);
+    await mkdir(pluginDir);
+    await writeIndexedManifest(pluginDir, {
+      protocolVersion: 2,
+      id: "duplicate",
+      name: "Duplicate",
+      version: "1.0.0",
+      enabledByDefault: true,
+      entries: { [surface]: "not-imported.mjs" },
+      contributes: { [surface]: {} },
+      requires: {},
+    });
+  }
+  await assert.rejects(
+    loadNoobotPlugins({ pluginRootDir: root }),
+    /duplicate plugin id: duplicate/,
+  );
+  await assert.rejects(
+    collectNoobotPluginScopedSessionRootDeclarations({ pluginRootDir: root }),
+    /duplicate plugin id: duplicate/,
+  );
 });

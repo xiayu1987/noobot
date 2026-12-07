@@ -81,6 +81,7 @@ export const composerMessages = {
       "Long-term memory updates and daily/weekly/monthly/yearly experience processing will prefer this model.",
     useDefaultModel: "Use system default model",
     modelUsingDefault: "System default model",
+    quickSettingSaveFailed: "Could not save the setting. The previous value is still in use.",
     pluginModelExtensions: "Plugin model extensions",
     pluginModelExtensionsDescription:
       "Plugins such as Harness and Workflow can load their own non-main-flow model settings here.",
@@ -165,6 +166,7 @@ export const composerMessages = {
       "长期记忆更新、每日/每周/每月/每年经验教训处理会优先使用这里选择的模型。",
     useDefaultModel: "使用系统默认模型",
     modelUsingDefault: "系统默认模型",
+    quickSettingSaveFailed: "无法保存设置，仍使用原值。",
     pluginModelExtensions: "插件模型扩展",
     pluginModelExtensionsDescription:
       "Harness、Workflow 等插件可在这里加载自己的非主流程模型配置。",

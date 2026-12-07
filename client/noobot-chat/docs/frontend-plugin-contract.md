@@ -4,35 +4,23 @@
 
 ## 1）Manifest 与入口
 
-插件根目录必须提供 `manifest.json`，并在同一个 Manifest 中声明前端入口、扩展贡献和所需 Host Port：
+插件根目录的 `manifest.json` 按[插件协议](../../../plugin-protocol/README.md)索引文件。`fragments.frontend` 指向前端片段，入口与扩展声明维护在同一文件；`fragments.requires` 指向声明 `frontend.contribute` 的宿主需求片段。构建时通过协议加载器装配，浏览器只消费生成的前端投影。
 
 ```json
 {
-  "protocolVersion": 2,
-  "id": "example",
-  "name": "example",
-  "version": "1.0.0",
-  "entries": { "frontend": "frontend/index.js" },
+  "entry": "frontend/index.js",
   "contributes": {
-    "frontend": {
-      "extensions": [
-        {
-          "id": "example-card",
-          "point": "message.card.pre",
-          "component": {
-            "module": "./frontend/ExampleCard.vue",
-            "export": "default"
-          }
+    "extensions": [
+      {
+        "id": "example-card",
+        "point": "message.card.pre",
+        "component": {
+          "module": "./frontend/ExampleCard.vue",
+          "export": "default"
         }
-      ]
-    }
-  },
-  "requires": {
-    "ports": ["frontend.contribute"],
-    "permissions": [],
-    "authenticatedRoutes": []
-  },
-  "enabledByDefault": true
+      }
+    ]
+  }
 }
 ```
 

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+import { harnessRuntimeParams, jsonlStrategy } from "./runtime-params-fixture.js";
 import { canonicalizeTestContextMessage } from "./context-message.js";
 import {
   attachModelContext,
@@ -428,6 +429,8 @@ export function createTestHarnessMeta(harness = {}) {
   return {
     harness: {
       ...normalizeOptions({ planningGuidanceMode: HARNESS_PLANNING_GUIDANCE_MODE.INJECT }),
+      runtimeParams: harnessRuntimeParams,
+      jsonlFlushStrategy: jsonlStrategy(),
       ...harness,
     },
   };

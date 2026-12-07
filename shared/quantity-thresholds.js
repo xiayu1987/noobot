@@ -104,20 +104,6 @@ export const DEFAULT_QUANTITY_THRESHOLDS = deepFreeze({
     logRetainCount: 5,
   },
 
-  harness: {
-    jsonlFlushMaxSize: QUANTITY_TIERS.standardBatch,
-
-    jsonlMaxBufferEntries: 5000,
-
-    jsonlMaxFiles: 20,
-
-    maxRuns: 100,
-
-    completedDialogIds: 80,
-
-    incrementalMessageCacheEntries: 200,
-  },
-
   client: {
     resendDebugLimit: 12,
     toolLogDebugLimit: 20,

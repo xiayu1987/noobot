@@ -9,9 +9,10 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { createTestSessionExecutionEngine } from "../../helpers/session-execution-engine.js";
-import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
-import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
+import {
+  createTestSessionExecutionEngine,
+  testPluginRuntimeBundle,
+} from "../../helpers/session-execution-engine.js";
 
 function createWorkspaceService(basePath) {
   return { getWorkspacePath: () => basePath };
@@ -30,8 +31,6 @@ test("SessionExecutionEngine activates harness by Manifest id", async () => {
       plugins: {
         harness: {
           planningGuidanceMode: "separate_model",
-          miniRunnerMaxTurns: TURN_THRESHOLDS.capability.miniRunnerMaxToolTurns + 10,
-          timeoutMs: 1,
         },
       },
     },
@@ -41,13 +40,22 @@ test("SessionExecutionEngine activates harness by Manifest id", async () => {
   assert.equal(prepared.plugins.harness.mode, "on");
   assert.equal(prepared.plugins.harness.basePath, basePath);
   assert.equal(
-    prepared.plugins.harness.miniRunnerMaxTurns,
-    TURN_THRESHOLDS.capability.miniRunnerMaxToolTurns,
+    prepared.hookManager.list("agent.before_turn")[0].timeoutMs,
+    testPluginRuntimeBundle.loadedPlugins.registry.get("harness").runtimeParams.timeoutMs,
   );
-  assert.equal(
-    prepared.plugins.harness.timeoutMs,
-    TIME_THRESHOLDS.capability.harnessHookMinTimeoutMs,
-  );
+  for (const [key, message] of [
+    ["miniRunnerMaxTurns", /remove unsupported plugin options/],
+    ["timeoutMs", /through runtime parameters/],
+  ]) {
+    assert.throws(
+      () =>
+        engine.runConfigPluginPreparer.prepareRunConfig({
+          userId: "u1",
+          runConfig: { selectedPlugins: ["harness"], plugins: { harness: { [key]: 1 } } },
+        }),
+      message,
+    );
+  }
   assert.equal(typeof prepared.plugins.harness.capabilityModelInvoker, "function");
   assert.equal(typeof prepared.hookManager.emit, "function");
   assert.equal(Object.hasOwn(prepared.hookManager, "runtime"), false);
@@ -103,8 +111,6 @@ test("plugin model config is keyed only by Manifest id", () => {
       pluginModelConfig: {
         harness: {
           stepModels: { planning: "planner-model" },
-          planning: { planUpdate: { triggerTurnsThreshold: 1 } },
-          acceptance: { phase: { triggerTurnsThreshold: 1 } },
         },
         workflow: { semanticModel: "workflow-model" },
       },
@@ -112,7 +118,5 @@ test("plugin model config is keyed only by Manifest id", () => {
   });
 
   assert.equal(prepared.plugins.harness.stepModels.planning, "planner-model");
-  assert.equal(prepared.plugins.harness.planning.planUpdate.triggerTurnsThreshold, 1);
-  assert.equal(prepared.plugins.harness.acceptance.phase.triggerTurnsThreshold, 1);
   assert.equal(prepared.plugins.workflow.semanticModel, "workflow-model");
 });

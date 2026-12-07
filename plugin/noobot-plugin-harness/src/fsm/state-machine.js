@@ -3,86 +3,48 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { readJson } from "../store/store.js";
 import { ensureIntervalCleanupTask } from "../utils/cleanup-scheduler.js";
-import { applyFsmTransitionEffects } from "./audit.js";
+import { HARNESS_TERMINAL_RUN_STATUSES } from "../core/constants.js";
 import {
   HARNESS_FSM_STATES,
-  HARNESS_FSM_TERMINAL_STATES,
   normalizeFsmState,
   buildFsmTransitionPlan,
+  resolveRunCompletion,
 } from "./transitions.js";
-import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 
-const fsmStateCache = new Map();
-const fsmStateLastAccessed = new Map();
+const fsmActivityExpiry = new Map();
 
-function touchFsmState(runId = "") {
-  if (!runId) return;
-  fsmStateLastAccessed.set(runId, Date.now());
-}
-
-function getFsmState(runId = "") {
-  if (!runId || !fsmStateCache.has(runId)) return null;
-  touchFsmState(runId);
-  return fsmStateCache.get(runId);
-}
-
-function setFsmState(runId = "", state = HARNESS_FSM_STATES.IDLE) {
-  if (!runId) return;
+function refreshActivity(runDir, now, { fsmCacheCleanupIntervalMs, fsmCacheMaxAgeMs }) {
   ensureIntervalCleanupTask(
     "harness_fsm_state_cache_cleanup",
     cleanupStaleFsmStates,
-    TIME_THRESHOLDS.harness.fsmCacheCleanupIntervalMs,
+    fsmCacheCleanupIntervalMs,
   );
-  fsmStateCache.set(runId, state);
-  touchFsmState(runId);
-}
-
-function deleteFsmState(runId = "") {
-  if (!runId) return;
-  fsmStateCache.delete(runId);
-  fsmStateLastAccessed.delete(runId);
+  fsmActivityExpiry.set(runDir, now + fsmCacheMaxAgeMs);
 }
 
 function cleanupStaleFsmStates() {
   const now = Date.now();
-  for (const [runId, lastAccessed] of fsmStateLastAccessed.entries()) {
-    if (now - lastAccessed <= TIME_THRESHOLDS.harness.fsmCacheMaxAgeMs) continue;
-    deleteFsmState(runId);
+  for (const [runDir, expiresAt] of fsmActivityExpiry) {
+    if (now >= expiresAt) fsmActivityExpiry.delete(runDir);
   }
 }
 
-async function resolveCurrentFsmState(paths, options = {}) {
-  if (!paths?.runId || options.fsmEnabled === false) {
-    return { state: HARNESS_FSM_STATES.IDLE, resumed: false };
+export function planRunFsmTransition(point, ctx, paths, options, manifest) {
+  const currentState = normalizeFsmState(manifest.fsmStatus);
+  const isTerminal = HARNESS_TERMINAL_RUN_STATUSES.has(manifest.status);
+  const completion = isTerminal ? undefined : resolveRunCompletion(point);
+  if (!options.fsmEnabled) {
+    return { state: currentState, rejected: false, resumed: false, actions: [], completion };
   }
-  const cached = getFsmState(paths.runId);
-  if (cached) {
-    return { state: cached, resumed: false };
-  }
-  const manifest = await readJson(paths.manifest, {});
-  const state = normalizeFsmState(manifest?.fsmStatus);
-  setFsmState(paths.runId, state);
-  const resumed = state !== HARNESS_FSM_STATES.IDLE && !HARNESS_FSM_TERMINAL_STATES.has(state);
-  return { state, resumed };
-}
-
-export async function advanceFsmState(point, ctx = {}, paths = null, options = {}) {
-  if (!paths || options.fsmEnabled === false) {
-    return { state: HARNESS_FSM_STATES.IDLE, changed: false, rejected: false, resumed: false };
-  }
-  const { state: currentState, resumed } = await resolveCurrentFsmState(paths, options);
-  const plan = buildFsmTransitionPlan(point, ctx, currentState, resumed, paths.runId);
-  await applyFsmTransitionEffects(paths, options, plan, {
-    set: setFsmState,
-    delete: deleteFsmState,
-  });
-  return {
-    state: plan.state,
-    changed: plan.changed,
-    rejected: plan.rejected,
-    resumed: plan.resumed,
-    attempted: plan.attempted || undefined,
-  };
+  const now = Date.now();
+  const expiresAt = fsmActivityExpiry.get(paths.runDir);
+  const resumed =
+    (expiresAt === undefined || now >= expiresAt) &&
+    currentState !== HARNESS_FSM_STATES.IDLE &&
+    !isTerminal;
+  const plan = buildFsmTransitionPlan(point, ctx, currentState, resumed);
+  if (isTerminal || completion) fsmActivityExpiry.delete(paths.runDir);
+  else refreshActivity(paths.runDir, now, options.runtimeParams);
+  return { ...plan, completion };
 }

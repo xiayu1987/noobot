@@ -6,6 +6,7 @@
 import process from "node:process";
 import { resolveServiceGlobalConfigPath } from "../../services/global-config-source.js";
 import { text } from "@noobot/shared/value";
+import { readServiceStartupEnv } from "../../bootstrap/startup-environment.js";
 
 export function parseCliOptions(argv = []) {
   const items = Array.isArray(argv) ? argv : [];
@@ -46,6 +47,6 @@ export function resolveLauncherGlobalConfigPath({
   return resolveServiceGlobalConfigPath({
     filePath: cliOptions?.globalConfigPath || "",
     cwd: serviceRoot,
-    env,
+    env: readServiceStartupEnv({ cwd: serviceRoot, env }),
   });
 }

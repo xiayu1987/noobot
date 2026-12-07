@@ -81,10 +81,12 @@ test("workflow hook aborts node sub-session when parent stop signal fires", asyn
       ),
     (error) => {
       assert.equal(error?.name, "AbortError");
+      assert.equal(error.message, "test stop");
       return true;
     },
   );
-  assert.equal(receivedAbortSignal, abortController.signal);
+  assert.notEqual(receivedAbortSignal, abortController.signal);
+  assert.equal(receivedAbortSignal.reason, abortController.signal.reason);
 });
 
 test("workflow waits for every parallel node sub-session to stop before planner rejects", async () => {
@@ -150,10 +152,10 @@ test("workflow waits for every parallel node sub-session to stop before planner 
     userMessageAttachments: [],
     runConfig: { locale: "zh-CN" },
   });
-  await assert.rejects(
-    () => beforeDispatch.handler(context, { signal: abortController.signal }),
-    (error) => error?.name === "AbortError",
-  );
+  await assert.rejects(() => beforeDispatch.handler(context, { signal: abortController.signal }), {
+    name: "AbortError",
+    message: "test stop",
+  });
 
   assert.equal(startedNodes, 2);
   assert.deepEqual(new Set(settledNodes), new Set(["节点A", "节点B"]));

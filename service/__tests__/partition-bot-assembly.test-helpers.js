@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { mkdirSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -58,6 +59,10 @@ export function createPartitionBotRuntime(
   t,
   { workspaceRoot, assemble = createConfiguredSessionRuntime, pluginRootDir },
 ) {
+  if (pluginRootDir === undefined) {
+    pluginRootDir = join(workspaceRoot, "plugins");
+    mkdirSync(pluginRootDir, { recursive: true });
+  }
   const bots = [];
   const state = { bot: null };
   const budget = {
@@ -78,7 +83,7 @@ export function createPartitionBotRuntime(
       );
   });
   const service = createRuntimeConfigService({
-    startupContext: { paths: { pluginRootDir: pluginRootDir ?? join(workspaceRoot, "plugins") } },
+    startupContext: { paths: { pluginRootDir } },
     readWorkspaceConfigParams: async () => ({ values: {} }),
     globalConfigBuilder: createGlobalConfigBuilder({
       source: {

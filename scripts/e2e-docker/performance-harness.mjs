@@ -4,14 +4,26 @@
  * SPDX-License-Identifier: MIT
  */
 import assert from "node:assert/strict";
-import { DEFAULT_TURN_THRESHOLDS } from "../../shared/turn-thresholds.js";
+import { fileURLToPath } from "node:url";
+import { loadPluginManifest } from "@noobot/plugin-protocol/manifest-node";
+
 import { PERF_HARNESS_MODELS } from "../mock-model-service/performance-contract.mjs";
+
+const manifest = await loadPluginManifest(
+  fileURLToPath(new URL("../../plugin/noobot-plugin-harness/", import.meta.url)),
+);
+
+export const HARNESS_PARAM_DEFAULTS = Object.freeze(
+  Object.fromEntries(
+    manifest.contributes.runtimeParams.map(({ id, defaultValue }) => [id, defaultValue]),
+  ),
+);
 
 export const HARNESS_THRESHOLD_FIELDS = Object.freeze({
   guidance_analysis_scheduled_by_turn_threshold: "analysisTurns",
-  summary_scheduled_by_turn_threshold: "summaryTurns",
-  planning_revision_scheduled_by_turn_threshold: "planUpdateTriggerTurns",
-  phase_acceptance_scheduled_by_turn_threshold: "phaseAcceptanceTriggerTurns",
+  summary_scheduled_by_turn_threshold: "fullSummaryTurns",
+  planning_revision_scheduled_by_turn_threshold: "fullPlanUpdateTriggerTurns",
+  phase_acceptance_scheduled_by_turn_threshold: "fullPhaseAcceptanceTriggerTurns",
 });
 export const HARNESS_REQUIRED_EVENTS = Object.freeze([
   "planning_checklist_captured",
@@ -49,7 +61,6 @@ export function assertPerformanceHarness(harness) {
       harness.events.some((event) => event.event === name),
       `missing Harness event: ${name}`,
     );
-  const thresholds = DEFAULT_TURN_THRESHOLDS.harness.modeThresholds.full;
   for (const [name, field] of Object.entries(HARNESS_THRESHOLD_FIELDS)) {
     const events = harness.events.filter((event) => event.event === name);
     assert.ok(events.length > 0, `missing Harness threshold trigger: ${name}`);
@@ -57,10 +68,14 @@ export function assertPerformanceHarness(harness) {
       assert.equal(detail.thresholdMode, "full", `wrong Harness mode: ${name}`);
       assert.equal(
         detail.thresholdSource,
-        "fallback",
+        field === "analysisTurns" ? "quickSetting" : "registered",
         `unexpected Harness threshold override: ${name}`,
       );
-      assert.equal(detail.triggerTurns, thresholds[field], `wrong system threshold: ${name}`);
+      assert.equal(
+        detail.triggerTurns,
+        HARNESS_PARAM_DEFAULTS[field],
+        `wrong system threshold: ${name}`,
+      );
     }
   }
   for (const event of harness.events) {

@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { effectScope, ref } from "vue";
 import { SESSION_ERROR_CODE } from "@noobot/session-protocol";
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
-import { buildThinkingDetailPayload } from "@noobot/event-protocol/thinking-detail-projection";
 
 const getSessionThinkingDetailApi = vi.fn();
 vi.mock("../../../../../../src/infrastructure/api/chat/chatApi.js", () => ({
@@ -55,6 +54,7 @@ describe("session thinking detail requests", () => {
       dialogProcessId: "dp-eventual-detail",
       turnScopeId: "client-turn:eventual-detail",
       generation: 3,
+      thinkingDetailCount: 1,
       messageCount: 1,
       lifecycle: null,
       activityTimeline: [],
@@ -105,13 +105,17 @@ describe("session thinking detail requests", () => {
       cursor: null,
       limit: QUANTITY_THRESHOLDS.sessionStorage.messageReadPageSize,
     });
-    expect(detail).toEqual({
-      ...buildThinkingDetailPayload({
-        ...detailPayload,
-        contentRevision: JSON.stringify([detailPayload.sessionId, detailPayload.generation, 0]),
-      }),
+    expect(detail).toMatchObject({
+      exists: true,
+      sessionId: detailPayload.sessionId,
+      messageItem: {
+        thinkingDetailCount: 1,
+        thinkingDetailGeneration: 3,
+        thinkingContentTimeline: detailPayload.messages[0].thinkingContentTimeline,
+      },
       page: {
         generation: 3,
+        thinkingDetailCount: 1,
         messageCount: 1,
         presentationMessageId: "presentation-eventual-detail",
         after: 0,

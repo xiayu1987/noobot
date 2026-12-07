@@ -5,9 +5,8 @@
  */
 
 import { WORKFLOW_SEMANTIC } from "../constants.js";
-import { resolveWorkflowLocaleFromContext, tWorkflow, WORKFLOW_I18N_KEYSET } from "../i18n.js";
+import { tWorkflow, WORKFLOW_I18N_KEYSET } from "../i18n.js";
 import { resolveWorkflowAgentContext } from "./runtime.js";
-import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 import { projectAuxiliaryHistoryMessages } from "@noobot/context-protocol/assembly/auxiliary-history";
 import { text } from "@noobot/shared/value";
 
@@ -15,23 +14,15 @@ export function resolveWorkflowSourceText(ctx) {
   return text(ctx.userMessage);
 }
 
-function compactWorkflowText(
-  input = "",
-  maxLength = LENGTH_THRESHOLDS.contextPreview.workflowCompactTextChars,
-) {
+function compactWorkflowText(input, limit) {
   const raw = String(input || "")
     .replace(/\s+/g, " ")
     .trim();
-  const fallback = LENGTH_THRESHOLDS.contextPreview.workflowCompactTextChars;
-  const limit = Number.isFinite(Number(maxLength))
-    ? Math.max(80, Math.floor(Number(maxLength)))
-    : fallback;
   if (raw.length <= limit) return raw;
   return `${raw.slice(0, limit).trim()}...`;
 }
 
-function resolveWorkflowAvailableToolCatalog(ctx = {}) {
-  const locale = resolveWorkflowLocaleFromContext(ctx);
+export function resolveWorkflowAvailableToolCatalog(ctx, locale, descriptionChars) {
   const agentContext = resolveWorkflowAgentContext(ctx);
   const registry = Array.isArray(agentContext?.bindings?.tools) ? agentContext.bindings.tools : [];
   const catalog = [];
@@ -43,6 +34,7 @@ function resolveWorkflowAvailableToolCatalog(ctx = {}) {
       name,
       description: compactWorkflowText(
         item?.description || tWorkflow(locale, WORKFLOW_I18N_KEYSET.MESSAGES.NO_DESCRIPTION),
+        descriptionChars,
       ),
     });
     seenNames.add(name);
@@ -50,13 +42,7 @@ function resolveWorkflowAvailableToolCatalog(ctx = {}) {
   return catalog;
 }
 
-export function resolveWorkflowAvailableToolNames(ctx = {}) {
-  return resolveWorkflowAvailableToolCatalog(ctx).map((item) => item.name);
-}
-
-export function buildWorkflowAvailableToolsPlanningBlock(ctx) {
-  const locale = resolveWorkflowLocaleFromContext(ctx);
-  const catalog = resolveWorkflowAvailableToolCatalog(ctx);
+export function buildWorkflowAvailableToolsPlanningBlock(catalog, locale) {
   if (!catalog.length) return "";
   return [
     tWorkflow(locale, WORKFLOW_I18N_KEYSET.MESSAGES.AVAILABLE_TOOLS_HEADER),

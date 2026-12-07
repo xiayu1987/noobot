@@ -142,6 +142,12 @@ test("cross-round growth remains visible when the overall median passes", () => 
   assert.match(evaluate().failures.join(), /ordinary.pipelineLocalMs.growth/);
 });
 
+test("verification rejects a baseline from a different measurement version", () => {
+  const { baseline, evaluate } = fixture();
+  baseline.reportVersion = 2;
+  assert.match(evaluate().failures.join(), /baseline measurement version mismatch/);
+});
+
 test("coverage rejects missing tools, capabilities, checkpoints, stops and mismatched baseline", () => {
   for (const mutate of [
     ({ report }) => report.samples.pop(),

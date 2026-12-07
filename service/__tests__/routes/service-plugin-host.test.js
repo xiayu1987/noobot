@@ -272,6 +272,91 @@ test("successful refresh releases the previous scope exactly once", async () => 
   assert.equal(currentDisposals, 1);
 });
 
+function routeRuntime(handler, dispose) {
+  const entry = serviceEntry({
+    routes: [{ id: "demo.detail", method: "GET", paths: ["/demo"], auth: "connected_user" }],
+    activate(host) {
+      host.routes.bind("demo.detail", handler);
+      return successfulActivation(dispose)();
+    },
+  });
+  return { registry: new Map([["demo", entry]]), errors: [] };
+}
+
+test("refresh reports committed routing separately from failed retirement and blocks another refresh", async (t) => {
+  const cleanupError = new Error("old generation cleanup failed");
+  const previous = routeRuntime(
+    (_req, res) => res.json({ revision: 1 }),
+    () => {
+      throw cleanupError;
+    },
+  );
+  const candidate = routeRuntime((_req, res) => res.json({ revision: 2 }));
+  let loads = 0;
+  const host = createServicePluginHost({
+    loadPluginRuntime: async () => previous,
+    refreshPluginRuntime: async () => {
+      loads += 1;
+      return candidate;
+    },
+  });
+  t.after(() => host.dispose());
+  const app = express();
+  await host.registerServiceRoutes(app, { enforceUserScopeParam, runBotOperation });
+  await withTestServer(app, async (baseUrl) => {
+    const receipt = await host.refresh();
+    assert.deepEqual(await (await fetch(`${baseUrl}/demo`)).json(), { revision: 2 });
+    assert.deepEqual(receipt, {
+      runtime: candidate,
+      retirement: { status: "failed", error: cleanupError },
+    });
+    await assert.rejects(host.refresh(), { cause: cleanupError });
+    assert.equal(loads, 1);
+  });
+});
+
+test("refresh waits for admitted requests before releasing the old scope", async (t) => {
+  const entered = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  let disposed = false;
+  const previous = routeRuntime(
+    async (_req, res) => {
+      entered.resolve();
+      await resume.promise;
+      assert.equal(disposed, false);
+      return res.json({ revision: 1 });
+    },
+    () => {
+      disposed = true;
+    },
+  );
+  const candidate = routeRuntime((_req, res) => res.json({ revision: 2 }));
+  const host = createServicePluginHost({
+    loadPluginRuntime: async () => previous,
+    refreshPluginRuntime: async () => candidate,
+  });
+  t.after(() => host.dispose());
+  const app = express();
+  await host.registerServiceRoutes(app, { enforceUserScopeParam, runBotOperation });
+  await withTestServer(app, async (baseUrl) => {
+    const pending = fetch(`${baseUrl}/demo`);
+    await entered.promise;
+    const refresh = host.refresh();
+    try {
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.deepEqual(await (await fetch(`${baseUrl}/demo`)).json(), { revision: 2 });
+      assert.equal(disposed, false);
+    } finally {
+      resume.resolve();
+      await pending;
+      await refresh;
+    }
+    assert.deepEqual(await (await pending).json(), { revision: 1 });
+    assert.deepEqual(await refresh, { runtime: candidate, retirement: { status: "completed" } });
+    assert.equal(disposed, true);
+  });
+});
+
 test("concurrent refreshes commit in request order without an older generation overwriting a newer one", async () => {
   const refreshResolvers = [];
   const disposalCounts = [0, 0, 0];

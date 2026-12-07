@@ -1,0 +1,82 @@
+[
+  {
+    "kind": "operatorSetting",
+    "id": "planningToolDescriptionChars",
+    "type": "integer",
+    "unit": "characters",
+    "minimum": 80,
+    "maximum": 536870888,
+    "defaultValue": 500,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Planning tool description length",
+        "description": "Maximum characters retained from each tool description in the planning prompt."
+      },
+      "zh-CN": {
+        "name": "规划工具说明长度",
+        "description": "规划提示词中每项工具说明最多保留的字符数。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "semanticPreviewChars",
+    "type": "integer",
+    "unit": "characters",
+    "minimum": 1,
+    "maximum": 536870888,
+    "defaultValue": 2000,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Semantic preview length",
+        "description": "Maximum workflow DSL characters retained in planning and final previews."
+      },
+      "zh-CN": {
+        "name": "语义预览长度",
+        "description": "规划和最终结果预览中最多保留的工作流 DSL 字符数。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "nodeAgentTimeoutMs",
+    "type": "integer",
+    "unit": "milliseconds",
+    "minimum": 1000,
+    "maximum": 2147483647,
+    "defaultValue": 18000000,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Workflow node agent timeout",
+        "description": "Maximum wait for a workflow node agent."
+      },
+      "zh-CN": {
+        "name": "工作流节点智能体超时",
+        "description": "单个工作流节点智能体的最长等待时间。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "timeoutMs",
+    "type": "integer",
+    "unit": "milliseconds",
+    "minimum": 1,
+    "maximum": 2147483647,
+    "defaultValue": 18000000,
+    "consumers": ["agent", "service"],
+    "messages": {
+      "en-US": {
+        "name": "Workflow hook timeout",
+        "description": "Maximum time for workflow orchestration and session cleanup hooks."
+      },
+      "zh-CN": {
+        "name": "工作流 Hook 超时",
+        "description": "工作流编排及会话清理 Hook 的最长执行时间。"
+      }
+    }
+  }
+]

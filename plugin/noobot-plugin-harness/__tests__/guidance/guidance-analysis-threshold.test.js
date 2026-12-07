@@ -5,6 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { harnessRuntimeParams } from "../helpers/runtime-params-fixture.js";
 
 import {
   createGuidanceHandler,
@@ -110,7 +111,14 @@ test("guidance analysis counter consumes skipped turns and ignores same-turn ree
     messageBlocks: { system: [], history: [], incremental: [{ role: "user", content: "继续" }] },
     agentContext,
   };
-  const meta = { harness: { guidance: { analysis: { turnsThreshold: threshold } } } };
+  const meta = {
+    harness: {
+      runtimeParams: {
+        ...harnessRuntimeParams,
+        analysisTurns: threshold,
+      },
+    },
+  };
   await handler({ capability: "guidance", point: "agent.before_llm_call", ctx, meta });
   await handler({ capability: "guidance", point: "agent.before_llm_call", ctx, meta });
 
@@ -233,7 +241,7 @@ test("guidance schedules analysis by scenario-specific turn threshold", async ()
   assert.equal(atProgrammingThreshold.bindings.extensions.harness.state.counters.analysisTurns, 0);
 });
 
-test("guidance analysis runtime threshold overrides scenario workflow params without E2E threshold mode", async () => {
+test("guidance analysis registered scenario threshold is used", async () => {
   const handler = createGuidanceHandler({ shouldProcessPrimaryToolHooks: () => true });
   const beforeRuntimeThreshold = createAgentContext({
     counters: {
@@ -253,7 +261,10 @@ test("guidance analysis runtime threshold overrides scenario workflow params wit
     },
     meta: {
       harness: {
-        guidance: { analysis: { turnsThreshold: 4 } },
+        runtimeParams: {
+          ...harnessRuntimeParams,
+          analysisTurns: 4,
+        },
       },
     },
   });
@@ -279,7 +290,10 @@ test("guidance analysis runtime threshold overrides scenario workflow params wit
     },
     meta: {
       harness: {
-        guidance: { analysis: { turnsThreshold: 4 } },
+        runtimeParams: {
+          ...harnessRuntimeParams,
+          analysisTurns: 4,
+        },
       },
     },
   });
@@ -288,7 +302,7 @@ test("guidance analysis runtime threshold overrides scenario workflow params wit
   assert.equal(atRuntimeThreshold.bindings.extensions.harness.state.counters.analysisTurns, 0);
 });
 
-test("guidance analysis runtime threshold uses persisted intensity mapping 10 to 1 turn", async () => {
+test("guidance analysis registered threshold schedules after one turn", async () => {
   const handler = createGuidanceHandler({ shouldProcessPrimaryToolHooks: () => true });
   const agentContext = createAgentContext({
     counters: {
@@ -308,7 +322,10 @@ test("guidance analysis runtime threshold uses persisted intensity mapping 10 to
     },
     meta: {
       harness: {
-        guidance: { analysis: { turnsThreshold: 1 } },
+        runtimeParams: {
+          ...harnessRuntimeParams,
+          analysisTurns: 1,
+        },
       },
     },
   });
@@ -319,10 +336,10 @@ test("guidance analysis runtime threshold uses persisted intensity mapping 10 to
     (item = {}) => item?.event === "guidance_analysis_scheduled_by_turn_threshold",
   );
   assert.equal(scheduledLog?.detail?.triggerTurns, 1);
-  assert.equal(scheduledLog?.detail?.thresholdSource, "runtime");
+  assert.equal(scheduledLog?.detail?.thresholdSource, "quickSetting");
 });
 
-test("guidance analysis runtime threshold uses persisted intensity mapping 9 to 2 turns", async () => {
+test("guidance analysis registered threshold schedules after two turns", async () => {
   const handler = createGuidanceHandler({ shouldProcessPrimaryToolHooks: () => true });
   const beforeThreshold = createAgentContext({
     counters: {
@@ -342,7 +359,10 @@ test("guidance analysis runtime threshold uses persisted intensity mapping 9 to 
     },
     meta: {
       harness: {
-        guidance: { analysis: { turnsThreshold: 2 } },
+        runtimeParams: {
+          ...harnessRuntimeParams,
+          analysisTurns: 2,
+        },
       },
     },
   });
@@ -368,7 +388,10 @@ test("guidance analysis runtime threshold uses persisted intensity mapping 9 to 
     },
     meta: {
       harness: {
-        guidance: { analysis: { turnsThreshold: 2 } },
+        runtimeParams: {
+          ...harnessRuntimeParams,
+          analysisTurns: 2,
+        },
       },
     },
   });
@@ -379,5 +402,5 @@ test("guidance analysis runtime threshold uses persisted intensity mapping 9 to 
     (item = {}) => item?.event === "guidance_analysis_scheduled_by_turn_threshold",
   );
   assert.equal(scheduledLog?.detail?.triggerTurns, 2);
-  assert.equal(scheduledLog?.detail?.thresholdSource, "runtime");
+  assert.equal(scheduledLog?.detail?.thresholdSource, "quickSetting");
 });

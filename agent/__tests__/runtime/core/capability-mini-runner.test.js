@@ -18,6 +18,7 @@ test("capability mini-runner requires and uses the host ModelPort", async () => 
   const invocationAbortController = new AbortController();
   let resolvedConfig = null;
   const invoker = createAgentCapabilityModelInvoker({
+    maxTurns: 5,
     enableToolBinding: false,
     pluginId: "noobot-plugin-test",
     configSnapshot: createConfigSnapshot({ config: { selectedModel: "GLM_5_1" } }),
@@ -123,6 +124,7 @@ test("capability mini-runner requires a non-empty pluginId flow prefix", () => {
     assert.throws(
       () =>
         createAgentCapabilityModelInvoker({
+          maxTurns: 5,
           enableToolBinding: false,
           pluginId,
           configSnapshot: createConfigSnapshot(),
@@ -136,6 +138,7 @@ test("capability mini-runner fails closed without a versioned config snapshot", 
   assert.throws(
     () =>
       createAgentCapabilityModelInvoker({
+        maxTurns: 5,
         enableToolBinding: false,
         pluginId: "noobot-plugin-test",
       }),
@@ -144,6 +147,7 @@ test("capability mini-runner fails closed without a versioned config snapshot", 
   assert.throws(
     () =>
       createAgentCapabilityModelInvoker({
+        maxTurns: 5,
         enableToolBinding: false,
         pluginId: "noobot-plugin-test",
         configSnapshot: { protocol: "noobot.agent-config", version: 2 },

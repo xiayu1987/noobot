@@ -7,7 +7,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
-import { RUNTIME_PARAMS_SNAPSHOT_API } from "@noobot/shared/runtime-params";
+import vue from "@vitejs/plugin-vue";
+import {
+  createDefaultRuntimeParamsDocument,
+  RUNTIME_PARAMS_SNAPSHOT_API,
+} from "@noobot/shared/runtime-params";
 import { createTestViteServer } from "./helpers/vite-server.js";
 
 for (const [locale, message, retry] of [
@@ -46,3 +50,54 @@ for (const [locale, message, retry] of [
     assert.deepEqual(errors, []);
   });
 }
+
+test("startup retry preserves the old plugin preference until migration can be saved", async (t) => {
+  const server = await createTestViteServer(t, {
+    configFile: false,
+    plugins: [vue()],
+    root: fileURLToPath(new URL("../..", import.meta.url)),
+    server: {
+      host: "127.0.0.1",
+      port: 0,
+      fs: { allow: [fileURLToPath(new URL("../../../..", import.meta.url))] },
+    },
+  });
+  await server.listen();
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ locale: "en-US" });
+  const key = "noobot_plugin_preferences";
+  const original = JSON.stringify({
+    version: 1,
+    scenarios: { programming: { harness: { guidance: { analysis: { turnsThreshold: 8 } } } } },
+  });
+  await page.addInitScript(
+    ({ key, original }) => {
+      if (sessionStorage.getItem("retry")) return;
+      localStorage.setItem(key, original);
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (name, value) {
+        if (name === key) throw new DOMException("Blocked", "QuotaExceededError");
+        write.call(this, name, value);
+      };
+    },
+    { key, original },
+  );
+  await page.route(`**/api${RUNTIME_PARAMS_SNAPSHOT_API}`, (route) =>
+    route.fulfill({ json: createDefaultRuntimeParamsDocument() }),
+  );
+  await page.goto(server.resolvedUrls.local[0]);
+  const panel = page.locator("#startup-error");
+  await panel.waitFor({ state: "visible" });
+  assert.equal(await page.evaluate((key) => localStorage.getItem(key), key), original);
+  await page.evaluate(() => sessionStorage.setItem("retry", "1"));
+  await panel.getByRole("button", { name: "Retry", exact: true }).click();
+  await page.waitForFunction((key) => JSON.parse(localStorage.getItem(key)).version === 2, key);
+  assert.equal(await panel.isVisible(), false);
+  assert.deepEqual(
+    await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).quickSettings, key),
+    {
+      programming: { "plugin:harness:analysisTurns": 8 },
+    },
+  );
+});

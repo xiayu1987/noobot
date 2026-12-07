@@ -10,6 +10,13 @@ export const MCP_TEST_SERVICE = Object.freeze({
   path: "/mcp",
 });
 
+export const WEATHER_FIXTURE_PATH = "/fixtures/weather";
+
+export function weatherFixtureUrl() {
+  const { hostname, port } = MCP_TEST_SERVICE;
+  return `http://${hostname}:${port}${WEATHER_FIXTURE_PATH}`;
+}
+
 export function mcpTestServers() {
   const { name, hostname, port, path } = MCP_TEST_SERVICE;
   return {

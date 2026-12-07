@@ -365,10 +365,11 @@ async function applyAcceptanceBeforeLlmStage({ ctx, meta, decision }) {
     case ACCEPTANCE_DECISION.action.phaseAcceptance:
       changed = shouldUseSeparateModel(meta)
         ? (await runPhaseAcceptanceBySeparateModel(ctx, meta)) === true
-        : maybeInjectPhaseAcceptancePrompt(ctx) === true;
+        : maybeInjectPhaseAcceptancePrompt(ctx, meta.harness?.runtimeParams) === true;
       break;
     case ACCEPTANCE_DECISION.action.acceptanceSemanticValidation:
-      changed = maybeInjectAcceptanceSemanticValidationPrompt(ctx) === true;
+      changed =
+        maybeInjectAcceptanceSemanticValidationPrompt(ctx, meta.harness?.runtimeParams) === true;
       break;
   }
   return { changed, executedPrimary: changed, executedFollowup: false };
@@ -384,7 +385,8 @@ async function applyAcceptanceFinalOutputStage({ ctx, meta, holder, decision }) 
       phaseAcceptanceChanged: phaseChanged,
     })) === true;
   const acceptanceChanged = (await maybeForceAcceptanceAtFinalOutput(ctx, meta)) === true;
-  const artifactsChanged = (await maybeAttachChecklistArtifactsAtFinalOutput(ctx)) === true;
+  const artifactsChanged =
+    (await maybeAttachChecklistArtifactsAtFinalOutput(ctx, meta.harness?.runtimeParams)) === true;
   const overflowPending = holder.state.flags.overflowForceAcceptancePending === true;
   if (overflowPending) holder.state.flags.overflowForceAcceptancePending = false;
   const executedPrimary = phaseChanged || reportChanged || acceptanceChanged;

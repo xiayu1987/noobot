@@ -10,7 +10,7 @@ import {
   createTestResolveModelMessages,
   createTestHookManager as createAgentHookManager,
 } from "../helpers/public-runtime-fixtures.js";
-import { registerHarnessCore } from "../../src/index.js";
+import { registerHarnessCore } from "../helpers/runtime-params-fixture.js";
 import { createModelContext } from "@noobot/context-protocol";
 import { canonicalizeTestMessageBlocks } from "../helpers/context-message.js";
 import { isHarnessPromptMessage } from "../../src/capabilities/handlers/shared/message/injected-message-utils.js";

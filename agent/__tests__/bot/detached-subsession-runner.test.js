@@ -98,9 +98,9 @@ test("detached sub-session delegates execution and persistence to the main runne
     ),
     true,
   );
-  assert.equal(payload.runConfig.hookManager, null);
+  assert.equal(payload.runConfig.hookManager, undefined);
   assert.equal(payload.runConfig.hooks, undefined);
-  assert.equal(payload.runConfig.botHookManager, null);
+  assert.equal(payload.runConfig.botHookManager, undefined);
   assert.equal(payload.runConfig.botHooks, undefined);
   assert.deepEqual(payload.runConfig.disabledPlugins, ["workflow"]);
   assert.equal(payload.runConfig.executionId, "agent:turn-1");
@@ -123,7 +123,7 @@ test("detached sub-session delegates execution and persistence to the main runne
   assert.equal(metadata.scope, "workflow_node");
   assert.equal(metadata.nodeId, "n1");
   assert.equal(metadata.sessionId, "sub1");
-  assert.equal(metadata.runtimePluginState.scope, "detached_sub_session");
+  assert.equal(Object.hasOwn(metadata, "runtimePluginState"), false);
   assert.equal(
     events.some((event) => event?.data?.sessionId === "sub1" && !event?.data?.envelope),
     false,
@@ -671,7 +671,7 @@ test("detached sub-session does not inherit parent turn transaction identity", a
   assert.equal(runConfig.streaming, true);
   assert.equal(Object.hasOwn(runConfig, "turnScopeId"), false);
   assert.equal(runConfig.executionId, "agent:child-turn");
-  assert.deepEqual(runConfig.selectedPlugins, ["harness", "workflow"]);
+  assert.deepEqual(runConfig.selectedPlugins, ["workflow"]);
   assert.equal(calls.mergePayload.baseRunConfig.expectedAggregateVersion, undefined);
   assert.equal(calls.mergePayload.baseRunConfig.commandId, undefined);
 });

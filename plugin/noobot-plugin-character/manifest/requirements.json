@@ -1,0 +1,40 @@
+{
+  "ports": [
+    "hooks.register",
+    "tools.register",
+    "artifacts.commit",
+    "artifacts.get",
+    "routes.bind",
+    "service.workspace.assets",
+    "authenticated_request",
+    "frontend.contribute"
+  ],
+  "permissions": [
+    "artifact.commit",
+    "artifact.read",
+    "workspace.asset.manage",
+    "http.authenticated"
+  ],
+  "authenticatedRoutes": [
+    {
+      "method": "PUT",
+      "path": "/api/internal/character/assets/:assetId"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/internal/character/assets/:assetId/descriptor"
+    },
+    {
+      "method": "GET",
+      "path": "/api/internal/character/assets"
+    },
+    {
+      "method": "GET",
+      "path": "/api/internal/character/assets/:assetId/:version"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/internal/character/assets/:assetId"
+    }
+  ]
+}

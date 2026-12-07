@@ -118,7 +118,7 @@ test("legacy pending with unknown age is explicit and cleaned with a recorded ou
   assert.equal(JSON.stringify(bucket), saved);
   assert.equal(
     cleanupExpiredPendingOnHook("agent.before_llm_call", ctx, {
-      harness: { pendingTtlHookTurns: 1 },
+      harness: { runtimeParams: { pendingTtlHookTurns: 1 } },
     }),
     true,
   );
@@ -136,7 +136,7 @@ test("pending writers record the current hook turn and missing runtime times are
   assert.throws(
     () =>
       cleanupExpiredPendingOnHook("agent.before_turn", ctx, {
-        harness: { pendingTtlHookTurns: 1 },
+        harness: { runtimeParams: { pendingTtlHookTurns: 1 } },
       }),
     /invalid_harness_pending_time/,
   );
@@ -151,7 +151,7 @@ test("invalid pending TTL is rejected before hook ticks or pending cleanup", () 
     const saved = structuredClone(bucket);
     assert.throws(() =>
       cleanupExpiredPendingOnHook("agent.before_llm_call", ctx, {
-        harness: { pendingTtlHookTurns },
+        harness: { runtimeParams: { pendingTtlHookTurns } },
       }),
     );
     assert.deepEqual(bucket, saved);

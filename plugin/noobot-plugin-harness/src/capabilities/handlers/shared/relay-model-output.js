@@ -9,7 +9,6 @@ import { CAPABILITY_DOMAIN, LOCALE } from "./constants.js";
 import { HARNESS_I18N_KEYSET, translateI18nText } from "./i18n.js";
 import { injectMessageWithPolicy } from "./message/injection-utils.js";
 import { containsExecutableScriptText } from "./script-content-risk.js";
-import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 const SHARED_EVENTS = WORKFLOW_PARAMS.logging.events.shared;
 
 import {
@@ -25,9 +24,11 @@ function optionalText(value) {
   return text(value) || undefined;
 }
 
-function limitRelayText(locale, rawText) {
-  const maxChars = Number(LENGTH_THRESHOLDS.harness.relayInjectionMaxChars || 0);
-  if (!(maxChars > 0 && rawText.length > maxChars)) return rawText;
+function limitRelayText(locale, rawText, maxChars) {
+  if (!Number.isSafeInteger(maxChars) || maxChars < 1) {
+    throw new TypeError("Harness relay requires a registered character limit");
+  }
+  if (rawText.length <= maxChars) return rawText;
   const notice = translateI18nText(locale, HARNESS_I18N_KEYSET.RELAY.CONTENT_TRUNCATED_NOTICE, {
     originalLength: rawText.length,
     maxChars,
@@ -41,7 +42,9 @@ function buildRelayContent(locale, purposeLabel, inputText, bindings) {
   });
   const capabilityBoundaryNotice = translateI18nText(
     locale,
-    HARNESS_I18N_KEYSET.RELAY.CAPABILITY_BOUNDARY_NOTICE,
+    purposeLabel === "summary"
+      ? HARNESS_I18N_KEYSET.RELAY.CHECKPOINT_BOUNDARY_NOTICE
+      : HARNESS_I18N_KEYSET.RELAY.CAPABILITY_BOUNDARY_NOTICE,
   );
   const riskNotice = containsExecutableScriptText(inputText, bindings)
     ? ` ${translateI18nText(locale, HARNESS_I18N_KEYSET.RELAY.SCRIPT_CONTENT_RISK_NOTICE)}`
@@ -96,20 +99,20 @@ export function relaySeparateModelOutputAsUserMessage(
     dedupe = false,
     transferPayload = null,
     toolNameBindings,
+    runtimeParams,
   } = {},
 ) {
   const messages = resolveModelMessages(ctx);
   const rawText = text(content);
-  if (!rawText) return false;
+  if (!messages || !rawText) return false;
   const purposeLabel = optionalText(purpose) || "unknown";
   const relayContent = buildRelayContent(
     locale,
     purposeLabel,
-    purpose === "summary" ? rawText : limitRelayText(locale, rawText),
+    purpose === "summary" ? rawText : limitRelayText(locale, rawText, runtimeParams?.relayMaxChars),
     toolNameBindings,
   );
   const resolvedTransferPayload = normalizeTransferPayload(transferPayload || {});
-  if (!messages) return false;
   const injection = injectMessageWithPolicy(ctx, {
     role: "user",
     content: relayContent,

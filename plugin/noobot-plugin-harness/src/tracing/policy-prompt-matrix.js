@@ -9,7 +9,6 @@ import {
   HARNESS_SCENARIO,
   resolveHarnessScenarioFromContext,
 } from "../capabilities/handlers/shared/workflow/matrix-resolver.js";
-import { resolveActiveDynamicPolicyPromptFromContext } from "../capabilities/handlers/shared/workflow/dynamic-policy-prompt.js";
 
 const POLICY_PROMPT_KEY_BY_SCENARIO = Object.freeze({
   [HARNESS_SCENARIO.GENERAL]: HARNESS_I18N_KEYSET.SYSTEM_PROMPT.POLICY_GENERAL,
@@ -67,8 +66,7 @@ function resolveDefaultScenarioPolicyText(locale = "", scenario = HARNESS_SCENAR
   ).trim();
 }
 
-export function buildDefaultPolicyPrompt(locale = "", ctx = {}, options = {}) {
-  const dynamicPolicyPrompt = resolveActiveDynamicPolicyPromptFromContext(ctx);
+export function buildDefaultPolicyPrompt(locale, ctx, options, dynamicPolicyPrompt) {
   if (dynamicPolicyPrompt) {
     return [
       buildPolicyPromptSelectionProfileText(buildDynamicPolicyPromptSelection(dynamicPolicyPrompt)),

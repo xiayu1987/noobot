@@ -157,3 +157,29 @@ test("SessionExecutionRunner disposes the plugin activation scope exactly once a
 
   assert.equal(disposeCalls, 1);
 });
+
+test("SessionExecutionRunner releases the scope when prepared identity validation fails", async () => {
+  let disposeCalls = 0;
+  const runner = createRunner({
+    prepareRunConfig: ({ runConfig }) => ({
+      ...runConfig,
+      presentationMessageId: undefined,
+      pluginActivationScope: {
+        dispose: () => {
+          disposeCalls += 1;
+        },
+      },
+    }),
+  });
+  await assert.rejects(
+    runner.runAcceptedSession({
+      turnScopeId: "turn-default",
+      userId: "u1",
+      sessionId: "s1",
+      message: "hello",
+      runConfig: {},
+    }),
+    /session run requires accepted identity: presentationMessageId/,
+  );
+  assert.equal(disposeCalls, 1);
+});

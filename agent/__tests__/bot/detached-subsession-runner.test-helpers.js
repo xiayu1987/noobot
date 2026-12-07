@@ -17,8 +17,6 @@ export function createDeps(overrides = {}) {
     runSessionPayloads: [],
     metadataWrites: [],
     mergePayload: null,
-    prepareRunConfigPayload: null,
-    loadedWorkspacePath: "",
     emitted: [],
     lifecyclePayloads: [],
     executionLogs: [],
@@ -26,17 +24,6 @@ export function createDeps(overrides = {}) {
   const deps = {
     now: DETACHED_TEST_NOW,
     runInWorkspace: createWorkspaceAdmission(async () => {}).run,
-    workspaceService: {
-      getWorkspacePath(userId = "") {
-        return `/tmp/workspace/${userId}`;
-      },
-    },
-    configService: {
-      async loadUserConfig(workspacePath = "") {
-        calls.loadedWorkspacePath = workspacePath;
-        return { userConfigLoaded: true };
-      },
-    },
     sessionRunner: {
       async runSession(payload = {}) {
         calls.runSessionPayloads.push(payload);
@@ -99,19 +86,6 @@ export function createDeps(overrides = {}) {
         hooks: { shouldBeDeleted: true },
         botHookManager: { shouldBeDeleted: true },
         botHooks: { shouldBeDeleted: true },
-      };
-    },
-    prepareRunConfig(payload = {}) {
-      calls.prepareRunConfigPayload = payload;
-      return {
-        ...payload.runConfig,
-        hookManager: null,
-        botHookManager: null,
-        selectedPlugins: ["harness", "workflow"],
-        plugins: {
-          harness: { enabled: true, mode: "on" },
-          workflow: { enabled: true, mode: "on" },
-        },
       };
     },
   };

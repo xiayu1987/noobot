@@ -83,6 +83,7 @@ function assertCapabilityOutput(response, purpose) {
 }
 
 export async function invokeCapabilityModel({
+  runtimeParams,
   invoker = null,
   invokePayload = {},
   purpose = "",
@@ -95,6 +96,7 @@ export async function invokeCapabilityModel({
   const payload = isObjectLike(invokePayload) ? { ...invokePayload } : {};
   const runtimeMessages = resolveAuxiliarySnapshotMessages({
     ctx,
+    maxEntries: runtimeParams?.auxiliarySnapshotMaxEntries,
     purpose: sequenceKey || purpose || payload.purpose,
     messages: [
       buildAuxiliaryModelNoScriptMessage(ctx),

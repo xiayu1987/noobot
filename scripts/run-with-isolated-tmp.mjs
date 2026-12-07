@@ -15,9 +15,12 @@ import {
 const KEEP_TMP_DIRS = 3;
 const TMP_PREFIX = "noobot-test-tmp-";
 
-const [command, ...commandArgs] = process.argv.slice(2);
-if (!command) {
-  process.stderr.write("usage: run-with-isolated-tmp.mjs <command> [...args]\n");
+const args = process.argv.slice(2);
+const pluginRuntime = args[0] === "--plugin-runtime";
+if (pluginRuntime) args.shift();
+const [command, ...commandArgs] = args;
+if (!command || (pluginRuntime && command !== "node")) {
+  process.stderr.write("usage: run-with-isolated-tmp.mjs [--plugin-runtime] <command> [...args]\n");
   process.exit(2);
 }
 
@@ -32,7 +35,10 @@ const runtimeArgs =
     : commandArgs;
 const child = spawn(command, runtimeArgs, {
   stdio: "inherit",
-  env: buildIsolatedTmpEnv(runTmpDir),
+  env: {
+    ...buildIsolatedTmpEnv(runTmpDir),
+    NOOBOT_TEST_PLUGIN_RUNTIME: pluginRuntime ? "1" : "",
+  },
   detached: usesDetachedProcessGroup(),
 });
 let cancellation;

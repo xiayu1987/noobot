@@ -10,10 +10,10 @@ import { setupCharacterSessionArtifactPanel } from "./runtime/sessionArtifactPan
 import { useCharacterLocale } from "./i18n/index.js";
 import { text, isFunction } from "@noobot/shared/value";
 
-export async function activate(ctx = {}) {
+export async function activate(ctx, ...[, identity]) {
   const contribute = ctx?.contributeExtension;
   const points = ctx?.extensionPoints;
-  const pluginId = text(ctx?.pluginMeta?.pluginId);
+  const pluginId = text(identity?.id);
   if (!isFunction(contribute) || !points) {
     throw new Error("frontend contribution API is required");
   }
@@ -44,7 +44,7 @@ export async function activate(ctx = {}) {
   });
 
   return createPluginActivationResult({
-    pluginId: "character",
+    pluginId,
     surface: PLUGIN_SURFACE.FRONTEND,
   });
 }

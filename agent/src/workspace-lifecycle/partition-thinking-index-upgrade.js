@@ -10,17 +10,20 @@ import {
 import {
   bindPartitionThinkingIndex,
   indexPartitionThinkingEvent,
+  indexPartitionThinkingMessages,
 } from "../session/partition-storage/partition-thinking-index.js";
 import {
   PARTITION_LIFECYCLE_HEADER,
   requirePartitionOutboxTail,
 } from "@noobot/session-protocol/partition-transaction";
 import { partitionJournalError } from "@noobot/session-protocol/partition-journal";
+import { thinkingDetailMessageMembers } from "@noobot/event-protocol/tool-timeline";
 import { partitionAuthorityEventRecord } from "../session/partition-storage/partition-event-visibility.js";
 import { createPartitionIndexMutations } from "../session/partition-storage/partition-index-mutations.js";
 import {
   commitPartitionUpgradeWindow,
   rebuildPartitionUpgradeWindows,
+  readPartitionUpgradeMessages,
 } from "./partition-upgrade-windows.js";
 
 async function rebuildWindow(context, after, length) {
@@ -53,16 +56,47 @@ async function rebuildWindow(context, after, length) {
       const index = bindPartitionThinkingIndex(plan);
       const turnIds = [...new Set(events.map(({ envelope }) => envelope.identity.turnScopeId))];
       const ranges = await plan.getMany("turnOutbox", turnIds);
-      for (const turnScopeId of turnIds)
+      for (const turnScopeId of turnIds) {
         requireAuthorityOutboxTurnRange(ranges.get(turnScopeId), turnScopeId, context.tail);
+        await index.members(turnScopeId).initialize();
+      }
       for (const event of events) {
         const { removedThrough } = ranges.get(event.envelope.identity.turnScopeId);
         await indexPartitionThinkingEvent(index, event, true, removedThrough);
       }
       await plan.apply();
-      return { action: "commit", mutations, result: {} };
+      return mutations;
     },
     "Thinking index upgrade was not committed",
+  );
+}
+
+async function rebuildMessageWindow(context, after, length) {
+  const { snapshot, records } = await readPartitionUpgradeMessages(context, after, length);
+  const sources = records.filter(
+    ({ turnOrdinal, message }) =>
+      turnOrdinal === 1 || thinkingDetailMessageMembers(message).size > 0,
+  );
+  if (!sources.length) return;
+  await commitPartitionUpgradeWindow(
+    context,
+    snapshot,
+    async (view) => {
+      const mutations = [];
+      const plan = createPartitionIndexMutations(view, mutations);
+      const index = bindPartitionThinkingIndex(plan);
+      for (const {
+        message: { turnScopeId },
+      } of sources)
+        await index.members(turnScopeId).initialize();
+      await indexPartitionThinkingMessages(
+        index,
+        sources.map((after) => ({ before: null, after })),
+      );
+      await plan.apply();
+      return mutations;
+    },
+    "Thinking message index upgrade was not committed",
   );
 }
 
@@ -82,4 +116,9 @@ export async function rebuildPartitionThinkingReferences(context, signal) {
       rebuild: rebuildWindow,
     },
   );
+  await rebuildPartitionUpgradeWindows(context, {
+    count: context.source.count,
+    signal,
+    rebuild: rebuildMessageWindow,
+  });
 }

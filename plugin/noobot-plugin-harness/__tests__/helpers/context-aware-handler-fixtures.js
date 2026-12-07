@@ -11,6 +11,7 @@ import {
   createTestResolveModelMessages,
   ensureTestHookContext,
 } from "./public-runtime-fixtures.js";
+import { harnessRuntimeParams } from "./runtime-params-fixture.js";
 import { migrateHarnessBucket } from "../../src/core/bucket-migration.js";
 import { isFunction } from "@noobot/shared/value";
 
@@ -20,6 +21,7 @@ function ensureTestHandlerMeta(input = {}) {
   const meta = input.meta && typeof input.meta === "object" ? input.meta : (input.meta = {});
   const harness =
     meta.harness && typeof meta.harness === "object" ? meta.harness : (meta.harness = {});
+  harness.runtimeParams ??= harnessRuntimeParams;
   if (!isFunction(harness.resolveModelMessages)) {
     harness.resolveModelMessages = resolveModelMessages;
   }

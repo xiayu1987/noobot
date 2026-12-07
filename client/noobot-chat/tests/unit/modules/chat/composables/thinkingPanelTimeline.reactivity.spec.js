@@ -304,8 +304,8 @@ describe("thinking panel round timeline reactivity", () => {
     expect(serialize).not.toHaveBeenCalled();
   });
 
-  it("counts restored call events after a terminal panel is remounted without its detail snapshot", () => {
-    const messageItem = toolMessage(0);
+  it("uses the restored summary count when a terminal panel remounts without its snapshot", () => {
+    const messageItem = { ...toolMessage(0), thinkingDetailCount: 5, thinkingDetailGeneration: 7 };
     delete messageItem.toolTimeline[0].call;
     const props = reactive({ messageItem, allMessages: [], variant: "panel" });
     scope = effectScope();
@@ -314,7 +314,7 @@ describe("thinking panel round timeline reactivity", () => {
         shouldLoadThinkingDetail: () => false,
       }),
     );
-    expect(timeline.getThinkingDetailCount(props.messageItem)).toBe(2);
+    expect(timeline.getThinkingDetailCount(props.messageItem)).toBe(5);
     expect(timeline.loadedThinkingDetail.value).toBeNull();
   });
 
@@ -335,7 +335,7 @@ describe("thinking panel round timeline reactivity", () => {
   });
 
   it("keeps replay facts when completion collapses the panel and releases its cursor", async () => {
-    const snapshot = toolMessage(0);
+    const snapshot = { ...toolMessage(0), thinkingDetailCount: 1, thinkingDetailGeneration: 7 };
     snapshot.toolTimeline[0].resultEvent = undefined;
     snapshot.toolEvents = thinkingToolEvents(snapshot.toolTimeline);
     const props = reactive({
@@ -361,6 +361,12 @@ describe("thinking panel round timeline reactivity", () => {
     const completed = toolMessage(0).toolTimeline[0];
     delete completed.call;
     props.messageItem.toolTimeline = [completed];
+    expect(timeline.getThinkingDetailCount(props.messageItem)).toBe(1);
+    props.messageItem = {
+      ...props.messageItem,
+      thinkingDetailCount: 2,
+      thinkingDetailGeneration: 9,
+    };
     expect(timeline.getThinkingDetailCount(props.messageItem)).toBe(2);
     props.messageItem = { ...props.messageItem, pending: false };
     props.allMessages = [props.allMessages[0], props.messageItem];
@@ -376,10 +382,10 @@ describe("thinking panel round timeline reactivity", () => {
   it.each(["panel", "details"])(
     "refreshes the %s snapshot once the turn becomes terminal",
     async (variant) => {
-      const snapshot = toolMessage(0);
+      const snapshot = { ...toolMessage(0), thinkingDetailCount: 1, thinkingDetailGeneration: 7 };
       delete snapshot.toolTimeline[0].resultEvent;
       snapshot.toolEvents = thinkingToolEvents(snapshot.toolTimeline);
-      const completed = toolMessage(0);
+      const completed = { ...toolMessage(0), thinkingDetailCount: 2, thinkingDetailGeneration: 9 };
       const state = reactive({ terminal: null, open: true });
       const props = reactive({
         variant,
@@ -472,7 +478,7 @@ describe("thinking panel round timeline reactivity", () => {
     },
   );
 
-  it("counts snapshot activities together with later live tool events without duplicating either", async () => {
+  it("uses newer published facts without recounting snapshot or live events", async () => {
     const live = { ...toolMessage(0), pending: false };
     live.toolTimeline[0].resultEvent = undefined;
     live.toolEvents = thinkingToolEvents(live.toolTimeline);
@@ -492,12 +498,18 @@ describe("thinking panel round timeline reactivity", () => {
       }),
     );
     timeline.loadedThinkingDetail.value = {
-      messageItem: { ...live, activityTimeline: [activity] },
+      messageItem: {
+        ...live,
+        activityTimeline: [activity],
+        thinkingDetailCount: 2,
+        thinkingDetailGeneration: 7,
+      },
     };
     expect(timeline.getThinkingDetailCount(props.messageItem)).toBe(2);
     props.messageItem.toolTimeline[0].resultEvent = toolMessage(0).toolTimeline[0].resultEvent;
     await nextTick();
-    expect(timeline.getThinkingDetailCount(props.messageItem)).toBe(3);
+    expect(timeline.getThinkingDetailCount(props.messageItem)).toBe(2);
+    props.messageItem = { ...live, thinkingDetailCount: 3, thinkingDetailGeneration: 9 };
     props.messageItem.activityTimeline = [activity];
     expect(timeline.getThinkingDetailCount(props.messageItem)).toBe(3);
   });

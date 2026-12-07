@@ -43,6 +43,9 @@ const finishedMessage = {
   pending: false,
   sessionId: "session-1",
   dialogProcessId: "dialog-1",
+  hasThinkingDetails: true,
+  thinkingDetailCount: 2,
+  thinkingDetailGeneration: 3,
   toolTimeline: [
     {
       key: "call:call-1",

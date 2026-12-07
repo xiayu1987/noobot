@@ -43,6 +43,12 @@ test("calibration cannot absorb growth or absolute timeouts", () => {
   assert.throws(() => calibratePerformance(slow), /round 1/);
 });
 
+test("calibration rejects reports using the previous UI timing definition", () => {
+  const inputs = reports();
+  inputs[2].version = 2;
+  assert.throws(() => calibratePerformance(inputs), /unsupported performance report/);
+});
+
 test("calibration rejects insufficient replays and inconsistent metric coverage", () => {
   for (const input of [performanceReportFixture(), reports().slice(0, 2)])
     assert.throws(() => calibratePerformance(input), /at least three/);

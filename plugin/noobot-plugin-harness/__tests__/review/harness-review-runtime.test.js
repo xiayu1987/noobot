@@ -13,7 +13,7 @@ import {
   createTestResolveModelMessages,
   createTestHookManager as createAgentHookManager,
 } from "../helpers/public-runtime-fixtures.js";
-import { registerHarnessCore } from "../../src/index.js";
+import { registerHarnessCore } from "../helpers/runtime-params-fixture.js";
 import { createAcceptanceHandler } from "../helpers/context-aware-handler-fixtures.js";
 import { flushAllJsonlBuffers, flushAllManifests } from "../../src/store/store.js";
 import { readJsonl } from "../test-helpers.js";

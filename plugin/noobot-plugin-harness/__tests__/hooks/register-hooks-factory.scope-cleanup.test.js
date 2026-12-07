@@ -75,12 +75,6 @@ test("createRegisterHarnessHooks cleans harness runs on after_session_delete", a
     tracePoints: [],
     flushPoints: [],
     sessionCleanupPoints: ["service.after_session_delete"],
-    flushAllManifests: async () => {
-      calls.push("flushAllManifests");
-    },
-    flushAllJsonlBuffers: async () => {
-      calls.push("flushAllJsonlBuffers");
-    },
     cleanupRunsBySessionIds: async (_basePath, sessionIds) => {
       calls.push(["cleanupRunsBySessionIds", sessionIds]);
       return { deleted: 2, matchedRuns: 2, errors: 0 };

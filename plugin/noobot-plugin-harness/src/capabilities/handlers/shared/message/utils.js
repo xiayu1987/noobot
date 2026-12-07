@@ -47,6 +47,11 @@ export function isHarnessInjectedSessionRecord(record = {}, { role = "", type = 
   );
 }
 
+export function compactTextPreview(input, maxChars) {
+  const normalized = input.replace(/\s+/g, " ").trim();
+  return normalized.length <= maxChars ? normalized : `${normalized.slice(0, maxChars)}...`;
+}
+
 export function extractRawTextContent(input) {
   if (typeof input === "string") return input;
   if (!Array.isArray(input)) return "";

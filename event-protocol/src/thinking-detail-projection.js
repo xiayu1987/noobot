@@ -84,10 +84,6 @@ export function buildThinkingDetailPayload(turn, { after = 0 } = {}) {
   const detailMessages = roundMessages.filter(
     (message) => isThinkingDetailInjectedMessage(message) || hasThinkingTimeline(message),
   );
-  const thinkingDetailCount = countCanonicalThinkingDetailEvents({
-    toolTimeline,
-    activityTimeline,
-  });
   return {
     exists: true,
     sessionId: turn.sessionId,
@@ -101,7 +97,10 @@ export function buildThinkingDetailPayload(turn, { after = 0 } = {}) {
       toolEvents: turn.toolEvents,
       activityTimeline,
       thinkingContentTimeline,
-      hasThinkingDetails: thinkingDetailCount > 0 || thinkingContentTimeline.length > 0,
+      hasThinkingDetails:
+        toolTimeline.length > 0 ||
+        activityTimeline.length > 0 ||
+        thinkingContentTimeline.length > 0,
     },
     counts: {
       executionLogCount: countCanonicalThinkingDetailEvents({ toolTimeline }),
@@ -124,9 +123,16 @@ export function buildThinkingDetailPagePayload(page, selection) {
   );
   return {
     ...detail,
+    messageItem: {
+      ...detail.messageItem,
+      thinkingDetailCount: page.thinkingDetailCount,
+      thinkingDetailGeneration: page.generation,
+      hasThinkingDetails: page.thinkingDetailCount > 0 || detail.messageItem.hasThinkingDetails,
+    },
     page: {
       generation: page.generation,
       messageCount: page.messageCount,
+      thinkingDetailCount: page.thinkingDetailCount,
       presentationMessageId: detail.messageItem.presentationMessageId,
       after,
       count: page.messages.length,

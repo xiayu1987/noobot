@@ -6,7 +6,7 @@
 <script setup>
 import { computed, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
-import { RUNTIME_PARAMS_API } from "@noobot/shared/runtime-params";
+import { RUNTIME_PARAMS_API, runtimeParamEffectiveRanges } from "@noobot/shared/runtime-params";
 import { useLocale } from "../../../shared/i18n/useLocale.js";
 import { SettingsActionGroup, SettingsTreeWorkspace } from "../public-api.js";
 
@@ -15,7 +15,7 @@ const props = defineProps({
   active: { type: Boolean, required: true },
   connected: { type: Boolean, required: true },
 });
-const { translate } = useLocale();
+const { locale, translate } = useLocale();
 const state = ref(null);
 const draft = ref({});
 const search = ref("");
@@ -23,6 +23,26 @@ const scope = ref("");
 const busy = ref(false);
 
 const catalog = computed(() => state.value?.catalog || []);
+const effectiveRanges = computed(() =>
+  state.value ? runtimeParamEffectiveRanges(catalog.value, draft.value) : new Map(),
+);
+const invalidKeys = computed(
+  () =>
+    new Set(
+      catalog.value
+        .filter(({ key, editable }) => {
+          if (!editable) return false;
+          const { minimum, maximum } = effectiveRanges.value.get(key);
+          const value = draft.value[key];
+          return !Number.isSafeInteger(value) || value < minimum || value > maximum;
+        })
+        .map(({ key }) => key),
+    ),
+);
+const paramName = (item) =>
+  item.messages ? item.messages[locale.value].name : translate(item.nameKey);
+const paramDescription = (item) =>
+  item.messages ? item.messages[locale.value].description : translate(item.descriptionKey);
 const changes = computed(() =>
   catalog.value.filter((item) => draft.value[item.key] !== item.savedValue),
 );
@@ -31,35 +51,39 @@ const navTree = computed(() => {
   for (const item of catalog.value) {
     if (!categories.has(item.category)) categories.set(item.category, new Map());
     const modules = categories.get(item.category);
-    modules.set(item.module, (modules.get(item.module) || 0) + 1);
+    if (!modules.has(item.module)) {
+      modules.set(item.module, {
+        label: item.moduleLabel ?? translate(`runtimeParams.modules.${item.module}`),
+        count: 0,
+      });
+    }
+    modules.get(item.module).count++;
   }
   return [...categories].map(([category, modules]) => ({
     path: category,
     label: translate(`runtimeParams.categories.${category}`),
-    count: [...modules.values()].reduce((sum, count) => sum + count, 0),
-    children: [...modules].map(([module, count]) => ({
+    count: [...modules.values()].reduce((sum, { count }) => sum + count, 0),
+    children: [...modules].map(([module, item]) => ({
       path: `${category}.${module}`,
-      label: translate(`runtimeParams.modules.${module}`),
-      count,
+      ...item,
     })),
   }));
 });
 const scopeLabel = computed(() => {
   if (!scope.value) return translate("runtimeParams.allParameters");
-  const [category, module] = scope.value.split(".");
-  const categoryLabel = translate(`runtimeParams.categories.${category}`);
-  return module
-    ? `${categoryLabel} / ${translate(`runtimeParams.modules.${module}`)}`
-    : categoryLabel;
+  const group = navTree.value.find(({ path }) => path === scope.value.split(".")[0]);
+  const module = group?.children.find(({ path }) => path === scope.value);
+  if (!group) return translate("runtimeParams.allParameters");
+  return module ? `${group.label} / ${module.label}` : group.label;
 });
 const rows = computed(() => {
   const keyword = search.value.trim().toLowerCase();
   return catalog.value.filter(
     (item) =>
-      (!scope.value || item.key.startsWith(`${scope.value}.`)) &&
-      `${item.key} ${translate(item.nameKey)} ${translate(item.descriptionKey)}`
-        .toLowerCase()
-        .includes(keyword),
+      (!scope.value ||
+        scope.value === item.category ||
+        scope.value === `${item.category}.${item.module}`) &&
+      `${item.key} ${paramName(item)} ${paramDescription(item)}`.toLowerCase().includes(keyword),
   );
 });
 const actions = computed(() => [
@@ -75,7 +99,7 @@ const actions = computed(() => [
     type: "primary",
     className: "primary-btn",
     loading: busy.value,
-    disabled: !changes.value.length || !props.connected,
+    disabled: !changes.value.length || invalidKeys.value.size > 0 || !props.connected,
   },
 ]);
 
@@ -97,6 +121,7 @@ async function request(method) {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               revision: state.value.revision,
+              catalogRevision: state.value.catalogRevision,
               overrides: overridesFromDraft(),
             }),
           }
@@ -109,6 +134,13 @@ async function request(method) {
       );
     }
     state.value = result;
+    if (
+      !result.catalog.some(
+        (item) =>
+          scope.value === item.category || scope.value === `${item.category}.${item.module}`,
+      )
+    )
+      scope.value = "";
     draft.value = Object.fromEntries(result.catalog.map((item) => [item.key, item.savedValue]));
     if (method === "PUT") ElMessage.success(translate("runtimeParams.saved"));
   } catch (cause) {
@@ -129,7 +161,7 @@ function restoreAll() {
 function handleAction(command) {
   if (command === "reload") request("GET");
   else if (command === "restoreAll") restoreAll();
-  else if (command === "save") request("PUT");
+  else if (command === "save" && invalidKeys.value.size === 0) request("PUT");
 }
 
 function selectScope(node) {
@@ -195,7 +227,7 @@ watch(
             <span class="user-idx">{{ translate("runtimeParams.changes") }}</span>
           </div>
           <div v-for="item in changes" :key="item.key" class="runtime-change">
-            <span>{{ translate(item.nameKey) }}</span>
+            <span>{{ paramName(item) }}</span>
             <code>{{ item.savedValue }} → {{ draft[item.key] }}</code>
           </div>
         </div>
@@ -207,7 +239,7 @@ watch(
           :data-key="row.key"
         >
           <div class="row-header">
-            <span class="runtime-name">{{ translate(row.nameKey) }}</span>
+            <span class="runtime-name">{{ paramName(row) }}</span>
             <el-button
               v-if="row.editable"
               class="icon-btn noobot-icon-button noobot-flat-inline-icon-btn"
@@ -220,12 +252,13 @@ watch(
               >↺</el-button
             >
           </div>
-          <p class="runtime-description">{{ translate(row.descriptionKey) }}</p>
+          <p class="runtime-description">{{ paramDescription(row) }}</p>
           <div class="runtime-meta">
             <code class="noobot-flat-chip">{{ row.key }}</code>
             <span class="noobot-flat-chip"
-              >{{ translate(`runtimeParams.units.${row.unit}`) }} · {{ row.minimum }}–{{
-                row.maximum
+              >{{ translate(`runtimeParams.units.${row.unit}`) }} ·
+              {{ effectiveRanges.get(row.key).minimum }}–{{
+                effectiveRanges.get(row.key).maximum
               }}</span
             >
             <span v-if="!row.editable" class="noobot-flat-chip">{{
@@ -236,9 +269,24 @@ watch(
             <span
               >{{ translate("runtimeParams.default") }}: <code>{{ row.defaultValue }}</code></span
             >
-            <span
+            <span v-if="!row.consumers"
               >{{ translate("runtimeParams.active") }}: <code>{{ row.activeValue }}</code></span
             >
+            <span
+              v-for="receipt in row.consumerReceipts"
+              :key="receipt.surface"
+              data-test="runtime-consumer-receipt"
+            >
+              {{ translate(`runtimeParams.surfaces.${receipt.surface}`) }}:
+              {{ translate(`runtimeParams.consumerStates.${receipt.state}`) }}
+              <template v-if="receipt.revision != null">
+                · <code>{{ receipt.value }}</code> ·
+                {{ translate("runtimeParams.consumerRevision", { revision: receipt.revision }) }}
+                <strong v-if="receipt.revision !== state.revision">
+                  · {{ translate("runtimeParams.consumerPending") }}</strong
+                >
+              </template>
+            </span>
           </div>
           <el-input-number
             v-if="row.editable"
@@ -248,9 +296,13 @@ watch(
             :max="row.maximum"
             :precision="0"
             :disabled="busy"
-            :aria-label="translate(row.nameKey)"
+            :aria-label="paramName(row)"
+            :aria-invalid="invalidKeys.has(row.key)"
             controls-position="right"
           />
+          <p v-if="invalidKeys.has(row.key)" role="alert" data-test="runtime-out-of-range">
+            {{ translate("runtimeParams.errors.INVALID_RUNTIME_PARAM_VALUE") }}
+          </p>
         </div>
         <div v-if="state && !rows.length" class="empty-tip list-empty-tip">
           <div class="empty-icon">🔍</div>

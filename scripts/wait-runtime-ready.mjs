@@ -4,7 +4,6 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import path from "node:path";
 import {
   WORKSPACE_ROOT_ENV,
   resolveConfiguredWorkspaceRoot,
@@ -17,8 +16,9 @@ import {
   assessServiceStartupLiveness,
   readServiceStartupState,
 } from "@noobot/runtime-events";
+import { readServiceStartupEnv } from "../service/bootstrap/startup-environment.js";
+import pm2Apps from "./lib/pm2-apps.cjs";
 
-const SERVICE_APP_NAME = "noobot-service";
 const NO_BASELINE = "-";
 const PM2_FAILED_STATUSES = new Set(["errored", "stopped"]);
 const RUNTIME_READINESS_EXIT_CODES = Object.freeze({
@@ -56,8 +56,11 @@ function parseBaseline(value) {
 
 function describeProgress(progress) {
   const user = `user ${progress.userIndex}/${progress.userCount}`;
-  if (progress.stage === SERVICE_STARTUP_PROGRESS_STAGES.DISPLAY_SUMMARY) {
-    return `upgrading: ${user} · session summaries ${progress.sessionIndex}/${progress.sessionCount}`;
+  if (progress.stage === SERVICE_STARTUP_PROGRESS_STAGES.TURN_RECOVERY) {
+    return `recovering: ${user} · sessions ${progress.sessionIndex}/${progress.sessionCount}`;
+  }
+  if (progress.stage !== SERVICE_STARTUP_PROGRESS_STAGES.LAYOUT_UPGRADE) {
+    throw new Error(`Unknown service startup progress stage: ${progress.stage}`);
   }
   return (
     `upgrading: ${user} · layout ${progress.upgradeIndex}/${progress.upgradeCount} ` +
@@ -65,15 +68,19 @@ function describeProgress(progress) {
   );
 }
 
-const [rootArg, baselineArg, ...appNames] = process.argv.slice(2);
-const serviceDir = path.join(path.resolve(rootArg), "service");
-process.env[WORKSPACE_ROOT_ENV] = resolveConfiguredWorkspaceRoot({
-  globalConfigPath: resolveGlobalConfigPath({ serviceDir, env: process.env }),
+const [rootArg, baselineArg] = process.argv.slice(2);
+const definitions = pm2Apps.resolvePm2Apps(rootArg);
+const { cwd: serviceDir, name: serviceName } = definitions.service;
+const startupEnv = readServiceStartupEnv({ cwd: serviceDir, env: process.env });
+startupEnv[WORKSPACE_ROOT_ENV] = resolveConfiguredWorkspaceRoot({
+  globalConfigPath: resolveGlobalConfigPath({ serviceDir, env: startupEnv }),
   serviceDir,
 });
 
 const apps = JSON.parse(await readStdin());
-const appsByName = new Map(appNames.map((name) => [name, apps.find((app) => app.name === name)]));
+const appsByName = new Map(
+  Object.values(definitions).map(({ name }) => [name, apps.find((app) => app.name === name)]),
+);
 for (const [name, app] of appsByName) {
   if (PM2_FAILED_STATUSES.has(app?.pm2_env?.status)) {
     report(SERVICE_STARTUP_STATES.FAILED, baselineArg, `${name}:${app.pm2_env.status}`);
@@ -95,10 +102,12 @@ if (pinned) {
 }
 const baseline = pinned ? baselineArg : [...pids].map(([name, pid]) => `${name}:${pid}`).join(",");
 const startup = await readServiceStartupState({
-  pid: pids.get(SERVICE_APP_NAME),
+  pid: pids.get(serviceName),
+  env: startupEnv,
 });
 if (startup.state !== SERVICE_STARTUP_STATES.PENDING)
   report(startup.state, baseline, startup.event);
+if (!startup.heartbeatAt) report(startup.state, baseline, "waiting-for-first-heartbeat");
 const pendingDetail = startup.progress
   ? describeProgress(startup.progress)
   : "service-startup-pending";

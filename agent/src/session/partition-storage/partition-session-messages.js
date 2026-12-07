@@ -602,6 +602,7 @@ export class PartitionSessionMessages {
         page.lifecycle = lifecycle;
         page.activityTimeline = thinking.activityTimeline;
         page.toolEvents = thinking.toolEvents;
+        page.thinkingDetailCount = thinking.thinkingDetailCount;
       }
       return page;
     });

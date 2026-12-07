@@ -1,0 +1,43 @@
+{
+  "entry": "src/entries/service.js",
+  "contributes": {
+    "routes": [
+      {
+        "id": "character.asset.write",
+        "method": "PUT",
+        "paths": ["/internal/character/assets/:assetId", "/api/internal/character/assets/:assetId"],
+        "auth": "connected_user"
+      },
+      {
+        "id": "character.asset.read",
+        "method": "GET",
+        "paths": [
+          "/internal/character/assets/:assetId/:version",
+          "/api/internal/character/assets/:assetId/:version"
+        ],
+        "auth": "connected_user"
+      },
+      {
+        "id": "character.asset.commit",
+        "method": "PUT",
+        "paths": [
+          "/internal/character/assets/:assetId/descriptor",
+          "/api/internal/character/assets/:assetId/descriptor"
+        ],
+        "auth": "connected_user"
+      },
+      {
+        "id": "character.asset.list",
+        "method": "GET",
+        "paths": ["/internal/character/assets", "/api/internal/character/assets"],
+        "auth": "connected_user"
+      },
+      {
+        "id": "character.asset.delete",
+        "method": "DELETE",
+        "paths": ["/internal/character/assets/:assetId", "/api/internal/character/assets/:assetId"],
+        "auth": "connected_user"
+      }
+    ]
+  }
+}

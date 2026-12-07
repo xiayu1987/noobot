@@ -16,7 +16,7 @@ import {
   createTestHookManager as createAgentHookManager,
   createTestResolveModelMessages,
 } from "../helpers/public-runtime-fixtures.js";
-import { registerHarnessCore } from "../../src/index.js";
+import { registerHarnessCore } from "../helpers/runtime-params-fixture.js";
 
 import { exists } from "../test-helpers.js";
 
@@ -132,30 +132,40 @@ test("harness admits a stopped-snapshot continuation without context-build hooks
       resolveModelMessages: createTestResolveModelMessages(),
     },
   );
-  const ctx = {
+  const stopped = {
     userId: "u-resume",
     sessionId: "s-resume",
     parentSessionId: "s-parent",
+    dialogProcessId: "dp-stopped",
+  };
+  const ctx = {
+    ...stopped,
     dialogProcessId: "dp-continuation",
     resumeFromStoppedSnapshot: true,
   };
+  const runsDir = path.join(basePath, "runtime", "plugin-data", "harness", "runs");
+  const readManifest = async (id) =>
+    JSON.parse(await fs.readFile(path.join(runsDir, id, "harness-run.json"), "utf8"));
+  await hookManager.emit("agent.before_context_build", { ...stopped });
+  await hookManager.emit("agent.on_abort", { ...stopped, error: new Error("stopped") });
+  const stoppedManifest = await readManifest(stopped.dialogProcessId);
+  assert.equal(stoppedManifest.status, "abort");
+  assert.equal(stoppedManifest.fsmStatus, "failed");
+  assert.ok(stoppedManifest.endedAt);
+
   await hookManager.emit("agent.before_turn", { ...ctx });
   await hookManager.emit("agent.before_llm_call", { ...ctx });
-  await hookManager.emit("agent.on_abort", { ...ctx, error: new Error("stopped") });
-  const runDir = path.join(
-    basePath,
-    "runtime",
-    "plugin-data",
-    "harness",
-    "runs",
-    ctx.dialogProcessId,
-  );
-  const manifest = JSON.parse(await fs.readFile(path.join(runDir, "harness-run.json"), "utf8"));
-  assert.equal(manifest.status, "abort");
+  await hookManager.emit("agent.before_final_output", { ...ctx, result: { output: "resumed" } });
+  await hookManager.emit("agent.after_turn", { ...ctx });
+  const manifest = await readManifest(ctx.dialogProcessId);
+  assert.equal(manifest.status, "success");
+  assert.equal(manifest.fsmStatus, "done");
+  assert.equal(manifest.dialogProcessId, ctx.dialogProcessId);
   assert.equal(manifest.sessionId, ctx.sessionId);
   assert.equal(manifest.parentSessionId, ctx.parentSessionId);
+  assert.deepEqual(await readManifest(stopped.dialogProcessId), stoppedManifest);
   assert.match(
-    await fs.readFile(path.join(runDir, "events.jsonl"), "utf8"),
+    await fs.readFile(path.join(runsDir, ctx.dialogProcessId, "events.jsonl"), "utf8"),
     /agent\.before_llm_call/,
   );
 });

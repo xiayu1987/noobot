@@ -4,23 +4,34 @@
  * SPDX-License-Identifier: MIT
  */
 import path from "node:path";
-import { access, readdir, readFile } from "@noobot/shared/file-system";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   contributionsForSurface,
   manifestContributesToSurface,
-  parsePluginManifest,
+  pluginRuntimeParamKey,
+  pluginRuntimeParamsOfKind,
+  PLUGIN_RUNTIME_PARAM_KIND,
   PLUGIN_PROTOCOL_VERSION,
+  PLUGIN_RUNTIME_HOST_CONSTRAINT,
+  PLUGIN_RUNTIME_PARAM_CONSUMER_STATE,
   PLUGIN_SURFACE,
   requirePluginSurface,
 } from "@noobot/plugin-protocol";
+import {
+  loadPluginManifestCatalog,
+  resolvePluginLocalModule,
+  scanPluginManifests,
+} from "@noobot/plugin-protocol/manifest-node";
 import { text, isFunction } from "@noobot/shared/value";
+import { deepFreeze } from "@noobot/shared/deep-freeze";
+import { RUNTIME_PARAM_CATALOG, runtimeParamValue } from "@noobot/shared/runtime-params";
+import { initializeRuntimeParams } from "@noobot/shared/runtime-params-node";
 
 export * from "./core.js";
 export * from "./contributions.js";
 
-const MANIFEST_FILE_NAME = "manifest.json";
 const runtimeCache = new Map();
+const bootstrappedRoots = new Map();
 
 function normalizePluginIds(pluginIds = []) {
   return Array.from(
@@ -44,11 +55,6 @@ function runtimeCacheKey(options = {}) {
   return JSON.stringify(normalizeLoadOptions(options));
 }
 
-function pathIsInside(rootDir = "", candidatePath = "") {
-  const relative = path.relative(path.resolve(rootDir), path.resolve(candidatePath));
-  return Boolean(relative) && !relative.startsWith("..") && !path.isAbsolute(relative);
-}
-
 function errorMessage(error) {
   return error instanceof Error ? error.message : String(error);
 }
@@ -57,40 +63,112 @@ function resolveDefaultPluginRootDir() {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../plugin");
 }
 
-function isAbsentPathError(error) {
-  return error?.code === "ENOENT";
+async function readManifestBatch(pluginRootDir) {
+  return deepFreeze(await loadPluginManifestCatalog(pluginRootDir));
 }
 
-async function readPluginRootEntries(root) {
-  try {
-    return await readdir(root, { withFileTypes: true });
-  } catch (error) {
-    if (isAbsentPathError(error)) return [];
-    throw error;
+const HOST_CONSTRAINTS = Object.freeze({
+  [PLUGIN_RUNTIME_HOST_CONSTRAINT.AGENT_HOOK_DEADLINE]: {
+    atLeastCore: "time.capability.harnessHookMinTimeoutMs",
+    unit: "milliseconds",
+  },
+});
+
+function runtimeParamDefinition(manifest, { atMost, reserve, hostConstraint, ...definition }) {
+  const constraint = hostConstraint === undefined ? null : HOST_CONSTRAINTS[hostConstraint];
+  if (constraint && definition.unit !== constraint.unit) {
+    throw new TypeError(`invalid unit for plugin host constraint: ${manifest.id}/${definition.id}`);
   }
+  return {
+    ...definition,
+    ...(atMost === undefined ? {} : { atMost: pluginRuntimeParamKey(manifest.id, atMost) }),
+    ...(reserve === undefined ? {} : { reserve: pluginRuntimeParamKey(manifest.id, reserve) }),
+    ...(constraint?.atLeastCore ? { atLeastCore: constraint.atLeastCore } : {}),
+    key: pluginRuntimeParamKey(manifest.id, definition.id),
+    category: "plugins",
+    module: manifest.id,
+    moduleLabel: manifest.name,
+    editable: true,
+    fixedReason: null,
+    activation: "restart",
+  };
 }
 
-async function manifestExists(manifestPath) {
-  try {
-    await access(manifestPath);
-    return true;
-  } catch (error) {
-    if (isAbsentPathError(error)) return false;
-    throw error;
-  }
+function runtimeParamDefinitions(items, kind) {
+  return items.flatMap(({ manifest }) =>
+    pluginRuntimeParamsOfKind(manifest, kind).map((definition) =>
+      kind === PLUGIN_RUNTIME_PARAM_KIND.OPERATOR
+        ? runtimeParamDefinition(manifest, definition)
+        : {
+            key: pluginRuntimeParamKey(manifest.id, definition.id),
+            pluginId: manifest.id,
+            minimum: definition.minimum,
+            maximum: definition.maximum,
+            defaultValue: definition.defaultValue,
+            scenarios: definition.scenarios,
+            control: definition.control,
+            messages: definition.messages,
+          },
+    ),
+  );
 }
 
-async function discoverNoobotPluginManifests({ pluginRootDir = "" } = {}) {
-  const root = path.resolve(text(pluginRootDir) || resolveDefaultPluginRootDir());
-  const manifests = [];
-  for (const directoryEntry of await readPluginRootEntries(root)) {
-    if (!directoryEntry.isDirectory()) continue;
-    const pluginDir = path.join(root, directoryEntry.name);
-    const manifestPath = path.join(pluginDir, MANIFEST_FILE_NAME);
-    if (await manifestExists(manifestPath))
-      manifests.push({ directoryName: directoryEntry.name, pluginDir, manifestPath });
-  }
-  return manifests.sort((left, right) => left.directoryName.localeCompare(right.directoryName));
+export function readRegisteredPluginQuickSettings(pluginRootDir) {
+  const { pluginRootDir: root } = normalizeLoadOptions({ pluginRootDir });
+  const registered = bootstrappedRoots.get(root);
+  if (!registered) throw new Error("plugin quick settings catalog not initialized");
+  return registered.quickSettings;
+}
+
+async function preparePluginRuntimeParams(pluginRootDir) {
+  const root = normalizeLoadOptions({ pluginRootDir }).pluginRootDir;
+  const items = await readManifestBatch(root);
+  const definitions = runtimeParamDefinitions(items, PLUGIN_RUNTIME_PARAM_KIND.OPERATOR);
+  const catalog = deepFreeze([...RUNTIME_PARAM_CATALOG, ...definitions]);
+  return { root, items, definitions, catalog };
+}
+
+export async function readPluginRuntimeParamCatalog(pluginRootDir) {
+  return (await preparePluginRuntimeParams(pluginRootDir)).catalog;
+}
+
+export async function readPluginRuntimeParamMigrationSources(pluginRootDir) {
+  const { catalog, items } = await preparePluginRuntimeParams(pluginRootDir);
+  return { catalog, manifests: items.map(({ manifest }) => manifest) };
+}
+
+export async function initializePluginRuntimeParams({ pluginRootDir, filePath }) {
+  const { root, items, definitions, catalog } = await preparePluginRuntimeParams(pluginRootDir);
+  const document = initializeRuntimeParams(filePath, { catalog });
+  const values = new Map(
+    definitions.map((definition) => [definition.key, runtimeParamValue(document, definition)]),
+  );
+  const quickSettings = deepFreeze(runtimeParamDefinitions(items, PLUGIN_RUNTIME_PARAM_KIND.QUICK));
+  bootstrappedRoots.set(root, {
+    items,
+    definitions,
+    quickSettings,
+    values,
+    revision: document.revision,
+  });
+}
+
+function runtimeParamsForSurface(manifest, surface, values) {
+  const definitions = pluginRuntimeParamsOfKind(
+    manifest,
+    PLUGIN_RUNTIME_PARAM_KIND.OPERATOR,
+  ).filter((item) => item.consumers.includes(surface));
+  if (!definitions.length) return undefined;
+  return Object.freeze(
+    Object.fromEntries(
+      definitions.map(({ id }) => {
+        const key = pluginRuntimeParamKey(manifest.id, id);
+        if (!values?.has(key))
+          throw new Error(`runtime parameter snapshot missing ${key} for ${surface}`);
+        return [id, values.get(key)];
+      }),
+    ),
+  );
 }
 
 function pluginLifecycleEvent(event, manifest, surface) {
@@ -111,12 +189,7 @@ function resolveSkipReason(manifest, { include, surface }) {
 }
 
 async function importPluginSurfaceEntry(item, manifest, surface) {
-  const entryRelativePath = manifest.entries[surface];
-  const entryPath = path.resolve(item.pluginDir, entryRelativePath);
-  if (!pathIsInside(item.pluginDir, entryPath)) {
-    throw new Error(`entry path escapes plugin root: ${entryRelativePath}`);
-  }
-  await access(entryPath);
+  const entryPath = await resolvePluginLocalModule(item.pluginDir, manifest.entries[surface]);
   const moduleNamespace = await import(pathToFileURL(entryPath).href);
   if (!isFunction(moduleNamespace.activate)) {
     throw new Error(`plugin surface entry must export activate: ${manifest.id}/${surface}`);
@@ -126,16 +199,18 @@ async function importPluginSurfaceEntry(item, manifest, surface) {
 
 async function loadDiscoveredPlugin(
   item,
-  { include, surface, registry, skipped, lifecycleEvents },
+  { include, surface, registry, skipped, lifecycleEvents, values },
 ) {
-  const manifest = parsePluginManifest(JSON.parse(await readFile(item.manifestPath, "utf8")));
+  const { manifest, error, ...location } = item;
+  if (error) throw error;
+  if (!Object.isFrozen(manifest)) deepFreeze(manifest);
   lifecycleEvents.push(pluginLifecycleEvent("plugin.manifest_validated", manifest, surface));
   const reason = resolveSkipReason(manifest, { include, surface });
   if (reason) {
-    skipped.push({ pluginId: manifest.id, reason, ...item });
+    skipped.push({ pluginId: manifest.id, reason, ...location });
     return;
   }
-  if (registry.has(manifest.id)) throw new Error(`duplicate plugin id: ${manifest.id}`);
+  const runtimeParams = runtimeParamsForSurface(manifest, surface, values);
   const { entryPath, activate } = await importPluginSurfaceEntry(item, manifest, surface);
   lifecycleEvents.push(pluginLifecycleEvent("plugin.module_loaded", manifest, surface));
   registry.set(
@@ -148,23 +223,21 @@ async function loadDiscoveredPlugin(
       surface,
       entryPath,
       activate,
+      runtimeParams,
     }),
   );
 }
 
-export async function loadNoobotPlugins(options = {}) {
-  const normalized = normalizeLoadOptions(options);
+async function loadPluginRuntime(normalized, registered) {
   const include = new Set(normalized.pluginIds);
-  const discovered = await discoverNoobotPluginManifests({
-    pluginRootDir: normalized.pluginRootDir,
-  });
+  const discovered = registered?.items ?? (await scanPluginManifests(normalized.pluginRootDir));
   const registry = new Map();
   const skipped = [];
   const errors = [];
   const lifecycleEvents = discovered.map((item) =>
     Object.freeze({
       event: "plugin.discovered",
-      pluginId: item.directoryName,
+      directoryName: item.directoryName,
       surface: normalized.surface,
     }),
   );
@@ -177,23 +250,26 @@ export async function loadNoobotPlugins(options = {}) {
         registry,
         skipped,
         lifecycleEvents,
+        values: registered?.values,
       });
     } catch (error) {
+      const failure = {
+        pluginId: item.manifest?.id ?? null,
+        manifestPath: item.manifestPath,
+        message: errorMessage(error),
+      };
       lifecycleEvents.push(
         Object.freeze({
+          ...failure,
           event: "plugin.failed",
-          pluginId: item.directoryName,
           surface: normalized.surface,
           errorCode: "PLUGIN_LOAD_FAILED",
-          message: errorMessage(error),
         }),
       );
       errors.push({
-        pluginId: item.directoryName,
+        ...failure,
         stage: "load",
-        message: errorMessage(error),
         pluginDir: item.pluginDir,
-        manifestPath: item.manifestPath,
       });
     }
   }
@@ -209,9 +285,15 @@ export async function loadNoobotPlugins(options = {}) {
     skipped: Object.freeze(skipped),
     registry,
     errors: Object.freeze(errors),
+    runtimeParamsRevision: registered?.revision ?? null,
     lifecycleEvents: Object.freeze(lifecycleEvents),
     loadedAt: new Date().toISOString(),
   });
+}
+
+export async function loadNoobotPlugins(options = {}) {
+  const normalized = normalizeLoadOptions(options);
+  return loadPluginRuntime(normalized, bootstrappedRoots.get(normalized.pluginRootDir));
 }
 
 export async function getNoobotPluginRuntime(options = {}) {
@@ -220,13 +302,34 @@ export async function getNoobotPluginRuntime(options = {}) {
   return runtimeCache.get(key);
 }
 
+export function readPluginRuntimeParamReceipt(runtime, pluginId, paramId, isActive) {
+  const states = PLUGIN_RUNTIME_PARAM_CONSUMER_STATE;
+  const revision = runtime?.runtimeParamsRevision;
+  if (revision != null) {
+    const params = runtime.registry.get(pluginId)?.runtimeParams;
+    if (params && Object.hasOwn(params, paramId)) {
+      const state = isActive ? states.ACTIVE : states.LOADED;
+      return { state, revision, value: params[paramId] };
+    }
+    if (runtime.errors.some((entry) => entry.pluginId === pluginId))
+      return { state: states.FAILED };
+    if (
+      runtime.skipped.some((entry) => entry.pluginId === pluginId && entry.reason === "not_enabled")
+    ) {
+      return { state: states.DISABLED };
+    }
+  }
+  return { state: states.UNCONFIRMED };
+}
+
 export async function collectNoobotPluginScopedSessionRootDeclarations({
   pluginRootDir = "",
 } = {}) {
-  const discovered = await discoverNoobotPluginManifests({ pluginRootDir });
+  const root = normalizeLoadOptions({ pluginRootDir }).pluginRootDir;
+  const discovered = bootstrappedRoots.get(root)?.items ?? (await readManifestBatch(root));
   const declarations = [];
   for (const item of discovered) {
-    const manifest = parsePluginManifest(JSON.parse(await readFile(item.manifestPath, "utf8")));
+    const { manifest } = item;
     const scopedSessionRoots = contributionsForSurface(
       manifest,
       PLUGIN_SURFACE.AGENT,
@@ -237,11 +340,23 @@ export async function collectNoobotPluginScopedSessionRootDeclarations({
   return Object.freeze(declarations);
 }
 
-export async function refreshNoobotPluginRuntime(options = {}) {
-  const key = runtimeCacheKey(options);
-  const runtime = loadNoobotPlugins(options);
-  runtimeCache.set(key, runtime);
-  return runtime;
+export async function loadNoobotPluginRuntimeCandidate(options = {}) {
+  const normalized = normalizeLoadOptions(options);
+  const { pluginRootDir } = normalized;
+  const registered = bootstrappedRoots.get(pluginRootDir);
+  if (registered) {
+    const items = await readManifestBatch(pluginRootDir);
+    if (
+      JSON.stringify(runtimeParamDefinitions(items, PLUGIN_RUNTIME_PARAM_KIND.OPERATOR)) !==
+        JSON.stringify(registered.definitions) ||
+      JSON.stringify(runtimeParamDefinitions(items, PLUGIN_RUNTIME_PARAM_KIND.QUICK)) !==
+        JSON.stringify(registered.quickSettings)
+    ) {
+      throw new Error("plugin runtime parameter catalog changed; restart required");
+    }
+    return loadPluginRuntime(normalized, { ...registered, items });
+  }
+  return loadPluginRuntime(normalized);
 }
 
 export function listLoadedNoobotPluginEntries(runtime = null) {

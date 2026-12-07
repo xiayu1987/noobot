@@ -52,7 +52,7 @@ async function crashDeletion(t, workspaceRoot, retainedId, crashStage, window, .
   const { termination, output } = await runDeletionWorker(
     [
       "--import",
-      new URL("../../shared/testing/runtime-params.js", import.meta.url).href,
+      new URL("../../scripts/lib/plugin-runtime-test-snapshot.mjs", import.meta.url).href,
       worker,
       workspaceRoot,
       retainedId,

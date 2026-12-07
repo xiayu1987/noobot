@@ -5,7 +5,6 @@
  */
 import { HOOK_POINT } from "@noobot/hook-protocol";
 import { ensureHarnessBucket } from "../bucket-utils.js";
-import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { clearAuxiliarySnapshotsForContext } from "../model/auxiliary-snapshot-store.js";
 import { text } from "@noobot/shared/value";
 
@@ -21,7 +20,7 @@ const TURN_START_POINTS = new Set([
   HOOK_POINT.AGENT.BEFORE_LLM_CALL,
 ]);
 
-export function markHarnessTurnLifecycle(point = "", ctx = {}) {
+export function markHarnessTurnLifecycle(point, ctx, runtimeParams) {
   const holder = ensureHarnessBucket(ctx);
   if (!holder) return false;
   const { bucket, state } = holder;
@@ -51,9 +50,8 @@ export function markHarnessTurnLifecycle(point = "", ctx = {}) {
   if (!dialogProcessId) return true;
   if (!completedIds.includes(dialogProcessId)) {
     completedIds.push(dialogProcessId);
-    if (completedIds.length > QUANTITY_THRESHOLDS.harness.completedDialogIds) {
-      completedIds.splice(0, completedIds.length - QUANTITY_THRESHOLDS.harness.completedDialogIds);
-    }
+    const excess = completedIds.length - runtimeParams.completedDialogIds;
+    if (excess > 0) completedIds.splice(0, excess);
   }
   return true;
 }

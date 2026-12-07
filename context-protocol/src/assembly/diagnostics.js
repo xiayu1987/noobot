@@ -6,6 +6,7 @@
 export {
   fingerprintDiagnosticMessages,
   resolveDiagnosticRole,
-  summarizeDiagnosticBlocks,
+  summarizeDiagnosticBlockSequences,
+  summarizeDiagnosticMessageSequence,
   summarizeDiagnosticMessages,
 } from "@noobot/shared/message-diagnostics";

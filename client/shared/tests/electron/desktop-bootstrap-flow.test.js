@@ -11,6 +11,7 @@ import { clientFilePath as path } from "../../path-resolver.js";
 import test from "node:test";
 import { createDesktopBootstrap } from "../../electron/runtime/bootstrap.js";
 import { createDesktopServiceManager } from "../../electron/runtime/services.js";
+import { mockServiceHealth } from "./desktop-service-fixture.js";
 
 function withPlatform(platform, fn) {
   const original = Object.getOwnPropertyDescriptor(process, "platform");
@@ -167,20 +168,16 @@ test("desktop boot flow reaches system after startup setup, config params, servi
           path.join(fixture.userDataPath, "logs", fileName),
         ensureDesktopGlobalConfig: () => makeConfigState(),
         getDesktopConfigState: () => desktopConfigState,
+        prepareRuntimeParams: async () => {},
         setDesktopConfigState: (state) => {
           desktopConfigState = state;
         },
         requestSuperAdminConfig,
         requestMissingConfigParams,
-        fetchImpl: async (url) => ({
-          ok: true,
-          json: async () => {
-            const target = String(url || "");
-            if (target.includes(":10061")) return { ok: serviceSpawned };
-            if (target.includes(":10062")) return { ok: proxySpawned };
-            return { ok: false };
-          },
-        }),
+        fetchImpl: async (url) =>
+          String(url).includes(":10061")
+            ? mockServiceHealth(serviceSpawned)
+            : Response.json({ ok: proxySpawned }),
         sleep: async () => {},
         spawnProcess: (command, args, options) => {
           spawnCalls.push({ command, args, options });
@@ -300,6 +297,7 @@ test("desktop startup offers missing dependencies even when the service is alrea
       missingParams: [],
     }),
     getDesktopConfigState: () => configState,
+    prepareRuntimeParams: async () => {},
     setDesktopConfigState: (state) => {
       configState = state;
     },

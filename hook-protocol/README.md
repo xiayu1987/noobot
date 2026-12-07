@@ -69,6 +69,15 @@ does not call the hook error observer, and stops dispatching remaining serial ha
 Cancellation policy belongs to each hook point descriptor. Terminal error and abort observers are
 `detached`, so they can record the terminal fact after the parent execution signal has been cancelled.
 
+### Tool call hooks
+
+`agent.after_tool_call` reports the outcome (`success`) once per completed tool call.
+`agent.tool_call_error` reports a recoverable invocation exception before completion;
+it can precede `agent.after_tool_call` for the same call. Use only the completion
+hook for outcome counters and use the error hook for diagnostics, not run termination.
+`agent.llm_call_error` is also diagnostic. The run ends on `agent.after_turn`,
+`agent.on_error`, `agent.on_abort`, or `agent.context_build_error` if context assembly fails before the turn.
+
 `bot.before_agent_dispatch` and `workflow.node_agent_execute` own execution until their
 handlers settle, including after cancellation or timeout (`drainOnAbort`). Handlers must
 propagate the invocation signal and await child execution and terminal event delivery.

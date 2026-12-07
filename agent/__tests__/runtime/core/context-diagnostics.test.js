@@ -7,7 +7,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { emitModelContextTrace } from "../../../src/observability/model-context-trace-emitter.js";
 import { useRuntimeEventsEnv } from "../../helpers/runtime-events-env.js";
-import { summarizeDiagnosticMessages } from "@noobot/shared/message-diagnostics";
+import { MODEL_CONTEXT_TRACE } from "@noobot/model-protocol";
+import {
+  summarizeDiagnosticMessages,
+  summarizeDiagnosticMessageSequence,
+} from "@noobot/shared/message-diagnostics";
 
 function createListener() {
   const events = [];
@@ -63,13 +67,23 @@ describe("context diagnostics", () => {
     assert.deepEqual(next, summarizeDiagnosticMessages([structuredClone(message)]));
   });
 
-  it("builds and emits complete evidence when the protocol enables tracing", (t) => {
+  it("emits versioned stage summaries when the protocol enables tracing", (t) => {
     useRuntimeEventsEnv(t, { debug: { modelContextTrace: true } });
     const { events, listener } = createListener();
-    emitModelContextTrace(listener, "resolved", () => ({ count: 2 }));
+    const messages = [{ role: "user", content: "task" }];
+    emitModelContextTrace(listener, "resolved", () => ({
+      messages: summarizeDiagnosticMessageSequence(messages),
+    }));
     assert.equal(events.length, 1);
-    assert.equal(events[0]?.event, "model_context_trace");
-    assert.deepEqual(events[0]?.data, { count: 2, stage: "resolved" });
+    assert.equal(events[0]?.event, MODEL_CONTEXT_TRACE.EVENT);
+    assert.equal(events[0]?.data.protocolVersion, MODEL_CONTEXT_TRACE.STAGE_PROTOCOL_VERSION);
+    assert.equal(events[0]?.data.stage, "resolved");
+    assert.equal(events[0]?.data.messages.count, 1);
+    assert.equal(
+      events[0]?.data.messages.sequenceHash,
+      summarizeDiagnosticMessages(messages).sequenceHash,
+    );
+    assert.equal(Object.hasOwn(events[0].data.messages, "evidence"), false);
   });
 
   it("does not access historical evidence when tracing is disabled", (t) => {

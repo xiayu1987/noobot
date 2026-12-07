@@ -11,9 +11,9 @@ import { HOOK_POINT, requireSessionDeletionHookContext } from "@noobot/hook-prot
 export function registerWorkflowSessionCleanupHook({ hookManager, options }) {
   return hookManager.on(
     HOOK_POINT.SERVICE.AFTER_SESSION_DELETE,
-    async (ctx) => {
-      const { deletedSessionIds: sessionIds } = requireSessionDeletionHookContext(ctx);
-      await cleanupWorkflowBySessionIds(ctx.basePath, sessionIds);
+    async (ctx, { signal }) => {
+      const { basePath, deletedSessionIds } = requireSessionDeletionHookContext(ctx);
+      await cleanupWorkflowBySessionIds(basePath, deletedSessionIds, signal);
     },
     {
       id: WORKFLOW_HOOKS.AFTER_SESSION_DELETE_LISTENER_ID,

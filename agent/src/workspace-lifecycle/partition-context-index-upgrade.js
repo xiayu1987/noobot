@@ -23,7 +23,7 @@ async function rebuildWindow(context, after, limit) {
     async (view) => {
       const mutations = [];
       await rebuildPartitionContextIndex(view, mutations, injections);
-      return { action: "commit", mutations, result: {} };
+      return mutations;
     },
     "Context index upgrade was not committed",
   );

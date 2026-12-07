@@ -1,0 +1,28 @@
+{
+  "removedOptions": [
+    "miniRunnerMaxTurns",
+    "fullAnalysisTurns",
+    "programmingAnalysisTurns",
+    "textAnalysisTurns"
+  ],
+  "booleanOptionGroups": {
+    "jsonlFlushStrategy": {
+      "onTerminal": true,
+      "onError": true
+    }
+  },
+  "defaults": {
+    "enabled": true,
+    "mode": "on"
+  },
+  "preferences": {
+    "capabilityProfile": {
+      "planning": {
+        "enabled": false
+      },
+      "acceptance": {
+        "enabled": false
+      }
+    }
+  }
+}

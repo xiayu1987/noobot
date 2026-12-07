@@ -6,7 +6,6 @@
 import { expect } from "@playwright/test";
 import { waitForTurnTerminal } from "./scenario-assertions.js";
 import { PROTOCOL_TIMEOUTS } from "./protocol-timeouts.js";
-import { text } from "@noobot/shared/value";
 
 export async function openComposerOptions(page) {
   const drawer = page.locator(".composer-more-drawer");
@@ -38,78 +37,20 @@ function normalizePositiveIntegerEntries(record = {}) {
   );
 }
 
-async function updateAppShellLayoutOptions(page, missingControlSelector, mode, payload) {
+export async function setRunSummaryPolicy(page, policy = {}) {
   return withComposerOptionsPanel(page, async (panel) => {
-    await expect(panel.locator(missingControlSelector)).toHaveCount(0);
-    await panel.locator(".composer-options").evaluate(
-      (_node, { nextMode, nextPayload }) => {
-        const bridge = window.__NOOBOT_E2E_APP_SHELL__;
-        if (!bridge || typeof bridge !== "object") {
-          throw new Error("AppShell E2E bridge is unavailable");
-        }
-        const requiredMethods = [
-          "getComposerConfigSnapshot",
-          "updateFrontendThresholdsEnabled",
-          nextMode === "runtimeThresholds" ? "updatePluginModelConfig" : "updateSummaryPolicy",
-        ];
-        for (const methodName of requiredMethods) {
-          if (typeof bridge[methodName] !== "function") {
-            throw new Error(`AppShell E2E bridge method is unavailable: ${methodName}`);
-          }
-        }
-        if (nextMode === "runtimeThresholds") {
-          const snapshot = bridge.getComposerConfigSnapshot();
-          const currentConfig = snapshot?.pluginModelConfig || {};
-          const currentHarness = currentConfig.harness || {};
-          const nextHarness = {
-            ...currentHarness,
-            ...(nextPayload.summaryTurns
-              ? {
-                  guidance: {
-                    ...(currentHarness.guidance || {}),
-                    summary: {
-                      ...(currentHarness.guidance?.summary || {}),
-                      turnsThreshold: nextPayload.summaryTurns,
-                    },
-                  },
-                }
-              : {}),
-            ...(nextPayload.planUpdateTurns
-              ? {
-                  planning: {
-                    ...(currentHarness.planning || {}),
-                    planUpdate: {
-                      ...(currentHarness.planning?.planUpdate || {}),
-                      triggerTurnsThreshold: nextPayload.planUpdateTurns,
-                    },
-                  },
-                }
-              : {}),
-            ...(nextPayload.phaseAcceptanceTurns
-              ? {
-                  acceptance: {
-                    ...(currentHarness.acceptance || {}),
-                    phase: {
-                      ...(currentHarness.acceptance?.phase || {}),
-                      triggerTurnsThreshold: nextPayload.phaseAcceptanceTurns,
-                    },
-                  },
-                }
-              : {}),
-          };
-          bridge.updatePluginModelConfig({ ...currentConfig, harness: nextHarness });
-          bridge.updateFrontendThresholdsEnabled(true);
-          return;
-        }
-        if (nextMode === "summaryPolicy") {
-          bridge.updateFrontendThresholdsEnabled(true);
-          bridge.updateSummaryPolicy(nextPayload);
-          return;
-        }
-        throw new Error(`Unsupported AppShell E2E update mode: ${nextMode}`);
-      },
-      { nextMode: mode, nextPayload: payload },
-    );
+    await expect(panel.locator("[data-summary-policy-key]")).toHaveCount(0);
+    await panel.locator(".composer-options").evaluate((_node, nextPolicy) => {
+      const bridge = window.__NOOBOT_E2E_APP_SHELL__;
+      if (
+        typeof bridge?.updateFrontendThresholdsEnabled !== "function" ||
+        typeof bridge?.updateSummaryPolicy !== "function"
+      ) {
+        throw new Error("AppShell E2E summary policy bridge is unavailable");
+      }
+      bridge.updateFrontendThresholdsEnabled(true);
+      bridge.updateSummaryPolicy(nextPolicy);
+    }, normalizePositiveIntegerEntries(policy));
   });
 }
 
@@ -158,13 +99,7 @@ export function selectPlugins(page, pluginKeys = []) {
 
 export async function selectScenario(page, scenarioKey) {
   const panel = await openComposerOptions(page);
-  const scenario = text(scenarioKey).toLowerCase();
-  const target = panel
-    .locator(".scenario-option-button")
-    .filter({
-      hasText: scenario === "programming" ? /编程|programming/i : new RegExp(scenario, "i"),
-    })
-    .first();
+  const target = panel.locator(`[data-scenario-key=${JSON.stringify(scenarioKey)}]`);
   await expect(target).toBeVisible();
   await target.click();
   await expect(target).toHaveClass(/el-button--primary/);
@@ -183,46 +118,6 @@ export async function setHarnessCapabilityInPanel(panel, label, enabled) {
 export function setHarnessCapability(page, label, enabled) {
   return withComposerOptionsPanel(page, (panel) =>
     setHarnessCapabilityInPanel(panel, label, enabled),
-  );
-}
-
-export async function setHarnessGuidanceAnalysisIntensity(page, value) {
-  const panel = await openComposerOptions(page);
-  const control = panel.locator(".plugin-guidance-analysis-control");
-  await expect(control).toBeVisible();
-  const slider = control.locator(".el-slider__button-wrapper[role='slider']");
-  const display = control.locator("strong");
-  let current = Number(await display.textContent());
-  if (current === value) {
-    const key = value > 1 ? "ArrowLeft" : "ArrowRight";
-    current += value > 1 ? -1 : 1;
-    await slider.press(key);
-    await expect(display).toHaveText(String(current));
-  }
-  while (current !== value) {
-    const step = current < value ? 1 : -1;
-    await slider.press(step > 0 ? "ArrowRight" : "ArrowLeft");
-    current += step;
-    await expect(display).toHaveText(String(current));
-  }
-  await closeComposerOptions(page);
-}
-
-export async function setHarnessRuntimeThresholds(page, thresholds = {}) {
-  await updateAppShellLayoutOptions(
-    page,
-    "[data-threshold-key], .plugin-turn-threshold-control",
-    "runtimeThresholds",
-    normalizePositiveIntegerEntries(thresholds),
-  );
-}
-
-export async function setRunSummaryPolicy(page, policy = {}) {
-  await updateAppShellLayoutOptions(
-    page,
-    "[data-summary-policy-key]",
-    "summaryPolicy",
-    normalizePositiveIntegerEntries(policy),
   );
 }
 

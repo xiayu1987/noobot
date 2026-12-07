@@ -35,6 +35,7 @@ test("before-dispatch capability events use the bound Turn message domain", asyn
   const botHookManager = createTestBotHookManager();
   const events = [];
   const capabilityModelInvoker = createAgentCapabilityModelInvoker({
+    maxTurns: 5,
     enableToolBinding: false,
     pluginId: "noobot-plugin-test",
     configSnapshot: createConfigSnapshot(),

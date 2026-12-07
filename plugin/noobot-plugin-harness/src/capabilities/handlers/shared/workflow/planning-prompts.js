@@ -5,7 +5,6 @@
  */
 import { LOCALE } from "../constants.js";
 import { HARNESS_I18N_KEYSET, translateI18nText } from "../i18n.js";
-import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
 import { requireHarnessRevisionCount } from "../../../../core/bucket-contract.js";
 import {
   buildPlanningMainPatchProtocolText as buildPlanningMainPatchProtocolCoreText,
@@ -103,7 +102,6 @@ export function buildPlanningRevisionPromptText(options = {}) {
     translateI18nText(locale, HARNESS_I18N_KEYSET.WORKFLOW_PROMPTS.PLANNING_REVISION_STATUS_HEADER),
     translateI18nText(locale, HARNESS_I18N_KEYSET.WORKFLOW_PROMPTS.PLANNING_REVISION_COUNT_LINE, {
       revisionCount,
-      maxAttempts: TURN_THRESHOLDS.harness.planning.planUpdateRevisionMaxAttempts,
     }),
     ...currentPlanSection,
     buildPlanningRevisionPatchProtocolCoreText(locale),

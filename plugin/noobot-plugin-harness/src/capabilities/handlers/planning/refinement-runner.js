@@ -49,8 +49,9 @@ const applyRevisedPlanFromText = planRevisionHelpers.applyRevisedPlanFromText;
 const buildPlanningRefinementPrompt = planRevisionHelpers.buildPlanningRefinementPrompt;
 const buildNextPhaseRelayContent = planRevisionHelpers.buildNextPhaseRelayContent;
 
-function relayRefinementNextPhase(ctx, bucket, locale, toolNameBindings) {
+function relayRefinementNextPhase(ctx, bucket, locale, toolNameBindings, runtimeParams) {
   relaySeparateModelOutputAsUserMessage(ctx, {
+    runtimeParams,
     toolNameBindings,
     locale,
     purpose: "next_phase_plan_refinement",
@@ -58,6 +59,7 @@ function relayRefinementNextPhase(ctx, bucket, locale, toolNameBindings) {
     dedupe: true,
   });
   relaySeparateModelOutputAsUserMessage(ctx, {
+    runtimeParams,
     toolNameBindings,
     locale,
     purpose: "next_phase_plan_refinement_followup",
@@ -71,6 +73,37 @@ function relayRefinementNextPhase(ctx, bucket, locale, toolNameBindings) {
   });
 }
 
+function buildRefinementMessages(ctx, meta, { bucket, state, targetSteps, baseMessages, locale }) {
+  const { scenario, dynamicPolicyPrompt } = resolveScenarioPolicyFlagsFromContext(
+    ctx,
+    meta.harness?.runtimeParams,
+  );
+  const protocolPrompt = buildPlanningRefinementPrompt(locale, bucket, state, "", {
+    targetMainStepIndexes: targetSteps.map((item) => item.index),
+  });
+  const agentMessages = Array.isArray(baseMessages)
+    ? baseMessages
+    : resolveCapabilityModelMessages(meta, { ctx, purpose: "planning_refinement" });
+  const contextMessages = buildPlanChecklistContextMessages({
+    locale,
+    planText: bucket?.planText,
+    bucket,
+  })
+    .map((item = {}) => text(item?.content))
+    .filter(Boolean);
+  return buildCapabilityProtocolModelMessages({
+    agentMessages,
+    contextMessages,
+    protocolPrompt,
+    workflowPolicyPrompt: buildScenarioPolicyPromptText(locale, { scenario, dynamicPolicyPrompt }),
+    responsibilityPrompt: buildWorkflowResponsibilityConstraintUserPrompt(locale, "refinement", {
+      scenario,
+      dynamicPolicyPrompt,
+      includeWorkflowPolicy: false,
+    }),
+  });
+}
+
 export async function runPlanningRefinementBySeparateModel(
   ctx = {},
   meta = {},
@@ -79,9 +112,6 @@ export async function runPlanningRefinementBySeparateModel(
   const holder = ensureHarnessBucket(ctx);
   if (!holder) return { applied: false, status: "missing_harness_bucket" };
   const { bucket, state } = holder;
-  const invoker = readCapabilityModelInvoker(meta);
-  const locale = state?.locale || LOCALE.ZH_CN;
-  const { scenario, dynamicPolicyPrompt } = resolveScenarioPolicyFlagsFromContext(ctx);
   const explicitTargetIndexes = targetMainStepIndexes
     .map((item) => Number(item))
     .filter((item) => Number.isFinite(item) && item > 0);
@@ -99,41 +129,20 @@ export async function runPlanningRefinementBySeparateModel(
     return { applied: false, status: "converged" };
   }
 
-  const refinementTask = buildPlanningRefinementPrompt(locale, bucket, state, "", {
-    targetMainStepIndexes: refinementTargetMainSteps.map((item) => item.index),
-  });
-  const agentMessagesBase = Array.isArray(baseMessages)
-    ? baseMessages
-    : resolveCapabilityModelMessages(meta, {
-        ctx,
-        purpose: "planning_refinement",
-      });
-  const refinementContextMessages = buildPlanChecklistContextMessages({
-    locale,
-    planText: bucket?.planText,
+  const invoker = readCapabilityModelInvoker(meta);
+  const locale = state?.locale || LOCALE.ZH_CN;
+  const refinementMessages = buildRefinementMessages(ctx, meta, {
     bucket,
-  })
-    .map((item = {}) => text(item?.content))
-    .filter(Boolean);
-  const workflowPolicyPrompt = buildScenarioPolicyPromptText(locale, {
-    scenario,
-    dynamicPolicyPrompt,
-  });
-  const refinementMessages = buildCapabilityProtocolModelMessages({
-    agentMessages: agentMessagesBase,
-    contextMessages: refinementContextMessages,
-    protocolPrompt: refinementTask,
-    workflowPolicyPrompt,
-    responsibilityPrompt: buildWorkflowResponsibilityConstraintUserPrompt(locale, "refinement", {
-      scenario,
-      dynamicPolicyPrompt,
-      includeWorkflowPolicy: false,
-    }),
+    state,
+    targetSteps: refinementTargetMainSteps,
+    baseMessages,
+    locale,
   });
 
   let refinementResponse = null;
   try {
     refinementResponse = await invokeCapabilityModel({
+      runtimeParams: meta.harness?.runtimeParams,
       invoker,
       invokePayload: {
         purpose: "planning_refinement",
@@ -182,6 +191,7 @@ export async function runPlanningRefinementBySeparateModel(
     domain: CAPABILITY_DOMAIN.PLANNING,
   });
   relaySeparateModelOutputAsUserMessage(ctx, {
+    runtimeParams: meta.harness?.runtimeParams,
     locale,
     purpose: "planning_refinement",
     content: refinementText,
@@ -196,7 +206,13 @@ export async function runPlanningRefinementBySeparateModel(
     targetMainStepIndexes: appliedTargetMainStepIndexes,
   });
   if (refinementApplied) {
-    relayRefinementNextPhase(ctx, bucket, locale, refinementResponse.toolNameBindings);
+    relayRefinementNextPhase(
+      ctx,
+      bucket,
+      locale,
+      refinementResponse.toolNameBindings,
+      meta.harness?.runtimeParams,
+    );
     return {
       applied: true,
       status: "completed",

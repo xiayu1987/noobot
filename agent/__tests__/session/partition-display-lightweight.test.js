@@ -66,7 +66,11 @@ test("lightweight display skips timeline-only sources but preserves thinking mem
     [full, true],
   ]) {
     const expected = buildSessionDisplayProjection(exported, { includeThinkingTimeline });
-    expected.messages[0].sessionOrdinal = 2;
+    Object.assign(expected.messages[0], {
+      sessionOrdinal: 2,
+      thinkingDetailCount: 1,
+      thinkingDetailGeneration: reader.generation,
+    });
     assert.deepEqual(actual, expected);
   }
 });

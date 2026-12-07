@@ -7,7 +7,11 @@
 import fs from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { clientFilePath as path } from "@noobot/client-shared/path-resolver";
-import { parsePluginManifest } from "@noobot/plugin-protocol/manifest";
+import { projectFrontendPluginManifest } from "@noobot/plugin-protocol/manifest";
+import {
+  loadPluginManifestCatalog,
+  resolvePluginLocalModule,
+} from "@noobot/plugin-protocol/manifest-node";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(scriptDir, "..");
@@ -24,13 +28,6 @@ async function readOptionalSourceFile(filePath) {
   }
 }
 
-function parseManifestFile(source, filePath) {
-  try {
-    return parsePluginManifest(JSON.parse(source));
-  } catch (cause) {
-    throw new Error(`invalid plugin manifest: ${filePath}`, { cause });
-  }
-}
 function normalizeEntryImportPath(fromDir = "", targetFile = "") {
   let relativePath = path.relative(fromDir, targetFile).replaceAll("\\", "/");
   if (!relativePath.startsWith(".")) relativePath = `./${relativePath}`;
@@ -40,17 +37,12 @@ function normalizeEntryImportPath(fromDir = "", targetFile = "") {
 function toEntryModuleItem(item = {}, outputDir = "") {
   const entryImportPath = normalizeEntryImportPath(outputDir, item.entryPath);
   return {
-    pluginId: item.pluginId,
-    name: item.name,
-    version: item.version,
-    manifest: item.manifest,
+    manifest: projectFrontendPluginManifest(item.manifest),
     entryImportPath,
     componentImports: Object.fromEntries(
-      Object.entries(item.componentModulePaths || {}).map(([id, modulePath]) => [
+      Object.entries(item.componentModulePaths).map(([id, modulePath]) => [
         id,
-        modulePath.startsWith("./")
-          ? normalizeEntryImportPath(outputDir, path.resolve(item.pluginDir, modulePath))
-          : modulePath,
+        path.isAbsolute(modulePath) ? normalizeEntryImportPath(outputDir, modulePath) : modulePath,
       ]),
     ),
   };
@@ -79,9 +71,6 @@ function buildOutputSource(entries = []) {
       )
       .join(",\n");
     return `  {
-    pluginId: ${toSafeSourceLiteral(item.pluginId)},
-    name: ${toSafeSourceLiteral(item.name)},
-    version: ${toSafeSourceLiteral(item.version)},
     manifest: Object.freeze(${toSafeSourceLiteral(item.manifest)}),
     loadModule: () => import(${toSafeSourceLiteral(item.entryImportPath)}),
     componentLoaders: Object.freeze({${componentLoaderLines ? `\n${componentLoaderLines}\n    ` : ""}}),
@@ -98,58 +87,34 @@ ${objectLines.join(",\n")}
 `;
 }
 
-async function requireLocalComponentModule(pluginDir, modulePath) {
-  const absoluteModulePath = path.resolve(pluginDir, modulePath);
-  const relativeModulePath = path.relative(pluginDir, absoluteModulePath);
-  if (
-    !relativeModulePath ||
-    relativeModulePath.startsWith("..") ||
-    path.isAbsolute(relativeModulePath)
-  ) {
-    throw new Error(`frontend component module escapes plugin root: ${modulePath}`);
-  }
-  await fs.access(absoluteModulePath);
-}
-
 async function resolveComponentModulePaths(pluginDir, { extensions = [] }) {
   const moduleEntries = [];
   for (const { id, component } of extensions) {
     if (!component) continue;
-    const modulePath = component.module;
-    if (modulePath.startsWith("./")) await requireLocalComponentModule(pluginDir, modulePath);
+    const modulePath = component.module.startsWith("./")
+      ? await resolvePluginLocalModule(pluginDir, component.module)
+      : component.module;
     moduleEntries.push([id, modulePath]);
   }
   return Object.fromEntries(moduleEntries);
 }
 
 export async function discoverFrontendPluginEntries(rootDir) {
-  const dirEntries = await fs.readdir(rootDir, { withFileTypes: true });
   const output = [];
-  for (const dirent of dirEntries) {
-    if (!dirent.isDirectory()) continue;
-    const pluginDir = path.resolve(rootDir, dirent.name);
-    const manifestPath = path.resolve(pluginDir, "manifest.json");
-    const source = await readOptionalSourceFile(manifestPath);
-    if (source === null) continue;
-    const manifest = parseManifestFile(source, manifestPath);
+  for (const { pluginDir, manifest } of await loadPluginManifestCatalog(rootDir)) {
     if (!manifest.contributes.frontend) continue;
-    const entryPath = path.resolve(pluginDir, manifest.entries.frontend);
-    await fs.access(entryPath);
+    const entryPath = await resolvePluginLocalModule(pluginDir, manifest.entries.frontend);
     const componentModulePaths = await resolveComponentModulePaths(
       pluginDir,
       manifest.contributes.frontend,
     );
     output.push({
-      pluginId: manifest.id,
-      name: manifest.name,
-      version: manifest.version,
       manifest,
       entryPath,
-      pluginDir,
       componentModulePaths,
     });
   }
-  return output.sort((a, b) => a.pluginId.localeCompare(b.pluginId));
+  return output.sort((a, b) => a.manifest.id.localeCompare(b.manifest.id));
 }
 
 export async function generateFrontendPluginEntries(root, target) {

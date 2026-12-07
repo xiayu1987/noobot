@@ -6,7 +6,6 @@
 import { CAPABILITY_DOMAIN } from "../shared/constants.js";
 import { appendCapabilityLog } from "../shared/attachment-log-utils.js";
 import { WORKFLOW_PARAMS } from "../../../core/workflow-params.js";
-import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
 import { requireHarnessPlanUpdateStage } from "../../../core/bucket-contract.js";
 import { setPendingStateWithMeta } from "../../pending-cleanup.js";
 
@@ -17,11 +16,10 @@ function resolveStageAttemptCounterKey(stage) {
     : "planRefinementAttempts";
 }
 
-function resolveStageAttemptLimit(stage) {
-  const normalizedStage = requireHarnessPlanUpdateStage(stage);
-  return normalizedStage === "revision"
-    ? TURN_THRESHOLDS.harness.planning.planUpdateRevisionMaxAttempts
-    : TURN_THRESHOLDS.harness.planning.planUpdateRefinementMaxAttempts;
+function resolveStageAttemptLimit(stage, runtimeParams) {
+  return stage === "revision"
+    ? runtimeParams.planUpdateRevisionMaxAttempts
+    : runtimeParams.planUpdateRefinementMaxAttempts;
 }
 
 export function resolvePlanUpdateAttempts(state, { stage }) {
@@ -36,14 +34,17 @@ function syncPlanUpdateAttempts(state, { stage, next }) {
   state.counters[stageKey] = next;
 }
 
-export function canAttemptPlanUpdate(ctx, state, { increment = false, stage }) {
+export function canAttemptPlanUpdate(ctx, state, { increment = false, stage, runtimeParams }) {
   const normalizedStage = requireHarnessPlanUpdateStage(stage);
   const current = resolvePlanUpdateAttempts(state, { stage: normalizedStage });
-  const stageLimit = resolveStageAttemptLimit(normalizedStage);
+  const stageLimit = resolveStageAttemptLimit(normalizedStage, runtimeParams);
   if (current >= stageLimit) {
     appendCapabilityLog(ctx, {
       domain: CAPABILITY_DOMAIN.PLANNING,
-      event: GUIDANCE_EVENTS.revisionSkippedByMaxAttempts,
+      event:
+        normalizedStage === "revision"
+          ? GUIDANCE_EVENTS.revisionSkippedByMaxAttempts
+          : GUIDANCE_EVENTS.refinementSkippedByMaxAttempts,
       detail: {
         stage: normalizedStage,
         current,

@@ -4,10 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import { clientFilePath as path } from "../../path-resolver.js";
 import test from "node:test";
+import { loadPluginManifest } from "@noobot/plugin-protocol/manifest-node";
+import { DESKTOP_BACKEND_PLUGIN_WORKSPACES } from "../../scripts/backend-runtime-workspaces.js";
 import copyBackendAfterPack from "../../scripts/copy-backend-after-pack.js";
 
 const runtimeWorkspacePackages = Object.freeze([
@@ -55,6 +57,7 @@ async function createFixture() {
     );
   }
   await writeRuntimeFile(backendSource, "service/app.js");
+  await writeRuntimeFile(backendSource, "service/runtime-params-migration.js");
   await writeRuntimeFile(
     backendSource,
     "node_modules/noobot-agent/src/prompts/base.md",
@@ -71,9 +74,17 @@ async function createFixture() {
     "en prompt",
   );
   await writeRuntimeFile(backendSource, "node_modules/express/package.json", "{}");
-  await writeRuntimeFile(backendSource, "plugin/noobot-plugin-harness/manifest.json", "{}");
-  await writeRuntimeFile(backendSource, "plugin/noobot-plugin-workflow/manifest.json", "{}");
-  await writeRuntimeFile(backendSource, "plugin/noobot-plugin-character/manifest.json", "{}");
+  for (const plugin of DESKTOP_BACKEND_PLUGIN_WORKSPACES) {
+    const from = path.resolve(import.meta.dirname, "../../../..", plugin);
+    const to = path.join(backendSource, plugin);
+    await mkdir(to, { recursive: true });
+    await cp(path.join(from, "manifest.json"), path.join(to, "manifest.json"));
+    await cp(path.join(from, "manifest"), path.join(to, "manifest"), { recursive: true });
+    const { entries } = await loadPluginManifest(to);
+    for (const entry of [entries.agent, entries.service]) {
+      await writeRuntimeFile(to, entry, "export function activate() {}\n");
+    }
+  }
   await writeRuntimeFile(backendSource, "service/config/global.config.example.json", "{}");
   await writeRuntimeFile(backendSource, "user-template/default-user/services/handler.js", "");
   await writeRuntimeFile(backendSource, "user-template/default-user/skills/demo/SKILL.md", "");
@@ -96,23 +107,55 @@ test("copyBackendAfterPack copies backend plugins into packaged resources", asyn
     await copyBackendAfterPack(fixture.context);
 
     const backendDestination = path.join(fixture.appOutDir, "resources", "backend");
-    assert.equal(
-      await readFile(
-        path.join(backendDestination, "plugin", "noobot-plugin-harness", "manifest.json"),
-        "utf8",
+    for (const plugin of DESKTOP_BACKEND_PLUGIN_WORKSPACES) {
+      assert.deepEqual(
+        await loadPluginManifest(path.join(backendDestination, plugin)),
+        await loadPluginManifest(path.join(fixture.backendSource, plugin)),
+      );
+    }
+  } finally {
+    await rm(fixture.rootDir, { recursive: true, force: true });
+  }
+});
+
+test("copyBackendAfterPack rejects a prepared plugin with a missing fragment", async () => {
+  const fixture = await createFixture();
+  try {
+    await rm(
+      path.join(
+        fixture.backendSource,
+        "plugin/noobot-plugin-harness/manifest/runtime-params/quick-settings.json",
       ),
-      "{}",
     );
-    assert.equal(
-      await readFile(
-        path.join(backendDestination, "plugin", "noobot-plugin-workflow", "manifest.json"),
-        "utf8",
-      ),
-      "{}",
+    await assert.rejects(
+      () => copyBackendAfterPack(fixture.context),
+      /quick-settings\.json.*ENOENT/,
     );
   } finally {
     await rm(fixture.rootDir, { recursive: true, force: true });
   }
+});
+
+test("copyBackendAfterPack rejects a plugin with a missing service entry", async (t) => {
+  const fixture = await createFixture();
+  t.after(() => rm(fixture.rootDir, { recursive: true, force: true }));
+  const plugin = path.join(fixture.backendSource, "plugin", "noobot-plugin-harness");
+  const { entries } = await loadPluginManifest(plugin);
+  await rm(path.join(plugin, entries.service));
+  await assert.rejects(
+    () => copyBackendAfterPack(fixture.context),
+    /invalid plugin module: .*service\.js.*ENOENT/,
+  );
+});
+
+test("copyBackendAfterPack rejects duplicate identities in the packaged plugin catalog", async (t) => {
+  const fixture = await createFixture();
+  t.after(() => rm(fixture.rootDir, { recursive: true, force: true }));
+  const pluginRoot = path.join(fixture.backendSource, "plugin");
+  await cp(path.join(pluginRoot, "noobot-plugin-harness"), path.join(pluginRoot, "extra"), {
+    recursive: true,
+  });
+  await assert.rejects(() => copyBackendAfterPack(fixture.context), /duplicate plugin id: harness/);
 });
 
 test("copyBackendAfterPack copies bundled agent system prompts into packaged resources", async () => {
@@ -389,7 +432,7 @@ test("copyBackendAfterPack preserves the legacy base prompt content", async () =
   }
 });
 
-test("copyBackendAfterPack fails when prepared backend runtime is missing plugin manifests", async () => {
+test("copyBackendAfterPack fails when prepared backend runtime is missing a required plugin", async () => {
   const fixture = await createFixture();
   try {
     await rm(path.join(fixture.backendSource, "plugin", "noobot-plugin-harness"), {
@@ -399,7 +442,7 @@ test("copyBackendAfterPack fails when prepared backend runtime is missing plugin
 
     await assert.rejects(
       () => copyBackendAfterPack(fixture.context),
-      /^Error: Missing required backend runtime files after prepare: plugin\/noobot-plugin-harness\/manifest\.json$/,
+      /^Error: Missing required desktop plugin manifest after prepare: plugin\/noobot-plugin-harness$/,
     );
   } finally {
     await rm(fixture.rootDir, { recursive: true, force: true });

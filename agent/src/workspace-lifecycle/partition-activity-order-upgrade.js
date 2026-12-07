@@ -49,7 +49,7 @@ async function rebuildWindow(context, after, limit) {
         plan.set("messages", record.message.messageUid, projected);
       }
       await plan.apply();
-      return { action: "commit", mutations, result: {} };
+      return mutations;
     },
     "Activity order upgrade was not committed",
   );

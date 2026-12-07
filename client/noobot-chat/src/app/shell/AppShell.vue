@@ -5,6 +5,14 @@
 -->
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, provide } from "vue";
+import {
+  COMPOSER_QUICK_SETTINGS,
+  useComposerQuickSettings,
+} from "../../modules/composer/model/pluginQuickSettings.js";
+import {
+  loadPluginPreferences,
+  persistPluginQuickSettings,
+} from "../storage/uiPreferencesStorage.js";
 import { SESSION_DISPLAY_CONTROLLER } from "../../modules/session/model/list/sessionDisplayController.js";
 import noobotLogo from "../../shared/assets/noobot.svg";
 import AppShellDrawers from "./AppShellDrawers.vue";
@@ -153,6 +161,15 @@ const {
 const fetchExecutionReport = executionReportService.getReport;
 configureAuthenticatedFetcher(authFetch);
 bindScenarioConfig(scenarioConfig);
+const composerQuickSettings = useComposerQuickSettings({
+  catalog: computed(() => scenarioConfig.value.pluginQuickSettingsCatalog),
+  scenario: botScenario,
+  selectedPlugins,
+  load: () => loadPluginPreferences().quickSettings ?? {},
+  persist: persistPluginQuickSettings,
+});
+const pluginQuickSettings = composerQuickSettings.selection;
+provide(COMPOSER_QUICK_SETTINGS, composerQuickSettings);
 
 function requireChatMessageNavigatorPanel() {
   if (!chatMessageNavigatorPanel) {
@@ -231,6 +248,7 @@ const {
   selectedModel,
   memoryModel,
   pluginModelConfig,
+  pluginQuickSettings,
   frontendThresholdsEnabled,
   summaryPolicy,
   selectedPlugins,
@@ -444,22 +462,6 @@ async function onAppMounted() {
     },
     updateSummaryPolicy(value = {}) {
       onSummaryPolicyUpdate(value);
-    },
-    updatePluginModelConfig(value = {}) {
-      onPluginModelConfigUpdate(value);
-    },
-    getComposerConfigSnapshot() {
-      return {
-        frontendThresholdsEnabled: frontendThresholdsEnabled.value === true,
-        summaryPolicy:
-          summaryPolicy.value && typeof summaryPolicy.value === "object"
-            ? { ...summaryPolicy.value }
-            : {},
-        pluginModelConfig:
-          pluginModelConfig.value && typeof pluginModelConfig.value === "object"
-            ? { ...pluginModelConfig.value }
-            : {},
-      };
     },
   });
   addPseudoRoutePopStateListener();

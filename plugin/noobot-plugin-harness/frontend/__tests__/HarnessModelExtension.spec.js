@@ -5,6 +5,7 @@
  */
 import { mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
+import { ComposerQuickSettingSlider } from "noobot-chat/plugin-api/ui";
 import HarnessModelExtension from "../components/HarnessModelExtension.vue";
 import { createElementPlusMountOptions } from "../../../../client/noobot-chat/tests/unit/fixtures/elementPlusStubs.js";
 
@@ -22,6 +23,7 @@ function mountHarnessModelExtension(props = {}) {
       ],
       hasModelOptions: true,
       pluginContext: {
+        pluginId: "harness",
         config: {
           get: () => pluginConfig,
           patch,
@@ -29,7 +31,7 @@ function mountHarnessModelExtension(props = {}) {
       },
       ...componentProps,
     },
-    global: createElementPlusMountOptions(),
+    global: createElementPlusMountOptions({ ComposerQuickSettingSlider: true }),
   });
 }
 
@@ -52,46 +54,33 @@ describe("HarnessModelExtension", () => {
     });
   });
 
-  it("uses a guidance analysis intensity slider instead of a fixed guidance toggle", async () => {
+  it("renders the shortcut only in Guidance and keeps thresholds out of model settings patches", () => {
+    const patch = vi.fn();
     const wrapper = mountHarnessModelExtension({
+      patch,
       pluginConfig: {
-        stepModels: { planning: "planning-model" },
-        guidance: { analysis: { turnsThreshold: 3 } },
-      },
-    });
-
-    expect(wrapper.text()).toMatch(/分析强度|Analysis intensity/);
-    expect(wrapper.text()).not.toContain("固定启用");
-    const slider = wrapper.find("el-slider");
-    expect(slider.attributes("min")).toBe("1");
-    expect(slider.attributes("max")).toBe("10");
-    expect(slider.attributes("step")).toBe("1");
-    expect(slider.attributes("modelvalue")).toBe("8");
-  });
-
-  it("normalizes guidance analysis intensity to an integer from one to ten", async () => {
-    const wrapper = mountHarnessModelExtension({
-      pluginConfig: {
-        guidance: { analysis: { turnsThreshold: 11 } },
-      },
-    });
-
-    expect(wrapper.find(".plugin-guidance-analysis-title").text()).toContain("1");
-    expect(wrapper.find("el-slider").attributes("modelvalue")).toBe("1");
-  });
-
-  it("does not expose Harness runtime thresholds in the frontend", () => {
-    const wrapper = mountHarnessModelExtension({
-      pluginConfig: {
-        guidance: { summary: { turnsThreshold: 1 } },
+        stepModels: { default: "main-model" },
+        guidance: { analysis: { turnsThreshold: 1 } },
         planning: { planUpdate: { triggerTurnsThreshold: 2 } },
         acceptance: { phase: { triggerTurnsThreshold: 3 } },
       },
     });
 
-    expect(wrapper.findAll("el-input-number")).toHaveLength(0);
-    expect(wrapper.find("[data-threshold-key]").exists()).toBe(false);
-    expect(wrapper.text()).not.toMatch(/Harness 小结轮次|计划更新轮次|阶段验收轮次/);
-    expect(wrapper.find(".plugin-guidance-analysis-control").exists()).toBe(true);
+    expect(wrapper.findAllComponents(ComposerQuickSettingSlider)).toHaveLength(1);
+    expect(
+      wrapper
+        .get('[data-harness-step="guidance"]')
+        .getComponent(ComposerQuickSettingSlider)
+        .props(),
+    ).toMatchObject({ pluginId: "harness", settingId: "analysisTurns" });
+    expect(wrapper.find("el-input-number, [data-threshold-key]").exists()).toBe(false);
+
+    wrapper.vm.onHarnessStepModelChange("guidance", "planning-model");
+    wrapper.vm.onHarnessCapabilityEnabledChange("planning", true);
+
+    expect(patch.mock.calls).toEqual([
+      [{ stepModels: { default: "main-model", guidance: "planning-model" } }],
+      [{ capabilityProfile: { planning: { enabled: true } } }],
+    ]);
   });
 });

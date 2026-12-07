@@ -6,6 +6,7 @@
 import { HOOK_POINT } from "@noobot/hook-protocol";
 import { text } from "@noobot/shared/value";
 import { readHarnessBucket } from "../capabilities/handlers/shared/bucket-utils.js";
+import { HARNESS_RUN_STATUS } from "../core/constants.js";
 
 export const HARNESS_FSM_STATES = Object.freeze({
   IDLE: "idle",
@@ -21,37 +22,39 @@ export const HARNESS_FSM_STATES = Object.freeze({
 const HARNESS_FSM_STATE_SET = new Set(Object.values(HARNESS_FSM_STATES));
 
 const HARNESS_FSM_ALLOWED_TRANSITIONS = Object.freeze({
-  [HARNESS_FSM_STATES.IDLE]: new Set([HARNESS_FSM_STATES.PLANNING, HARNESS_FSM_STATES.FAILED]),
-  [HARNESS_FSM_STATES.PLANNING]: new Set([HARNESS_FSM_STATES.PLANNED, HARNESS_FSM_STATES.FAILED]),
+  [HARNESS_FSM_STATES.IDLE]: new Set([HARNESS_FSM_STATES.PLANNING]),
+  [HARNESS_FSM_STATES.PLANNING]: new Set([
+    HARNESS_FSM_STATES.PLANNED,
+    HARNESS_FSM_STATES.VERIFYING,
+  ]),
   [HARNESS_FSM_STATES.PLANNED]: new Set([
     HARNESS_FSM_STATES.EXECUTING,
     HARNESS_FSM_STATES.HUMAN_APPROVAL,
-    HARNESS_FSM_STATES.FAILED,
-  ]),
-  [HARNESS_FSM_STATES.HUMAN_APPROVAL]: new Set([
-    HARNESS_FSM_STATES.EXECUTING,
-    HARNESS_FSM_STATES.FAILED,
-  ]),
-  [HARNESS_FSM_STATES.EXECUTING]: new Set([
     HARNESS_FSM_STATES.VERIFYING,
-    HARNESS_FSM_STATES.FAILED,
   ]),
-  [HARNESS_FSM_STATES.VERIFYING]: new Set([HARNESS_FSM_STATES.DONE, HARNESS_FSM_STATES.FAILED]),
-  [HARNESS_FSM_STATES.DONE]: new Set(),
-  [HARNESS_FSM_STATES.FAILED]: new Set(),
+  [HARNESS_FSM_STATES.HUMAN_APPROVAL]: new Set([HARNESS_FSM_STATES.EXECUTING]),
+  [HARNESS_FSM_STATES.EXECUTING]: new Set([HARNESS_FSM_STATES.VERIFYING]),
 });
 
-export const HARNESS_FSM_TERMINAL_STATES = new Set([
-  HARNESS_FSM_STATES.DONE,
-  HARNESS_FSM_STATES.FAILED,
+const RUN_COMPLETIONS = new Map([
+  [HOOK_POINT.AGENT.AFTER_TURN, HARNESS_RUN_STATUS.SUCCESS],
+  [HOOK_POINT.AGENT.ON_ABORT, HARNESS_RUN_STATUS.ABORT],
+  [HOOK_POINT.AGENT.ON_ERROR, HARNESS_RUN_STATUS.ERROR],
+  [HOOK_POINT.AGENT.CONTEXT_BUILD_ERROR, HARNESS_RUN_STATUS.ERROR],
 ]);
+
+export function resolveRunCompletion(point) {
+  return RUN_COMPLETIONS.get(point);
+}
+
+function isTerminalFsmState(state) {
+  return state === HARNESS_FSM_STATES.DONE || state === HARNESS_FSM_STATES.FAILED;
+}
 
 export const HARNESS_FSM_EFFECTS = Object.freeze({
   AUDIT_RESUME: "audit_resume",
   AUDIT_TRANSITION: "audit_transition",
   AUDIT_REJECTED: "audit_rejected",
-  CACHE_SET: "cache_set",
-  CACHE_DELETE: "cache_delete",
 });
 
 export function normalizeFsmState(state = "") {
@@ -61,6 +64,8 @@ export function normalizeFsmState(state = "") {
 
 function isAllowedFsmTransition(from, to) {
   if (from === to) return true;
+  if (isTerminalFsmState(from)) return false;
+  if (isTerminalFsmState(to)) return true;
   return HARNESS_FSM_ALLOWED_TRANSITIONS[from]?.has(to) === true;
 }
 
@@ -73,20 +78,6 @@ function hasToolCalls(ctx) {
 }
 
 const FSM_TARGET_RULES = Object.freeze([
-  {
-    points: new Set([
-      HOOK_POINT.AGENT.ON_ERROR,
-      HOOK_POINT.AGENT.ON_ABORT,
-      HOOK_POINT.AGENT.CONTEXT_BUILD_ERROR,
-      HOOK_POINT.AGENT.LLM_CALL_ERROR,
-      HOOK_POINT.AGENT.TOOL_CALL_ERROR,
-    ]),
-    resolve: () => HARNESS_FSM_STATES.FAILED,
-  },
-  {
-    points: new Set([HOOK_POINT.AGENT.AFTER_TURN]),
-    resolve: () => HARNESS_FSM_STATES.DONE,
-  },
   {
     points: new Set([HOOK_POINT.AGENT.BEFORE_FINAL_OUTPUT]),
     resolve: () => HARNESS_FSM_STATES.VERIFYING,
@@ -133,6 +124,12 @@ const FSM_TARGET_RULES = Object.freeze([
 ]);
 
 export function resolveFsmTargetByHook(point, ctx = {}, currentState = HARNESS_FSM_STATES.IDLE) {
+  const completion = resolveRunCompletion(point);
+  if (completion) {
+    return completion === HARNESS_RUN_STATUS.SUCCESS
+      ? HARNESS_FSM_STATES.DONE
+      : HARNESS_FSM_STATES.FAILED;
+  }
   for (const rule of FSM_TARGET_RULES) {
     if (!rule.points.has(point)) continue;
     return rule.resolve({ point, ctx, currentState }) ?? null;
@@ -140,7 +137,7 @@ export function resolveFsmTargetByHook(point, ctx = {}, currentState = HARNESS_F
   return null;
 }
 
-export function buildFsmTransitionPlan(point, ctx = {}, currentState, resumed = false, runId = "") {
+export function buildFsmTransitionPlan(point, ctx = {}, currentState, resumed = false) {
   const actions = [];
   if (resumed) {
     actions.push({
@@ -199,11 +196,6 @@ export function buildFsmTransitionPlan(point, ctx = {}, currentState, resumed = 
         reason: "accepted",
       },
     });
-    if (HARNESS_FSM_TERMINAL_STATES.has(target)) {
-      actions.push({ type: HARNESS_FSM_EFFECTS.CACHE_DELETE, payload: { runId } });
-    } else {
-      actions.push({ type: HARNESS_FSM_EFFECTS.CACHE_SET, payload: { runId, state: target } });
-    }
   }
 
   return {

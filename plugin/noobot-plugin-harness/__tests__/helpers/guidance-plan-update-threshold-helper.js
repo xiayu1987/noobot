@@ -9,33 +9,31 @@ import {
 } from "../helpers/context-aware-handler-fixtures.js";
 import { runPlanUpdateAfterSummary } from "../../src/capabilities/handlers/guidance/model-runner.js";
 import { WORKFLOW_PARAMS } from "../../src/core/workflow-params.js";
-import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
-import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
+import { harnessRuntimeParams } from "./runtime-params-fixture.js";
 export { WORKFLOW_PARAMS };
 
-const MODE_THRESHOLDS = TURN_THRESHOLDS.harness.modeThresholds;
-
-export const LLM_SUMMARY_MESSAGE_CHARS_THRESHOLD =
-  LENGTH_THRESHOLDS.context.harnessSummaryMessageChars;
-export const MAX_PLAN_UPDATE_ATTEMPTS =
-  TURN_THRESHOLDS.harness.planning.planUpdateRevisionMaxAttempts;
-export const FULL_SUMMARY_TRIGGER_TURNS_THRESHOLD = MODE_THRESHOLDS.full.summaryTurns;
-export const FULL_ANALYSIS_TRIGGER_TURNS_THRESHOLD = MODE_THRESHOLDS.full.analysisTurns;
-export const FULL_PLAN_UPDATE_TRIGGER_TURNS_THRESHOLD = MODE_THRESHOLDS.full.planUpdateTriggerTurns;
+export const LLM_SUMMARY_MESSAGE_CHARS_THRESHOLD = harnessRuntimeParams.summaryMessageChars;
+export const { planUpdateRevisionMaxAttempts, planUpdateRefinementMaxAttempts } =
+  harnessRuntimeParams;
+export const FULL_SUMMARY_TRIGGER_TURNS_THRESHOLD = harnessRuntimeParams.fullSummaryTurns;
+export const FULL_ANALYSIS_TRIGGER_TURNS_THRESHOLD = harnessRuntimeParams.analysisTurns;
+export const FULL_PLAN_UPDATE_TRIGGER_TURNS_THRESHOLD =
+  harnessRuntimeParams.fullPlanUpdateTriggerTurns;
 export const FULL_PHASE_ACCEPTANCE_TRIGGER_TURNS_THRESHOLD =
-  MODE_THRESHOLDS.full.phaseAcceptanceTriggerTurns;
-export const PROGRAMMING_SUMMARY_TRIGGER_TURNS_THRESHOLD = MODE_THRESHOLDS.programming.summaryTurns;
-export const PROGRAMMING_ANALYSIS_TRIGGER_TURNS_THRESHOLD =
-  MODE_THRESHOLDS.programming.analysisTurns;
+  harnessRuntimeParams.fullPhaseAcceptanceTriggerTurns;
+export const PROGRAMMING_SUMMARY_TRIGGER_TURNS_THRESHOLD =
+  harnessRuntimeParams.programmingSummaryTurns;
+export const PROGRAMMING_ANALYSIS_TRIGGER_TURNS_THRESHOLD = harnessRuntimeParams.analysisTurns;
 export const PROGRAMMING_PLAN_UPDATE_TRIGGER_TURNS_THRESHOLD =
-  MODE_THRESHOLDS.programming.planUpdateTriggerTurns;
+  harnessRuntimeParams.programmingPlanUpdateTriggerTurns;
 export const PROGRAMMING_PHASE_ACCEPTANCE_TRIGGER_TURNS_THRESHOLD =
-  MODE_THRESHOLDS.programming.phaseAcceptanceTriggerTurns;
-export const TEXT_SUMMARY_TRIGGER_TURNS_THRESHOLD = MODE_THRESHOLDS.text.summaryTurns;
-export const TEXT_ANALYSIS_TRIGGER_TURNS_THRESHOLD = MODE_THRESHOLDS.text.analysisTurns;
-export const TEXT_PLAN_UPDATE_TRIGGER_TURNS_THRESHOLD = MODE_THRESHOLDS.text.planUpdateTriggerTurns;
+  harnessRuntimeParams.programmingPhaseAcceptanceTriggerTurns;
+export const TEXT_SUMMARY_TRIGGER_TURNS_THRESHOLD = harnessRuntimeParams.textSummaryTurns;
+export const TEXT_ANALYSIS_TRIGGER_TURNS_THRESHOLD = harnessRuntimeParams.analysisTurns;
+export const TEXT_PLAN_UPDATE_TRIGGER_TURNS_THRESHOLD =
+  harnessRuntimeParams.textPlanUpdateTriggerTurns;
 export const TEXT_PHASE_ACCEPTANCE_TRIGGER_TURNS_THRESHOLD =
-  MODE_THRESHOLDS.text.phaseAcceptanceTriggerTurns;
+  harnessRuntimeParams.textPhaseAcceptanceTriggerTurns;
 
 export function createAgentContext({ planText = "1. 主任务\n", pending = {}, counters = {} } = {}) {
   return {

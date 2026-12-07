@@ -16,20 +16,12 @@ OPENVSCODE_SERVER_REQUIRED="${OPENVSCODE_SERVER_REQUIRED:-0}"
 OPENVSCODE_SERVER_CHECK_UPDATE="${OPENVSCODE_SERVER_CHECK_UPDATE:-1}"
 OPENVSCODE_SERVER_SKIP_UPDATE_CHECK_IF_UNREACHABLE="${OPENVSCODE_SERVER_SKIP_UPDATE_CHECK_IF_UNREACHABLE:-1}"
 PM2_HOME_DIR="$ROOT_DIR/.pm2"
-PM2_LOG_ROTATE_ENABLED="${PM2_LOG_ROTATE_ENABLED:-true}"
-PM2_LOG_ROTATE_MAX_SIZE="${PM2_LOG_ROTATE_MAX_SIZE:-20M}"
-PM2_LOG_ROTATE_RETAIN="${PM2_LOG_ROTATE_RETAIN:-14}"
-PM2_LOG_ROTATE_WORKER_INTERVAL="${PM2_LOG_ROTATE_WORKER_INTERVAL:-3600}"
 PM2_CLEAN_START="${PM2_CLEAN_START:-0}"
 CLIENT_CADDY_BIN="$CLIENT_DIR/deploy/bin/caddy"
 CLIENT_CADDY_CONFIG="$CLIENT_DIR/deploy/Caddyfile"
 PM2_ECOSYSTEM_FILE="$ROOT_DIR/ecosystem.noobot.config.cjs"
 CLIENT_DIST_DIR="$CLIENT_DIR/dist"
 PROJECT_LAUNCHER_SCRIPT="$ROOT_DIR/scripts/project-launcher.mjs"
-FRONTEND_URL_ADDR="$CADDY_ADDR"
-if [[ "$FRONTEND_URL_ADDR" == :* ]]; then
-  FRONTEND_URL_ADDR="127.0.0.1$FRONTEND_URL_ADDR"
-fi
 NOOBOT_LANG="${NOOBOT_LANG:-${LANG:-}}"
 if [[ "$NOOBOT_LANG" == zh* || "$NOOBOT_LANG" == *"zh_CN"* || "$NOOBOT_LANG" == *"zh-CN"* ]]; then
   NOOBOT_LANG="zh"
@@ -53,14 +45,6 @@ msg() {
     install_ripgrep_ok_en) echo "ripgrep installed successfully" ;;
     install_ripgrep_fail_zh) echo "ripgrep 自动安装失败，请按提示手动安装" ;;
     install_ripgrep_fail_en) echo "Auto-install ripgrep failed, please install manually with the hint command" ;;
-    update_code_zh) echo "更新代码: git pull --rebase (branch: $2, upstream: $3)" ;;
-    update_code_en) echo "Updating code: git pull --rebase (branch: $2, upstream: $3)" ;;
-    no_upstream_zh) echo "当前分支($2)未设置 upstream，跳过 git pull" ;;
-    no_upstream_en) echo "Current branch ($2) has no upstream, skip git pull" ;;
-    not_git_zh) echo "非 git 仓库，跳过代码更新" ;;
-    not_git_en) echo "Not a git repository, skip code update" ;;
-    start_pm2_zh) echo "启动 PM2 服务: $2" ;;
-    start_pm2_en) echo "Starting PM2 service: $2" ;;
     client_dir_missing_zh) echo "前端目录不存在: $2" ;;
     client_dir_missing_en) echo "Frontend directory not found: $2" ;;
     service_dir_missing_zh) echo "后端目录不存在: $2" ;;
@@ -69,10 +53,10 @@ msg() {
     agent_proxy_dir_missing_en) echo "Agent proxy directory not found: $2" ;;
     model_proxy_dir_missing_zh) echo "模型代理目录不存在: $2" ;;
     model_proxy_dir_missing_en) echo "Model proxy directory not found: $2" ;;
-    step_launcher_zh) echo "1/5 执行项目启动引导" ;;
-    step_launcher_en) echo "1/5 Run project launcher" ;;
-    step_install_zh) echo "2/5 安装依赖" ;;
-    step_install_en) echo "2/5 Install dependencies" ;;
+    step_launcher_zh) echo "2/5 执行项目启动引导" ;;
+    step_launcher_en) echo "2/5 Run project launcher" ;;
+    step_install_zh) echo "1/5 安装依赖" ;;
+    step_install_en) echo "1/5 Install dependencies" ;;
     step_openvscode_zh) echo "准备 OpenVSCode Server 二进制" ;;
     step_openvscode_en) echo "Prepare OpenVSCode Server binary" ;;
     openvscode_skip_zh) echo "跳过 OpenVSCode Server 自动下载" ;;
@@ -103,10 +87,6 @@ msg() {
 
 log() {
   echo "[$(date '+%F %T')] $*"
-}
-
-is_pm2_runtime_error_text() {
-  grep -qiE "Cannot find module .*pm2|ProcessContainerFork\\.js|pm2: not found|could not determine executable to run"
 }
 
 require_cmd() {
@@ -205,116 +185,6 @@ print_missing_dependency_hints() {
   echo ""
 }
 
-run_pm2() {
-  local err_file out_file
-  err_file="$(mktemp)"
-  out_file="$(mktemp)"
-
-  set +e
-  (cd "$SERVICE_DIR" && PM2_HOME="$PM2_HOME_DIR" npx --no-install pm2 "$@" >"$out_file" 2>"$err_file")
-  local exit_code=$?
-  set -e
-  if [[ "$exit_code" -eq 0 ]]; then
-    cat "$out_file"
-    rm -f "$out_file"
-    rm -f "$err_file"
-    return 0
-  fi
-
-  local err_text=""
-  local out_text=""
-  err_text="$(cat "$err_file" 2>/dev/null || true)"
-  out_text="$(cat "$out_file" 2>/dev/null || true)"
-  rm -f "$out_file"
-  rm -f "$err_file"
-
-  local combined_text=""
-  combined_text="${out_text}"$'\n'"${err_text}"
-
-  if echo "$combined_text" | is_pm2_runtime_error_text; then
-    repair_pm2_runtime "pm2 command failed with missing/broken runtime"
-    set +e
-    (cd "$SERVICE_DIR" && PM2_HOME="$PM2_HOME_DIR" npx --no-install pm2 "$@")
-    exit_code=$?
-    set -e
-    return "$exit_code"
-  fi
-
-  echo "$combined_text" >&2
-  return "$exit_code"
-}
-
-resolve_pm2_package_dir() {
-  (cd "$SERVICE_DIR" && node -e '
-const path = require("path");
-try {
-  console.log(path.dirname(require.resolve("pm2/package.json")));
-} catch {
-  process.exit(1);
-}
-' 2>/dev/null)
-}
-
-ensure_service_pm2_compat_link() {
-  local pm2_pkg_dir service_pm2_dir service_bin_dir service_pm2_bin
-  pm2_pkg_dir="$(resolve_pm2_package_dir || true)"
-  [[ -n "$pm2_pkg_dir" && -d "$pm2_pkg_dir" ]] || return 0
-
-  service_pm2_dir="$SERVICE_DIR/node_modules/pm2"
-  service_bin_dir="$SERVICE_DIR/node_modules/.bin"
-  service_pm2_bin="$service_bin_dir/pm2"
-
-  if [[ -L "$service_pm2_dir" && ! -e "$service_pm2_dir" ]]; then
-    rm -f "$service_pm2_dir"
-  fi
-  if [[ "$pm2_pkg_dir" != "$service_pm2_dir" && ! -e "$service_pm2_dir" ]]; then
-    mkdir -p "$SERVICE_DIR/node_modules"
-    ln -s "$pm2_pkg_dir" "$service_pm2_dir"
-  fi
-  if [[ -L "$service_pm2_bin" && ! -e "$service_pm2_bin" ]]; then
-    rm -f "$service_pm2_bin"
-  fi
-  if [[ -x "$pm2_pkg_dir/bin/pm2" && ! -e "$service_pm2_bin" ]]; then
-    mkdir -p "$service_bin_dir"
-    ln -s "$pm2_pkg_dir/bin/pm2" "$service_pm2_bin"
-  fi
-}
-
-install_or_repair_pm2_package() {
-  local pm2_pkg_dir pm2_fork_file
-  pm2_pkg_dir="$(resolve_pm2_package_dir || true)"
-  pm2_fork_file="${pm2_pkg_dir}/lib/ProcessContainerFork.js"
-
-  if [[ -z "$pm2_pkg_dir" || ! -f "$pm2_fork_file" ]]; then
-    log "pm2 runtime package missing/broken, reinstall pm2@latest"
-    rm -rf "$SERVICE_DIR/node_modules/pm2" "$SERVICE_DIR/node_modules/.bin/pm2"
-    (cd "$SERVICE_DIR" && npm install pm2@latest --no-save)
-  fi
-
-  ensure_service_pm2_compat_link
-}
-
-kill_pm2_daemon_best_effort() {
-  set +e
-  (cd "$SERVICE_DIR" && PM2_HOME="$PM2_HOME_DIR" npx --no-install pm2 kill >/dev/null 2>&1)
-  set -e
-}
-
-repair_pm2_runtime() {
-  local reason="${1:-pm2 runtime repair requested}"
-  log "$reason; clean PM2 cache, reinstall/repair pm2, and retry once"
-  kill_pm2_daemon_best_effort
-  rm -rf "$PM2_HOME_DIR"
-  mkdir -p "$PM2_HOME_DIR"
-  install_or_repair_pm2_package
-  kill_pm2_daemon_best_effort
-}
-
-ensure_pm2_runtime_preflight() {
-  install_or_repair_pm2_package
-  kill_pm2_daemon_best_effort
-}
-
 is_truthy() {
   case "${1:-}" in
     1|true|TRUE|yes|YES|on|ON) return 0 ;;
@@ -375,14 +245,13 @@ ensure_openvscode_server_binary() {
   fi
 
   log "$(msg step_openvscode)"
-  if OPENVSCODE_SERVER_CHECK_UPDATE="$OPENVSCODE_SERVER_CHECK_UPDATE" \
+  local exit_code=0
+  OPENVSCODE_SERVER_CHECK_UPDATE="$OPENVSCODE_SERVER_CHECK_UPDATE" \
      OPENVSCODE_SERVER_SKIP_UPDATE_CHECK_IF_UNREACHABLE="$OPENVSCODE_SERVER_SKIP_UPDATE_CHECK_IF_UNREACHABLE" \
-     npm --prefix "$SERVICE_DIR" run install:openvscode-server; then
-    return 0
-  fi
-
-  local exit_code=$?
+     npm --prefix "$SERVICE_DIR" run install:openvscode-server || exit_code=$?
+  (( exit_code != 0 )) || return 0
   if is_truthy "$OPENVSCODE_SERVER_REQUIRED"; then
+    echo "OpenVSCode Server installation failed (exit $exit_code)" >&2
     return "$exit_code"
   fi
   log "$(msg openvscode_failed "exit_code=$exit_code")"
@@ -404,70 +273,22 @@ process.stdout.write(chromium.executablePath());
 }
 
 clean_pm2_cache() {
+  local daemon_pid
   log "$(msg step_clean_pm2)"
-  run_pm2 delete all >/dev/null 2>&1 || true
-  run_pm2 kill >/dev/null 2>&1 || true
-  rm -rf "$PM2_HOME_DIR"
+  daemon_pid="$(cat "$PM2_HOME_DIR/pm2.pid")" || return
+  [[ "$daemon_pid" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid PM2 daemon PID" >&2; return 1; }
+  run_pm2 kill || return
+  noobot_confirm_pids_exited "$daemon_pid" || return
+  rm -rf "$PM2_HOME_DIR" || return
   mkdir -p "$PM2_HOME_DIR"
 }
 
-pm2_has_app() {
-  run_pm2 describe "$1" >/dev/null 2>&1
-}
-
-update_code() {
-  if git -C "$ROOT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    local branch upstream
-    branch="$(git -C "$ROOT_DIR" rev-parse --abbrev-ref HEAD)"
-    upstream="$(git -C "$ROOT_DIR" rev-parse --abbrev-ref --symbolic-full-name "@{u}" 2>/dev/null || true)"
-
-    if [[ -n "$upstream" ]]; then
-      log "$(msg update_code "$branch" "$upstream")"
-      git -C "$ROOT_DIR" pull --rebase
-    else
-      log "$(msg no_upstream "$branch")"
-    fi
-  else
-    log "$(msg not_git)"
+configure_pm2_start() {
+  if is_truthy "$PM2_CLEAN_START"; then
+    clean_pm2_cache || return
   fi
-}
-
-start_pm2() {
-  local app_name="$1"
-  shift
-
-  log "$(msg start_pm2 "$app_name")"
-  run_pm2 start "$@"
-}
-
-ensure_pm2_log_rotation() {
-  is_truthy "$PM2_LOG_ROTATE_ENABLED" || return 0
-  if ! run_pm2 describe pm2-logrotate >/dev/null 2>&1; then
-    log "Installing PM2 log rotation module"
-    if ! run_pm2 install pm2-logrotate; then
-      echo "Warning: PM2 log rotation module could not be installed; logs will not rotate until the next successful deployment." >&2
-      return 0
-    fi
-  fi
-  run_pm2 set pm2-logrotate:max_size "$PM2_LOG_ROTATE_MAX_SIZE"
-  run_pm2 set pm2-logrotate:retain "$PM2_LOG_ROTATE_RETAIN"
-  run_pm2 set pm2-logrotate:compress true
-  run_pm2 set pm2-logrotate:workerInterval "$PM2_LOG_ROTATE_WORKER_INTERVAL"
-  run_pm2 set pm2-logrotate:rotateModule true
-}
-
-start_or_restart_pm2_apps() {
-  export CADDY_ADDR AGENT_PROXY_UPSTREAM PORT
-  export AGENT_PROXY_PORT AGENT_PROXY_HOST AGENT_PROXY_UPSTREAM_WS_URL AGENT_PROXY_UPSTREAM_HTTP_BASE
-  [[ -f "$PM2_ECOSYSTEM_FILE" ]] || { echo "PM2 ecosystem 配置不存在: $PM2_ECOSYSTEM_FILE" >&2; return 1; }
-  run_pm2 delete "${NOOBOT_PM2_APP_NAMES[@]}" >/dev/null 2>&1 || true
-  run_pm2 start "$PM2_ECOSYSTEM_FILE" --update-env
-}
-
-pm2_recent_logs_have_runtime_error() {
-  local logs_text
-  logs_text="$(run_pm2 logs --lines 120 --nostream 2>&1 || true)"
-  echo "$logs_text" | is_pm2_runtime_error_text
+  noobot_configure_pm2_log_rotation || return
+  log "$(msg step_start)"
 }
 
 main() {
@@ -487,24 +308,12 @@ main() {
   [[ -f "$PROJECT_LAUNCHER_SCRIPT" ]] || { echo "Project launcher script not found: $PROJECT_LAUNCHER_SCRIPT" >&2; exit 1; }
   mkdir -p "$PM2_HOME_DIR"
 
+  log "$(msg step_install)"
+  noobot_install_runtime_dependencies
+  noobot_load_runtime_environment "$SERVICE_DIR"
 
   log "$(msg step_launcher)"
   (cd "$ROOT_DIR" && node "./scripts/project-launcher.mjs")
-
-  log "$(msg step_install)"
-  unset PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD || true
-  if node -e "const p=require(process.argv[1]); process.exit(Array.isArray(p.workspaces)&&p.workspaces.length>0?0:1)" "$ROOT_DIR/package.json" >/dev/null 2>&1; then
-
-
-
-    npm --prefix "$ROOT_DIR" install --workspaces --ignore-scripts --no-audit --no-fund --no-progress
-    (cd "$ROOT_DIR" && node "./scripts/check-workspace-runtime-dependencies.mjs" >/dev/null)
-  else
-    npm --prefix "$CLIENT_DIR" install --ignore-scripts --no-audit --no-fund --no-progress
-    npm --prefix "$SERVICE_DIR" install --ignore-scripts --no-audit --no-fund --no-progress
-    npm --prefix "$AGENT_PROXY_DIR" install --ignore-scripts --no-audit --no-fund --no-progress
-    npm --prefix "$MODEL_PROXY_DIR" install --ignore-scripts --no-audit --no-fund --no-progress
-  fi
 
   ensure_playwright_chromium
 
@@ -514,25 +323,8 @@ main() {
   npm --prefix "$CLIENT_DIR" run build
 
   log "$(msg step_rebuild)"
-  ensure_pm2_runtime_preflight
-  if is_truthy "$PM2_CLEAN_START"; then
-    clean_pm2_cache
-  fi
-  ensure_pm2_log_rotation
-
-  log "$(msg step_start)"
-  start_or_restart_pm2_apps
-
-  if ! noobot_wait_runtime_ready "$ROOT_DIR"; then
-    if ! pm2_recent_logs_have_runtime_error; then
-      noobot_report_runtime_failure
-      return 1
-    fi
-    repair_pm2_runtime "detected PM2 runtime module error in startup logs"
-    log "$(msg step_start) (retry)"
-    start_or_restart_pm2_apps
-    noobot_wait_runtime_ready "$ROOT_DIR" || { noobot_report_runtime_failure; return 1; }
-  fi
+  noobot_restart_pm2_apps "$SERVICE_DIR" "$PM2_ECOSYSTEM_FILE" configure_pm2_start
+  noobot_wait_runtime_ready "$ROOT_DIR" || { noobot_report_runtime_failure; return 1; }
 
   log "$(msg done_list)"
   run_pm2 ls
@@ -547,7 +339,9 @@ main() {
   log "CLIENT_DIST_DIR=$CLIENT_DIST_DIR"
   log "CLIENT_CADDY_CONFIG=$CLIENT_CADDY_CONFIG"
   log "CLIENT_CADDY_BIN=$CLIENT_CADDY_BIN"
-  log "$(msg frontend_url "${FRONTEND_URL_ADDR}")"
+  local frontend_url_addr="$CADDY_ADDR"
+  if [[ "$frontend_url_addr" == :* ]]; then frontend_url_addr="127.0.0.1$frontend_url_addr"; fi
+  log "$(msg frontend_url "$frontend_url_addr")"
   log "$(msg api_url "${AGENT_PROXY_UPSTREAM}")"
 
   print_missing_dependency_hints "${missing_deps[@]}"

@@ -7,12 +7,20 @@
 export async function closeRuntimeResources({
   stopManagedInstances,
   closeHttp,
+  closePlugins,
   closeBot,
   releaseConnectors,
   flushEvents,
 }) {
   const failures = [];
-  for (const close of [stopManagedInstances, closeHttp, closeBot, releaseConnectors, flushEvents]) {
+  for (const close of [
+    stopManagedInstances,
+    closeHttp,
+    closePlugins,
+    closeBot,
+    releaseConnectors,
+    flushEvents,
+  ]) {
     try {
       await close();
     } catch (cause) {

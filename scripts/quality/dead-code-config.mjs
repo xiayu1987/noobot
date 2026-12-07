@@ -5,6 +5,7 @@
  */
 import { readFile, access } from "node:fs/promises";
 import path from "node:path";
+import { loadPluginManifest } from "@noobot/plugin-protocol/manifest-node";
 import { isObjectLike } from "@noobot/shared/value";
 import {
   getFirstPartyCodeFiles,
@@ -59,14 +60,8 @@ function manifestModules(value) {
 }
 
 async function pluginEntries(root, directory) {
-  let source;
-  try {
-    source = await readFile(path.join(root, directory, "manifest.json"), "utf8");
-  } catch (error) {
-    if (error.code === "ENOENT") return [];
-    throw error;
-  }
-  const manifest = JSON.parse(source);
+  const manifest = await loadPluginManifest(path.join(root, directory), { optional: true });
+  if (!manifest) return [];
   return [...Object.values(manifest.entries), ...manifestModules(manifest.contributes)];
 }
 

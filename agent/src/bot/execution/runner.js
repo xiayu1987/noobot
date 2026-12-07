@@ -130,7 +130,12 @@ export class SessionExecutionRunner {
           return initialized;
         },
         resolveScenarioRunConfig: this.resolveScenarioRunConfig,
-        prepareRunConfig: this.prepareRunConfig,
+        prepareRunConfig: (payload) => {
+          const config = this.prepareRunConfig(payload);
+          pluginActivationScope = config.pluginActivationScope;
+          delete config.pluginActivationScope;
+          return config;
+        },
         now: () => this.now(),
         userId,
         sessionId,
@@ -166,8 +171,6 @@ export class SessionExecutionRunner {
         manager: initializedRunConfig.botHookManager,
         identity: botHookIdentity,
       };
-      pluginActivationScope = initializedRunConfig?.pluginActivationScope || null;
-      delete initializedRunConfig.pluginActivationScope;
       failureTurnScopeId = resolvedTurnScopeId;
       resolvedRuntimeEventListener = runtimeEventListener;
       lifecycle = initializedLifecycle;

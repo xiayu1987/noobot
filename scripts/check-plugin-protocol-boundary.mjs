@@ -5,19 +5,15 @@
  * SPDX-License-Identifier: MIT
  */
 import { init, parse } from "es-module-lexer";
-import { parsePluginManifest } from "@noobot/plugin-protocol/manifest";
+import path from "node:path";
+import { loadPluginManifest } from "@noobot/plugin-protocol/manifest-node";
 import {
   addHit,
   defineCheck,
   emptyRuleMeasurements,
   runCheckWhenMain,
 } from "./quality/check-protocol.mjs";
-import {
-  offsetLine,
-  readRepositoryJson,
-  readRepositoryText,
-  repositoryRoot,
-} from "./quality/repository-files.mjs";
+import { offsetLine, readRepositoryText, repositoryRoot } from "./quality/repository-files.mjs";
 import { addPatternLineHits } from "./quality/boundary-hits.mjs";
 import { getFirstPartyFilesUnder } from "./quality/source-inventory.mjs";
 
@@ -29,6 +25,13 @@ const PRODUCTION_ROOTS = Object.freeze([
   "client/noobot-chat/scripts",
   "plugin",
 ]);
+const MANIFEST_READER_ROOTS = [
+  ...PRODUCTION_ROOTS,
+  "client/shared/scripts",
+  "plugin-runtime/src",
+  "scripts",
+];
+const RAW_MANIFEST_PATH = /["'][^"'\n]*(?:\bmanifest\.json|\/manifest\/[^"'\n]+\.json)["']/;
 const HOST_RUNTIME_ROOTS = Object.freeze([
   "agent/src",
   "service/services",
@@ -95,7 +98,7 @@ function measureFrontendImports(measurement, { file, source, imports, declared }
 
 async function measureEntries(measured, pluginName) {
   const pluginRoot = `plugin/${pluginName}`;
-  const manifest = parsePluginManifest(await readRepositoryJson(`${pluginRoot}/manifest.json`));
+  const manifest = await loadPluginManifest(path.join(repositoryRoot, pluginRoot));
   for (const [surface, entry] of Object.entries(manifest.entries)) {
     const file = `${pluginRoot}/${entry}`;
     const source = await readRepositoryText(file);
@@ -131,6 +134,16 @@ async function measure() {
       measureHostLifecycle(measured.hostLifecycle, file, source);
     }
   }
+  for (const file of await filesUnder(MANIFEST_READER_ROOTS)) {
+    if (file === "scripts/bump-version.mjs" || file.endsWith(".json")) continue;
+    addPatternLineHits({
+      measurement: measured.rawManifestRead,
+      file,
+      source: await readRepositoryText(file),
+      pattern: RAW_MANIFEST_PATH,
+      message: "raw plugin manifest path",
+    });
+  }
   await init;
   for (const pluginName of PLUGINS) await measureEntries(measured, pluginName);
   return measured;
@@ -140,6 +153,10 @@ export const CHECK = defineCheck({
   id: "plugin-protocol-boundary",
   description: "Plugins activate through the plugin protocol host and declare their contributions",
   rules: {
+    rawManifestRead: {
+      description: "Production readers use the indexed plugin manifest loader",
+      hint: "load the plugin directory through @noobot/plugin-protocol/manifest-node",
+    },
     legacyTerm: {
       description: "Obsolete plugin activation, slot and identity terms stay removed",
       hint: "use the manifest entries and activate(context) from @noobot/plugin-protocol",
@@ -159,6 +176,7 @@ export const CHECK = defineCheck({
   },
   exemptions: [],
   baseline: {
+    rawManifestRead: 0,
     legacyTerm: 0,
     hostLifecycle: 0,
     entryExports: 0,

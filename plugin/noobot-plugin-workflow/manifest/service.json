@@ -1,0 +1,52 @@
+{
+  "entry": "src/entries/service.js",
+  "contributes": {
+    "hooks": {
+      "registers": [
+        {
+          "id": "workflow_after_session_delete",
+          "point": "service.after_session_delete"
+        }
+      ],
+      "emits": []
+    },
+    "routes": [
+      {
+        "id": "workflow.detail",
+        "method": "GET",
+        "paths": [
+          "/internal/workflow/session/:userId/:sessionId/:dialogProcessId",
+          "/api/internal/workflow/session/:userId/:sessionId/:dialogProcessId"
+        ],
+        "auth": "connected_user"
+      },
+      {
+        "id": "workflow.thinking-detail",
+        "method": "GET",
+        "paths": [
+          "/internal/workflow/session/:userId/:sessionId/:dialogProcessId/thinking-detail",
+          "/api/internal/workflow/session/:userId/:sessionId/:dialogProcessId/thinking-detail"
+        ],
+        "auth": "connected_user"
+      },
+      {
+        "id": "workflow.thinking-detail-release",
+        "method": "DELETE",
+        "paths": [
+          "/internal/workflow/session/:userId/:sessionId/:dialogProcessId/thinking-detail",
+          "/api/internal/workflow/session/:userId/:sessionId/:dialogProcessId/thinking-detail"
+        ],
+        "auth": "connected_user"
+      },
+      {
+        "id": "workflow.execution-report",
+        "method": "GET",
+        "paths": [
+          "/internal/workflow/session/:userId/:sessionId/:dialogProcessId/execution-report",
+          "/api/internal/workflow/session/:userId/:sessionId/:dialogProcessId/execution-report"
+        ],
+        "auth": "connected_user"
+      }
+    ]
+  }
+}

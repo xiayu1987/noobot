@@ -1,0 +1,31 @@
+{
+  "entry": "frontend/index.js",
+  "contributes": {
+    "extensions": [
+      {
+        "id": "character-session-artifacts",
+        "point": "session.artifact.panel",
+        "component": {
+          "module": "./frontend/components/CharacterSessionArtifacts.vue",
+          "export": "default"
+        }
+      },
+      {
+        "id": "character-right-panel",
+        "point": "right.tool.panel",
+        "component": {
+          "module": "./frontend/components/CharacterAnimationAssets.vue",
+          "export": "default"
+        }
+      },
+      {
+        "id": "character-more-actions",
+        "point": "composer.more.actions",
+        "component": {
+          "module": "./frontend/components/CharacterAnimationAssets.vue",
+          "export": "default"
+        }
+      }
+    ]
+  }
+}

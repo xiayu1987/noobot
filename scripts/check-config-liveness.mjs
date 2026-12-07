@@ -4,6 +4,8 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import path from "node:path";
+import { readPluginRuntimeParamCatalog } from "@noobot/plugin-runtime";
 import { RUNTIME_PARAM_CATALOG } from "@noobot/shared/runtime-params";
 import { messages } from "../i18n/src/client/messages.js";
 import {
@@ -60,8 +62,13 @@ export async function auditConfigLiveness() {
     }
     messageReads.push(...messageReferences(tree));
   }
+  const pluginCatalog = await readPluginRuntimeParamCatalog(path.join(repositoryRoot, "plugin"));
+  const constrainedKeys = new Set(
+    pluginCatalog.map(({ atLeastCore }) => atLeastCore).filter(Boolean),
+  );
   const unusedRuntimeParams = RUNTIME_PARAM_CATALOG.filter(
     (entry) =>
+      !constrainedKeys.has(entry.key) &&
       !(entry.editable ? thresholdReads : fixedThresholdReads).some((reference) =>
         matchesThresholdReference(entry.key, reference),
       ),

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { text } from "@noobot/shared/value";
+import { selectLatestThinkingDetailFacts } from "./thinkingDetailCount.js";
 import {
   requireSessionContentProjection,
   selectSessionContentMessages,
@@ -55,6 +56,7 @@ function mergeThinkingFacts(merged, previous, incoming) {
     previous.turnScopeId === incoming.turnScopeId &&
     previous.dialogProcessId === incoming.dialogProcessId;
   const observed = sameTurn ? previous : {};
+  Object.assign(merged, selectLatestThinkingDetailFacts(observed, incoming));
   if (observed.toolTimeline !== undefined || incoming.toolTimeline !== undefined) {
     merged.toolTimeline = mergeToolTimelines(
       observed.toolTimeline ?? [],
@@ -103,7 +105,8 @@ function replaceMessages(baseItems, incomingItems) {
       item.toolEvents !== undefined ||
       item.activityTimeline !== undefined ||
       item.thinkingContentTimeline !== undefined ||
-      item.latestTaskCheck !== undefined
+      item.latestTaskCheck !== undefined ||
+      item.thinkingDetailGeneration !== undefined
     )
       observed.set(messageKey(item), item);
   }

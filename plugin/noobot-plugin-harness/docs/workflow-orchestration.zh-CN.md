@@ -176,7 +176,6 @@ Harness 调用 Agent 时不再维护独立上下文窗口：
   - `after_llm_call`
   - `after_tool_calls`
   - `after_tool_call`
-  - `tool_call_error`
 - Summary 触发：
   - 轮次触发：`state.counters.summaryTurns` 超过当前模式的 `guidance.summary.turnsThreshold`
   - 字符触发：未小结字符数超过 `WORKFLOW_PARAMS.guidance.summary.messageCharsThreshold`
@@ -185,7 +184,7 @@ Harness 调用 Agent 时不再维护独立上下文窗口：
   - `FORCE_ACCEPTANCE_WHEN_STILL_OVERFLOW`
 - Analysis 触发：
   - `state.counters.analysisTurns` 达到当前模式的 `guidance.analysis.turnsThreshold`
-- 失败阈值来自 `WORKFLOW_PARAMS.guidance.failureThreshold`。
+- 仅在 `after_tool_call` 统计失败，使用 Harness 注册的失败阈值。
 - 达阈值后会设置 `pending.guidance`，并在下一次 `before_llm_call` 参与调度。
 - `requestedAction` 命名统一为“动作 + 模式”，例如：
   - `summary_inject` / `summary_separate_model`
@@ -211,8 +210,8 @@ Planning 注入与 separate-model 现在共享消息中间表示：
   - Planning 轮次阈值达到（`planUpdateTurns` 达到当前模式的 `planning.planUpdate.triggerTurnsThreshold`）
   - Summary 完成后触发联动更新
 - 独立重试预算：
-  - `WORKFLOW_PARAMS.planning.planUpdate.revisionMaxAttempts`
-  - `WORKFLOW_PARAMS.planning.planUpdate.refinementMaxAttempts`
+  - `plugin:harness:planUpdateRevisionMaxAttempts`
+  - `plugin:harness:planUpdateRefinementMaxAttempts`
 
 ### Acceptance
 

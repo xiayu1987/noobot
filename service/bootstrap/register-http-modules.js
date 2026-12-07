@@ -9,7 +9,7 @@ import { registerConnectorRoutes } from "../routes/connectors-routes.js";
 import { registerSessionRoutes } from "../routes/session-routes.js";
 import { registerWorkspaceRoutes } from "../routes/workspace-routes.js";
 import { registerIdeRoutes } from "../routes/ide-routes.js";
-import { createServicePluginHost } from "../services/service-plugin-host.js";
+import { readRegisteredPluginQuickSettings } from "@noobot/plugin-runtime";
 import { createPluginServicePorts } from "../services/plugin-service-ports.js";
 import { rateLimit } from "express-rate-limit";
 import { createHttpAdmissionOptions } from "../security/http-admission.js";
@@ -21,6 +21,7 @@ export async function registerHttpModules(
   app,
   {
     bot,
+    readAgentRuntimeParamReceipt,
     runBotOperation,
     openVSCodeService,
     globalConfigProvider,
@@ -47,6 +48,7 @@ export async function registerHttpModules(
     templateRootPath,
     buildWorkspaceTree,
     connectorRuntime,
+    servicePluginHost,
     workspaceRootPath,
     translateText,
     pluginRootDir,
@@ -72,6 +74,7 @@ export async function registerHttpModules(
   };
 
   registerAuthRoutes(app, {
+    pluginQuickSettingsCatalog: readRegisteredPluginQuickSettings(pluginRootDir),
     workspaceService,
     loadUserConfigForUser,
     globalConfigProvider,
@@ -103,7 +106,13 @@ export async function registerHttpModules(
 
   app.param("userId", administrableUserScopeParam);
 
-  registerRuntimeParamsRoutes(app, { requireApiKey, requireSuperAdmin, workspaceRootPath });
+  registerRuntimeParamsRoutes(app, {
+    requireApiKey,
+    requireSuperAdmin,
+    workspaceRootPath,
+    readAgentRuntimeParamReceipt,
+    readServiceRuntimeParamReceipt: servicePluginHost.readRuntimeParamReceipt,
+  });
 
   registerConfigAndTemplateRoutes(app, {
     globalConfigDocumentService,
@@ -145,7 +154,6 @@ export async function registerHttpModules(
     translateText,
   });
 
-  const servicePluginHost = createServicePluginHost({ pluginRootDir });
   await servicePluginHost.registerServiceRoutes(app, {
     translateText,
     runBotOperation,

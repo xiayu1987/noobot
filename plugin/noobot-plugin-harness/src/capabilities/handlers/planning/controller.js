@@ -7,7 +7,6 @@ import { HOOK_POINT, requireHookTurn } from "@noobot/hook-protocol";
 import { synchronizeTaskAcceptanceTool } from "../acceptance/index.js";
 import { setPendingStateWithMeta } from "../../pending-cleanup.js";
 import { WORKFLOW_PARAMS } from "../../../core/workflow-params.js";
-import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
 import {
   CAPABILITY_DOMAIN,
   appendCapabilityLog,
@@ -27,7 +26,6 @@ import { resolvePlanningGuidanceMode } from "../shared/model/utils.js";
 import { HARNESS_PLANNING_GUIDANCE_MODE } from "../../../core/constants.js";
 import { resolveWorkflowThresholdModeFromContext } from "../shared/workflow/prompts.js";
 import { enforceWorkflowInvariants } from "../shared/workflow/invariants.js";
-import { resolveGatedThresholdWithSource } from "../shared/threshold-utils.js";
 import { text } from "@noobot/shared/value";
 
 const PLANNING_DECISION = WORKFLOW_PARAMS.planning.decisions;
@@ -37,24 +35,12 @@ const PLANNING_THRESHOLD_SNAPSHOT_EVENT = "planning_threshold_snapshot";
 
 function resolvePlanningTurnThresholds(ctx = {}, meta = {}) {
   const thresholdMode = resolveWorkflowThresholdModeFromContext(ctx);
-  const scopedMode = TURN_THRESHOLDS.harness.modeThresholds[thresholdMode];
-  const harness = meta?.harness || {};
-  const planUpdate = resolveGatedThresholdWithSource({
-    meta,
-    runtimeValue: harness.planning?.planUpdate?.triggerTurnsThreshold,
-    fallbackValue: scopedMode.planUpdateTriggerTurns,
-  });
-  const phaseAcceptance = resolveGatedThresholdWithSource({
-    meta,
-    runtimeValue: harness.acceptance?.phase?.triggerTurnsThreshold,
-    fallbackValue: scopedMode.phaseAcceptanceTriggerTurns,
-  });
+  const { runtimeParams } = meta.harness;
   return {
     mode: thresholdMode,
-    planUpdateTriggerTurnsThreshold: planUpdate.value,
-    phaseAcceptanceTriggerTurnsThreshold: phaseAcceptance.value,
-    planUpdateThresholdSource: planUpdate.source,
-    phaseAcceptanceThresholdSource: phaseAcceptance.source,
+    planUpdateTriggerTurnsThreshold: runtimeParams[`${thresholdMode}PlanUpdateTriggerTurns`],
+    phaseAcceptanceTriggerTurnsThreshold:
+      runtimeParams[`${thresholdMode}PhaseAcceptanceTriggerTurns`],
   };
 }
 
@@ -136,10 +122,6 @@ function logPlanningThresholdSnapshot(ctx, state, thresholds, reached) {
         planUpdateTriggerTurnsThreshold: thresholds.planUpdateTriggerTurnsThreshold,
         phaseAcceptanceTriggerTurnsThreshold: thresholds.phaseAcceptanceTriggerTurnsThreshold,
       },
-      thresholdSources: {
-        planUpdate: thresholds.planUpdateThresholdSource,
-        phaseAcceptance: thresholds.phaseAcceptanceThresholdSource,
-      },
       reached,
     },
   });
@@ -151,12 +133,12 @@ function markPlanningDecisionReason(decision, reason) {
   }
 }
 
-function schedulePlanUpdateByThreshold(ctx, state, thresholds, decision) {
+function schedulePlanUpdateByThreshold(ctx, state, decision, { thresholds, runtimeParams }) {
   const triggerTurns = thresholds.planUpdateTriggerTurnsThreshold;
   const blockedByPendingPlanUpdate = resolvePendingPlanUpdate(state).active === true;
   if (
     !blockedByPendingPlanUpdate &&
-    canAttemptPlanUpdate(ctx, state, { increment: false, stage: "revision" })
+    canAttemptPlanUpdate(ctx, state, { stage: "revision", runtimeParams })
   ) {
     setPendingPlanUpdate(state, {
       active: true,
@@ -169,7 +151,7 @@ function schedulePlanUpdateByThreshold(ctx, state, thresholds, decision) {
       detail: {
         triggerTurns,
         thresholdMode: thresholds.mode,
-        thresholdSource: thresholds.planUpdateThresholdSource,
+        thresholdSource: "registered",
         summaryPending: state.pending?.summary === true,
       },
     });
@@ -211,7 +193,7 @@ function schedulePhaseAcceptanceByThreshold(ctx, state, thresholds, decision) {
     detail: {
       triggerTurns,
       thresholdMode: thresholds.mode,
-      thresholdSource: thresholds.phaseAcceptanceThresholdSource,
+      thresholdSource: "registered",
       summaryPending: state.pending?.summary === true,
       guidancePending: Boolean(state.pending?.guidance),
       planUpdatePending: resolvePendingPlanUpdate(state).active === true,
@@ -253,7 +235,10 @@ function applyPlanningTurnThresholds(ctx, meta, state, decision) {
   };
   logPlanningThresholdSnapshot(ctx, state, thresholds, reached);
   if (reached.planUpdateTurns) {
-    schedulePlanUpdateByThreshold(ctx, state, thresholds, decision);
+    schedulePlanUpdateByThreshold(ctx, state, decision, {
+      thresholds,
+      runtimeParams: meta.harness.runtimeParams,
+    });
   }
   if (reached.phaseAcceptanceTurns) {
     schedulePhaseAcceptanceByThreshold(ctx, state, thresholds, decision);
@@ -362,7 +347,6 @@ function inactivePlanningResult(capability, point) {
 }
 
 async function handlePlanningBeforeLlmCall({ capability, point, ctx, meta }) {
-  resolvePlanningTurnThresholds(ctx, meta);
   const current = ensureHarnessBucket(ctx);
   if (current?.state?.flags?.acceptanceReviewing === true) {
     return inactivePlanningResult(capability, point);

@@ -71,7 +71,10 @@ test("pending states are auto-cleaned by hook turns without timers", async () =>
     },
   };
   const meta = {
-    harness: { resolveModelMessages: createTestResolveModelMessages(), pendingTtlHookTurns: 1 },
+    harness: {
+      resolveModelMessages: createTestResolveModelMessages(),
+      runtimeParams: { pendingTtlHookTurns: 1 },
+    },
   };
   ensureTestHookContext(ctx);
 

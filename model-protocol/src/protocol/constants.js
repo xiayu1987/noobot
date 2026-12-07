@@ -33,6 +33,7 @@ export const MODEL_CONTEXT_TRACE = Object.freeze({
   INVOKE_STAGE: "llm_invoke_messages",
   INVOKE_AUTHORITY: "model_invoke_port",
   PROTOCOL_VERSION: 2,
+  STAGE_PROTOCOL_VERSION: 1,
 });
 export const MODEL_ERROR_KIND = Object.freeze({
   PROTOCOL: "protocol",

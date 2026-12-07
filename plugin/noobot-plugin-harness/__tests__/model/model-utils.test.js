@@ -11,7 +11,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { resolveCapabilityModelMessages } from "../../src/capabilities/handlers/shared/model/utils.js";
-import { invokeCapabilityModel } from "../../src/capabilities/handlers/shared/model/invocation-utils.js";
+import { invokeCapabilityModel as invoke } from "../../src/capabilities/handlers/shared/model/invocation-utils.js";
+import { harnessRuntimeParams } from "../helpers/runtime-params-fixture.js";
 import { clearAuxiliarySnapshotsForContext } from "../../src/capabilities/handlers/shared/model/auxiliary-snapshot-store.js";
 import { buildCapabilityModelMessages } from "../../src/capabilities/handlers/shared/model/message-factory.js";
 import {
@@ -21,6 +22,10 @@ import {
 import { buildHarnessInjectedMessage } from "../../src/capabilities/handlers/shared/message/injected-message-utils.js";
 import { markHarnessTurnLifecycle } from "../../src/capabilities/handlers/shared/runtime/lifecycle-utils.js";
 import { contextMessage } from "../helpers/context-message.js";
+
+function invokeCapabilityModel(input) {
+  return invoke({ ...input, runtimeParams: harnessRuntimeParams });
+}
 
 function withoutNoScriptConstraint(messages = []) {
   return messages.filter(
@@ -373,9 +378,10 @@ test("Harness turn completion releases every auxiliary purpose snapshot for the 
     purpose: "analysis",
     invokePayload: { messages: buildCapabilityModelMessages({ task: "old request" }) },
   });
-  markHarnessTurnLifecycle("agent.after_turn", ctx);
+  const { harnessRuntimeParams } = await import("../helpers/runtime-params-fixture.js");
+  markHarnessTurnLifecycle("agent.after_turn", ctx, harnessRuntimeParams);
   const nextCtx = { ...ctx, dialogProcessId: "dialog-2" };
-  markHarnessTurnLifecycle("agent.before_turn", nextCtx);
+  markHarnessTurnLifecycle("agent.before_turn", nextCtx, harnessRuntimeParams);
   await invokeCapabilityModel({
     invoker,
     ctx: nextCtx,

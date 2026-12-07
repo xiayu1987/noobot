@@ -5,12 +5,14 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { harnessRuntimeParams } from "../helpers/runtime-params-fixture.js";
 
 import {
   createGuidanceHandler,
   createPlanningHandler,
   runPlanUpdateAfterSummary,
-  MAX_PLAN_UPDATE_ATTEMPTS,
+  planUpdateRevisionMaxAttempts,
+  planUpdateRefinementMaxAttempts,
   FULL_PLAN_UPDATE_TRIGGER_TURNS_THRESHOLD,
   createAgentContext,
   createPlanningAgentContext,
@@ -140,6 +142,7 @@ test("planning revision followup uses dynamic programming scenario over initial 
   const meta = {
     harness: {
       planningGuidanceMode: "separate_model",
+      runtimeParams: harnessRuntimeParams,
       resolveModelMessages,
       capabilityModelInvoker: async (payload = {}) => {
         if (payload.purpose === "planning_refinement") return createTestModelResponse("");
@@ -193,6 +196,7 @@ test("runPlanUpdateAfterSummary does not start revision when refinement is alrea
   const meta = {
     harness: {
       planningGuidanceMode: "separate_model",
+      runtimeParams: harnessRuntimeParams,
       resolveModelMessages,
       capabilityModelInvoker: async (payload = {}) => {
         invocations.push(payload);
@@ -216,7 +220,7 @@ test("separate_model skips planning_revision when revision attempts already reac
   const agentContext = createAgentContext({
     pending: { summary: true },
     counters: {
-      planRevisionAttempts: MAX_PLAN_UPDATE_ATTEMPTS,
+      planRevisionAttempts: planUpdateRevisionMaxAttempts,
       planRefinementAttempts: 0,
     },
   });
@@ -252,7 +256,7 @@ test("separate_model summary does not consume refinement attempts", async () => 
     pending: { summary: true },
     counters: {
       planRevisionAttempts: 0,
-      planRefinementAttempts: MAX_PLAN_UPDATE_ATTEMPTS,
+      planRefinementAttempts: planUpdateRefinementMaxAttempts,
     },
   });
   const meta = {
@@ -281,7 +285,7 @@ test("separate_model summary does not consume refinement attempts", async () => 
   assert.equal(agentContext.bindings.extensions.harness.state.counters.planRevisionAttempts, 0);
   assert.equal(
     agentContext.bindings.extensions.harness.state.counters.planRefinementAttempts,
-    MAX_PLAN_UPDATE_ATTEMPTS,
+    planUpdateRefinementMaxAttempts,
   );
   assert.equal(agentContext.bindings.extensions.harness.logs.planning.length >= 0, true);
 });

@@ -3,16 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { activateRuntimeParams, createDefaultRuntimeParamsDocument } from "../runtime-params.js";
+import { activateRuntimeParams } from "../runtime-params.js";
+import { createTestRuntimeParamsDocument } from "./runtime-params-document.js";
 
-export const TEST_RUNTIME_OVERRIDES_ENV = "NOOBOT_TEST_RUNTIME_OVERRIDES";
-
-function testRuntimeOverrides() {
-  const encoded = process.env[TEST_RUNTIME_OVERRIDES_ENV];
-  return encoded === undefined ? {} : JSON.parse(encoded);
-}
-
-activateRuntimeParams({
-  ...createDefaultRuntimeParamsDocument(),
-  overrides: testRuntimeOverrides(),
-});
+activateRuntimeParams(createTestRuntimeParamsDocument());

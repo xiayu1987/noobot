@@ -71,6 +71,10 @@ data.authority = model_invoke_port
 data.protocolVersion = 2
 ```
 
+Intermediate assembly and hook stages use non-authoritative stage protocol v1. They retain
+message counts, dimensions, and the ordered sequence hash. Per-message evidence and previews are
+recorded by the authoritative provider attempt, not copied into every preceding stage.
+
 Business branches must not emit duplicate observation events. Every provider call owns one
 `invocationId`; derived tool-bound instances share `modelInstanceId` and increment
 `invocationSequence`. `helpers/model-observation-policy.js` owns each PBE's model-call expectation
@@ -162,6 +166,9 @@ data.stage = llm_invoke_messages
 data.authority = model_invoke_port
 data.protocolVersion = 2
 ```
+
+上下文组装和 Hook 的中间阶段使用非权威的阶段协议 v1，只保留消息数量、维度及有序序列哈希。
+逐条消息证据和预览由实际 Provider Attempt 记录，不在每个前置阶段重复写入。
 
 主 Agent、瞬态重试、最终 streaming、tool binding、capability、memory、MCP、协作和数据处理
 不得在各自业务分支重复发出该事件。每次实际 provider 调用生成唯一 `invocationId`；同一模型

@@ -11,7 +11,9 @@ import "./shared/styles/style.css";
 import App from "./app/shell/App.vue";
 import { installElementPlusComponents, installFrontendPlugins } from "./app/entrypoints.js";
 import { installGlobalErrorBoundary } from "./app/globalErrorBoundary.js";
+import { loadPluginPreferences } from "./app/storage/uiPreferencesStorage.js";
 
+loadPluginPreferences();
 const app = createApp(App);
 installGlobalErrorBoundary(app, { target: window, notifyError: ElMessage.error });
 app.use(createPinia());

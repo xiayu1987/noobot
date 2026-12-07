@@ -1,0 +1,184 @@
+[
+  {
+    "kind": "operatorSetting",
+    "id": "jsonlFlushMaxSize",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 50,
+    "consumers": ["agent", "service"],
+    "messages": {
+      "en-US": {
+        "name": "Harness JSONL flush max size",
+        "description": "Count threshold used by harness jsonl flush max size."
+      },
+      "zh-CN": {
+        "name": "HarnessJSONL刷盘最大大小",
+        "description": "HarnessJSONL刷盘最大大小使用的数量阈值。"
+      }
+    },
+    "atMost": "jsonlMaxBufferEntries"
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "jsonlFlushMaxTimeMs",
+    "type": "integer",
+    "unit": "milliseconds",
+    "minimum": 1,
+    "maximum": 2147483647,
+    "defaultValue": 2000,
+    "consumers": ["agent", "service"],
+    "messages": {
+      "en-US": {
+        "name": "Harness JSONL flush max time",
+        "description": "Duration used by harness jsonl flush max time."
+      },
+      "zh-CN": {
+        "name": "HarnessJSONL刷盘最大时间",
+        "description": "HarnessJSONL刷盘最大时间使用的持续时长。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "jsonlRetryBaseDelayMs",
+    "type": "integer",
+    "unit": "milliseconds",
+    "minimum": 1,
+    "maximum": 2147483647,
+    "defaultValue": 200,
+    "consumers": ["agent", "service"],
+    "messages": {
+      "en-US": {
+        "name": "Harness JSONL retry base delay",
+        "description": "Waiting period used by harness jsonl retry base delay."
+      },
+      "zh-CN": {
+        "name": "HarnessJSONL重试基础延迟",
+        "description": "HarnessJSONL重试基础延迟使用的等待时长。"
+      }
+    },
+    "atMost": "jsonlRetryMaxDelayMs"
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "jsonlRetryMaxDelayMs",
+    "type": "integer",
+    "unit": "milliseconds",
+    "minimum": 1,
+    "maximum": 2147483647,
+    "defaultValue": 5000,
+    "consumers": ["agent", "service"],
+    "messages": {
+      "en-US": {
+        "name": "Harness JSONL retry max delay",
+        "description": "Waiting period used by harness jsonl retry max delay."
+      },
+      "zh-CN": {
+        "name": "HarnessJSONL重试最大延迟",
+        "description": "HarnessJSONL重试最大延迟使用的等待时长。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "jsonlFlushMaxRetry",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 5,
+    "consumers": ["agent", "service"],
+    "messages": {
+      "en-US": {
+        "name": "Harness JSONL flush max retry",
+        "description": "Turn or attempt count threshold used by harness jsonl flush max retry."
+      },
+      "zh-CN": {
+        "name": "HarnessJSONL刷盘最大重试",
+        "description": "HarnessJSONL刷盘最大重试使用的轮次或尝试次数阈值。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "jsonlMaxBufferEntries",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 5000,
+    "consumers": ["agent", "service"],
+    "messages": {
+      "en-US": {
+        "name": "Harness JSONL max buffer entries",
+        "description": "Count threshold used by harness jsonl max buffer entries."
+      },
+      "zh-CN": {
+        "name": "HarnessJSONL最大缓冲区条目",
+        "description": "HarnessJSONL最大缓冲区条目使用的数量阈值。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "jsonlMaxBufferBytes",
+    "type": "integer",
+    "unit": "bytes",
+    "minimum": 1,
+    "maximum": 2147483647,
+    "defaultValue": 5242880,
+    "consumers": ["agent", "service"],
+    "messages": {
+      "en-US": {
+        "name": "Harness JSONL max buffer",
+        "description": "Length or capacity threshold used by harness jsonl max buffer."
+      },
+      "zh-CN": {
+        "name": "HarnessJSONL最大缓冲区",
+        "description": "HarnessJSONL最大缓冲区使用的长度或容量阈值。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "jsonlFileBytes",
+    "type": "integer",
+    "unit": "bytes",
+    "minimum": 1,
+    "maximum": 2147483647,
+    "defaultValue": 5242880,
+    "consumers": ["agent", "service"],
+    "messages": {
+      "en-US": {
+        "name": "Harness JSONL file",
+        "description": "Length or capacity threshold used by harness jsonl file."
+      },
+      "zh-CN": {
+        "name": "HarnessJSONL文件",
+        "description": "HarnessJSONL文件使用的长度或容量阈值。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "jsonlMaxFiles",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 20,
+    "consumers": ["agent", "service"],
+    "messages": {
+      "en-US": {
+        "name": "Harness JSONL max files",
+        "description": "Count threshold used by harness jsonl max files."
+      },
+      "zh-CN": {
+        "name": "HarnessJSONL最大文件",
+        "description": "HarnessJSONL最大文件使用的数量阈值。"
+      }
+    }
+  }
+]

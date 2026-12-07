@@ -131,7 +131,7 @@ describe("ui preferences storage", () => {
     });
   });
 
-  it("swallows storage read and write failures", () => {
+  it("does not treat unreadable plugin preferences as missing", () => {
     vi.stubGlobal("localStorage", {
       getItem: vi.fn(() => {
         throw new Error("read failed");
@@ -143,7 +143,8 @@ describe("ui preferences storage", () => {
 
     expect(readStorageValue("x", "fallback")).toBe("fallback");
     expect(writeStorageValue("x", "value")).toBe(false);
-    expect(loadUiPreferences().userId).toBe("user-001");
+    expect(() => loadUiPreferences()).toThrow("read failed");
+    expect(localStorage.setItem).toHaveBeenCalledTimes(1);
   });
 
   it("normalizes available bot scenarios from config definitions", () => {
@@ -354,6 +355,34 @@ describe("ui preferences storage", () => {
     );
   });
 
+  it.each(["versioned", "legacy"])("moves %s analysis choices out of model options", (source) => {
+    const scenario = {
+      harness: {
+        guidance: { analysis: { turnsThreshold: 8 } },
+        stepModels: { planning: "plan-a" },
+      },
+    };
+    const legacyKey = "noobot_plugin_model_config_by_scenario_v2";
+    const key = source === "versioned" ? UI_PREFERENCE_STORAGE_KEYS.pluginPreferences : legacyKey;
+    const scenarios = { programming: scenario };
+    const original = JSON.stringify(source === "versioned" ? { version: 1, scenarios } : scenarios);
+    storage.set(key, original);
+    const failure = globalThis.localStorage.setItem.mockImplementationOnce(() => {
+      throw new Error("storage blocked");
+    });
+    expect(() => loadPluginPreferences()).toThrow("plugin_preferences_migration_not_saved");
+    expect(failure).toHaveBeenCalled();
+    expect(storage.get(key)).toBe(original);
+
+    const migrated = loadPluginPreferences();
+    expect(migrated.quickSettings).toEqual({ programming: { "plugin:harness:analysisTurns": 8 } });
+    expect(readPluginModelConfigPreference("programming")).toEqual({
+      harness: { stepModels: { planning: "plan-a" } },
+    });
+    expect(loadPluginPreferences()).toEqual(migrated);
+    expect(storage.has(legacyKey)).toBe(false);
+  });
+
   it("does not fall back to the legacy global key for other scenarios", () => {
     storage.set(
       "noobot_plugin_model_config",
@@ -366,16 +395,38 @@ describe("ui preferences storage", () => {
     });
   });
 
-  it("rebuilds when the stored version or structure does not match", () => {
-    storage.set(
-      UI_PREFERENCE_STORAGE_KEYS.pluginPreferences,
-      JSON.stringify({ version: 0, scenarios: { programming: { harness: { a: "x" } } } }),
-    );
-    expect(loadPluginPreferences()).toEqual({ version: PLUGIN_PREFERENCES_VERSION, scenarios: {} });
+  it.each([
+    [JSON.stringify({ version: 99, scenarios: {} }), /unsupported plugin preferences version/],
+    [JSON.stringify({ version: 1 }), /invalid plugin preference scenarios/],
+    ["{incomplete", SyntaxError],
+  ])("preserves invalid or unknown preference records: %s", (original, error) => {
+    const key = UI_PREFERENCE_STORAGE_KEYS.pluginPreferences;
+    const legacyKey = "noobot_plugin_model_config_by_scenario_v2";
+    storage.set(key, original);
+    storage.set(legacyKey, "{}");
+    expect(() => loadPluginPreferences()).toThrow(error);
+    expect(storage.get(key)).toBe(original);
+    expect(storage.get(legacyKey)).toBe("{}");
+    expect(localStorage.setItem).not.toHaveBeenCalled();
+    expect(localStorage.removeItem).not.toHaveBeenCalled();
+  });
 
-    storage.set(UI_PREFERENCE_STORAGE_KEYS.pluginPreferences, JSON.stringify({ version: 1 }));
-    expect(loadPluginPreferences()).toEqual({ version: PLUGIN_PREFERENCES_VERSION, scenarios: {} });
+  it.each([null, "8", 11])(
+    "rejects invalid legacy quick setting %s before normalizing",
+    (value) => {
+      const key = UI_PREFERENCE_STORAGE_KEYS.pluginPreferences;
+      const scenarios = {
+        programming: { harness: { guidance: { analysis: { turnsThreshold: value } } } },
+      };
+      const original = JSON.stringify({ version: 1, scenarios });
+      storage.set(key, original);
+      expect(() => loadPluginPreferences()).toThrow(/invalid legacy plugin quick setting/);
+      expect(storage.get(key)).toBe(original);
+      expect(localStorage.setItem).not.toHaveBeenCalled();
+    },
+  );
 
+  it("reads only the canonical document once preferences are saved", () => {
     persistPluginModelConfigPreferenceByScenario({ harness: { a: "y" } }, "programming");
     storage.set(
       "noobot_plugin_model_config_by_scenario_v2",

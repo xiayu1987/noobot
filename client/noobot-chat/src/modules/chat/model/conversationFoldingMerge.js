@@ -17,6 +17,7 @@ import {
   selectMessageActivityTimeline,
 } from "@noobot/event-protocol/activity-timeline";
 import { mergeMessagePresentationFacets } from "./messagePresentation.js";
+import { selectLatestThinkingDetailFacts } from "./thinkingDetailCount.js";
 import { getMessageAttachments, normalizeArray } from "./messageAttachmentsProjection.js";
 import { resolveMessageTurnScopeMergeKey } from "./conversationFoldingIdentity.js";
 import {
@@ -69,7 +70,11 @@ function mergeFoldedTimelines(previousMessage, currentMessage) {
   );
   previousMessage.hasThinkingDetails =
     previousMessage.hasThinkingDetails === true || currentMessage.hasThinkingDetails === true;
-  Object.assign(previousMessage, mergeMessagePresentationFacets(previousMessage, currentMessage));
+  Object.assign(
+    previousMessage,
+    selectLatestThinkingDetailFacts(previousMessage, currentMessage),
+    mergeMessagePresentationFacets(previousMessage, currentMessage),
+  );
   if (currentMessage.pending === true) previousMessage.pending = true;
 }
 

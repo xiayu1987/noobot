@@ -414,7 +414,10 @@ test("artifact transfer conflicts retire and restore distinct attachments withou
   await using conflicted = await open();
   const conflict = await page(conflicted);
   assert.deepEqual(stats(conflict), [0, 2, 1]);
-  assert.deepEqual(conflict.messages, initial.messages);
+  assert.ok(conflicted.generation > initial.messages[0].thinkingDetailGeneration);
+  assert.deepEqual(conflict.messages, [
+    { ...initial.messages[0], thinkingDetailGeneration: conflicted.generation },
+  ]);
   const conflictFirst = await artifacts(conflicted);
   assert.deepEqual(conflictFirst.summary, {
     ...first.summary,

@@ -7,10 +7,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$PROJECT_DIR/../.." && pwd)"
-
-
-
-eval "$(node "$REPO_ROOT/scripts/lib/runtime-topology-cli.mjs" --shell)"
+source "$REPO_ROOT/scripts/lib/runtime-topology-env.sh"
+noobot_import_runtime_environment node "$REPO_ROOT/scripts/lib/runtime-topology-cli.mjs" \
+  --environment --service-dir "$REPO_ROOT/service"
 cd "$PROJECT_DIR"
 
 LOCAL_CADDY_BIN="$PROJECT_DIR/deploy/bin/caddy"

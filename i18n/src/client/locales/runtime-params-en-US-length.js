@@ -91,10 +91,6 @@ export default {
       name: "Context phase summary message",
       description: "Length or capacity threshold used by context phase summary message.",
     },
-    harnessSummaryMessageChars: {
-      name: "Context Harness summary message",
-      description: "Length or capacity threshold used by context harness summary message.",
-    },
   },
   semanticTransfer: {
     directChars: {
@@ -236,20 +232,6 @@ export default {
       description: "Length or capacity threshold used by data processing responses file input.",
     },
   },
-  harness: {
-    jsonlFileBytes: {
-      name: "Harness JSONL file",
-      description: "Length or capacity threshold used by harness jsonl file.",
-    },
-    jsonlMaxBufferBytes: {
-      name: "Harness JSONL max buffer",
-      description: "Length or capacity threshold used by harness jsonl max buffer.",
-    },
-    relayInjectionMaxChars: {
-      name: "Harness relay injection max",
-      description: "Length or capacity threshold used by harness relay injection max.",
-    },
-  },
   pluginMessage: {
     payloadBytes: {
       name: "Plugin message payload",
@@ -344,10 +326,6 @@ export default {
       name: "Display attachment extension",
       description: "Length or capacity threshold used by display attachment extension.",
     },
-    planningRawOutputPreviewChars: {
-      name: "Display planning raw output preview",
-      description: "Length or capacity threshold used by display planning raw output preview.",
-    },
     toolResultTraceChars: {
       name: "Display tool result trace",
       description: "Length or capacity threshold used by display tool result trace.",
@@ -356,37 +334,9 @@ export default {
       name: "Display MCP task result preview",
       description: "Length or capacity threshold used by display mcp task result preview.",
     },
-    harnessPreviewChars: {
-      name: "Display Harness preview",
-      description: "Length or capacity threshold used by display harness preview.",
-    },
     sessionSummaryArrayItemChars: {
       name: "Display session summary array item",
       description: "Length or capacity threshold used by display session summary array item.",
-    },
-  },
-  contextPreview: {
-    planningContextGoalChars: {
-      name: "Context preview planning context goal",
-      description: "Length or capacity threshold used by context preview planning context goal.",
-    },
-    workflowCompactTextChars: {
-      name: "Context preview workflow compact text",
-      description: "Length or capacity threshold used by context preview workflow compact text.",
-    },
-    workflowResultTextChars: {
-      name: "Context preview workflow result text",
-      description: "Length or capacity threshold used by context preview workflow result text.",
-    },
-    workflowSemanticTextPreviewChars: {
-      name: "Context preview workflow semantic text preview",
-      description:
-        "Length or capacity threshold used by context preview workflow semantic text preview.",
-    },
-    harnessDynamicPolicyPromptChars: {
-      name: "Context preview Harness dynamic policy prompt",
-      description:
-        "Length or capacity threshold used by context preview harness dynamic policy prompt.",
     },
   },
 };

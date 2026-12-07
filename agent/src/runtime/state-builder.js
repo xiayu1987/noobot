@@ -20,8 +20,8 @@ import {
 import { createModelContext } from "@noobot/context-protocol/assembly/hook-context";
 import { emitModelContextTrace } from "../observability/model-context-trace-emitter.js";
 import {
-  summarizeDiagnosticBlocks,
-  summarizeDiagnosticMessages,
+  summarizeDiagnosticBlockSequences,
+  summarizeDiagnosticMessageSequence,
 } from "@noobot/context-protocol/assembly/diagnostics";
 import {
   canonicalMessageIdentityDebugData,
@@ -190,8 +190,8 @@ function emitAgentStateDiagnostics({
       systemCount: context.modelContext.messageBlocks.system.length,
       historyCount: context.modelContext.messageBlocks.history.length,
     },
-    blocks: summarizeDiagnosticBlocks(modelContext.messageBlocks),
-    messages: summarizeDiagnosticMessages(modelContext.messages),
+    blocks: summarizeDiagnosticBlockSequences(modelContext.messageBlocks),
+    messages: summarizeDiagnosticMessageSequence(modelContext.messages),
   }));
 }
 

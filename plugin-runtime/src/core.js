@@ -4,9 +4,13 @@
  * SPDX-License-Identifier: MIT
  */
 import {
+  resolvePluginOptions,
+  projectPluginIdentity,
   createPluginLifecycleRecord,
   PLUGIN_LIFECYCLE_EVENT,
   portsForPluginSurface,
+  pluginRuntimeParamsOfKind,
+  PLUGIN_RUNTIME_PARAM_KIND,
   validatePluginContributionReceipt,
   validatePluginActivationResult,
 } from "@noobot/plugin-protocol";
@@ -53,9 +57,28 @@ export function createPluginHostFacade({
   entry = null,
   capabilityAdapters = {},
   publicContext = {},
+  quickSettings,
 } = {}) {
   if (!entry?.manifest) throw new TypeError("loaded plugin entry is required");
   const facade = { ...(publicContext && typeof publicContext === "object" ? publicContext : {}) };
+  const consumes = (kind) =>
+    pluginRuntimeParamsOfKind(entry.manifest, kind).some(({ consumers }) =>
+      consumers.includes(entry.surface),
+    );
+  const hasOperatorParams = consumes(PLUGIN_RUNTIME_PARAM_KIND.OPERATOR);
+  const hasQuickSettings = consumes(PLUGIN_RUNTIME_PARAM_KIND.QUICK);
+  if (hasOperatorParams && !entry.runtimeParams)
+    throw new Error(`runtime parameters not initialized: ${entry.pluginId}/${entry.surface}`);
+  if (hasQuickSettings && !quickSettings)
+    throw new Error(`quick settings not resolved: ${entry.pluginId}/${entry.surface}`);
+  if (hasOperatorParams || hasQuickSettings) {
+    Object.defineProperty(facade, "runtimeParams", {
+      value: hasQuickSettings
+        ? Object.freeze({ ...entry.runtimeParams, ...quickSettings })
+        : entry.runtimeParams,
+      enumerable: true,
+    });
+  }
   const ownedContainers = new Set([facade]);
   for (const port of portsForPluginSurface(entry.manifest, entry.surface)) {
     const descriptor = capabilityAdapters?.[port];
@@ -336,6 +359,15 @@ async function rollbackScope({
   throw cleanupError(primaryError, errors, "plugin activation rollback failed");
 }
 
+function activateEntry(entry, hostFactory, configFactory, transaction) {
+  const config = resolvePluginOptions(entry.manifest, configFactory?.(entry));
+  return entry.activate(
+    hostFactory(entry, transaction),
+    config,
+    projectPluginIdentity(entry.manifest),
+  );
+}
+
 function activateScopeSync({
   entries = [],
   hostFactory,
@@ -360,7 +392,7 @@ function activateScopeSync({
         });
       transactions.set(entry.pluginId, transaction);
       const result = ensureSync(
-        entry.activate(hostFactory(entry, transaction), configFactory?.(entry) || {}),
+        activateEntry(entry, hostFactory, configFactory, transaction),
         `plugin ${entry.pluginId} activate`,
       );
       const activation = validatePluginActivationResult(result, {
@@ -431,9 +463,11 @@ export async function createPluginActivationScope(options = {}) {
           rollback: () => undefined,
         });
       transactions.set(entry.pluginId, transaction);
-      const result = await entry.activate(
-        options.hostFactory(entry, transaction),
-        options.configFactory?.(entry) || {},
+      const result = await activateEntry(
+        entry,
+        options.hostFactory,
+        options.configFactory,
+        transaction,
       );
       const activation = validatePluginActivationResult(result, {
         pluginId: entry.pluginId,

@@ -15,10 +15,59 @@ import {
   isWorkspacePathSegment,
 } from "../../workspace-protocol/src/layout.js";
 import { text } from "@noobot/shared/value";
-import { mcpTestServers } from "../mcp-test-service/config.mjs";
+import { mcpTestServers, weatherFixtureUrl } from "../mcp-test-service/config.mjs";
 import { MOCK_MODEL, mockProvider } from "../mock-model-service/scenario.mjs";
 import { PERF_HARNESS_MODELS } from "../mock-model-service/performance-contract.mjs";
 import { BUILTIN_TOOL_IDS } from "../../agent/src/tools/constants/index.js";
+import { pluginRuntimeParamKey } from "@noobot/plugin-protocol";
+import { readPluginRuntimeParamCatalog } from "@noobot/plugin-runtime";
+import {
+  createRuntimeParamsStore,
+  initializeRuntimeParams,
+} from "@noobot/shared/runtime-params-node";
+import { HARNESS_RUNTIME_PROFILE } from "../../client/noobot-chat/tests/e2e/protocol/fixtures/harness-runtime-profile.js";
+import { migrateServiceRuntimeParams } from "../../service/runtime-params-migration.js";
+
+async function prepareRuntimeParams(workspaceRoot, globalConfigPath, suite) {
+  await migrateServiceRuntimeParams({
+    workspaceRoot,
+    globalConfigPath,
+    write: true,
+  });
+  if (suite !== "full") return;
+  const filePath = path.join(workspaceRoot, WORKSPACE_ROOT_LAYOUT.RUNTIME_PARAMS_FILE);
+  const catalog = await readPluginRuntimeParamCatalog();
+  initializeRuntimeParams(filePath, { catalog });
+  const store = createRuntimeParamsStore(filePath, { catalog });
+  const { revision, catalogRevision, overrides } = store.read();
+  store.save(
+    {
+      revision,
+      catalogRevision,
+      overrides: {
+        ...overrides,
+        ...Object.fromEntries(
+          Object.entries(HARNESS_RUNTIME_PROFILE).map(([id, value]) => [
+            pluginRuntimeParamKey("harness", id),
+            value,
+          ]),
+        ),
+      },
+    },
+    "e2e-protocol-fixture",
+  );
+}
+
+function configureTestServices(config, weather) {
+  config.mcp_servers = mcpTestServers();
+  config.services = {
+    ...config.services,
+    weather_service: {
+      ...weather,
+      endpoints: { get_weather: { ...weather.endpoints.get_weather, url: weatherFixtureUrl() } },
+    },
+  };
+}
 
 function configurePerformance(config) {
   if (process.env.NOOBOT_E2E_PERF !== "1") return;
@@ -124,9 +173,11 @@ async function prepareE2eWorkspace({ sourceRoot, targetRoot, globalConfigPath })
   if (process.env.NOOBOT_E2E_PERF === "1") {
     globalConfig.partitionSessionStorage = example.partitionSessionStorage;
   }
-  globalConfig.mcp_servers = mcpTestServers();
+  const weather = example.services.weather_service;
+  configureTestServices(globalConfig, weather);
   configurePerformance(globalConfig);
-  await writeFile(path.join(target, "global.config.json"), JSON.stringify(globalConfig, null, 2), {
+  const targetGlobalConfigPath = path.join(target, "global.config.json");
+  await writeFile(targetGlobalConfigPath, JSON.stringify(globalConfig, null, 2), {
     mode: 0o600,
   });
   const copied = [];
@@ -141,9 +192,19 @@ async function prepareE2eWorkspace({ sourceRoot, targetRoot, globalConfigPath })
     }
     const userConfigPath = path.join(target, userConfigRelative);
     const userConfig = JSON.parse(await readFile(userConfigPath, "utf8"));
-    userConfig.mcp_servers = mcpTestServers();
+    configureTestServices(userConfig, weather);
     configurePerformance(userConfig);
     await writeFile(userConfigPath, JSON.stringify(userConfig, null, 2), { mode: 0o600 });
+    const servicesPath = path.join(target, userId, WORKSPACE_LAYOUT.SERVICES_DIR);
+    const handlerFile = `${weather.handler}.js`;
+    await mkdir(servicesPath, { recursive: true });
+    await cp(
+      new URL(
+        `../../service/${example.workspace_template_path}/${WORKSPACE_LAYOUT.SERVICES_DIR}/${handlerFile}`,
+        import.meta.url,
+      ),
+      path.join(servicesPath, handlerFile),
+    );
     if (process.env.NOOBOT_E2E_PERF === "1") {
       const inputPath = path.join(target, userId, "runtime/ops_workdir");
       await mkdir(inputPath, { recursive: true });
@@ -154,19 +215,18 @@ async function prepareE2eWorkspace({ sourceRoot, targetRoot, globalConfigPath })
           "base64",
         ),
       );
-      const servicesPath = path.join(target, userId, "services");
-      await mkdir(servicesPath, { recursive: true });
       await cp(
         new URL("../mock-model-service/service-handler.mjs", import.meta.url),
         path.join(servicesPath, "e2e-perf-handler.js"),
       );
     }
   }
-  return { userIds, copied };
+  return { userIds, copied, targetGlobalConfigPath };
 }
 
-const [sourceRoot, targetRoot, globalConfigPath] = process.argv.slice(2);
+const [sourceRoot, targetRoot, globalConfigPath, suite] = process.argv.slice(2);
 const result = await prepareE2eWorkspace({ sourceRoot, targetRoot, globalConfigPath });
+await prepareRuntimeParams(targetRoot, result.targetGlobalConfigPath, suite);
 console.log(
   `[e2e-docker] workspace prepared: users=${result.userIds.join(",")} entries=${result.copied.length}`,
 );

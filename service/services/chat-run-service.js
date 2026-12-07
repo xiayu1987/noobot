@@ -70,6 +70,9 @@ export function createChatRunService({ normalizeLocale, defaultLocale } = {}) {
       ...(preferences.pluginModelConfig
         ? { pluginModelConfig: preferences.pluginModelConfig }
         : {}),
+      ...(preferences.pluginQuickSettings
+        ? { pluginQuickSettings: preferences.pluginQuickSettings }
+        : {}),
       ...(preferences.summaryPolicy ? { summaryPolicy: preferences.summaryPolicy } : {}),
       selectedPlugins,
       userMessageId: text(command.presentation?.userMessageId),

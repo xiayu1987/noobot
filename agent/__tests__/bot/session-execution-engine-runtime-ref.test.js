@@ -127,7 +127,6 @@ test("detached sub-session runner inherits userInteractionBridge from parent run
       };
     },
   };
-  engine._prepareRunConfig = ({ runConfig = {} } = {}) => runConfig;
 
   const runner = engine._createDetachedSubSessionRunner();
   await runner({

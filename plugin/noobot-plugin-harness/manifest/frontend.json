@@ -1,0 +1,23 @@
+{
+  "entry": "frontend/index.js",
+  "contributes": {
+    "extensions": [
+      {
+        "id": "harness-legacy-collapse-marker",
+        "point": "markdown.collapse.markers"
+      },
+      {
+        "id": "harness-model-extension",
+        "point": "composer.options.model",
+        "component": {
+          "module": "./frontend/components/HarnessModelExtension.vue",
+          "export": "default"
+        }
+      },
+      {
+        "id": "harness-guidance-analysis",
+        "point": "thinking.content.item"
+      }
+    ]
+  }
+}

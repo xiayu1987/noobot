@@ -4,7 +4,13 @@
  * SPDX-License-Identifier: MIT
  */
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { cp, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { replaceJsonVersion } from "./bump-version.mjs";
 
 test("version bump keeps the original JSON layout", () => {
@@ -43,4 +49,33 @@ test("version bump skips nested version fields declared before the top-level one
     meta: { version: "0.1.0" },
     version: "1.0.1",
   });
+});
+
+test("updating only the manifest updates standalone plugin identity", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "noobot-plugin-version-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const repository = fileURLToPath(new URL("../", import.meta.url));
+  await symlink(path.join(repository, "node_modules"), path.join(root, "node_modules"), "junction");
+  const pluginRootDir = path.join(root, "plugins");
+  for (const name of ["noobot-plugin-harness", "noobot-plugin-workflow"]) {
+    const source = path.join(repository, "plugin", name);
+    const target = path.join(pluginRootDir, name);
+    await cp(source, target, {
+      recursive: true,
+      filter: (file) =>
+        ["", "package.json", "manifest.json", "manifest", "src"].includes(
+          path.relative(source, file).split(path.sep)[0],
+        ),
+    });
+    const index = path.join(target, "manifest.json");
+    const version = "99.1.2-audit";
+    await writeFile(index, replaceJsonVersion(await readFile(index, "utf8"), version));
+    const { PLUGIN_NAME, PLUGIN_VERSION } = await import(
+      pathToFileURL(path.join(target, "src/index.js")).href
+    );
+    assert.equal(PLUGIN_NAME, name);
+    assert.equal(PLUGIN_VERSION, version);
+  }
+  const probe = fileURLToPath(new URL("./lib/harness-refresh-identity-probe.mjs", import.meta.url));
+  await promisify(execFile)(process.execPath, [probe, pluginRootDir, root]);
 });

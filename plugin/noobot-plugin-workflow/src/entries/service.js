@@ -11,6 +11,7 @@ import { createWorkflowServiceRouteHandlers } from "../service/routes.js";
 export function activate(host, config) {
   const disposers = registerWorkflowServiceHooks({
     hookManager: { on: host.hooks.register, emit: host.hooks.emit },
+    runtimeParams: host.runtimeParams,
     config,
   });
   const handlers = createWorkflowServiceRouteHandlers({ ports: host.ports });

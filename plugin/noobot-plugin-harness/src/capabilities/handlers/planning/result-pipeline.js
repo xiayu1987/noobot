@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: MIT
  */
 import { WORKFLOW_PARAMS } from "../../../core/workflow-params.js";
-import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
 import {
   CAPABILITY_DOMAIN,
   HARNESS_I18N_KEYSET,
@@ -129,7 +128,10 @@ function applyPlanText(
   if (
     planRefinementEnabled === true &&
     changedMainStepIndexes.length &&
-    canAttemptPlanUpdate(ctx, state, { increment: false, stage: "refinement" })
+    canAttemptPlanUpdate(ctx, state, {
+      stage: "refinement",
+      runtimeParams: meta.harness.runtimeParams,
+    })
   ) {
     setPendingPlanUpdate(state, {
       active: true,
@@ -149,7 +151,7 @@ function applyPlanText(
   return true;
 }
 
-function applyDefaultPlanText(ctx = {}, locale = LOCALE.ZH_CN, reason = "") {
+function applyDefaultPlanText(ctx, meta, locale, reason) {
   const holder = ensureHarnessBucket(ctx);
   if (!holder) return false;
   const { bucket, state } = holder;
@@ -157,7 +159,7 @@ function applyDefaultPlanText(ctx = {}, locale = LOCALE.ZH_CN, reason = "") {
     locale,
     HARNESS_I18N_KEYSET.PLANNING_RESULT.DEFAULT_PLAN_TEXT,
   );
-  const applied = applyPlanText(ctx, bucket, state, fallbackText, "default_plan_text", {});
+  const applied = applyPlanText(ctx, bucket, state, fallbackText, "default_plan_text", meta);
   if (!applied) return false;
   appendCapabilityLog(ctx, {
     domain: CAPABILITY_DOMAIN.PLANNING,
@@ -181,31 +183,7 @@ export async function processPlanningResult(
   }
   const { bucket, state } = holder;
   const responseText = text(rawText);
-  if (responseText) {
-    const applied = applyPlanText(ctx, bucket, state, responseText, source, meta);
-    if (!applied) {
-      const attempts = increasePlanningCaptureAttempts(state);
-      const shouldRetry = attempts < TURN_THRESHOLDS.harness.planning.captureMaxAttempts;
-      if (shouldRetry) {
-        return {
-          captured: false,
-          retryScheduled: true,
-          sourceType: "none",
-          checklistCount: 0,
-          attempts,
-          emptyResponse: false,
-        };
-      }
-      applyDefaultPlanText(ctx, locale, "planning_invalid_nonempty_response");
-      return {
-        captured: true,
-        retryScheduled: false,
-        sourceType: "default",
-        checklistCount: parseMainPlansFromPlanText(bucket.planText).length,
-        attempts,
-        emptyResponse: false,
-      };
-    }
+  if (responseText && applyPlanText(ctx, bucket, state, responseText, source, meta)) {
     return {
       captured: true,
       retryScheduled: false,
@@ -216,26 +194,33 @@ export async function processPlanningResult(
     };
   }
 
+  const maxAttempts = meta.harness.runtimeParams.planningCaptureMaxAttempts;
   const attempts = increasePlanningCaptureAttempts(state);
-  const shouldRetry = attempts < TURN_THRESHOLDS.harness.planning.captureMaxAttempts;
-  if (shouldRetry) {
+  const emptyResponse = responseText.length === 0;
+  if (attempts < maxAttempts) {
     return {
       captured: false,
       retryScheduled: true,
       sourceType: "none",
       checklistCount: 0,
       attempts,
-      emptyResponse: true,
+      maxAttempts,
+      emptyResponse,
     };
   }
 
-  applyDefaultPlanText(ctx, locale, "planning_retry_exhausted");
+  applyDefaultPlanText(
+    ctx,
+    meta,
+    locale,
+    emptyResponse ? "planning_retry_exhausted" : "planning_invalid_nonempty_response",
+  );
   return {
     captured: true,
     retryScheduled: false,
     sourceType: "default",
     checklistCount: parseMainPlansFromPlanText(bucket.planText).length,
     attempts,
-    emptyResponse: true,
+    emptyResponse,
   };
 }

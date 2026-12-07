@@ -43,8 +43,9 @@ export async function readTurnArtifactResources(read) {
 
 async function collectMessageResources(keys, readsTurn, { read, readTurn }) {
   const { include, result } = resourceAccumulator();
+  let turn = null;
   if (readsTurn) {
-    const turn = await readTurn();
+    turn = await readTurn();
     if (turn === null) return null;
     include(turn);
   }
@@ -55,7 +56,7 @@ async function collectMessageResources(keys, readsTurn, { read, readTurn }) {
     for (const ref of page.records[0].mutationRefs) revisions.add(ref.mutationId);
   }
   for (const mutationId of revisions) include(await read({ kind: "revision", mutationId }));
-  return result();
+  return { ...result(), turn };
 }
 
 export async function readMessageResources({ message, userId, withResourceReader }) {
@@ -67,7 +68,7 @@ export async function readMessageResources({ message, userId, withResourceReader
   const resources =
     readsTurn || keys.size > 0
       ? await withResourceReader((reader) => collectMessageResources(keys, readsTurn, reader))
-      : { position: null, records: [] };
+      : { position: null, records: [], turn: null };
   if (resources === null) return null;
   const { position, records } = resources;
   const attachments = mergeAttachments(
@@ -79,6 +80,7 @@ export async function readMessageResources({ message, userId, withResourceReader
       ? { linkSnapshots: [], messageIndex: 0 }
       : projectSessionResourceLinkContext(position, records);
   return {
+    turn: resources.turn,
     attachmentRefIndex: buildAttachmentRefIndex(attachments, { userId }),
     ...context,
   };

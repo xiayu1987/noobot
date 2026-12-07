@@ -84,6 +84,7 @@ export function registerAuthRoutes(
     requireSuperAdmin,
     translateText,
     connectorRuntime,
+    pluginQuickSettingsCatalog = [],
   } = {},
 ) {
   app.post(
@@ -162,6 +163,7 @@ export function registerAuthRoutes(
             permissions: buildClientPermissions("super_admin", { canUseIDE: true }),
             scenarios: superAdminScenarios,
             plugins: superAdminPlugins,
+            pluginQuickSettingsCatalog,
             toolNameBindings: projectToolBindingSettings(
               { bindings: globalConfig?.tools?.bindings },
               loadedSuperAdminConfig?.tools?.bindings,
@@ -209,6 +211,7 @@ export function registerAuthRoutes(
           }),
           scenarios: mergedScenarios,
           plugins: mergedPlugins,
+          pluginQuickSettingsCatalog,
           toolNameBindings: projectToolBindingSettings(
             { bindings: globalConfig?.tools?.bindings },
             loadedUserConfig?.tools?.bindings,

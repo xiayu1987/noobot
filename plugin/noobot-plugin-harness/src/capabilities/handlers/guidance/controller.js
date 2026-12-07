@@ -11,8 +11,6 @@ import {
 } from "@noobot/context-protocol/policy/summary";
 import { resolveModelMessageBlocks } from "../../../core/message-store.js";
 import { WORKFLOW_PARAMS } from "../../../core/workflow-params.js";
-import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
-import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
 import { setPendingStateWithMeta } from "../../pending-cleanup.js";
 import {
   CAPABILITY_DOMAIN,
@@ -40,40 +38,14 @@ import { resolvePlanningGuidanceMode } from "../shared/model/utils.js";
 import { HARNESS_PLANNING_GUIDANCE_MODE } from "../../../core/constants.js";
 import { resolveWorkflowThresholdModeFromContext } from "../shared/workflow/prompts.js";
 import { enforceWorkflowInvariants } from "../shared/workflow/invariants.js";
-import {
-  resolveAnalysisThresholdWithSource,
-  resolveGatedThresholdWithSource,
-} from "../shared/threshold-utils.js";
 import { text } from "@noobot/shared/value";
 
 const GUIDANCE_EVENTS = WORKFLOW_PARAMS.logging.events.guidance;
 const GUIDANCE_DECISION = WORKFLOW_PARAMS.guidance.decisions;
 
-function resolveGuidanceAnalysisTurnsThreshold(ctx = {}, meta = {}) {
-  const thresholdMode = resolveWorkflowThresholdModeFromContext(ctx);
-  const threshold = resolveAnalysisThresholdWithSource({
-    runtimeValue: meta?.harness?.guidance?.analysis?.turnsThreshold,
-    fallbackValue: TURN_THRESHOLDS.harness.modeThresholds[thresholdMode].analysisTurns,
-  });
-  return {
-    mode: thresholdMode,
-    turnsThreshold: threshold.value,
-    source: threshold.source,
-  };
-}
-
-function resolveGuidanceSummaryThresholds(ctx = {}, meta = {}) {
-  const thresholdMode = resolveWorkflowThresholdModeFromContext(ctx);
-  const summary = resolveGatedThresholdWithSource({
-    meta,
-    runtimeValue: meta?.harness?.guidance?.summary?.turnsThreshold,
-    fallbackValue: TURN_THRESHOLDS.harness.modeThresholds[thresholdMode].summaryTurns,
-  });
-  return {
-    mode: thresholdMode,
-    turnsThreshold: summary.value,
-    source: summary.source,
-  };
+function resolveGuidanceSummaryTurns(ctx, meta) {
+  const mode = resolveWorkflowThresholdModeFromContext(ctx);
+  return { mode, turnsThreshold: meta.harness.runtimeParams[`${mode}SummaryTurns`] };
 }
 
 function maybeScheduleGuidanceSummary(ctx = {}, meta = {}) {
@@ -85,12 +57,12 @@ function maybeScheduleGuidanceSummary(ctx = {}, meta = {}) {
   const previousTurn = state.counters.lastGuidanceSummaryCounterTurn;
   if (currentTurn <= previousTurn) return false;
   const turnIncrement = previousTurn > 0 ? currentTurn - previousTurn : 1;
-  const threshold = resolveGuidanceSummaryThresholds(ctx, meta);
+  const threshold = resolveGuidanceSummaryTurns(ctx, meta);
   state.counters.lastGuidanceSummaryCounterTurn = currentTurn;
   state.counters.summaryTurns += turnIncrement;
   const { summaryMessages } = resolveSummaryScope(resolveModelMessageBlocks(ctx));
   const currentChars = countSummaryMessageChars(summaryMessages);
-  const charsThreshold = LENGTH_THRESHOLDS.context.harnessSummaryMessageChars;
+  const charsThreshold = meta.harness.runtimeParams.summaryMessageChars;
   const reachedTurnsSummary = state.counters.summaryTurns > threshold.turnsThreshold;
   const reachedCharsSummary = currentChars > charsThreshold;
 
@@ -107,7 +79,7 @@ function maybeScheduleGuidanceSummary(ctx = {}, meta = {}) {
       : "summary_scheduled_by_turn_threshold",
     detail: {
       thresholdMode: threshold.mode,
-      thresholdSource: threshold.source,
+      thresholdSource: "registered",
       triggerTurns: threshold.turnsThreshold,
       charsThreshold,
       unsummarizedChars: currentChars,
@@ -122,7 +94,7 @@ function isSummaryOnToolBurstThresholdEnabled(meta = {}) {
 
 function maybeScheduleSummaryByToolBurst(ctx = {}, meta = {}) {
   if (!isSummaryOnToolBurstThresholdEnabled(meta)) return false;
-  const threshold = resolveGuidanceSummaryThresholds(ctx, meta).turnsThreshold;
+  const threshold = resolveGuidanceSummaryTurns(ctx, meta).turnsThreshold;
   const calls = Array.isArray(ctx?.calls) ? ctx.calls : [];
   if (!Array.isArray(calls) || calls.length < threshold) return false;
   const holder = ensureHarnessBucket(ctx);
@@ -160,10 +132,11 @@ function maybeScheduleGuidanceAnalysis(ctx = {}, meta = {}) {
   const previousTurn = state.counters.lastGuidanceAnalysisCounterTurn;
   if (currentTurn <= previousTurn) return false;
   const turnIncrement = previousTurn > 0 ? currentTurn - previousTurn : 1;
-  const threshold = resolveGuidanceAnalysisTurnsThreshold(ctx, meta);
+  const { analysisTurns } = meta.harness.runtimeParams;
+  if (!Number.isSafeInteger(analysisTurns)) throw new TypeError("analysisTurns was not resolved");
   state.counters.lastGuidanceAnalysisCounterTurn = currentTurn;
   state.counters.analysisTurns += turnIncrement;
-  if (state.counters.analysisTurns < threshold.turnsThreshold) {
+  if (state.counters.analysisTurns < analysisTurns) {
     return false;
   }
   setPendingStateWithMeta(state, "analysis", true);
@@ -172,9 +145,9 @@ function maybeScheduleGuidanceAnalysis(ctx = {}, meta = {}) {
     domain: CAPABILITY_DOMAIN.GUIDANCE,
     event: GUIDANCE_EVENTS.analysisScheduledByTurnThreshold,
     detail: {
-      triggerTurns: threshold.turnsThreshold,
-      thresholdMode: threshold.mode,
-      thresholdSource: threshold.source,
+      triggerTurns: analysisTurns,
+      thresholdMode: resolveWorkflowThresholdModeFromContext(ctx),
+      thresholdSource: "quickSetting",
     },
   });
   return true;
@@ -253,11 +226,11 @@ async function executeGuidanceWorkflowAction({
       }
     }
   } else if (nextAction.action === "guidance") {
-    const result = maybeInjectGuidancePrompt(ctx);
+    const result = maybeInjectGuidancePrompt(ctx, meta.harness.runtimeParams);
     changed = result || changed;
     executedPrimary = result === true;
   } else if (nextAction.action === "plan_update") {
-    const result = maybeInjectPlanUpdatePrompt(ctx);
+    const result = maybeInjectPlanUpdatePrompt(ctx, meta.harness.runtimeParams);
     changed = result || changed;
     executedPrimary = result === true;
   }
@@ -273,8 +246,6 @@ async function executeGuidanceWorkflowAction({
 
 async function handleBeforeLlmCall(ctx, meta) {
   ctx.agentContext.bindings.mainFlowControl.claimSummaryScheduling({ source: "plugin.summary" });
-  resolveGuidanceSummaryThresholds(ctx, meta);
-  resolveGuidanceAnalysisTurnsThreshold(ctx, meta);
   const holder = ensureHarnessBucket(ctx);
   if (holder?.state?.flags?.acceptanceReviewing === true) return false;
   const invariantChanged =
@@ -324,13 +295,16 @@ function createGuidancePointHandlers(shouldProcessPrimaryToolHooks) {
     shouldProcessPrimaryToolHooks(ctx) ? handler(ctx, meta) : false;
   return {
     [HOOK_POINT.AGENT.BEFORE_LLM_CALL]: handleBeforeLlmCall,
-    [HOOK_POINT.AGENT.AFTER_TOOL_CALL]: primaryToolHook((ctx) => {
+    [HOOK_POINT.AGENT.AFTER_TOOL_CALL]: primaryToolHook((ctx, meta) => {
       const signalChanged = markToolSignals(ctx);
-      return updateFailureCounters(ctx, ctx.success === false) || signalChanged;
+      return (
+        updateFailureCounters(ctx, ctx.success === false, meta.harness.runtimeParams) ||
+        signalChanged
+      );
     }),
-    [HOOK_POINT.AGENT.TOOL_CALL_ERROR]: primaryToolHook((ctx) => updateFailureCounters(ctx, true)),
     [HOOK_POINT.AGENT.AFTER_TOOL_CALLS]: primaryToolHook(maybeScheduleSummaryByToolBurst),
-    [HOOK_POINT.AGENT.AFTER_LLM_CALL]: (ctx) => maybeCapturePlanUpdateByInject(ctx),
+    [HOOK_POINT.AGENT.AFTER_LLM_CALL]: (ctx, meta) =>
+      maybeCapturePlanUpdateByInject(ctx, meta.harness.runtimeParams),
   };
 }
 

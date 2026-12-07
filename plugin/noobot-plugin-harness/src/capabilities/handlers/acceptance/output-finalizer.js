@@ -39,7 +39,7 @@ function attachTransferPayloadToFinalOutputTurn(ctx = {}, transferPayload = {}) 
   return false;
 }
 
-export async function maybeAttachChecklistArtifactsAtFinalOutput(ctx = {}) {
+export async function maybeAttachChecklistArtifactsAtFinalOutput(ctx, runtimeParams) {
   assertAgentTurnResult(ctx.result);
   const holder = ensureHarnessBucket(ctx);
   if (!holder) return false;
@@ -110,6 +110,7 @@ export async function maybeAttachChecklistArtifactsAtFinalOutput(ctx = {}) {
   const attachedToFinalOutput = attachTransferPayloadToFinalOutputTurn(ctx, transferPayload);
   if (!attachedToInjectedMessage && !attachedToFinalOutput) {
     relaySeparateModelOutputAsUserMessage(ctx, {
+      runtimeParams,
       toolNameBindings: {},
       locale,
       purpose: "acceptance_checklist",

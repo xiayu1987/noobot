@@ -22,18 +22,12 @@ const LENGTH_TIERS = deepFreeze({
     extensionName: 20,
     modelContextContent: 120,
     hookProgressText: 240,
-    planningRawPreview: 300,
     shortTrace: 1000,
-    harnessPreview: 1200,
     sessionSummaryArrayItem: 500,
     memoryParserCandidatePreview: 2000,
   },
   contextPreviewChars: {
     semanticTransferFileBacked: 1200,
-    compactPlanning: 500,
-    compactPayload: 800,
-    structuredWorkflow: 2000,
-    dynamicPolicyPrompt: 4000,
   },
   extractionChars: {
     minTagText: 6,
@@ -81,8 +75,6 @@ export const DEFAULT_LENGTH_THRESHOLDS = deepFreeze({
 
   context: {
     phaseSummaryMessageChars: LENGTH_TIERS.chars.externalToolHeavy,
-
-    harnessSummaryMessageChars: LENGTH_TIERS.chars.externalToolHeavy,
   },
 
   semanticTransfer: {
@@ -153,13 +145,6 @@ export const DEFAULT_LENGTH_THRESHOLDS = deepFreeze({
     responsesFileInputBytes: LENGTH_TIERS.bytes.responsesFileInput,
   },
 
-  harness: {
-    jsonlFileBytes: 5 * 1024 * 1024,
-    jsonlMaxBufferBytes: LENGTH_TIERS.bytes.jsonlBuffer,
-
-    relayInjectionMaxChars: LENGTH_TIERS.chars.mainContext,
-  },
-
   pluginMessage: {
     payloadBytes: LENGTH_TIERS.bytes.pluginMessagePayload,
   },
@@ -209,21 +194,10 @@ export const DEFAULT_LENGTH_THRESHOLDS = deepFreeze({
 
     attachmentExtensionChars: LENGTH_TIERS.displayChars.extensionName,
 
-    planningRawOutputPreviewChars: LENGTH_TIERS.displayChars.planningRawPreview,
-
     toolResultTraceChars: LENGTH_TIERS.displayChars.shortTrace,
     mcpTaskResultPreviewChars: LENGTH_TIERS.displayChars.shortTrace,
-    harnessPreviewChars: LENGTH_TIERS.displayChars.harnessPreview,
 
     sessionSummaryArrayItemChars: LENGTH_TIERS.displayChars.sessionSummaryArrayItem,
-  },
-
-  contextPreview: {
-    planningContextGoalChars: LENGTH_TIERS.contextPreviewChars.compactPayload,
-    workflowCompactTextChars: LENGTH_TIERS.contextPreviewChars.compactPlanning,
-    workflowResultTextChars: LENGTH_TIERS.contextPreviewChars.structuredWorkflow,
-    workflowSemanticTextPreviewChars: LENGTH_TIERS.contextPreviewChars.structuredWorkflow,
-    harnessDynamicPolicyPromptChars: LENGTH_TIERS.contextPreviewChars.dynamicPolicyPrompt,
   },
 });
 

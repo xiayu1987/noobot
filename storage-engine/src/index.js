@@ -10,3 +10,4 @@ export { createDurableFilePublisher, writeDurableJsonFile } from "./durable-file
 export { FileMutationCoordinator } from "./file-mutation-coordinator.js";
 export { FileReaders } from "./file-readers.js";
 export { ByteCache } from "./byte-cache.js";
+export { bindStorageCountedMembership } from "./counted-membership.js";

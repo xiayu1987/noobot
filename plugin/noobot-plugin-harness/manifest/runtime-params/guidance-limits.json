@@ -1,0 +1,62 @@
+[
+  {
+    "kind": "operatorSetting",
+    "id": "summaryMessageChars",
+    "type": "integer",
+    "unit": "characters",
+    "minimum": 1,
+    "maximum": 536870888,
+    "defaultValue": 350000,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Summary context limit",
+        "description": "Schedule a summary once unsummarized messages exceed this character count."
+      },
+      "zh-CN": {
+        "name": "摘要上下文上限",
+        "description": "待摘要消息超过此字符数时安排摘要。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "guidanceConsecutiveToolFailures",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 3,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Consecutive tool failures",
+        "description": "Number of consecutive tool failures that triggers guidance."
+      },
+      "zh-CN": {
+        "name": "连续工具失败次数",
+        "description": "连续工具失败达到此次数时触发指导。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "guidanceTotalToolFailures",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 10,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Total tool failures",
+        "description": "Number of total tool failures that triggers guidance."
+      },
+      "zh-CN": {
+        "name": "累计工具失败次数",
+        "description": "工具失败累计达到此次数时触发指导。"
+      }
+    }
+  }
+]

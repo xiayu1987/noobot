@@ -6,9 +6,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { computed, reactive, ref, watchEffect, nextTick } from "vue";
 import { createSessionDisplayController } from "../../../../../../src/modules/session/model/list/sessionDisplayController.js";
+import { selectTurnPresentations } from "../../../../../../src/modules/chat/runtime/engine/turnPresentation.js";
+import { createTurnRuntimeRegistryState } from "../../../../../../src/modules/chat/runtime/run-state-machine/turnRuntimeRegistry.js";
+import { createWorkflowNodeStateRegistry } from "../../../../../../src/modules/chat/stores/workflowEventOperations.js";
 
-function fixture() {
-  const row = { role: "user", messageUid: "uid", contentReference: "ref" };
+function fixture(row = { role: "user", messageUid: "uid", contentReference: "ref" }) {
   const start = { sessionId: "s1", replayPresentations: [] };
   let current = { start, messages: [row], page: { nextCursor: "older" } };
   const message = reactive({ ...row, sessionId: "s1", contentState: "unloaded", content: "" });
@@ -161,6 +163,41 @@ describe("session display controller", () => {
       stop();
     },
   );
+  it("publishes retained content to the source of a terminal presentation, not to its copy", async () => {
+    const history = fixture({
+      role: "assistant",
+      presentationMessageId: "assistant",
+      turnScopeId: "turn",
+      contentReference: "ref",
+    });
+    const turnRuntimeRegistry = createTurnRuntimeRegistryState();
+    turnRuntimeRegistry.sessions.s1 = {
+      turns: { turn: { turnScopeId: "turn", terminal: "error", failure: { message: "stopped" } } },
+    };
+    const workflowRegistry = createWorkflowNodeStateRegistry();
+    const presented = computed(() =>
+      selectTurnPresentations({
+        activeSession: history.sessions.value[0],
+        workflowRegistry,
+        turnRuntimeRegistry,
+      }),
+    );
+    const initial = presented.value[0];
+    const read = history.controller.readMessageContent(initial);
+    expect(presented.value[0].contentState).toBe("loading");
+    expect(history.controller.readMessageContent(presented.value[0])).toBe(read);
+    history.content.resolve("partial answer");
+    expect(await read).toBe(true);
+    expect(history.message).toMatchObject({ contentState: "loaded", content: "partial answer" });
+    expect(initial.contentState).toBe("unloaded");
+    expect(presented.value[0]).toMatchObject({
+      contentState: "loaded",
+      content: "partial answer",
+      turnStatus: { failureMessage: "stopped" },
+    });
+    expect(history.displayWindow.readMessageContent).toHaveBeenCalledExactlyOnceWith(history.row);
+  });
+
   it.each(["snapshot", "version", "live"])("does not overwrite a newer %s", async (change) => {
     const f = fixture();
     const pending = f.controller.readMessageContent(f.message);

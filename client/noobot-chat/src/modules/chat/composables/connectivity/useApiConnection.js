@@ -60,6 +60,7 @@ export function useApiConnection({ userId, onConnected = async () => {}, notify 
     default: "",
     definitions: {},
     plugins: {},
+    pluginQuickSettingsCatalog: [],
     enabledModels: [],
     defaultModelAlias: "",
   });
@@ -116,6 +117,7 @@ export function useApiConnection({ userId, onConnected = async () => {}, notify 
       default: "",
       definitions: {},
       plugins: {},
+      pluginQuickSettingsCatalog: [],
       enabledModels: [],
       defaultModelAlias: "",
     };
@@ -185,6 +187,7 @@ export function useApiConnection({ userId, onConnected = async () => {}, notify 
       default: text(source?.default),
       definitions: normalizedDefinitions,
       plugins: normalizedPlugins,
+      pluginQuickSettingsCatalog: source.pluginQuickSettingsCatalog,
       enabledModels: normalizeClientModelOptions(source?.enabledModels),
       defaultModelAlias: text(source?.defaultModelAlias),
     };
@@ -271,6 +274,7 @@ export function useApiConnection({ userId, onConnected = async () => {}, notify 
     scenarioConfig.value = normalizeScenarioConfig({
       ...(data?.scenarios || {}),
       plugins: data?.plugins,
+      pluginQuickSettingsCatalog: data?.pluginQuickSettingsCatalog ?? [],
       enabledModels: data?.enabledModels,
       defaultModelAlias: data?.defaultModelAlias,
     });

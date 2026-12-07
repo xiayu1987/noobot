@@ -14,7 +14,10 @@ import {
 } from "@noobot/session-protocol/partition-collections";
 import { PARTITION_LIFECYCLE_HEADER } from "@noobot/session-protocol/partition-transaction";
 import { preparePartitionAuthorityEvents } from "../../src/session/partition-storage/partition-artifact-events.js";
-import { indexPartitionThinkingEvent } from "../../src/session/partition-storage/partition-thinking-index.js";
+import {
+  bindPartitionThinkingIndex,
+  indexPartitionThinkingEvent,
+} from "../../src/session/partition-storage/partition-thinking-index.js";
 
 test("tool starts and results have separate references and unrelated events skip the thinking index", async () => {
   const scope = { sessionId: "session-1", parentSessionId: "" };
@@ -29,19 +32,16 @@ test("tool starts and results have separate references and unrelated events skip
   ]);
   let indexReads = 0;
   let indexWrites = 0;
-  const thinkingIndex = {
-    async get(key) {
-      if (key === indexKey) indexReads += 1;
-      return values.get(address("metadata", key)) ?? null;
+  const thinkingIndex = bindPartitionThinkingIndex({
+    async get(collection, key) {
+      indexReads += 1;
+      return values.get(address(collection, key)) ?? null;
     },
-    set(key, value) {
+    set(collection, key, value) {
       if (key === indexKey) indexWrites += 1;
-      values.set(address("metadata", key), value);
+      values.set(address(collection, key), value);
     },
-    remove(key) {
-      values.delete(address("metadata", key));
-    },
-  };
+  });
   const staged = {
     async get(collection, key) {
       return values.get(address(collection, key)) ?? null;
@@ -112,11 +112,10 @@ test("late messages enter the event window without resurrecting an evicted count
   const turnScopeId = "turn-1";
   const key = partitionThinkingIndexKey(turnScopeId);
   const entries = new Map();
-  const index = {
-    get: (key) => entries.get(key) ?? null,
-    set: (key, value) => entries.set(key, value),
-    remove: (key) => entries.delete(key),
-  };
+  const index = bindPartitionThinkingIndex({
+    get: (_collection, key) => entries.get(key) ?? null,
+    set: (_collection, key, value) => entries.set(key, value),
+  });
   function add(ordinal, eventType, toolCallId, removedThrough = 0) {
     return indexPartitionThinkingEvent(
       index,
@@ -124,7 +123,7 @@ test("late messages enter the event window without resurrecting an evicted count
         eventId: `event-${ordinal}`,
         ordinal,
         envelope: {
-          identity: { turnScopeId },
+          identity: { turnScopeId, eventId: `event-${ordinal}` },
           protocol: { family: EVENT_FAMILY.MESSAGE_TIMELINE },
           payload: { eventType, toolCallId, tool: "read_file" },
         },
@@ -134,10 +133,11 @@ test("late messages enter the event window without resurrecting an evicted count
     );
   }
   const { TOOL_CALL_START, TOOL_CALL_END } = MESSAGE_EVENT_TYPE;
+  await index.members(turnScopeId).initialize();
   await add(1, TOOL_CALL_END, "late");
   for (let ordinal = 2; ordinal <= THINKING_TOOL_EVENT_LIMIT + 1; ordinal += 1)
     await add(ordinal, TOOL_CALL_START, `other-${ordinal}`);
-  assert.equal(entries.size, 1);
+  assert.equal(await index.members(turnScopeId).count(), THINKING_TOOL_EVENT_LIMIT + 1);
   assert.equal(entries.get(key).length, THINKING_TOOL_EVENT_LIMIT);
   assert.equal(
     entries.get(key).some(({ eventId }) => eventId === "event-1"),
@@ -158,7 +158,8 @@ test("late messages enter the event window without resurrecting an evicted count
 
   entries.clear();
   entries.set(key, []);
+  await index.members(turnScopeId).initialize();
   await add(nextOrdinal, TOOL_CALL_START, "late", nextOrdinal - 1);
   assert.deepEqual(entries.get(key), [start]);
-  assert.equal(entries.size, 1);
+  assert.equal(await index.members(turnScopeId).count(), 1);
 });

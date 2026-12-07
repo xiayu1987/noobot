@@ -22,11 +22,6 @@ const PROJECT_MANIFEST_FILES = [
   "plugin/noobot-plugin-character/manifest.json",
 ];
 
-const PLUGIN_CONSTANT_FILES = [
-  "plugin/noobot-plugin-harness/src/core/constants.js",
-  "plugin/noobot-plugin-workflow/src/core/constants.js",
-];
-
 const SEMVER_PATTERN =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 
@@ -98,17 +93,6 @@ async function updatePackageLock(version, projectJsonFiles) {
   await writeJson(lockFile, lock);
 }
 
-async function updatePluginConstant(relativeFile, version) {
-  const filePath = path.resolve(repoRoot, relativeFile);
-  const source = await fs.readFile(filePath, "utf8");
-  const versionPattern = /export const PLUGIN_VERSION = "([^"]*)";/;
-  if (!versionPattern.test(source)) {
-    throw new Error(`Could not find PLUGIN_VERSION in ${relativeFile}`);
-  }
-  const nextSource = source.replace(versionPattern, `export const PLUGIN_VERSION = "${version}";`);
-  await fs.writeFile(filePath, nextSource, "utf8");
-}
-
 export function run(command, args, options = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
@@ -137,9 +121,6 @@ export async function bumpVersion(inputVersion = "") {
     await updateJsonVersion(relativeFile, version);
   }
   await updatePackageLock(version, projectJsonFiles);
-  for (const relativeFile of PLUGIN_CONSTANT_FILES) {
-    await updatePluginConstant(relativeFile, version);
-  }
   await run("npm", ["run", "-w", "client/noobot-chat", "generate:frontend-plugin-entries"]);
 
   console.log(`[bump-version] updated project version to ${version}`);

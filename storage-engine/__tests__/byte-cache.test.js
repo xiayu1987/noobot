@@ -38,6 +38,19 @@ test("replacement transfers protected admission and removes both previous identi
   assert.equal(cache.delete("missing"), false);
 });
 
+test("replacing a Map-equivalent key removes its byte charge only once", () => {
+  const cache = new ByteCache(6);
+  cache.set(NaN, "old", 2);
+  assert.equal(cache.get(NaN), "old");
+  cache.replace(NaN, NaN, "new", 3);
+  assert.equal(cache.bytes, 3);
+  cache.set("scan", "scan", 3);
+  cache.set("next", "next", 3);
+  assert.equal(cache.has("scan"), false);
+  assert.equal(cache.get(NaN), "new");
+  assert.equal(cache.bytes, 6);
+});
+
 test("zero-byte entries, undefined keys and zero budgets retain valid accounting", () => {
   const cache = new ByteCache(0);
   cache.set(undefined, undefined, 0);

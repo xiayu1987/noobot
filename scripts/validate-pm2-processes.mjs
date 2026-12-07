@@ -5,14 +5,9 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import pm2Apps from "./lib/pm2-apps.cjs";
 
-const root = path.resolve(process.argv[2] || process.cwd());
-const expected = new Map([
-  ["noobot-service", { cwd: path.join(root, "service"), script: "app.js" }],
-  ["noobot-agent-proxy", { cwd: path.join(root, "agent-proxy"), script: "agent-proxy.js" }],
-  ["noobot-model-proxy", { cwd: path.join(root, "model-proxy"), script: "src/index.js" }],
-  ["noobot-client", { cwd: path.join(root, "client/noobot-chat"), script: "deploy/run-caddy.sh" }],
-]);
+const expected = Object.values(pm2Apps.resolvePm2Apps(process.argv[2]));
 
 const apps = JSON.parse(
   await new Promise((resolve, reject) => {
@@ -28,7 +23,8 @@ const apps = JSON.parse(
 
 const errors = [];
 const seenPids = new Set();
-for (const [name, definition] of expected) {
+for (const definition of expected) {
+  const { name } = definition;
   const app = apps.find((candidate) => candidate.name === name);
   if (!app || app.pm2_env?.status !== "online") {
     errors.push(`${name}: not online`);

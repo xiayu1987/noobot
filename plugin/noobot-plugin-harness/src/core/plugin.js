@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: MIT
  */
 import { assertHookManager, createPluginRuntimeContext } from "./context.js";
-import { PLUGIN_NAME, PLUGIN_VERSION } from "./constants.js";
 import { registerHarnessHooks } from "./hooks.js";
 import { normalizeOptions } from "./options.js";
 import { text } from "@noobot/shared/value";
@@ -15,14 +14,15 @@ export function createHarnessRegistration(deps = {}) {
   const assertHookManagerFn = deps.assertHookManager || assertHookManager;
   const registerHarnessHooksFn = deps.registerHarnessHooks || registerHarnessHooks;
 
-  return function registerHarnessCore(api = {}, userOptions = {}) {
+  return function registerHarnessCore(api, userOptions, plugin) {
     const { options, hookManager, capabilityRuntime } = createPluginRuntimeContextFn(
       api,
       userOptions,
     );
     const locale = text(options?.locale) || "en-US";
-    assertHookManagerFn(hookManager, { locale });
-    if (!options.enabled) return { name: PLUGIN_NAME, version: PLUGIN_VERSION, disposers: [] };
+    const { name, version } = plugin;
+    assertHookManagerFn(hookManager, { locale, pluginName: name });
+    if (!options.enabled) return { name, version, disposers: [] };
     if (
       api?.policy &&
       typeof api.policy.patch === "function" &&
@@ -36,30 +36,28 @@ export function createHarnessRegistration(deps = {}) {
       hookManager,
       options,
       capabilityRuntime,
-      plugin: { name: PLUGIN_NAME, version: PLUGIN_VERSION },
+      plugin,
     });
 
-    return { name: PLUGIN_NAME, version: PLUGIN_VERSION, disposers };
+    return { name, version, disposers };
   };
 }
 
-export const registerHarnessCore = createHarnessRegistration();
+const registerHarnessCore = createHarnessRegistration();
 
-export function createHarnessCoreFactory(deps = {}) {
+export function createHarnessCoreFactory(plugin, deps = {}) {
   const normalizeOptionsFn = deps.normalizeOptions || normalizeOptions;
   const registerHarnessCoreFn = deps.registerHarnessCore || registerHarnessCore;
 
   return function createHarnessCore(userOptions = {}) {
     const options = normalizeOptionsFn(userOptions);
     return {
-      name: PLUGIN_NAME,
-      version: PLUGIN_VERSION,
+      name: plugin.name,
+      version: plugin.version,
       options,
       register(api = {}) {
-        return registerHarnessCoreFn(api, options);
+        return registerHarnessCoreFn(api, options, plugin);
       },
     };
   };
 }
-
-export const createHarnessCore = createHarnessCoreFactory();

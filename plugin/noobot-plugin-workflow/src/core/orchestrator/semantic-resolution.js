@@ -9,7 +9,7 @@ import { throwIfWorkflowAborted } from "../hooks/runtime.js";
 import { resolveWorkflowInputAttachments } from "../hooks/attachments.js";
 import {
   buildWorkflowAvailableToolsPlanningBlock,
-  resolveWorkflowAvailableToolNames,
+  resolveWorkflowAvailableToolCatalog,
   resolveWorkflowSemanticContextMessages,
 } from "../hooks/messages.js";
 import {
@@ -68,8 +68,13 @@ export async function resolveSemanticText({ options, ctx, signal, sourceText }) 
   const locale = resolveWorkflowLocaleFromContext(ctx);
   const userAttachments = resolveWorkflowInputAttachments(ctx);
   const attachmentPlanningBlock = buildWorkflowInputAttachmentPlanningBlock(userAttachments, ctx);
-  const availableToolNames = resolveWorkflowAvailableToolNames(ctx);
-  const availableToolsPlanningBlock = buildWorkflowAvailableToolsPlanningBlock(ctx);
+  const toolCatalog = resolveWorkflowAvailableToolCatalog(
+    ctx,
+    locale,
+    options.planningToolDescriptionChars,
+  );
+  const availableToolNames = toolCatalog.map(({ name }) => name);
+  const availableToolsPlanningBlock = buildWorkflowAvailableToolsPlanningBlock(toolCatalog, locale);
   const contextMessages = resolveWorkflowSemanticContextMessages({ options, ctx });
   const availableToolsSystemMessage = text(availableToolsPlanningBlock)
     ? { role: "system", content: availableToolsPlanningBlock }

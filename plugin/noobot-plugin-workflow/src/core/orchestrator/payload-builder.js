@@ -14,6 +14,7 @@ export async function buildFinalWorkflowPayload({
   signal,
   semanticText,
   semantic,
+  semanticPreviewChars,
   nodeAgentRuns,
   nodeStateSnapshot,
 }) {
@@ -24,6 +25,7 @@ export async function buildFinalWorkflowPayload({
       ctx,
       semanticText,
       semantic,
+      semanticPreviewChars,
     }),
     nodeAgentRuns,
     nodeStateSnapshot,

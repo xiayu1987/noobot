@@ -4,13 +4,14 @@
  * SPDX-License-Identifier: MIT
  */
 import { test, expect } from "../fixtures/noobot.fixture.js";
+import { HARNESS_RUNTIME_PROFILE } from "../fixtures/harness-runtime-profile.js";
 import {
   selectPlugins,
+  selectScenario,
   sendMessage,
   setHarnessCapability,
-  setHarnessGuidanceAnalysisIntensity,
-  setHarnessRuntimeThresholds,
   waitForNaturalCompletion,
+  withComposerOptionsPanel,
 } from "../helpers/browser-actions.js";
 import { assertCapabilityModelTraces, assertHarnessRun } from "../helpers/harness-assertions.js";
 import {
@@ -199,14 +200,16 @@ test("@full PBE-033 Harness 低轮次完整流程与模型注入闭环", async (
   protocolCapture,
 }, testInfo) => {
   test.setTimeout(HARNESS_COMPLETION_TIMEOUT_MS + HARNESS_AUDIT_TIMEOUT_MS);
+  await selectScenario(noobot.page, "full");
   await selectPlugins(noobot.page, ["harness"]);
   await setHarnessCapability(noobot.page, "Planning", true);
   await setHarnessCapability(noobot.page, "Planning Acceptance", true);
-  await setHarnessGuidanceAnalysisIntensity(noobot.page, 9);
-  await setHarnessRuntimeThresholds(noobot.page, {
-    summaryTurns: 4,
-    planUpdateTurns: 6,
-    phaseAcceptanceTurns: 3,
+  const analysisKey = "plugin:harness:analysisTurns";
+  await withComposerOptionsPanel(noobot.page, async (panel) => {
+    const slider = panel.locator(`[data-quick-setting="${analysisKey}"]`).getByRole("slider");
+    await expect(slider).toHaveAttribute("aria-valuenow", "10");
+    await slider.press("ArrowLeft");
+    await expect(slider).toHaveAttribute("aria-valuenow", "9");
   });
 
   const chainStatePath = runOpsWorkdirPath(
@@ -250,17 +253,13 @@ test("@full PBE-033 Harness 低轮次完整流程与模型注入闭环", async (
       planning: { enabled: true },
       acceptance: { enabled: true },
     },
-    guidance: {
-      analysis: { turnsThreshold: 2 },
-      summary: { turnsThreshold: 4 },
-    },
-    planning: {
-      planUpdate: { triggerTurnsThreshold: 6 },
-    },
-    acceptance: {
-      phase: { triggerTurnsThreshold: 3 },
-    },
   });
+  expect(send.preferences.pluginQuickSettings).toEqual({ [analysisKey]: 2 });
+  const harnessOptions = send.preferences.pluginModelConfig.harness;
+  expect(harnessOptions).not.toHaveProperty("guidance.analysis.turnsThreshold");
+  expect(harnessOptions).not.toHaveProperty("guidance.summary.turnsThreshold");
+  expect(harnessOptions).not.toHaveProperty("planning.planUpdate.triggerTurnsThreshold");
+  expect(harnessOptions).not.toHaveProperty("acceptance.phase.triggerTurnsThreshold");
   const processing = await waitForLifecycle(
     protocolCapture,
     noobot.sessionId,
@@ -314,14 +313,26 @@ test("@full PBE-033 Harness 低轮次完整流程与模型注入闭环", async (
   }
   const thresholdEvents = new Map([
     ["guidance_analysis_scheduled_by_turn_threshold", 2],
-    ["planning_revision_scheduled_by_turn_threshold", 6],
-    ["summary_scheduled_by_turn_threshold", 4],
-    ["phase_acceptance_scheduled_by_turn_threshold", 3],
+    [
+      "planning_revision_scheduled_by_turn_threshold",
+      HARNESS_RUNTIME_PROFILE.fullPlanUpdateTriggerTurns,
+    ],
+    ["summary_scheduled_by_turn_threshold", HARNESS_RUNTIME_PROFILE.fullSummaryTurns],
+    [
+      "phase_acceptance_scheduled_by_turn_threshold",
+      HARNESS_RUNTIME_PROFILE.fullPhaseAcceptanceTriggerTurns,
+    ],
   ]);
   for (const [eventName, triggerTurns] of thresholdEvents) {
     const event = events.find((item) => item.event === eventName);
     expect(event.detail.triggerTurns, eventName).toBe(triggerTurns);
-    expect(event.detail.thresholdSource, eventName).toBe("runtime");
+    expect(event.detail, eventName).toMatchObject({
+      thresholdSource:
+        eventName === "guidance_analysis_scheduled_by_turn_threshold"
+          ? "quickSetting"
+          : "registered",
+      thresholdMode: "full",
+    });
   }
   const modelTraces = modelInvocationTraces(
     await readSessionExecutionEventTree(noobot.userId, noobot.sessionId),

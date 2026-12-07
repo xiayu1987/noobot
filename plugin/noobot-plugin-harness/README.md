@@ -174,9 +174,6 @@ if (api?.policy?.patch && Array.isArray(options?.denyToolNames)) {
 | `writePrompts`                            | `true`                 | Writes prompt injection records to `prompts.jsonl`.                                                                                                                                                                                                                                                                                          |
 | `promptPriority`                          | `80`                   | Hook priority for prompt injection handlers.                                                                                                                                                                                                                                                                                                 |
 | `tracePriority`                           | `20`                   | Hook priority for trace handlers.                                                                                                                                                                                                                                                                                                            |
-| `timeoutMs`                               | `300000`               | Hook handler deadline. It must remain later than the separate-model deadline so Harness can record a capability failure and complete the hook.                                                                                                                                                                                               |
-| `capabilityModelTimeoutMs`                | `180000`               | Deadline for each read-only separate-model capability call. Timeout aborts that capability call and is handled as a capability failure; it does not consume the main hook deadline.                                                                                                                                                          |
-| `maxPreviewChars`                         | `1200`                 | Maximum preview size for recorded payload snippets.                                                                                                                                                                                                                                                                                          |
 | `promptText`                              | built-in policy        | System prompt text injected at `before_llm_call`.                                                                                                                                                                                                                                                                                            |
 | `finalResponseText`                       | built-in guard         | System prompt text injected at `before_final_output`.                                                                                                                                                                                                                                                                                        |
 | `capabilityProfile`                       | built-in profile       | Declares the Harness capability contract.                                                                                                                                                                                                                                                                                                    |
@@ -190,7 +187,6 @@ if (api?.policy?.patch && Array.isArray(options?.denyToolNames)) {
 | `capabilityToolAllowlistByPurpose`        | `{}`                   | Per-purpose allowlist override, e.g. `planning`, `guidance`, `summary`, `acceptance_semantic_validation`.                                                                                                                                                                                                                                    |
 | `denyToolNames`                           | `["execute_script"]`   | Optional plugin-level deny list. Engine appends it into `runConfig.toolPolicy.denyToolNames` via the unified policy field.                                                                                                                                                                                                                   |
 | `acceptance.semanticValidation`           | `true`                 | Enables semantic task-acceptance validation through `capabilityModelInvoker`. The rule-based acceptance report is still generated first; model failures are logged and do not block the main flow.                                                                                                                                           |
-| `miniRunnerMaxTurns`                      | `5`                    | Turn limit for the injected mini-runner when `planningGuidanceMode=separate_model`.                                                                                                                                                                                                                                                          |
 | `miniRunnerToolAllowlist`                 | `[]`                   | Fallback allowlist used by the injected mini-runner when harness does not pass a per-call allowlist. Empty means no tools.                                                                                                                                                                                                                   |
 
 ## Model invocation flow
@@ -247,8 +243,8 @@ The mutation engine receives the resolved target main step indexes and applies a
 
 ### Retry/limits
 
-- Revision attempts are capped by `WORKFLOW_PARAMS.planning.planUpdate.revisionMaxAttempts` (default `20`).
-- Refinement attempts are capped by `WORKFLOW_PARAMS.planning.planUpdate.refinementMaxAttempts` (default `20`).
+- Revision attempts are capped by `plugin:harness:planUpdateRevisionMaxAttempts`.
+- Refinement attempts are capped by `plugin:harness:planUpdateRefinementMaxAttempts`.
 - On each successful revision, changed/new main steps reset refinement eligibility.
 
 ### Acceptance payload semantics
@@ -305,7 +301,6 @@ Example config:
         "acceptance": "<configured-model-alias>",
         "default": "<configured-model-alias>"
       },
-      "miniRunnerMaxTurns": 50,
       "miniRunnerToolAllowlist": ["read_context", "search_memory"]
     }
   }

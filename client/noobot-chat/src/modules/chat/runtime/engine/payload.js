@@ -32,6 +32,9 @@ function buildPreferences(options) {
     ...(scenario ? { scenario } : {}),
     ...(selectedModel ? { selectedModel } : {}),
     ...(memoryModel ? { memoryModel } : {}),
+    ...(options.pluginQuickSettings?.value && Object.keys(options.pluginQuickSettings.value).length
+      ? { pluginQuickSettings: options.pluginQuickSettings.value }
+      : {}),
     ...(pluginModelConfig ? { pluginModelConfig } : {}),
     ...(summaryPolicy ? { summaryPolicy } : {}),
     locale: normalizeTrimmedString(options.locale.value),
@@ -71,6 +74,7 @@ export function buildChatPayload({
   selectedModel,
   memoryModel,
   pluginModelConfig,
+  pluginQuickSettings,
   frontendThresholdsEnabled,
   summaryPolicy,
   locale,
@@ -92,6 +96,7 @@ export function buildChatPayload({
       selectedModel,
       memoryModel,
       pluginModelConfig,
+      pluginQuickSettings,
       summaryPolicy,
       locale,
       selectedPlugins,

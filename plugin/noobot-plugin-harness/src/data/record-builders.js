@@ -5,7 +5,6 @@
  */
 import { HOOK_POINT } from "@noobot/hook-protocol";
 import crypto from "node:crypto";
-import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 
 function stableStringify(value) {
   try {
@@ -35,14 +34,16 @@ export function safeError(error) {
   };
 }
 
-function preview(value, maxChars = LENGTH_THRESHOLDS.display.harnessPreviewChars) {
+function preview(value, maxChars) {
+  if (!Number.isSafeInteger(maxChars) || maxChars < 1)
+    throw new TypeError("harness trace requires runtimeParams.maxPreviewChars");
   if (value == null) return "";
   const inputText = typeof value === "string" ? value : JSON.stringify(value);
-  return String(inputText || "").slice(0, Math.max(0, Number(maxChars) || 0));
+  return String(inputText || "").slice(0, maxChars);
 }
 
 function buildPayloadPreview(point, ctx = {}, options = {}) {
-  const maxPreviewChars = options.maxPreviewChars || LENGTH_THRESHOLDS.display.harnessPreviewChars;
+  const maxPreviewChars = options.runtimeParams?.maxPreviewChars;
   if (point === HOOK_POINT.AGENT.BEFORE_LLM_CALL || point === HOOK_POINT.AGENT.AFTER_LLM_CALL) {
     return {
       messageCount: Array.isArray(ctx?.modelContext?.messages)
@@ -140,7 +141,7 @@ export function buildPromptRecord({
   promptId = "",
   point = "",
   content = "",
-  maxPreviewChars = LENGTH_THRESHOLDS.display.harnessPreviewChars,
+  maxPreviewChars,
 } = {}) {
   return {
     promptId,

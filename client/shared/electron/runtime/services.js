@@ -47,6 +47,7 @@ export function createDesktopServiceManager({
   ensureDesktopGlobalConfig,
   getDesktopConfigState = () => null,
   setDesktopConfigState = () => {},
+  prepareRuntimeParams,
   requestSuperAdminConfig,
   requestMissingConfigParams,
   requestDependencySetup,
@@ -68,6 +69,7 @@ export function createDesktopServiceManager({
   let managedAgentProxyProcess = null;
   const managedProcessTrees = new Set();
   let serviceStartupPromise = null;
+  let backendReadinessPromise = null;
   let stopping = false;
   let stopPromise = null;
   let crashRestartPromise = null;
@@ -140,12 +142,7 @@ export function createDesktopServiceManager({
         .filter((child) => child !== managedServiceProcess && child !== managedAgentProxyProcess)
         .map(stopManagedChildProcess),
     );
-    if (!managedServiceProcess && !(await isHealthy(healthUrl))) {
-      startNoobotService();
-      await waitForHealthyService();
-    }
-    if (stopping || !app.isPackaged) return;
-    await ensureAgentProxyStarted();
+    await ensureBackendProcessesReady();
   }
 
   async function stopManagedChildProcess(child) {
@@ -253,26 +250,47 @@ export function createDesktopServiceManager({
   }
 
   const healthStates = new Map();
-  async function isHealthy(url) {
+  async function checkHealth(url) {
     const result = await probeHealth(url, fetchImpl);
     throwIfStartupInterrupted();
     if (healthStates.get(url) !== result.state) {
       healthStates.set(url, result.state);
       sendStatus({ phase: "service-log", message: JSON.stringify({ url, health: result.state }) });
     }
-    return result.state === HEALTH_PROBE_STATE.READY;
+    return result.state;
   }
 
-  function startNoobotService() {
+  async function isHealthy(url) {
+    return (await checkHealth(url)) === HEALTH_PROBE_STATE.READY;
+  }
+
+  async function ensureServiceProcessReady() {
+    const state = await checkHealth(healthUrl);
+    const config = getDesktopConfigState();
+    if (state === HEALTH_PROBE_STATE.READY) {
+      await prepareRuntimeParams(config, { offline: false });
+      throwIfStartupInterrupted();
+      sendStatus({ phase: "ready", message: "Noobot service is already running." });
+      return;
+    }
+    if (!managedServiceProcess) {
+      if (state !== HEALTH_PROBE_STATE.CONNECTION_REFUSED) {
+        throw new Error(`Cannot start Noobot service: endpoint state is ${state}.`);
+      }
+      await prepareRuntimeParams(config, { offline: true });
+      sendStatus({ phase: "starting", message: "Starting Noobot service..." });
+      startNoobotService(config);
+    }
+    await waitForHealthyService();
+    sendStatus({ phase: "ready", message: "Noobot service is ready." });
+  }
+
+  function startNoobotService(configState) {
     throwIfStartupInterrupted();
-    if (managedServiceProcess) return;
     const isPackaged = app.isPackaged;
     const command = process.execPath;
     const cwd = isPackaged ? packagedBackendRoot : repoRoot;
     const userDataPath = app.getPath("userData");
-    const configState =
-      getDesktopConfigState() || ensureDesktopGlobalConfig({ isPackaged, userDataPath });
-    setDesktopConfigState(configState);
     const globalConfigPath = configState.globalConfigPath;
     const launchId = randomUUID();
     serviceLaunch = {
@@ -489,6 +507,16 @@ export function createDesktopServiceManager({
     sendStatus({ phase: "ready", message: "Noobot agent proxy is ready." });
   }
 
+  function ensureBackendProcessesReady() {
+    backendReadinessPromise ??= (async () => {
+      await ensureServiceProcessReady();
+      if (app.isPackaged) await ensureAgentProxyStarted();
+    })().finally(() => {
+      backendReadinessPromise = null;
+    });
+    return backendReadinessPromise;
+  }
+
   async function ensureServiceStarted() {
     if (serviceStartupPromise) return serviceStartupPromise;
     startupInterruption = "";
@@ -524,17 +552,7 @@ export function createDesktopServiceManager({
         await requestDependencySetup(dependencies);
       }
       throwIfStartupInterrupted();
-      if (await isHealthy(healthUrl)) {
-        sendStatus({ phase: "ready", message: "Noobot service is already running." });
-      } else {
-        sendStatus({ phase: "starting", message: "Starting Noobot service..." });
-        startNoobotService();
-        await waitForHealthyService();
-        sendStatus({ phase: "ready", message: "Noobot service is ready." });
-      }
-      if (app.isPackaged) {
-        await ensureAgentProxyStarted();
-      }
+      await ensureBackendProcessesReady();
       throwIfStartupInterrupted();
     })().finally(() => {
       serviceStartupPromise = null;

@@ -94,6 +94,18 @@ test("bank card detection respects identifier boundaries while retaining formatt
   assert.deepEqual(result.locator, { view: "workspace", path: file });
 });
 
+test("a UUID in a read result is not a phone number, but phone and secret values are masked", () => {
+  const id = "f0dcd678-6104-498e-9398-13800138000f";
+  const path = { view: "workspace", path: `runtime/ops_workdir/e2e-${id}/case036.txt` };
+  const result = JSON.parse(
+    sanitizeToolResultText(JSON.stringify({ path, content: `tel13800138000 token=${id}` })),
+  );
+  assert.deepEqual(result, {
+    path,
+    content: "telxxxxxxxxxxx token=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+  });
+});
+
 test("does not mask loopback, private network, or link-local IP addresses", () => {
   const input = [
     "loopback 127.0.0.1 127.255.255.254 ::1 0:0:0:0:0:0:0:1",

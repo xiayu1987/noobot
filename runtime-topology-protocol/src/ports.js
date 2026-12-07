@@ -11,16 +11,6 @@ export const RUNTIME_PORT_TOPOLOGY = Object.freeze({
   agentProxyPort: 10062,
 });
 
-const SHELL_EXPORT_KEYS = Object.freeze([
-  "CADDY_ADDR",
-  "AGENT_PROXY_UPSTREAM",
-  "PORT",
-  "AGENT_PROXY_PORT",
-  "AGENT_PROXY_HOST",
-  "AGENT_PROXY_UPSTREAM_WS_URL",
-  "AGENT_PROXY_UPSTREAM_HTTP_BASE",
-]);
-
 function pick(env, key, fallback) {
   const value = env[key];
   return value === undefined || value === null || value === "" ? String(fallback) : String(value);
@@ -81,18 +71,12 @@ export function listeningPorts(env = {}) {
     .filter((value) => value !== null);
 }
 
-export function shellExports(env = {}) {
+export function resolveLauncherEnvironment(env = {}) {
   const values = toProcessEnv(env);
-  const topology = resolveRuntimeTopology(env);
-  const lines = SHELL_EXPORT_KEYS.map((key) => `export ${key}=${JSON.stringify(values[key])}`);
-  lines.push(
-    `export NOOBOT_TOPOLOGY_CLIENT_ADDR=${JSON.stringify(`0.0.0.0:${addressPort(topology.clientAddr)}`)}`,
-  );
-  lines.push(
-    `export NOOBOT_TOPOLOGY_API_UPSTREAM=${JSON.stringify(`${topology.loopbackHost}:${topology.servicePort}`)}`,
-  );
-  lines.push(`export NOOBOT_RUNTIME_LISTEN_PORTS=${JSON.stringify(listeningPorts(env).join(" "))}`);
-  return `${lines.join("\n")}\n`;
+  return {
+    ...values,
+    NOOBOT_TOPOLOGY_CLIENT_ADDR: `0.0.0.0:${addressPort(values.CADDY_ADDR)}`,
+    NOOBOT_TOPOLOGY_API_UPSTREAM: `${values.AGENT_PROXY_HOST}:${values.PORT}`,
+    NOOBOT_RUNTIME_LISTEN_PORTS: listeningPorts(values).join(" "),
+  };
 }
-
-export { SHELL_EXPORT_KEYS };

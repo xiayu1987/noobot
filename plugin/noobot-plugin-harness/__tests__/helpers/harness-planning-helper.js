@@ -14,7 +14,7 @@ import {
   createTestModelResponse,
   createTestResolveModelMessages,
 } from "./public-runtime-fixtures.js";
-import { registerHarnessCore as registerHarnessCoreImpl } from "../../src/index.js";
+import { registerHarnessCore as registerHarnessCoreImpl } from "./runtime-params-fixture.js";
 import { exists, waitForFile, readJsonl } from "../test-helpers.js";
 import { text } from "@noobot/shared/value";
 

@@ -67,7 +67,10 @@ import {
 } from "./partition-event-visibility.js";
 import { checkPartitionMessageStorage } from "./partition-message-record.js";
 import { createPartitionIndexMutations } from "./partition-index-mutations.js";
-import { bindPartitionThinkingIndex } from "./partition-thinking-index.js";
+import {
+  bindPartitionThinkingIndex,
+  partitionThinkingMembers,
+} from "./partition-thinking-index.js";
 import {
   isPartitionArtifactRetired,
   preparePartitionAuthorityEvents,
@@ -456,7 +459,11 @@ export async function preparePartitionOutboxRetirement({
   }
   const plan = createPartitionIndexMutations(view, mutations);
   const artifacts = bindArtifactIndex(plan);
-  for (const turnScopeId of turnScopeIds) await artifacts.retire(turnScopeId);
+  const thinking = bindPartitionThinkingIndex(plan);
+  for (const turnScopeId of turnScopeIds) {
+    await artifacts.retire(turnScopeId);
+    await thinking.members(turnScopeId).retireThrough(sequence);
+  }
   await plan.apply();
 }
 
@@ -522,7 +529,7 @@ export async function readPartitionLatestThinking(
   { turnScopeId, includeToolDetails = false },
 ) {
   const thinking = { activityTimeline: [], interjection: null, toolEvents: [] };
-  const { range, references, tail } = await readPage(async (read) => {
+  const { range, references, tail, thinkingDetailCount } = await readPage(async (read) => {
     const view = outboxReadView(read, scope, snapshot);
     const stored = await view.get("turnOutbox", turnScopeId);
     const index = await view.get("metadata", partitionThinkingIndexKey(turnScopeId));
@@ -531,6 +538,7 @@ export async function readPartitionLatestThinking(
     const tail = stored === null ? null : await readOutboxTail(view.get);
     return {
       tail,
+      thinkingDetailCount: await partitionThinkingMembers(view.get, turnScopeId).count(),
       range: stored === null ? null : turnRange(stored, turnScopeId, tail),
       references: index === null ? [] : requirePartitionThinkingReferences(index),
     };
@@ -561,7 +569,7 @@ export async function readPartitionLatestThinking(
     });
     projectIndexedThinkingEvent(thinking, envelope, { ordinal, refs, includeToolDetails });
   }
-  return thinking;
+  return { ...thinking, thinkingDetailCount, thinkingDetailGeneration: snapshot.sequence };
 }
 
 async function readIndexedArtifactEvent(view, { scope, snapshot, id, membership }) {
@@ -695,7 +703,31 @@ function partitionOutboxPageLimit(snapshot) {
   return Math.min(AUTHORITY_OUTBOX_PAGE_LIMIT, snapshot.limits.pageRecords);
 }
 
-export async function readPartitionOutboxPage(read, scope, snapshot, { consumerId, after, limit }) {
+async function projectOutboxThinkingCounts(view, events, generation) {
+  const turns = new Map();
+  return Promise.all(
+    events.map(async (event) => {
+      if (event.envelope.protocol.family !== "message.timeline") return event;
+      const { turnScopeId } = event.envelope.identity;
+      if (!turns.has(turnScopeId))
+        turns.set(turnScopeId, partitionThinkingMembers(view.get, turnScopeId).count());
+      return {
+        ...event,
+        thinkingDetails: {
+          thinkingDetailCount: await turns.get(turnScopeId),
+          thinkingDetailGeneration: generation,
+        },
+      };
+    }),
+  );
+}
+
+export async function readPartitionOutboxPage(
+  read,
+  scope,
+  snapshot,
+  { consumerId, after, limit, includeThinkingCounts },
+) {
   requireAuthorityOutboxConsumer(consumerId);
   if (limit === undefined) limit = partitionOutboxPageLimit(snapshot);
   requirePartitionCollectionPageLimit(snapshot, limit);
@@ -709,7 +741,15 @@ export async function readPartitionOutboxPage(read, scope, snapshot, { consumerI
   const events = records.flatMap((record) =>
     authorityEventConsumerDelivery(record, consumerId).deliveredAt ? [] : [record],
   );
-  const page = { generation: snapshot.sequence, events, after, cursor, hasMore: cursor < sequence };
+  const page = {
+    generation: snapshot.sequence,
+    events: includeThinkingCounts
+      ? await projectOutboxThinkingCounts(view, events, snapshot.sequence)
+      : events,
+    after,
+    cursor,
+    hasMore: cursor < sequence,
+  };
   partitionCollectionResultBytes(page, snapshot.limits.pageBytes);
   return page;
 }

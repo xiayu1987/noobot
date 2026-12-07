@@ -80,12 +80,12 @@ export function useMessageResources({ getMessage, getUserId, controller }) {
   const messageKey = computed(() => resolveMessageViewKey(getMessage()));
   const needsRetainedTurn = () => retained.value && getMessage().role === "assistant";
 
-  const turn = useScopedRead(
+  const retainedTurn = useScopedRead(
     [messageKey, owner, getUserId],
     () => needsRetainedTurn() && owner.value !== null,
     () => controller.readArtifacts(getMessage()),
   );
-  const body = useScopedRead(
+  const publishedResources = useScopedRead(
     [
       getMessage,
       getUserId,
@@ -97,15 +97,18 @@ export function useMessageResources({ getMessage, getUserId, controller }) {
     () =>
       published.value &&
       (!retained.value || (owner.value !== null && getMessage().contentState === "loaded")) &&
-      (!needsRetainedTurn() || turn.value.value !== null),
+      (!needsRetainedTurn() || retainedTurn.value.value !== null),
     () => controller.readResources(getMessage(), getUserId()),
   );
+  const artifactTurn = computed(() =>
+    retained.value ? retainedTurn.value.value : (publishedResources.value.value?.turn ?? null),
+  );
   const artifacts = computed(() => {
-    const retainedTurn = turn.value.value;
-    const records = retainedTurn === null ? [] : retainedTurn.records;
+    const result = artifactTurn.value;
+    const records = result === null ? [] : result.records;
     return {
       displayedAttachments:
-        retainedTurn === null
+        result === null
           ? eventAttachments.value
           : mergeAttachments(records.flatMap(getMessageAttachments), eventAttachments.value),
       ...selectCompletedToolArtifacts(getMessage(), records),
@@ -119,14 +122,14 @@ export function useMessageResources({ getMessage, getUserId, controller }) {
     messageIndex: 0,
   }));
   const readingStage = computed(() =>
-    needsRetainedTurn() && turn.value.value === null ? turn : body,
+    needsRetainedTurn() && retainedTurn.value.value === null ? retainedTurn : publishedResources,
   );
 
   return {
-    resources: computed(() => (published.value ? body.value.value : live.value)),
+    resources: computed(() => (published.value ? publishedResources.value.value : live.value)),
     artifacts,
     artifactStatus: computed(() =>
-      controller === null ? getMessage().turnArtifactStatus : turn.value.value?.summary.status,
+      controller === null ? getMessage().turnArtifactStatus : artifactTurn.value?.summary.status,
     ),
     loading: computed(() => readingStage.value.loading.value),
     error: computed(() => readingStage.value.error.value),

@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
+import { loadPluginManifest } from "@noobot/plugin-protocol/manifest-node";
 import { clientFilePath } from "@noobot/client-shared/path-resolver";
 
 const projectRoot = clientFilePath.resolve(import.meta.dirname, "../../../../../");
@@ -217,11 +218,13 @@ describe("workflow runtime architecture guard", () => {
     expect(store).not.toMatch(/onTurnCommitted[\s\S]*applyRunStateMessageRuntimePatch/);
   });
 
-  it("keeps workflow transport projection in the declared extension point", () => {
+  it("keeps workflow transport projection in the declared extension point", async () => {
     const sendRouter = source("src/modules/chat/runtime/engine/sendStreamEventRouter.js");
     const reconnectRouter = source("src/modules/chat/runtime/reconnect/reconnectEventReplay.js");
     const workflowPlugin = source("../../plugin/noobot-plugin-workflow/frontend/index.js");
-    const manifest = JSON.parse(source("../../plugin/noobot-plugin-workflow/manifest.json"));
+    const manifest = await loadPluginManifest(
+      clientFilePath.resolve(projectRoot, "../../plugin/noobot-plugin-workflow"),
+    );
 
     expect(sendRouter).not.toMatch(
       /workflow_(?:planning_message_prepared|node_state_committed)|workflow_message_event/,

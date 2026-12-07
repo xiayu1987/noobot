@@ -37,8 +37,8 @@ Current summary-driven plan update pipeline:
 - Refinement is bound to `targetMainSteps` and does not overwrite main plan.
 - Each main step can be refined once, until a later revision changes/removes/adds that step.
 - If no valid target main step remains, refinement converges and is skipped.
-- Revision attempts are capped by `WORKFLOW_PARAMS.planning.planUpdate.revisionMaxAttempts`.
-- Refinement attempts are capped by `WORKFLOW_PARAMS.planning.planUpdate.refinementMaxAttempts`.
+- Revision attempts are capped by `plugin:harness:planUpdateRevisionMaxAttempts`.
+- Refinement attempts are capped by `plugin:harness:planUpdateRefinementMaxAttempts`.
 
 ### Persistence model (harness bucket)
 

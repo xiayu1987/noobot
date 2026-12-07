@@ -55,54 +55,6 @@ export const DEFAULT_TURN_THRESHOLDS = deepFreeze({
     browserDevtoolsPortReadAttempts: 60,
   },
 
-  harness: {
-    miniRunnerMaxTurns: 5,
-
-    pendingTtlHookTurns: 8,
-
-    pendingWarnCooldownTurns: 3,
-
-    modeThresholds: {
-      full: {
-        summaryTurns: 30,
-        analysisTurns: 1,
-        planUpdateTriggerTurns: 8,
-        phaseAcceptanceTriggerTurns: 9,
-      },
-      programming: {
-        summaryTurns: 50,
-        analysisTurns: 1,
-        planUpdateTriggerTurns: 20,
-        phaseAcceptanceTriggerTurns: 30,
-      },
-      text: {
-        summaryTurns: 20,
-        analysisTurns: 1,
-        planUpdateTriggerTurns: 8,
-        phaseAcceptanceTriggerTurns: 14,
-      },
-    },
-
-    planning: {
-      planUpdateRevisionMaxAttempts: 20,
-      planUpdateRefinementMaxAttempts: 20,
-      captureMaxAttempts: 2,
-    },
-
-    jsonl: {
-      flushMaxRetry: 5,
-    },
-
-    guidance: {
-      failureConsecutive: 3,
-      failureAccumulated: 10,
-    },
-  },
-
-  workflow: {
-    miniRunnerMaxTurns: 3,
-  },
-
   transport: {
     turnLifecycleDeliveryMaxAttempts: 3,
   },

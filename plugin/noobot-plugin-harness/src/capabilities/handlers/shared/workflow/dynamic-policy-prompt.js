@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: MIT
  */
 import { HARNESS_I18N_KEYSET, translateI18nText } from "../i18n.js";
-import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 import { text, isObjectLike } from "@noobot/shared/value";
 import { readHarnessBucket } from "../bucket-utils.js";
 
@@ -18,15 +17,6 @@ function normalizeText(value = "") {
 function normalizeScenario(value = "") {
   const scenario = normalizeText(value).toLowerCase();
   return VALID_SCENARIOS.has(scenario) ? scenario : "general";
-}
-
-function clipPrompt(inputText = "") {
-  const normalized = normalizeText(inputText);
-  if (normalized.length <= LENGTH_THRESHOLDS.contextPreview.harnessDynamicPolicyPromptChars)
-    return normalized;
-  return normalized
-    .slice(0, LENGTH_THRESHOLDS.contextPreview.harnessDynamicPolicyPromptChars)
-    .trim();
 }
 
 function extractProtocolBody(inputText = "") {
@@ -54,11 +44,11 @@ function readField(lines = [], field = "") {
 
 function extractPromptFromBody(body = "") {
   const promptBlock = body.match(/\[PROMPT\]([\s\S]*?)\[\/PROMPT\]/i);
-  if (promptBlock) return clipPrompt(promptBlock[1] || "");
+  if (promptBlock) return normalizeText(promptBlock[1]);
   const marker = body.match(/(?:^|\n)\s*prompt\s*[:=]\s*/i);
   if (!marker) return "";
   const start = Number(marker.index || 0) + String(marker[0] || "").length;
-  return clipPrompt(body.slice(start));
+  return normalizeText(body.slice(start));
 }
 
 function parseDynamicPolicyPromptProtocol(inputText = "") {
@@ -74,12 +64,8 @@ function parseDynamicPolicyPromptProtocol(inputText = "") {
   };
 }
 
-export function buildDynamicPolicyPromptSignature(record = null) {
-  if (!isObjectLike(record)) return "";
-  return JSON.stringify({
-    scenario: normalizeScenario(record.scenario),
-    prompt: clipPrompt(record.prompt),
-  });
+export function buildDynamicPolicyPromptSignature({ scenario, prompt }) {
+  return JSON.stringify({ scenario, prompt });
 }
 
 export function applyDynamicPolicyPromptFromText(bucket, inputText = "", meta = {}) {
@@ -95,10 +81,14 @@ export function applyDynamicPolicyPromptFromText(bucket, inputText = "", meta = 
   return record;
 }
 
-export function resolveActiveDynamicPolicyPromptFromContext(ctx = {}) {
+export function resolveActiveDynamicPolicyPromptFromContext(ctx, runtimeParams) {
   const record = readHarnessBucket(ctx)?.dynamicPolicyPrompt;
   if (!isObjectLike(record)) return null;
-  const prompt = clipPrompt(record.prompt);
+  const { dynamicPolicyPromptMaxChars } = runtimeParams;
+  if (!Number.isSafeInteger(dynamicPolicyPromptMaxChars) || dynamicPolicyPromptMaxChars < 1) {
+    throw new TypeError("Harness dynamic policy prompt requires a registered character limit");
+  }
+  const prompt = normalizeText(record.prompt).slice(0, dynamicPolicyPromptMaxChars).trimEnd();
   if (!prompt) return null;
   return {
     scenario: normalizeScenario(record.scenario),

@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createTestHookContext } from "../helpers/public-runtime-fixtures.js";
+import { harnessRuntimeParams } from "../helpers/runtime-params-fixture.js";
 
 import {
   buildAcceptanceValidationRequestPromptText,
@@ -365,7 +366,7 @@ test("dynamic policy scenario overrides initial text mode for post-plan followup
     },
   };
   createTestHookContext(ctx);
-  const flags = resolveScenarioPolicyFlagsFromContext(ctx);
+  const flags = resolveScenarioPolicyFlagsFromContext(ctx, harnessRuntimeParams);
   assert.equal(flags.scenario, "programming");
 
   const prompt = buildPostPlanUserFollowupPrompt("zh-CN", "planning", flags);

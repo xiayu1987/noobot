@@ -268,6 +268,7 @@ test("turn removal reads only the range, thinking index and empty artifact direc
   const snapshot = await journal.snapshot();
   const { turnScopeId } = turn;
   const key = partitionThinkingIndexKey(turnScopeId);
+  const countKey = JSON.stringify(["thinking-details", turnScopeId]);
   const owner = { epoch: "fixture", sequence: 1 };
   const eventCount = snapshot.limits.transactionBytes + 1;
   const range = { turnScopeId, lastOrdinal: eventCount, removedThrough: 0, eventCount };
@@ -278,6 +279,7 @@ test("turn removal reads only the range, thinking index and empty artifact direc
       new Map([
         ["lifecycle", { outboxTail: eventCount }],
         [key, []],
+        [countKey, [1, 0, 0, eventCount, ["tool:fixture-event", 0, eventCount]]],
       ]),
     ],
   ]);
@@ -306,6 +308,7 @@ test("turn removal reads only the range, thinking index and empty artifact direc
     { collection: "turnOutbox", keys: [turnScopeId] },
     { collection: "metadata", keys: [key] },
     { collection: "metadata", keys: [`artifact:ordinals:${JSON.stringify([turnScopeId, ""])}`] },
+    { collection: "metadata", keys: [countKey] },
   ]);
   assert.deepEqual(mutations, [
     { collection: "metadata", key, owner, value: [] },
@@ -314,6 +317,12 @@ test("turn removal reads only the range, thinking index and empty artifact direc
       key: turnScopeId,
       owner,
       value: { ...range, removedThrough: range.lastOrdinal, eventCount: 0 },
+    },
+    {
+      collection: "metadata",
+      key: countKey,
+      owner,
+      value: [0, 0, eventCount, eventCount, ["tool:fixture-event", 0, eventCount]],
     },
   ]);
 });

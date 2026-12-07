@@ -12,7 +12,10 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { WORKSPACE_ROOT_LAYOUT } from "@noobot/workspace-protocol/layout";
 import { createRuntimeParamsStore } from "../runtime-params-node.js";
-import { createDefaultRuntimeParamsDocument } from "../runtime-params.js";
+import {
+  createDefaultRuntimeParamsDocument,
+  RUNTIME_PARAMS_SCHEMA_VERSION,
+} from "../runtime-params.js";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 const repositoryUrl = (relative) => new URL(relative, new URL("../../", import.meta.url)).href;
@@ -60,6 +63,7 @@ test("snapshot-owning entries install the persisted revision before loading busi
   store.save(
     {
       revision: 0,
+      catalogRevision: store.catalogRevision,
       overrides: { "quantity.memory.maxItems": 42, "length.modelProxy.logFileBytes": 4096 },
     },
     "admin",
@@ -125,6 +129,60 @@ test("snapshot-owning entries install the persisted revision before loading busi
     assert.equal(child.status, 0, `${entry}: ${child.stderr}`);
     assert.deepEqual(JSON.parse(child.stdout), { revision: 1, value: 42, proxy: 4096 }, entry);
   }
+});
+
+test("service startup migrates legacy runtime params before loading the application", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "runtime-params-startup-migration-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, WORKSPACE_ROOT_LAYOUT.RUNTIME_PARAMS_FILE);
+  const config = path.join(root, "global.config.json");
+  const oldKey = "time.workflow.nodeAgentTimeoutMs";
+  const newKey = "plugin:workflow:nodeAgentTimeoutMs";
+  const original = {
+    schemaVersion: 3,
+    revision: 1,
+    overrides: { [oldKey]: 2345 },
+    history: [
+      {
+        revision: 1,
+        actor: "admin",
+        at: "2026-12-01T00:00:00Z",
+        changes: [{ key: oldKey, before: 18000000, after: 2345 }],
+      },
+    ],
+  };
+  const previousContents = JSON.stringify(original);
+  fs.writeFileSync(file, previousContents);
+  const script = `
+    ${hookScript({
+      replacements: {
+        "service/app-runtime.js": `
+          import {activeRuntimeParams} from ${JSON.stringify(repositoryUrl("shared/runtime-params.js"))};
+          console.log(JSON.stringify(activeRuntimeParams().overrides));
+        `,
+      },
+    })}
+    await import(${JSON.stringify(repositoryUrl("service/app.js"))});
+  `;
+  const start = () => runProbe(script, { NOOBOT_GLOBAL_CONFIG_PATH: config }, root);
+  fs.writeFileSync(
+    config,
+    JSON.stringify({ workspace_root: root, plugins: { workflow: { nodeAgentTimeoutMs: 1234 } } }),
+  );
+  const rejected = start();
+  assert.equal(rejected.status, 1, rejected.stderr);
+  assert.match(rejected.stderr, /plugins\.workflow\.nodeAgentTimeoutMs/);
+  assert.equal(fs.readFileSync(file, "utf8"), previousContents);
+
+  fs.writeFileSync(config, JSON.stringify({ workspace_root: root }));
+  const started = start();
+  assert.equal(started.status, 0, started.stderr);
+  assert.deepEqual(JSON.parse(started.stdout), { [newKey]: 2345 });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), {
+    ...original,
+    schemaVersion: RUNTIME_PARAMS_SCHEMA_VERSION,
+    overrides: { [newKey]: 2345 },
+  });
 });
 
 test("processes without a snapshot import their modules and read fixed thresholds", (t) => {

@@ -80,6 +80,8 @@ describe("chatMessageNavItemsState", () => {
 
   it.each([
     { content: null },
+    { turnStatusPlaceholder: true, content: null },
+    { turnStatusPlaceholder: true, contentReference: "ref" },
     { content: null, contentState: "unloaded" },
     { content: null, contentReference: "ref", contentState: "loaded" },
     { content: null, contentReference: "ref", contentState: "invalid" },
@@ -88,6 +90,26 @@ describe("chatMessageNavItemsState", () => {
     expect(() => normalizeChatMessageNavContent(message)).toThrow(
       "chat_message_nav_content_not_string",
     );
+  });
+
+  it("keeps a bodyless terminal notice navigable without adding text to its body", () => {
+    const message = {
+      role: "assistant",
+      turnScopeId: "turn-1",
+      presentationMessageId: "turn-status-placeholder:turn-1",
+      turnStatusPlaceholder: true,
+      turnStatus: { status: "error", failureMessage: "provider down" },
+    };
+    const item = buildChatMessageNavItem({ messageItem: message, messageIndex: 0, translate });
+
+    expect(item).toMatchObject({
+      id: getMessageAnchorId(message, 0),
+      messageKey: message.presentationMessageId,
+      content: "",
+      preview: "",
+      title: "1. AI",
+    });
+    expect(message).not.toHaveProperty("content");
   });
 
   it("maps every role to a single i18n key", () => {

@@ -46,8 +46,8 @@ import { requireActiveModelContext } from "../active-model-context.js";
 import { emitModelContextTrace } from "../../observability/model-context-trace-emitter.js";
 import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
 import {
-  summarizeDiagnosticBlocks,
-  summarizeDiagnosticMessages,
+  summarizeDiagnosticBlockSequences,
+  summarizeDiagnosticMessageSequence,
 } from "@noobot/context-protocol/assembly/diagnostics";
 import { createMessageUid } from "@noobot/session-protocol/message-identity";
 import { consumeSummaryCheckpointCommand } from "../summary-checkpoint-command.js";
@@ -76,8 +76,8 @@ function traceActiveModelContext(runtime, stage, extra) {
   emitModelContextTrace(runtime.eventListener, stage, () => ({
     turn: extra.turn,
     mode: extra.mode,
-    blocks: summarizeDiagnosticBlocks(modelContext.messageBlocks),
-    messages: summarizeDiagnosticMessages(modelContext.messages),
+    blocks: summarizeDiagnosticBlockSequences(modelContext.messageBlocks),
+    messages: summarizeDiagnosticMessageSequence(modelContext.messages),
     ...extra,
   }));
 }
@@ -178,8 +178,8 @@ async function prepareTurnModelContext({
   emitModelContextTrace(runtime.eventListener, "before_llm_hook_context_output", () => ({
     turn,
     mode,
-    hookBlocks: summarizeDiagnosticBlocks(beforeLlmHookContext.modelContext?.messageBlocks),
-    hookMessages: summarizeDiagnosticMessages(beforeLlmHookContext.modelContext?.messages),
+    hookBlocks: summarizeDiagnosticBlockSequences(beforeLlmHookContext.modelContext?.messageBlocks),
+    hookMessages: summarizeDiagnosticMessageSequence(beforeLlmHookContext.modelContext?.messages),
   }));
   assertHookContextRetainsModelContext(runtime, beforeLlmHookContext);
   await consumeSummaryCheckpointCommand({ runtime, eventListener: runtime.eventListener, turn });

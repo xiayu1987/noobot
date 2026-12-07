@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-export const WORKSPACE_LAYOUT_VERSION = 58;
+export const WORKSPACE_LAYOUT_VERSION = 59;
 
 export const WORKSPACE_ROOT_LAYOUT = Object.freeze({
   USERS_FILE: "user.json",
@@ -98,6 +98,8 @@ export function resolvePluginAssetsRelativePath(pluginId, ...segments) {
 export function resolvePluginDataRelativePath(pluginId, ...segments) {
   return joinRelative(WORKSPACE_LAYOUT.PLUGIN_DATA_DIR, pluginId, segments);
 }
+
+export const HARNESS_PLUGIN_DATA_RELATIVE_PATH = resolvePluginDataRelativePath("harness");
 
 export const AGENT_SCOPED_SESSION_ROOTS = Object.freeze([WORKSPACE_LAYOUT.AGENT_SESSION_DIR]);
 

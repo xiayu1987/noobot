@@ -21,7 +21,6 @@ import {
   buildWorkflowResponsibilityConstraintUserPrompt,
   buildAcceptancePatchProtocolText,
   buildPhaseAcceptanceRequestPromptText,
-  resolveScenarioPolicyFlagsFromContext,
   getAllPhaseAcceptanceReportsMarker,
   getAllSummaryReportsMarker,
   getAcceptanceMainPlanContextMarker,
@@ -164,7 +163,8 @@ export function buildAcceptancePromptParts({
   locale = LOCALE.ZH_CN,
   requestPayload = {},
   phase = false,
-  ctx = {},
+  ctx,
+  scenarioPolicy,
   includeWorkflowPolicy = true,
 } = {}) {
   const mainPlanContext = resolveAcceptanceMainPlanContext(
@@ -188,7 +188,7 @@ export function buildAcceptancePromptParts({
         data: { latestCompleteSummaryText: resolveLatestCompleteSummaryText({ bucket, ctx }) },
       })
     : [];
-  const { scenario, dynamicPolicyPrompt } = resolveScenarioPolicyFlagsFromContext(ctx);
+  const { scenario, dynamicPolicyPrompt } = scenarioPolicy;
   const requestContent = phase
     ? buildPhaseAcceptanceRequestPromptText({
         locale,

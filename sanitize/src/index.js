@@ -155,11 +155,15 @@ function collectPiiRanges(text) {
   const ranges = [];
   const addMatches = (regex, validator = () => true) => {
     for (const match of text.matchAll(regex)) {
-      if (validator(match[0])) ranges.push([match.index, match.index + match[0].length]);
+      if (match.groups?.identifier === undefined && validator(match[0])) {
+        ranges.push([match.index, match.index + match[0].length]);
+      }
     }
   };
   addMatches(/(?<![\w.+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}(?![\w.-])/giu);
-  addMatches(/(?<!\d)(?:\+?86[- ]?)?1[3-9]\d{9}(?!\d)/g);
+  addMatches(
+    /(?<identifier>(?<![a-f\d])[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}(?![a-f\d]))|(?<!\d)(?:\+?86[- ]?)?1[3-9]\d{9}(?!\d)/gi,
+  );
   addMatches(/(?<![\w+])\+\d(?:[ ()-]*\d){7,14}(?!\d)/g, isValidInternationalPhone);
   addMatches(/(?<!\d)\d{17}[\dXx](?![\dXx])/g, isValidCnId);
   addMatches(/(?<![\d-])\d{3}-\d{2}-\d{4}(?![\d-])/g, isValidUsSsn);

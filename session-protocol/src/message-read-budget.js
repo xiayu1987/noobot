@@ -517,6 +517,8 @@ function requireThinkingDetailPageIdentity(
     page.turnScopeId !== turnScopeId ||
     !Number.isSafeInteger(page.generation) ||
     page.generation < 1 ||
+    !Number.isSafeInteger(page.thinkingDetailCount) ||
+    page.thinkingDetailCount < 0 ||
     !Number.isSafeInteger(page.messageCount) ||
     page.messageCount < 1 ||
     !Array.isArray(page.messages) ||
@@ -588,6 +590,7 @@ export function prepareThinkingDetailPageTransition(selection, previous) {
 
   const generation = previous?.generation;
   const messageCount = previous?.messageCount;
+  const thinkingDetailCount = previous?.thinkingDetailCount;
   const presentationMessageId = previous?.presentationMessageId;
   if (cursor !== null && presentationMessageId !== null && !isCanonicalText(presentationMessageId))
     throw new TypeError("Thinking detail continuation requires its presentation identity");
@@ -595,7 +598,12 @@ export function prepareThinkingDetailPageTransition(selection, previous) {
     requireThinkingDetailPage(page, request);
     if (page.exists === false) return page;
     if (page.nextCursor !== null) decodeSessionPageSnapshotCursor(page.nextCursor);
-    if (cursor !== null && (page.generation !== generation || page.messageCount !== messageCount))
+    if (
+      cursor !== null &&
+      (page.generation !== generation ||
+        page.messageCount !== messageCount ||
+        page.thinkingDetailCount !== thinkingDetailCount)
+    )
       throw new TypeError("Thinking detail page changed its retained snapshot facts");
     if (
       cursor !== null &&

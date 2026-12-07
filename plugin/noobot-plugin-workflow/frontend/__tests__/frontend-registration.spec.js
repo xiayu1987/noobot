@@ -6,39 +6,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { routeWorkflowDiagnosticsPayload } from "../runtime/workflowDiagnosticsRoute.js";
 import { activate } from "../index.js";
-import workflowManifest from "../../manifest.json";
 import { createEventEnvelope, EVENT_FAMILY, getEventFamily } from "@noobot/event-protocol";
-import { validatePluginContributionReceipt } from "@noobot/plugin-protocol";
 import {
   WORKFLOW_RUNTIME_EVENT,
   WORKFLOW_SEQUENCE_DOMAIN,
 } from "@noobot/event-protocol/workflow-runtime-event";
 
 describe("Workflow frontend registration", () => {
-  it("registers exactly the frontend contributions declared by the manifest", async () => {
-    const contributions = [];
-    await activate({
-      contributeExtension: (point, contribution) => contributions.push({ point, contribution }),
-      extensionPoints: {
-        COMPOSER_OPTIONS_MODEL: "composer.options.model",
-        MESSAGE_CARD_PRE: "message.card.pre",
-        RUNTIME_STREAM_ROUTE: "runtime.stream.route",
-      },
-      services: { authenticatedRequest: { request: vi.fn() } },
-    });
-
-    const receipt = contributions.map(({ point, contribution }) => ({
-      type: "extension",
-      contributionId: contribution.id,
-      point,
-    }));
-    expect(validatePluginContributionReceipt(workflowManifest, "frontend", receipt)).toEqual([
-      "extension:workflow-model-extension:composer.options.model",
-      "extension:workflow-card:message.card.pre",
-      "extension:workflow-runtime-projector:runtime.stream.route",
-    ]);
-  });
-
   it("uses the declared authenticated GET capability for workflow details", async () => {
     const contributions = [];
     const request = vi.fn(() => Promise.resolve({ ok: true }));

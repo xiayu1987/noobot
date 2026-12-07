@@ -11,7 +11,6 @@ import {
 import { HOOK_POINT } from "@noobot/hook-protocol";
 import { HarnessPendingTtlHookTurnsSchema } from "../core/options.js";
 import { requireHarnessStateField } from "../core/bucket-contract.js";
-import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
 import { text, isObjectLike, isPlainObject } from "@noobot/shared/value";
 
 const TRACKED_PENDING_KEYS = Object.freeze([
@@ -116,7 +115,9 @@ function shouldTickHookTurn(point = "") {
 }
 
 export function cleanupExpiredPendingOnHook(point = "", ctx = {}, meta = {}) {
-  const ttlTurns = HarnessPendingTtlHookTurnsSchema.parse(meta.harness?.pendingTtlHookTurns);
+  const ttlTurns = HarnessPendingTtlHookTurnsSchema.parse(
+    meta.harness?.runtimeParams?.pendingTtlHookTurns,
+  );
   const holder = ensureHarnessBucket(ctx);
   if (!holder) return false;
   const { state } = holder;
@@ -172,7 +173,7 @@ export function cleanupExpiredPendingOnHook(point = "", ctx = {}, meta = {}) {
     const lastWarnTurn = state.pendingMeta.lastWarnHookTurn;
     const shouldWarn =
       lastWarnTurn === null ||
-      currentTurn - lastWarnTurn >= TURN_THRESHOLDS.harness.pendingWarnCooldownTurns;
+      currentTurn - lastWarnTurn >= meta.harness.runtimeParams.pendingWarnCooldownTurns;
     if (shouldWarn) {
       state.pendingMeta.lastWarnHookTurn = currentTurn;
       const logged = appendCapabilityLog(ctx, {

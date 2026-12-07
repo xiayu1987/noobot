@@ -4,3 +4,4 @@
  * SPDX-License-Identifier: MIT
  */
 export * from "../shared/public-api/ui.js";
+export { default as ComposerQuickSettingSlider } from "../modules/composer/components/ComposerQuickSettingSlider.vue";

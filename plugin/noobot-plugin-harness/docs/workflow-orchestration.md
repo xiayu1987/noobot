@@ -175,7 +175,6 @@ Unified observation/lifecycle entry:
   - `after_llm_call`
   - `after_tool_calls`
   - `after_tool_call`
-  - `tool_call_error`
 - Summary trigger:
   - Turn-based: `state.counters.summaryTurns` exceeds the active mode's `guidance.summary.turnsThreshold`
   - Char-based: unsummarized characters exceed `WORKFLOW_PARAMS.guidance.summary.messageCharsThreshold`
@@ -184,7 +183,7 @@ Unified observation/lifecycle entry:
   - `FORCE_ACCEPTANCE_WHEN_STILL_OVERFLOW`
 - Analysis trigger:
   - `state.counters.analysisTurns` reaches the active mode's `guidance.analysis.turnsThreshold`
-- Failure thresholds come from `WORKFLOW_PARAMS.guidance.failureThreshold`.
+- Count failures only at `after_tool_call`, using the registered Harness failure thresholds.
 - When threshold hit, set `pending.guidance` and guidance flow is eligible at next `before_llm_call`.
 - `requestedAction` naming now follows `action + mode`, for example:
   - `summary_inject` / `summary_separate_model`
@@ -208,8 +207,8 @@ Planning inject and separate-model paths now share an intermediate message plan:
 
 - Scheduled when the active mode's planning threshold is reached.
 - Independent retry budgets:
-  - `WORKFLOW_PARAMS.planning.planUpdate.revisionMaxAttempts`
-  - `WORKFLOW_PARAMS.planning.planUpdate.refinementMaxAttempts`
+  - `plugin:harness:planUpdateRevisionMaxAttempts`
+  - `plugin:harness:planUpdateRefinementMaxAttempts`
 
 ### Acceptance
 

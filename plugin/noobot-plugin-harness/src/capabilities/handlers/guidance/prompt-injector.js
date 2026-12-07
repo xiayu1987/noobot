@@ -32,14 +32,17 @@ export function buildGuidancePromptContent(
   });
 }
 
-export function maybeInjectGuidancePrompt(ctx = {}) {
+export function maybeInjectGuidancePrompt(ctx, runtimeParams) {
   const holder = ensureHarnessBucket(ctx);
   if (!holder) return false;
   const { state } = holder;
   const locale = state?.locale || LOCALE.ZH_CN;
   const messages = resolveModelMessages(ctx);
   if (!messages) return false;
-  const { scenario, dynamicPolicyPrompt } = resolveScenarioPolicyFlagsFromContext(ctx);
+  const { scenario, dynamicPolicyPrompt } = resolveScenarioPolicyFlagsFromContext(
+    ctx,
+    runtimeParams,
+  );
 
   if (!state.pending.guidance) return false;
   const reason = state.pending.guidance;

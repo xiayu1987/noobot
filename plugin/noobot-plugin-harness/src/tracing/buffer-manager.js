@@ -15,20 +15,17 @@ import {
   HARNESS_ENGINEERING_CAPABILITIES,
   resolveCapabilityProfile,
 } from "../capabilities/profile.js";
-import {
-  HARNESS_FLUSH_REASONS,
-  HARNESS_RUN_STATUS,
-  HARNESS_TERMINAL_RUN_STATUSES,
-} from "../core/constants.js";
+import { HARNESS_FLUSH_REASONS, HARNESS_RUN_STATUS } from "../core/constants.js";
 import { HOOK_POINT } from "@noobot/hook-protocol";
 import { createRunPaths } from "../core/context.js";
-import { advanceFsmState } from "../fsm/state-machine.js";
+import { planRunFsmTransition } from "../fsm/state-machine.js";
+import { resolveRunCompletion } from "../fsm/transitions.js";
+import { appendFsmTransitionAudit } from "../fsm/audit.js";
 import {
   buildTraceContextSnapshot,
   buildTraceEvent,
   buildTracePromptRecord,
 } from "./event-builder.js";
-import { normalizeFsmState } from "../fsm/transitions.js";
 import { readHarnessBucket } from "../capabilities/handlers/shared/bucket-utils.js";
 import {
   HARNESS_I18N_KEYSET,
@@ -63,21 +60,6 @@ function resolvePolicyPromptState(ctx) {
   return bucket.policyPromptState;
 }
 
-function shouldRefreshPolicyPromptForDynamicChange(ctx, activeDynamicPolicyPrompt) {
-  const state = resolvePolicyPromptState(ctx);
-  if (!state || state.phase === "locked" || !activeDynamicPolicyPrompt) return false;
-  const signature = buildDynamicPolicyPromptSignature(activeDynamicPolicyPrompt);
-  if (!signature) return false;
-  return String(state.injectedDynamicSignature || "") !== signature;
-}
-
-function markPolicyPromptRefreshed(ctx, activeDynamicPolicyPrompt) {
-  const state = resolvePolicyPromptState(ctx);
-  if (!state || !activeDynamicPolicyPrompt) return;
-  const signature = buildDynamicPolicyPromptSignature(activeDynamicPolicyPrompt);
-  if (signature) state.injectedDynamicSignature = signature;
-}
-
 export function lockPolicyPromptForMainFlow(ctx) {
   const state = resolvePolicyPromptState(ctx);
   if (!state || state.phase === "locked") return false;
@@ -90,39 +72,31 @@ function isStoppedSnapshotResumeTurn(ctx = {}) {
   return ctx.resumeFromStoppedSnapshot === true;
 }
 
-function resolveFlushReasonByPoint(point = "") {
-  if (
-    point === HOOK_POINT.AGENT.AFTER_TURN ||
-    point === HOOK_POINT.AGENT.ON_ABORT ||
-    point === HOOK_POINT.AGENT.ON_ERROR
-  ) {
-    return HARNESS_FLUSH_REASONS.TERMINAL;
-  }
+export function resolveFlushReasonByPoint(point) {
   if (
     point === HOOK_POINT.AGENT.CONTEXT_BUILD_ERROR ||
+    point === HOOK_POINT.AGENT.ON_ERROR ||
     point === HOOK_POINT.AGENT.LLM_CALL_ERROR ||
     point === HOOK_POINT.AGENT.TOOL_CALL_ERROR
   ) {
     return HARNESS_FLUSH_REASONS.ERROR;
   }
-  return HARNESS_FLUSH_REASONS.NONE;
+  return resolveRunCompletion(point) ? HARNESS_FLUSH_REASONS.TERMINAL : HARNESS_FLUSH_REASONS.NONE;
 }
 
-function mergeManifest(current, ctx, patch, options, capabilityRuntime, paths, plugin = {}) {
-  const next = {
+function mergeManifest(current, ctx, patch, options, paths, plugin) {
+  return {
     plugin: plugin.name,
     version: plugin.version,
     userId: ctx.userId,
     dialogProcessId: ctx.dialogProcessId,
     caller: text(ctx.caller),
     status: HARNESS_RUN_STATUS.RUNNING,
-    fsmStatus: normalizeFsmState(current.fsmStatus),
-    startedAt: nowIso(),
-    updatedAt: nowIso(),
+    startedAt: patch.updatedAt,
     capabilities: {
       domains: HARNESS_ENGINEERING_CAPABILITIES,
       profile: resolveCapabilityProfile(options.capabilityProfile),
-      hookMap: capabilityRuntime?.hookMap || {},
+      hookMap: options.capabilityRuntime?.hookMap || {},
     },
     paths: {
       runDir: paths.runDir,
@@ -135,30 +109,37 @@ function mergeManifest(current, ctx, patch, options, capabilityRuntime, paths, p
     ...current,
     ...patch,
   };
-  if (HARNESS_TERMINAL_RUN_STATUSES.has(String(patch.status || ""))) {
-    next.endedAt = patch.endedAt || nowIso();
-  }
-  return next;
 }
 
-async function updateManifest(
-  paths,
-  ctx = {},
-  patch = {},
-  options = {},
-  capabilityRuntime = null,
-  plugin = {},
-) {
-  if (!paths) return;
-  await updateManifestCached(
-    paths,
-    ctx,
-    patch,
-    options,
-    capabilityRuntime,
-    (current, hookCtx, nextPatch, hookOptions, runtimeCapability) =>
-      mergeManifest(current, hookCtx, nextPatch, hookOptions, runtimeCapability, paths, plugin),
-    options.manifestDebounceMs,
+function resolvePromptContent(point, ctx, options) {
+  const finalOutput = point === HOOK_POINT.AGENT.BEFORE_FINAL_OUTPUT;
+  const id = finalOutput ? "noobot-harness-final-response" : "noobot-harness-policy";
+  const configured = String(finalOutput ? options.finalResponseText : options.promptText).trim();
+  if (configured) return { id, content: configured, dynamicPrompt: null };
+  const locale = resolveHarnessLocale(ctx);
+  if (finalOutput) {
+    return {
+      id,
+      content: translateI18nText(locale, HARNESS_I18N_KEYSET.SYSTEM_PROMPT.FINAL_RESPONSE),
+      dynamicPrompt: null,
+    };
+  }
+  const dynamicPrompt =
+    point === HOOK_POINT.AGENT.BEFORE_LLM_CALL
+      ? resolveActiveDynamicPolicyPromptFromContext(ctx, options.runtimeParams)
+      : null;
+  return {
+    id,
+    content: buildDefaultPolicyPrompt(locale, ctx, options, dynamicPrompt),
+    dynamicPrompt,
+  };
+}
+
+function hasCurrentPrompt({ modelContext }, id) {
+  return (
+    modelContext?.protocolVersion === 3 &&
+    Array.isArray(modelContext.messages) &&
+    isHarnessPromptAlreadyInjected(modelContext.messages, id)
   );
 }
 
@@ -167,36 +148,16 @@ export async function injectPrompt(point, ctx, options) {
   if (point === HOOK_POINT.AGENT.BEFORE_LLM_CALL && isStoppedSnapshotResumeTurn(ctx)) {
     return;
   }
-  const id =
-    point === HOOK_POINT.AGENT.BEFORE_FINAL_OUTPUT
-      ? "noobot-harness-final-response"
-      : "noobot-harness-policy";
-  const locale = resolveHarnessLocale(ctx);
-  const resolveDefaultPrompt = () =>
-    point === HOOK_POINT.AGENT.BEFORE_FINAL_OUTPUT
-      ? translateI18nText(locale, HARNESS_I18N_KEYSET.SYSTEM_PROMPT.FINAL_RESPONSE)
-      : buildDefaultPolicyPrompt(locale, ctx, options);
-  const configuredPrompt = String(
-    point === HOOK_POINT.AGENT.BEFORE_FINAL_OUTPUT ? options.finalResponseText : options.promptText,
-  ).trim();
-  const content = configuredPrompt || resolveDefaultPrompt();
-  if (!content) return;
-  const activeDynamicPolicyPrompt =
-    point === HOOK_POINT.AGENT.BEFORE_LLM_CALL
-      ? resolveActiveDynamicPolicyPromptFromContext(ctx)
-      : null;
-  const refreshPolicyPrompt =
-    point === HOOK_POINT.AGENT.BEFORE_LLM_CALL &&
-    shouldRefreshPolicyPromptForDynamicChange(ctx, activeDynamicPolicyPrompt);
-
-  const currentMessages =
-    ctx?.modelContext?.protocolVersion === 3 && Array.isArray(ctx.modelContext.messages)
-      ? ctx.modelContext.messages
-      : [];
-  const alreadyInCurrentMessages = isHarnessPromptAlreadyInjected(currentMessages, id);
-  if (alreadyInCurrentMessages && point !== HOOK_POINT.AGENT.BEFORE_LLM_CALL) return;
-
   const isPolicyPrompt = point === HOOK_POINT.AGENT.BEFORE_LLM_CALL;
+  const { id, content, dynamicPrompt } = resolvePromptContent(point, ctx, options);
+  if (!content) return;
+  const state = dynamicPrompt ? resolvePolicyPromptState(ctx) : null;
+  const signature = state && buildDynamicPolicyPromptSignature(dynamicPrompt);
+  const refreshPolicyPrompt =
+    state?.phase === "open" && state.injectedDynamicSignature !== signature;
+
+  if (!isPolicyPrompt && hasCurrentPrompt(ctx, id)) return;
+
   const injected = injectSystemMessages(ctx, {
     skipIds: new Set(),
     prompts: [
@@ -212,8 +173,8 @@ export async function injectPrompt(point, ctx, options) {
     persistToCurrentTurn: !isPolicyPrompt,
   });
 
-  if (injected && isPolicyPrompt && activeDynamicPolicyPrompt) {
-    markPolicyPromptRefreshed(ctx, activeDynamicPolicyPrompt);
+  if (injected && state) {
+    state.injectedDynamicSignature = signature;
   }
 
   if (!injected || !options.writePrompts) return;
@@ -226,7 +187,7 @@ export async function injectPrompt(point, ctx, options) {
       promptId: id,
       point,
       content,
-      maxPreviewChars: options.maxPreviewChars,
+      maxPreviewChars: options.runtimeParams.maxPreviewChars,
     }),
     options.jsonlFlushStrategy,
   );
@@ -242,7 +203,6 @@ export async function traceHook(point, ctx, options, plugin = {}) {
   const paths = createRunPaths(ctx, options);
   if (startsRun) await initializeRun(paths);
   if (!options.trace) return;
-  const fsm = await advanceFsmState(point, ctx, paths, options);
   const event = buildTraceEvent({ point, ctx, options });
   const flushReason = resolveFlushReasonByPoint(point);
 
@@ -282,37 +242,30 @@ export async function traceHook(point, ctx, options, plugin = {}) {
     );
   }
 
-  const terminalStatus =
-    point === HOOK_POINT.AGENT.AFTER_TURN
-      ? HARNESS_RUN_STATUS.SUCCESS
-      : point === HOOK_POINT.AGENT.ON_ERROR || point === HOOK_POINT.AGENT.CONTEXT_BUILD_ERROR
-        ? HARNESS_RUN_STATUS.ERROR
-        : point === HOOK_POINT.AGENT.ON_ABORT
-          ? HARNESS_RUN_STATUS.ABORT
-          : null;
-
-  await updateManifest(
-    paths,
-    ctx,
-    {
-      status: terminalStatus || HARNESS_RUN_STATUS.RUNNING,
+  let fsm;
+  await updateManifestCached(paths, options.runtimeParams, (current) => {
+    fsm = planRunFsmTransition(point, ctx, paths, options, current);
+    const updatedAt = nowIso();
+    const patch = {
+      updatedAt,
+      lastEvent: { point, timestamp: event.timestamp, status: event.status },
+      ...(fsm.completion && {
+        status: fsm.completion,
+        endedAt: updatedAt,
+        error: safeError(ctx.error),
+      }),
       fsmStatus: fsm.state,
       fsm: {
         state: fsm.state,
-        updatedAt: nowIso(),
+        updatedAt,
         lastPoint: point,
-        rejectedTransition:
-          fsm.rejected === true ? { attemptedState: fsm.attempted, at: nowIso() } : null,
-        resumedFromCheckpoint: fsm.resumed === true,
+        rejectedTransition: fsm.rejected ? { attemptedState: fsm.attempted, at: updatedAt } : null,
+        resumedFromCheckpoint: fsm.resumed,
       },
-      updatedAt: nowIso(),
-      lastEvent: { point, timestamp: event.timestamp, status: event.status },
-      ...(terminalStatus ? { endedAt: nowIso(), error: safeError(ctx.error) } : {}),
-    },
-    options,
-    options?.capabilityRuntime || null,
-    plugin,
-  );
+    };
+    return mergeManifest(current, ctx, patch, options, paths, plugin);
+  });
+  await appendFsmTransitionAudit(paths, options, fsm.actions);
 
   return {
     fsmState: fsm.state,

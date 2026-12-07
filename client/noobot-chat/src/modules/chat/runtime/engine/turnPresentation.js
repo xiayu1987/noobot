@@ -3,14 +3,10 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { toRaw } from "vue";
 import { getMessageRole, getMessageTurnScopeId } from "../../model/messageIdentity.js";
 import { isTurnRuntimeDeleted } from "../run-state-machine/turnRuntimeRegistry.js";
-import {
-  isTurnTerminalNotice,
-  resolveTurnTerminalNoticeLabelKey,
-  TURN_RUNTIME_TERMINAL,
-} from "../sessionRunStateMachine.js";
-import { translateStoredLocaleMessageKey } from "../../../../shared/i18n/messageCatalog.js";
+import { isTurnTerminalNotice } from "../sessionRunStateMachine.js";
 import { logThinkingReplayDebug } from "../../../debug/loggers/thinkingReplayDebugLogger.js";
 import { mergeTransferEnvelopes } from "@noobot/semantic-transfer-protocol";
 import { getMessageTransferEnvelopes } from "../../model/transferEnvelopes.js";
@@ -23,10 +19,17 @@ import {
 } from "@noobot/event-protocol/workflow-runtime-event";
 
 export const EMPTY_TURN_PRESENTATIONS = Object.freeze([]);
-const EMPTY_TOOL_TIMELINE = Object.freeze([]);
-const EMPTY_ACTIVITY_TIMELINE = Object.freeze([]);
-const EMPTY_ATTACHMENTS = Object.freeze([]);
 const terminalPresentations = new WeakMap();
+const presentationSources = new WeakMap();
+
+export function resolveTurnPresentationSource(message) {
+  return presentationSources.get(toRaw(message)) ?? message;
+}
+
+function trackPresentationSource(source, presentation) {
+  presentationSources.set(presentation, resolveTurnPresentationSource(source));
+  return presentation;
+}
 
 function sameFields(left, right) {
   return (
@@ -96,15 +99,6 @@ function authoritativeTurnSequence(turnRuntimeRegistry, sessionId, turnScopeId) 
   return Number(turn?.lifecycleSeq || 0);
 }
 
-function formatTerminalStatusContent(status = {}) {
-  const state = text(status?.status).toLowerCase();
-  const label = translateStoredLocaleMessageKey(resolveTurnTerminalNoticeLabelKey(state));
-  const failureMessage = state === TURN_RUNTIME_TERMINAL.ERROR ? text(status?.failureMessage) : "";
-  return failureMessage
-    ? `${label}\n${translateStoredLocaleMessageKey("message.turnTerminalErrorDetail", { error: failureMessage })}`
-    : label;
-}
-
 function buildTerminalPresentation(status = {}, sessionId = "") {
   const turnScopeId = text(status?.turnScopeId);
   const dialogProcessId = text(status?.dialogProcessId);
@@ -113,7 +107,6 @@ function buildTerminalPresentation(status = {}, sessionId = "") {
     sessionId: text(sessionId),
     role: "assistant",
     type: "message",
-    content: formatTerminalStatusContent(status),
     pending: false,
     synthetic: true,
     placeholder: true,
@@ -184,37 +177,17 @@ function mergeWorkflowIntoShell(shell, workflowMessage) {
     canonicalPhase: text(shell?.pluginMeta?.phase),
     livePhase: text(workflowMessage?.pluginMeta?.phase),
   }));
-  return merged;
+  return trackPresentationSource(shell, merged);
 }
 
-function mergeTurnStatusIntoAssistant(shell, terminalPresentation) {
-  const shellContent = text(shell?.content);
-  const terminalContent = text(terminalPresentation?.content);
-  const content =
-    shellContent && terminalContent && shellContent !== terminalContent
-      ? `${shellContent}\n\n${terminalContent}`
-      : shellContent || terminalContent;
-  const { ts: _terminalTs, ...terminalFields } = terminalPresentation;
+function mergeTurnStatusIntoAssistant(shell, status) {
   const previous = terminalPresentations.get(shell);
   const turnStatus =
-    previous && sameFields(previous.turnStatus, terminalFields.turnStatus)
-      ? previous.turnStatus
-      : terminalFields.turnStatus;
-  const merged = {
-    ...shell,
-    ...terminalFields,
-    turnStatus,
-    presentationMessageId: resolveMessageViewKey(shell),
-    turnScopeId: shell.turnScopeId,
-    dialogProcessId: terminalPresentation.dialogProcessId,
-    content,
-    toolTimeline: shell?.toolTimeline || EMPTY_TOOL_TIMELINE,
-    activityTimeline: shell?.activityTimeline || EMPTY_ACTIVITY_TIMELINE,
-    attachments: shell?.attachments || EMPTY_ATTACHMENTS,
-  };
+    previous && sameFields(previous.turnStatus, status) ? previous.turnStatus : status;
+  const merged = { ...shell, pending: false, turnStatus };
   if (previous && sameFields(previous, merged)) return previous;
   terminalPresentations.set(shell, merged);
-  return merged;
+  return trackPresentationSource(shell, merged);
 }
 
 function coalescePersistedAssistantPresentations(messages = [], activeSessionId = "") {
@@ -281,10 +254,10 @@ export function selectTurnPresentations({ activeSession, workflowRegistry, turnR
     const ownEnvelopes = envelopesByMessage.get(message);
     if (turnEnvelopes.length === ownEnvelopes.length) return message;
     const mergedEnvelopes = mergeTransferEnvelopes(ownEnvelopes, turnEnvelopes);
-    return {
+    return trackPresentationSource(message, {
       ...message,
       transferEnvelopes: mergedEnvelopes,
-    };
+    });
   });
   const terminalStatuses = terminalStatusesFromRuntime(turnRuntimeRegistry, activeSessionId).filter(
     (status) =>
@@ -307,10 +280,7 @@ export function selectTurnPresentations({ activeSession, workflowRegistry, turnR
     const status = terminalByTurn.get(key);
     if (!status) return message;
     projectedTerminalTurns.add(key);
-    return mergeTurnStatusIntoAssistant(
-      message,
-      buildTerminalPresentation(status, activeSessionId),
-    );
+    return mergeTurnStatusIntoAssistant(message, status);
   });
   for (const [key, status] of terminalByTurn.entries()) {
     if (projectedTerminalTurns.has(key)) continue;

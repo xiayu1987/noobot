@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { harnessRuntimeParams, jsonlStrategy } from "../helpers/runtime-params-fixture.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -12,6 +13,9 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { WORKSPACE_LAYOUT } from "@noobot/workspace-protocol";
 import { createRunPaths } from "../../src/core/context.js";
+import { activate } from "../../src/entries/agent.js";
+import { PLUGIN_NAME, PLUGIN_VERSION } from "../../src/index.js";
+import { withHarnessRunsMutation } from "../../src/store/run-mutation.js";
 
 import { cleanupOldRuns, cleanupRunsBySessionIds } from "../../src/utils/cleanup.js";
 import { HARNESS_FILES, resolveHarnessRunsRelativePath } from "../../src/core/constants.js";
@@ -53,6 +57,40 @@ async function createRun(
 
 async function listRuns(basePath) {
   return (await fs.readdir(path.join(basePath, resolveHarnessRunsRelativePath()))).sort();
+}
+
+for (const [maxRuns, expected] of [
+  [5, ["grace-a", "grace-b", "grace-c", "overflow"]],
+  [2, ["grace-a", "grace-b", "grace-c"]],
+]) {
+  test(`Agent activation prunes runs using the host snapshot (maxRuns: ${maxRuns})`, async (t) => {
+    const basePath = await createBase(t);
+    const runtimeParams = {
+      ...harnessRuntimeParams,
+      maxRuns,
+      maxRunAgeDays: 4,
+      cleanupGraceMs: 2 * DAY_MS,
+    };
+    const fixture = [
+      ["expired", 5 * DAY_MS],
+      ["overflow", 3 * DAY_MS],
+      ["grace-a", DAY_MS],
+      ["grace-b", DAY_MS / 2],
+      ["grace-c", 0],
+    ];
+    for (const [id, ageMs] of fixture) await createRun(basePath, id, { ageMs });
+    const activation = activate(
+      { hooks: { register: () => () => {} }, runtimeParams },
+      { basePath, planningGuidanceMode: "inject" },
+      { id: "harness", name: PLUGIN_NAME, version: PLUGIN_VERSION },
+    );
+    t.after(() => activation.dispose());
+
+    const remainingAfterRetention = await withHarnessRunsMutation(basePath, () =>
+      listRuns(basePath),
+    );
+    assert.deepEqual(remainingAfterRetention, expected);
+  });
 }
 
 test("cleanupOldRuns returns zero counters when the runs directory is absent", async (t) => {
@@ -217,12 +255,8 @@ test("an existing root run with an empty parent session ID can be resumed", asyn
   await initializeRun(run);
   await updateManifestCached(
     run,
-    ctx,
-    {},
-    {},
-    null,
+    { ...harnessRuntimeParams, manifestDebounceMs: 0 },
     (current) => ({ ...current, resumed: true }),
-    0,
   );
   assert.equal((await readJson(run.manifest)).resumed, true);
 });
@@ -310,19 +344,15 @@ test("session deletion cancels delayed diagnostics and prevents a new process re
   const ctx = { dialogProcessId: "owned", sessionId: "child", parentSessionId: "s1" };
   const run = createRunPaths(ctx, { basePath });
   const keep = createRunPaths({ dialogProcessId: "keep", sessionId: "keep" }, { basePath });
-  const strategy = { maxSize: 100, maxTime: 60000 };
+  const strategy = jsonlStrategy({ maxSize: 100, maxTime: 60000 });
   await initializeRun(run);
   await initializeRun(keep);
   await appendJsonlBuffered(run, run.events, { id: 1 }, strategy);
   await appendJsonlBuffered(keep, keep.events, { id: 2 }, strategy);
   await updateManifestCached(
     run,
-    ctx,
-    {},
-    {},
-    null,
+    { ...harnessRuntimeParams, manifestDebounceMs: 60000 },
     (current) => ({ ...current, pending: true }),
-    60000,
   );
   await markDeleted(basePath, "s1");
   await cleanupRunsBySessionIds(basePath, ["s1"]);

@@ -234,8 +234,8 @@ describe("selectTurnPresentations", () => {
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({
       presentationMessageId: "assistant-canonical-a",
+      content: "",
       turnStatus: expect.objectContaining({ status: "user_stopped" }),
-      turnStatusPlaceholder: true,
       toolTimeline: [{ key: "tool-a" }],
       activityTimeline: [{ eventId: "activity-a" }],
     });
@@ -278,15 +278,10 @@ describe("selectTurnPresentations", () => {
     expect(result[1]).toMatchObject({
       presentationMessageId: "assistant-runtime-stop",
       turnStatus: expect.objectContaining({ status: "user_stopped" }),
-      turnStatusPlaceholder: true,
     });
   });
 
-  it.each([
-    { terminal: "error", failure: { message: "provider down" }, detail: true },
-    { terminal: "error", failure: null, detail: false },
-    { terminal: "user_stopped", failure: { message: "provider down" }, detail: false },
-  ])("shows failure detail only for $terminal with message ($detail)", (testCase) => {
+  it("creates a bodyless terminal presentation if there is no assistant message", () => {
     const sessionId = "session-failure-detail";
     const turnScopeId = "turn-failure-detail";
     const result = selectTurnPresentations({
@@ -311,8 +306,8 @@ describe("selectTurnPresentations", () => {
             turns: {
               [turnScopeId]: {
                 turnScopeId,
-                terminal: testCase.terminal,
-                failure: testCase.failure,
+                terminal: "error",
+                failure: { message: "provider down" },
                 finishedAt: "2026-07-31T10:00:00.000Z",
               },
             },
@@ -323,10 +318,9 @@ describe("selectTurnPresentations", () => {
     const presentation = result.find((message) => message.turnStatusPlaceholder === true);
     expect(presentation).toMatchObject({
       type: "message",
-      turnStatus: expect.objectContaining({ status: testCase.terminal }),
+      turnStatus: expect.objectContaining({ status: "error", failureMessage: "provider down" }),
     });
-    expect(presentation.content.split("\n")).toHaveLength(testCase.detail ? 2 : 1);
-    expect(presentation.content.includes("provider down")).toBe(testCase.detail);
+    expect(presentation).not.toHaveProperty("content");
   });
 
   it("keeps partial assistant content and terminal reason in one presentation", () => {
@@ -361,9 +355,10 @@ describe("selectTurnPresentations", () => {
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({
       presentationMessageId: "assistant-partial-a",
-      content: expect.stringMatching(/^partial answer\n\n.+model_failed/s),
-      turnStatus: expect.objectContaining({ status: "error" }),
+      content: "partial answer",
+      turnStatus: expect.objectContaining({ status: "error", failureMessage: "model_failed" }),
     });
+    expect(result[0]).not.toHaveProperty("turnPlaceholder");
   });
 
   it("does not coalesce terminal status across Turn boundaries", () => {

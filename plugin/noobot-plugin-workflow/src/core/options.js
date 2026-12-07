@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
-import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
 import { WORKFLOW_PLUGIN_DEFAULTS } from "./constants.js";
 import { isFunction, text } from "@noobot/shared/value";
 
@@ -80,21 +78,9 @@ export function normalizeOptions(input = {}) {
       minimum: 1,
       resolveDefault: () => WORKFLOW_PLUGIN_DEFAULTS.DEFAULT_MAX_PARALLEL_NODE_AGENTS,
     }),
-    miniRunnerMaxTurns: resolveIntegerOption(source, "miniRunnerMaxTurns", {
-      minimum: 1,
-      resolveDefault: () => TURN_THRESHOLDS.workflow.miniRunnerMaxTurns,
-    }),
-    nodeAgentTimeoutMs: resolveIntegerOption(source, "nodeAgentTimeoutMs", {
-      minimum: 1000,
-      resolveDefault: () => TIME_THRESHOLDS.workflow.nodeAgentTimeoutMs,
-    }),
     priority: resolveIntegerOption(source, "priority", {
       minimum: 0,
       resolveDefault: () => WORKFLOW_PLUGIN_DEFAULTS.DEFAULT_PRIORITY,
-    }),
-    timeoutMs: resolveIntegerOption(source, "timeoutMs", {
-      minimum: 1,
-      resolveDefault: () => TIME_THRESHOLDS.workflow.timeoutMs,
     }),
     denyToolNames: resolveWorkflowDenyToolNames(source?.denyToolNames),
   };

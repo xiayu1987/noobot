@@ -5,7 +5,6 @@
  */
 import { createPluginActivationResult, PLUGIN_SURFACE } from "@noobot/plugin-protocol";
 import { createHarnessRegistration } from "../core/plugin.js";
-import { PLUGIN_ID } from "../core/constants.js";
 import { createRegisterHarnessHooks } from "../core/hooks.js";
 import { assertHarnessAgentHostCapabilities } from "../core/options.js";
 import { cleanupOldRuns } from "../utils/cleanup.js";
@@ -13,7 +12,7 @@ import { formatHarnessCoreError, HARNESS_CORE_ERROR } from "../core/error-messag
 import { text } from "@noobot/shared/value";
 
 function scheduleRunRetentionCleanup(options) {
-  cleanupOldRuns(text(options.basePath), options).catch((error) => {
+  cleanupOldRuns(text(options.basePath), options.runtimeParams).catch((error) => {
     console.warn(
       formatHarnessCoreError(HARNESS_CORE_ERROR.CLEANUP_OLD_RUNS_FAILED, {
         locale: text(options.locale) || "en-US",
@@ -32,16 +31,18 @@ const registerAgentPlugin = createHarnessRegistration({
   },
 });
 
-export function activate(host = {}, config = {}) {
+export function activate(host, config, plugin) {
   const registration = registerAgentPlugin(
     {
       hookManager: { on: host?.hooks?.register, emit: host?.hooks?.emit },
       policy: host?.policy,
+      runtimeParams: host.runtimeParams,
     },
     config,
+    plugin,
   );
   return createPluginActivationResult({
-    pluginId: PLUGIN_ID,
+    pluginId: plugin.id,
     surface: PLUGIN_SURFACE.AGENT,
     dispose: () => registration.disposers.forEach((dispose) => dispose()),
   });

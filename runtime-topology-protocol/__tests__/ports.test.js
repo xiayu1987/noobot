@@ -9,8 +9,8 @@ import {
   RUNTIME_PORT_TOPOLOGY,
   addressPort,
   listeningPorts,
+  resolveLauncherEnvironment,
   resolveRuntimeTopology,
-  shellExports,
   toProcessEnv,
 } from "../src/ports.js";
 
@@ -73,8 +73,8 @@ test("toProcessEnv exposes every launcher variable as a string", () => {
   assert.equal(env.PORT, String(RUNTIME_PORT_TOPOLOGY.servicePort));
 });
 
-test("shellExports emits quoted export lines plus the listening port list", () => {
-  const rendered = shellExports({});
-  assert.match(rendered, /^export CADDY_ADDR=":10060"$/m);
-  assert.match(rendered, /^export NOOBOT_RUNTIME_LISTEN_PORTS="10060 10061 10062"$/m);
+test("launcher environment includes addresses and listening ports", () => {
+  const env = resolveLauncherEnvironment({});
+  assert.equal(env.CADDY_ADDR, ":10060");
+  assert.equal(env.NOOBOT_RUNTIME_LISTEN_PORTS, "10060 10061 10062");
 });

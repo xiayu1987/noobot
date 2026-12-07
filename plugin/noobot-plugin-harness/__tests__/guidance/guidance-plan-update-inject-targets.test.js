@@ -5,6 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { harnessRuntimeParams } from "../helpers/runtime-params-fixture.js";
 
 import { maybeInjectPlanUpdatePrompt } from "../../src/capabilities/handlers/guidance/revision-injector.js";
 import { readPlanUpdateCaptureContext } from "../../src/capabilities/handlers/planning/plan-update-engine.js";
@@ -37,7 +38,7 @@ test("refinement inject converges when scheduled targets became stale and every 
     ["1. 主计划一", "1.1 子计划一", "2. 主计划二", "2.1 子计划二"].join("\n"),
   );
 
-  assert.equal(maybeInjectPlanUpdatePrompt(ctx), false);
+  assert.equal(maybeInjectPlanUpdatePrompt(ctx, harnessRuntimeParams), false);
   assert.equal(injectedTypes(ctx).includes("planning_refinement_prompt"), false);
   assert.equal(state.pending.planRefinement, false);
   assert.equal(state.pending.planRefinementContext, null);
@@ -55,7 +56,7 @@ test("refinement inject writes the resolved prompt targets into the capture cont
     ["1. 主计划一", "1.1 子计划一", "2. 主计划二"].join("\n"),
   );
 
-  assert.equal(maybeInjectPlanUpdatePrompt(ctx), true);
+  assert.equal(maybeInjectPlanUpdatePrompt(ctx, harnessRuntimeParams), true);
   assert.equal(injectedTypes(ctx).includes("planning_refinement_prompt"), true);
   assert.deepEqual(readPlanUpdateCaptureContext(state), {
     stage: "refinement",

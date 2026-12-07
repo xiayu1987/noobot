@@ -14,12 +14,13 @@ import {
   createTestHookContext,
   createTestHookManager as createAgentHookManager,
 } from "../helpers/public-runtime-fixtures.js";
-import { registerHarnessCore } from "../../src/index.js";
+import { harnessRuntimeParams, registerHarnessCore } from "../helpers/runtime-params-fixture.js";
 import { injectPrompt, lockPolicyPromptForMainFlow } from "../../src/tracing/buffer-manager.js";
 import { buildDefaultPolicyPrompt } from "../../src/tracing/policy-prompt-matrix.js";
 import {
   applyDynamicPolicyPromptFromText,
   buildDynamicPolicyPromptProtocolInstruction,
+  resolveActiveDynamicPolicyPromptFromContext,
 } from "../../src/capabilities/handlers/shared/workflow/dynamic-policy-prompt.js";
 import { isHarnessPromptMessage } from "../../src/capabilities/handlers/shared/message/injected-message-utils.js";
 
@@ -116,7 +117,8 @@ test("dynamic policy prompt overrides default scenario policy prompt", async () 
     },
   );
 
-  const prompt = buildDefaultPolicyPrompt("en-US", ctx, {});
+  const active = resolveActiveDynamicPolicyPromptFromContext(ctx, harnessRuntimeParams);
+  const prompt = buildDefaultPolicyPrompt("en-US", ctx, {}, active);
   assert.match(prompt, /\[HARNESS_POLICY_SELECTION\]/);
   assert.match(prompt, /scenario = text/);
   assert.match(prompt, /policy_prompt = harness_policy\/dynamic\/text/);
@@ -130,6 +132,7 @@ test("dynamic policy prompt overrides default scenario policy prompt", async () 
   assert.doesNotMatch(prompt, /Noobot Harness text-scenario\/text-delivery policy/);
 
   await injectPrompt("agent.before_llm_call", ctx, {
+    runtimeParams: harnessRuntimeParams,
     enabled: true,
     promptPolicy: true,
     promptText: "",
@@ -176,6 +179,7 @@ test("dynamic policy changes cannot rewrite the main-flow system prefix after fi
   );
 
   await injectPrompt("agent.before_llm_call", ctx, {
+    runtimeParams: harnessRuntimeParams,
     enabled: true,
     promptPolicy: true,
     promptText: "",
@@ -204,6 +208,7 @@ test("dynamic policy changes cannot rewrite the main-flow system prefix after fi
     { source: "planning_revision", stage: "revision" },
   );
   await injectPrompt("agent.before_llm_call", ctx, {
+    runtimeParams: harnessRuntimeParams,
     enabled: true,
     promptPolicy: true,
     promptText: "",

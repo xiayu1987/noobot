@@ -53,10 +53,10 @@ test("createDetachedSubSessionRunner aborts before execution when signal is alre
   assert.equal(runCalled, false);
 });
 
-test("createDetachedSubSessionRunner propagates user config loading failures", async () => {
-  const { deps } = createDeps({
-    configService: {
-      async loadUserConfig() {
+test("detached sub-session commits failures from main runner initialization", async () => {
+  const { calls, deps } = createDeps({
+    sessionRunner: {
+      async runSession() {
         throw new Error("config unavailable");
       },
     },
@@ -73,4 +73,5 @@ test("createDetachedSubSessionRunner propagates user config loading failures", a
       }),
     /config unavailable/,
   );
+  assert.equal(calls.lifecyclePayloads.at(-1).eventType, "turn.failed");
 });

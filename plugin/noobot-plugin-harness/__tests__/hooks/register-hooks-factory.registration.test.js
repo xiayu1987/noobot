@@ -43,15 +43,13 @@ test("createRegisterHarnessHooks wires trace/flush handlers and executes success
       calls.push(["traceHook", point]);
       return { fsmState: "planning", fsmRejected: false };
     },
-    flushAllManifests: async () => {
-      calls.push(["flushAllManifests"]);
-    },
-    flushAllJsonlBuffers: async () => {
-      calls.push(["flushAllJsonlBuffers"]);
+    flushRunArtifacts: async (run, reason) => {
+      calls.push(["flushRunArtifacts", run.runId, reason]);
     },
   });
 
   const options = {
+    basePath: ".",
     resolveModelMessages: createTestResolveModelMessages(),
     tracePriority: 20,
     timeoutMs: 1000,
@@ -99,7 +97,7 @@ test("createRegisterHarnessHooks wires trace/flush handlers and executes success
   await invokeTestHookHandler(
     handlers.get("agent.after_turn").handler,
     "agent.after_turn",
-    { userId: "u1" },
+    { userId: "u1", sessionId: "session-1", dialogProcessId: "run-1" },
     new AbortController().signal,
   );
 
@@ -107,16 +105,11 @@ test("createRegisterHarnessHooks wires trace/flush handlers and executes success
     calls
       .map((item) => item[0])
       .filter((name) =>
-        [
-          "runHook",
-          "injectPrompt",
-          "traceHook",
-          "flushAllManifests",
-          "flushAllJsonlBuffers",
-        ].includes(name),
+        ["runHook", "injectPrompt", "traceHook", "flushRunArtifacts"].includes(name),
       ),
-    ["runHook", "injectPrompt", "traceHook", "flushAllManifests", "flushAllJsonlBuffers"],
+    ["runHook", "injectPrompt", "traceHook", "flushRunArtifacts"],
   );
+  assert.deepEqual(calls.at(-1), ["flushRunArtifacts", "run-1", "terminal"]);
 });
 
 test("createRegisterHarnessHooks emits hook_error and rethrows when trace handler fails", async () => {

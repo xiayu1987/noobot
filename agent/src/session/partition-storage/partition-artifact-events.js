@@ -236,6 +236,8 @@ export async function preparePartitionAuthorityEvents(staged, sources, scope, in
     const previousRange = (await staged.entries("turnOutbox", [turnScopeId])).get(turnScopeId);
     const range = await staged.get("turnOutbox", turnScopeId);
     if (range !== null) requireAuthorityOutboxTurnRange(range, turnScopeId, tail);
+    else if ((await staged.get("turns", turnScopeId)) === null)
+      await indexes.thinking.members(turnScopeId).initialize();
     staged.set(
       "turnOutbox",
       turnScopeId,

@@ -36,11 +36,7 @@ export {
   resolveComposerPrimaryAction,
   resolveComposerPrimaryActionLabelKey,
 } from "./run-state-machine/composerAction.js";
-export {
-  isTurnTerminalNotice,
-  resolveTurnTerminalNoticeLabelKey,
-  TURN_RUNTIME_TERMINAL,
-} from "./run-state-machine/turnTerminal.js";
+export { isTurnTerminalNotice, TURN_RUNTIME_TERMINAL } from "./run-state-machine/turnTerminal.js";
 export { resolveEventScope } from "./run-state-machine/runIdentity.js";
 export { createInitialSessionRunState, evaluateSessionRunState } from "./run-state-machine/core.js";
 export {

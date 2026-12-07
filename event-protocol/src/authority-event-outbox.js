@@ -107,11 +107,15 @@ export function encodeStoredAuthorityOutboxEvent({ ordinal, ...event }) {
   return stored;
 }
 
-export function projectAuthorityOutboxEnvelope(envelope, ordinal) {
+export function projectAuthorityOutboxEnvelope(envelope, ordinal, thinkingDetails) {
   authorityOutboxPositionKey(ordinal);
   return Object.freeze({
     ...envelope,
-    ordering: Object.freeze({ ...envelope.ordering, authorityPosition: ordinal }),
+    ordering: Object.freeze({
+      ...envelope.ordering,
+      authorityPosition: ordinal,
+      ...thinkingDetails,
+    }),
   });
 }
 

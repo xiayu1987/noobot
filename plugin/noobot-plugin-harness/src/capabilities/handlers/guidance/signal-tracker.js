@@ -6,7 +6,6 @@
 import { GUIDANCE_REASON, TOOL_NAME_SET, ensureHarnessBucket } from "./deps.js";
 import { resolveSummaryScope } from "@noobot/context-protocol/policy/summary";
 import { clearPendingSummaryState, setPendingStateWithMeta } from "../../pending-cleanup.js";
-import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
 import { resolveModelMessageBlocks } from "../../../core/message-store.js";
 import { requireHarnessStateField } from "../../../core/bucket-contract.js";
 import {
@@ -90,20 +89,20 @@ export function markToolSignals(ctx = {}) {
   return changed;
 }
 
-export function updateFailureCounters(ctx = {}, failed = false) {
+export function updateFailureCounters(
+  ctx,
+  failed,
+  { guidanceConsecutiveToolFailures, guidanceTotalToolFailures },
+) {
   const holder = ensureHarnessBucket(ctx);
   if (!holder) return false;
   const { state } = holder;
   if (failed) {
     state.counters.consecutiveToolFailures += 1;
     state.counters.totalToolFailures += 1;
-    if (
-      state.counters.consecutiveToolFailures >= TURN_THRESHOLDS.harness.guidance.failureConsecutive
-    ) {
+    if (state.counters.consecutiveToolFailures >= guidanceConsecutiveToolFailures) {
       setPendingStateWithMeta(state, "guidance", GUIDANCE_REASON.CONSECUTIVE_FAILURES);
-    } else if (
-      state.counters.totalToolFailures >= TURN_THRESHOLDS.harness.guidance.failureAccumulated
-    ) {
+    } else if (state.counters.totalToolFailures >= guidanceTotalToolFailures) {
       setPendingStateWithMeta(state, "guidance", GUIDANCE_REASON.ACCUMULATED_FAILURES);
     }
     return true;

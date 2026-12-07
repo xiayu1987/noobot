@@ -97,11 +97,10 @@ test("upgrade commit preserves the transaction protocol and rejects uncommitted 
   const scope = { sessionId: "session-1", parentSessionId: "" };
   const snapshot = { epoch: "epoch-1", sequence: 12, sessionId: scope.sessionId };
   const view = { getLatest: () => assert.fail("the upgrade fixture does not read records") };
-  const prepared = { action: "commit", mutations: [], result: {} };
+  const mutations = [{ collection: "metadata", key: "index", owner: null, value: 0 }];
   const prepare = async (...args) => {
     assert.deepEqual(args, [view]);
-    assert.equal(args[0], view);
-    return prepared;
+    return mutations;
   };
   const received = [];
   let status = "committed";
@@ -111,9 +110,15 @@ test("upgrade commit preserves the transaction protocol and rejects uncommitted 
     transactions: {
       async commit(command, handlers) {
         received.push({ command, handlers });
-        if (status === "committed") {
+        if (status !== "rejected") {
           await handlers.validateScope(snapshot, view, command.input);
-          assert.equal(await handlers.prepare(snapshot, view, command.input), prepared);
+          const prepared = await handlers.prepare(snapshot, view, command.input);
+          assert.deepEqual(
+            prepared,
+            status === "committed"
+              ? { action: "commit", mutations, result: null }
+              : { action: "abort", result: null },
+          );
         }
         return { status };
       },
@@ -127,6 +132,8 @@ test("upgrade commit preserves the transaction protocol and rejects uncommitted 
   assert.throws(() => received[0].handlers.validateScope({ ...snapshot, sessionId: "foreign" }), {
     code: "SESSION_STORAGE_CORRUPT",
   });
+  status = "aborted";
+  await commitPartitionUpgradeWindow(upgrade, snapshot, () => [], "upgrade blocked");
   status = "rejected";
   await assert.rejects(
     commitPartitionUpgradeWindow(upgrade, snapshot, prepare, "upgrade blocked"),
@@ -135,5 +142,5 @@ test("upgrade commit preserves the transaction protocol and rejects uncommitted 
       message: "upgrade blocked",
     },
   );
-  assert.notEqual(received[0].command.operationId, received[1].command.operationId);
+  assert.equal(new Set(received.map(({ command }) => command.operationId)).size, 3);
 });

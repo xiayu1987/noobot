@@ -61,11 +61,15 @@ export class ByteCache {
   delete(key) {
     const entry = this.#entries.get(key);
     if (entry === undefined) return false;
+    this.#remove(entry);
+    return true;
+  }
+
+  #remove(entry) {
     if (entry.queue === this.#protected) this.#protectedBytes -= entry.bytes;
     entry.queue.remove(entry);
-    this.#entries.delete(key);
+    this.#entries.delete(entry.key);
     this.#bytes -= entry.bytes;
-    return true;
   }
 
   set(key, value, bytes) {
@@ -75,11 +79,11 @@ export class ByteCache {
   replace(previousKey, key, value, bytes) {
     if (!Number.isSafeInteger(bytes) || bytes < 0)
       throw new TypeError("Cache entry bytes must be a nonnegative integer");
-    const retained =
-      this.#entries.get(previousKey)?.queue === this.#protected ||
-      this.#entries.get(key)?.queue === this.#protected;
-    this.delete(previousKey);
-    this.delete(key);
+    const previous = this.#entries.get(previousKey);
+    const target = previousKey === key ? previous : this.#entries.get(key);
+    const retained = previous?.queue === this.#protected || target?.queue === this.#protected;
+    if (previous) this.#remove(previous);
+    if (target && target !== previous) this.#remove(target);
     if (bytes > this.#limit) return;
     const entry = { key, value, bytes };
     this.#entries.set(key, entry);
@@ -89,7 +93,7 @@ export class ByteCache {
     } else this.#probation.append(entry);
     this.#bytes += bytes;
     this.#balance();
-    while (this.#bytes > this.#limit) this.delete(this.#probation.first.key);
+    while (this.#bytes > this.#limit) this.#remove(this.#probation.first);
   }
 
   #balance() {

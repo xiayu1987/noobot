@@ -23,10 +23,20 @@ export function bindDisplayThinking(journal, scope, snapshot) {
 
 export function projectDisplayThinkingFacets(
   hasTimeline,
-  { activityTimeline, interjection, toolEvents, latestTaskCheck },
+  {
+    activityTimeline,
+    interjection,
+    toolEvents,
+    latestTaskCheck,
+    thinkingDetailCount,
+    thinkingDetailGeneration,
+  },
 ) {
   return {
+    thinkingDetailCount,
+    thinkingDetailGeneration,
     ...(hasTimeline ||
+    thinkingDetailCount > 0 ||
     activityTimeline.length > 0 ||
     interjection !== null ||
     toolEvents.length > 0 ||

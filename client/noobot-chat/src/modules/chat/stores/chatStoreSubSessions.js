@@ -3,6 +3,8 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { watch } from "vue";
+import { resolveMessageViewKey } from "@noobot/event-protocol/message-event";
 import { logWorkflowDiagnostics } from "../../debug/loggers/workflowDiagnosticsLogger.js";
 import {
   projectTurnRuntimeView,
@@ -47,6 +49,25 @@ export function createSubSessionStore({
   applyTurnLifecycleSnapshot,
   applyTurnTimingSnapshot,
 }) {
+  watch(
+    subSessionMessageRegistryVersion,
+    (version) => {
+      logWorkflowDiagnostics("frontend.workflowSubSession.registrySnapshot", () => ({
+        subSessionMessageRegistryVersion: version,
+        subSessions: Object.values(subSessionMessageRegistry.value.sessions).map((session) => ({
+          sessionId: session.sessionId,
+          parentSessionId: session.parentSessionId,
+          messages: session.messages.map((message) => ({
+            messageViewKey: resolveMessageViewKey(message),
+            role: message.role,
+            contentLength: String(message.content ?? "").length,
+          })),
+        })),
+      }));
+    },
+    { flush: "post" },
+  );
+
   function ensureSubSessionMessageContainer(ownership) {
     const { sessionId } = ownership;
     const registry = subSessionMessageRegistry.value;

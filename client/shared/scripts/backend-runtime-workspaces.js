@@ -7,13 +7,17 @@ import { readFile, stat } from "node:fs/promises";
 import { clientFilePath as path } from "../path-resolver.js";
 import { text } from "@noobot/shared/value";
 
+export const DESKTOP_BACKEND_PLUGIN_WORKSPACES = Object.freeze([
+  "plugin/noobot-plugin-harness",
+  "plugin/noobot-plugin-workflow",
+  "plugin/noobot-plugin-character",
+]);
+
 const DESKTOP_BACKEND_ENTRY_WORKSPACES = Object.freeze([
   "service",
   "agent-proxy",
   "model-proxy",
-  "plugin/noobot-plugin-harness",
-  "plugin/noobot-plugin-workflow",
-  "plugin/noobot-plugin-character",
+  ...DESKTOP_BACKEND_PLUGIN_WORKSPACES,
 ]);
 
 async function readPackageJson(filePath) {

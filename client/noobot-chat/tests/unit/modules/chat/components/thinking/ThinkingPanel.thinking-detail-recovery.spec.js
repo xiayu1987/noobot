@@ -108,12 +108,16 @@ describe("ThinkingPanel thinking-detail recovery", () => {
       turnScopeId: "client-turn:restored-window",
       dialogProcessId: "dp-restored-window",
       hasThinkingDetails: true,
+      thinkingDetailCount: 12,
+      thinkingDetailGeneration: 4,
       toolTimeline: compactThinkingTimeline(toolTimeline),
       toolEvents: thinkingToolEvents(toolTimeline).map(compactThinkingToolEvent),
     };
     detailServiceMock.getDetail = async () =>
       thinkingDetailPayload({
         ...messageItem,
+        thinkingDetailCount: 11,
+        thinkingDetailGeneration: 3,
         toolEvents: thinkingToolEvents(toolTimeline),
         toolTimeline: [
           ...toolTimeline.slice(0, 2),
@@ -133,7 +137,19 @@ describe("ThinkingPanel thinking-detail recovery", () => {
     expect(events[1].detailValue).toContain("docs/file-1.md");
     expect(events.some(({ toolCallId }) => toolCallId === "history-only")).toBe(false);
     expect(events.at(-1).eventId).toBe("result:call-5");
-    expect(realtime.props("thinkingDetailLabel")).toMatch(/\(13\)/);
+    expect(realtime.props("thinkingDetailLabel")).toMatch(/\(12\)/);
+    await wrapper.setProps({
+      messageItem: { ...messageItem, thinkingDetailCount: 14, thinkingDetailGeneration: 5 },
+    });
+    expect(realtime.props("thinkingDetailLabel")).toMatch(/\(14\)/);
+    wrapper.unmount();
+    const restored = mountThinkingPanel(
+      { ...messageItem, thinkingDetailCount: 14, thinkingDetailGeneration: 5 },
+      { userId: "user-1" },
+    );
+    expect(restored.getComponent(ThinkingPanelRealtime).props("thinkingDetailLabel")).toMatch(
+      /\(14\)/,
+    );
   });
 
   it("retains only the mounted panel page across same-turn message replacement", async () => {

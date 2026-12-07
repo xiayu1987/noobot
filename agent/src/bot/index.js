@@ -93,6 +93,10 @@ export class BotManager {
     });
   }
 
+  readPluginRuntimeParamReceipt(pluginId, paramId) {
+    return this.sessionRunner.runConfigPluginPreparer.readRuntimeParamReceipt(pluginId, paramId);
+  }
+
   async close() {
     await this.sessionRunner.close();
     await this.sessionRuntime.close();

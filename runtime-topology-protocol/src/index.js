@@ -5,11 +5,10 @@
  */
 export {
   RUNTIME_PORT_TOPOLOGY,
-  SHELL_EXPORT_KEYS,
   addressPort,
   listeningPorts,
+  resolveLauncherEnvironment,
   resolveRuntimeTopology,
-  shellExports,
   toProcessEnv,
 } from "./ports.js";
 export {

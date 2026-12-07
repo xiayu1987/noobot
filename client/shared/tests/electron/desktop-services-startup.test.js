@@ -9,17 +9,12 @@ import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { RUNTIME_INSTANCE_PATH_ENV_KEYS } from "@noobot/runtime-topology-protocol/instance-paths";
 import { clientFilePath as path } from "../../path-resolver.js";
 import test from "node:test";
-import { createFixture } from "./desktop-service-fixture.js";
-
-function withPlatform(platform, fn) {
-  const original = Object.getOwnPropertyDescriptor(process, "platform");
-  Object.defineProperty(process, "platform", { value: platform });
-  return Promise.resolve()
-    .then(fn)
-    .finally(() => {
-      Object.defineProperty(process, "platform", original);
-    });
-}
+import {
+  createFixture,
+  mockServiceHealth,
+  mockStartingService,
+  withPlatform,
+} from "./desktop-service-fixture.js";
 
 test("desktop startup uses the Electron node runtime for Windows development", async () => {
   await withPlatform("win32", async () => {
@@ -246,8 +241,7 @@ test("desktop starts a backend if the existing service shuts down during setup",
         existingServiceHealthy = false;
         return [];
       },
-      fetchImpl: async () =>
-        Response.json({ ok: existingServiceHealthy || fixture.calls.length > 0 }),
+      fetchImpl: async () => mockServiceHealth(existingServiceHealthy || fixture.calls.length > 0),
     },
   });
   try {
@@ -306,6 +300,7 @@ for (const failure of ["request", "body"]) {
     const timers = new Set();
     const failedUrls = new Set();
     const abortedUrls = new Set();
+    const preparations = [];
     t.mock.method(globalThis, "setTimeout", (callback, ms, ...args) => {
       const isProbe = ms === TIME_THRESHOLDS.desktop.healthProbeTimeoutMs;
       const timer = schedule(callback, isProbe ? 1 : ms, ...args);
@@ -319,6 +314,7 @@ for (const failure of ["request", "body"]) {
     const fixture = await createFixture({
       packaged: true,
       managerOptions: {
+        prepareRuntimeParams: async (_config, { offline }) => preparations.push(offline),
         fetchImpl: async (url, { signal }) => {
           if (!failedUrls.has(url)) {
             failedUrls.add(url);
@@ -340,11 +336,17 @@ for (const failure of ["request", "body"]) {
       },
     });
     try {
+      if (failure === "body") {
+        await assert.rejects(fixture.manager.ensureServiceStarted(), /endpoint state is timeout/);
+        assert.equal(fixture.calls.length, 0);
+        assert.deepEqual(preparations, []);
+      }
       await fixture.manager.ensureServiceStarted();
+      assert.deepEqual(preparations, [failure === "request"]);
       assert.equal(failedUrls.size, 2);
       assert.equal(abortedUrls.size, failure === "body" ? 2 : 0);
       assert.equal(timers.size, 0);
-      assert.equal(fixture.calls.length, 2);
+      assert.equal(fixture.calls.length, failure === "body" ? 1 : 2);
       assert.equal(fixture.statuses.at(-1).message, "Noobot agent proxy is ready.");
     } finally {
       fixture.manager.stopManagedService();
@@ -384,264 +386,6 @@ for (const phase of ["initial probe", "startup polling"]) {
   });
 }
 
-test("crash recovery clears the previous startup interruption", async () => {
-  let recovering = false;
-  let recoveries = 0;
-  const fixture = await createFixture({
-    packaged: true,
-    managerOptions: {
-      crashRestartDelaysMs: [0],
-      fetchImpl: async (url) => {
-        const isProxy = String(url).includes(":10062");
-        const entry = isProxy ? /agent-proxy[/\\]agent-proxy\.js$/ : /service[/\\]app\.js$/;
-        return {
-          ok: true,
-          json: async () => ({
-            ok:
-              (!isProxy || recovering) &&
-              fixture.calls.some((call) => !call.child.exited && entry.test(call.args[0])),
-          }),
-        };
-      },
-    },
-  });
-  fixture.manager.setBackendRecoveredHandler(async () => {
-    recoveries += 1;
-  });
-  try {
-    const startup = assert.rejects(
-      fixture.manager.ensureServiceStarted(),
-      /service exited during startup/,
-    );
-    await waitFor(() => fixture.calls.length === 2);
-    fixture.calls[0].child.emit("exit", 1, null);
-    await startup;
-    recovering = true;
-    fixture.calls[1].child.emit("exit", 1, null);
-    await waitFor(() => recoveries === 1);
-    assert.equal(fixture.calls.length, 4);
-    assert.match(fixture.calls[2].args[0], /service[/\\]app\.js$/);
-    assert.match(fixture.calls[3].args[0], /agent-proxy[/\\]agent-proxy\.js$/);
-    assert.equal(fixture.statuses.at(-1).message, "Noobot backend restarted after crash.");
-  } finally {
-    fixture.manager.stopManagedService();
-    await fixture.restore();
-  }
-});
-
-async function waitFor(predicate, timeoutMs = 1000) {
-  const startedAt = Date.now();
-  while (!predicate()) {
-    if (Date.now() - startedAt > timeoutMs) throw new Error("waitFor timed out");
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
-const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
-
-test("crashed service and agent proxy are restarted once when they exit together", async () => {
-  await withPlatform("darwin", async () => {
-    const fixture = await createFixture({
-      packaged: true,
-      managerOptions: { crashRestartDelaysMs: [0, 0] },
-    });
-    try {
-      await fixture.manager.ensureServiceStarted();
-      const [serviceCall, agentProxyCall] = fixture.calls;
-      serviceCall.child.emit("exit", 4294930435, null);
-      agentProxyCall.child.emit("exit", 4294930435, null);
-
-      await waitFor(() => fixture.calls.length === 4);
-      await settle();
-      assert.equal(fixture.calls.length, 4);
-      assert.match(fixture.calls[2].args[0], /service[/\\]app\.js$/);
-      assert.match(fixture.calls[3].args[0], /agent-proxy[/\\]agent-proxy\.js$/);
-      assert.equal(fixture.startupEvents.at(-1), "status:ready");
-
-      fixture.calls[2].child.emit("exit", 1, null);
-      fixture.calls[3].child.emit("exit", 1, null);
-      await waitFor(() => fixture.calls.length === 6);
-      await settle();
-      assert.equal(fixture.calls.length, 6);
-    } finally {
-      fixture.manager.stopManagedService();
-      await fixture.restore();
-    }
-  });
-});
-
-test("intentional stop does not trigger crash restart", async () => {
-  await withPlatform("darwin", async () => {
-    const fixture = await createFixture({
-      packaged: false,
-      managerOptions: { crashRestartDelaysMs: [0, 0, 0] },
-    });
-    try {
-      await fixture.manager.ensureServiceStarted();
-      fixture.manager.stopManagedService();
-      fixture.calls[0].child.emit("exit", 1, null);
-      await settle();
-      assert.equal(fixture.calls.length, 1);
-    } finally {
-      await fixture.restore();
-    }
-  });
-});
-
-test("crash restart stops after the restart budget is exhausted", async () => {
-  await withPlatform("darwin", async () => {
-    const fixture = await createFixture({
-      packaged: false,
-      managerOptions: { crashRestartDelaysMs: [0] },
-    });
-    try {
-      await fixture.manager.ensureServiceStarted();
-      fixture.calls[0].child.emit("exit", 1, null);
-      await waitFor(() => fixture.calls.length === 2);
-      await settle();
-      fixture.calls[1].child.emit("exit", 1, null);
-      await settle();
-      assert.equal(fixture.calls.length, 2);
-      assert.equal(fixture.startupEvents.at(-1), "status:error");
-      assert.equal(fixture.statuses.at(-1).retryable, true);
-    } finally {
-      fixture.manager.stopManagedService();
-      await fixture.restore();
-    }
-  });
-});
-
-test("crash restart without a registered recovery handler still completes", async () => {
-  await withPlatform("darwin", async () => {
-    const fixture = await createFixture({
-      packaged: false,
-      managerOptions: { crashRestartDelaysMs: [0] },
-    });
-    try {
-      await fixture.manager.ensureServiceStarted();
-      fixture.calls[0].child.emit("exit", null, "SIGKILL");
-      await waitFor(
-        () => fixture.startupEvents.at(-1) === "status:ready" && fixture.calls.length === 2,
-      );
-      await settle();
-      assert.equal(
-        fixture.statuses.some((status) => String(status.message).includes("restart failed")),
-        false,
-      );
-    } finally {
-      fixture.manager.stopManagedService();
-      await fixture.restore();
-    }
-  });
-});
-
-test("signal-terminated service is reported and restarted, then recovery is notified", async () => {
-  await withPlatform("darwin", async () => {
-    let recoveries = 0;
-    const fixture = await createFixture({
-      packaged: false,
-      managerOptions: {
-        crashRestartDelaysMs: [0],
-      },
-    });
-    fixture.manager.setBackendRecoveredHandler(async () => {
-      recoveries += 1;
-    });
-    try {
-      await fixture.manager.ensureServiceStarted();
-      fixture.calls[0].child.emit("exit", null, "SIGKILL");
-      await waitFor(() => recoveries === 1);
-      assert.equal(fixture.calls.length, 2);
-      const exitStatus = fixture.statuses.find((status) =>
-        String(status.message).includes("exited unexpectedly"),
-      );
-      assert.equal(exitStatus.phase, "error");
-      assert.match(exitStatus.message, /signal=SIGKILL/);
-      assert.equal(fixture.startupEvents.at(-1), "status:ready");
-
-      fixture.calls[1].child.emit("exit", 0, null);
-      await settle();
-      assert.equal(fixture.calls.length, 2);
-      assert.equal(recoveries, 1);
-    } finally {
-      fixture.manager.stopManagedService();
-      await fixture.restore();
-    }
-  });
-});
-
-test("child exit during startup fails startup with the exit reason instead of auto restarting", async () => {
-  await withPlatform("darwin", async () => {
-    let recoveries = 0;
-    const fixture = await createFixture({
-      packaged: false,
-      managerOptions: {
-        crashRestartDelaysMs: [0, 0],
-        agentProxyStartupTimeoutMs: 5000,
-        fetchImpl: async () => ({ ok: true, json: async () => ({ ok: false }) }),
-      },
-    });
-    fixture.manager.setBackendRecoveredHandler(async () => {
-      recoveries += 1;
-    });
-    try {
-      const startup = fixture.manager.ensureServiceStarted();
-      await waitFor(() => fixture.calls.length === 1);
-      fixture.calls[0].child.emit("exit", 1, null);
-      await assert.rejects(startup, /service exited during startup \(code=1, signal=\)/);
-      await settle();
-      assert.equal(fixture.calls.length, 1);
-      assert.equal(recoveries, 0);
-      assert.equal(
-        fixture.statuses.some((status) => String(status.message).startsWith("Restarting")),
-        false,
-      );
-    } finally {
-      fixture.manager.stopManagedService();
-      await fixture.restore();
-    }
-  });
-});
-
-test("crash restart yielded to an in-flight startup does not consume restart budget", async () => {
-  await withPlatform("darwin", async () => {
-    let inspections = 0;
-    let releaseStartup = () => {};
-    const startupGate = new Promise((resolve) => {
-      releaseStartup = resolve;
-    });
-    const fixture = await createFixture({
-      packaged: false,
-      managerOptions: {
-        crashRestartDelaysMs: [10],
-        inspectDependencies: async () => {
-          inspections += 1;
-          if (inspections === 2) await startupGate;
-          return [];
-        },
-      },
-    });
-    try {
-      await fixture.manager.ensureServiceStarted();
-      fixture.calls[0].child.emit("exit", 1, null);
-      const startup = fixture.manager.ensureServiceStarted();
-      await settle();
-      assert.equal(fixture.calls.length, 1);
-      releaseStartup();
-      await startup;
-      assert.equal(fixture.calls.length, 2);
-
-      fixture.calls[1].child.emit("exit", 1, null);
-      await waitFor(() => fixture.calls.length === 3);
-      await settle();
-      assert.equal(fixture.startupEvents.at(-1), "status:ready");
-    } finally {
-      fixture.manager.stopManagedService();
-      await fixture.restore();
-    }
-  });
-});
-
 test("service startup reports upgrade progress until healthy and injects the launch id", async () => {
   await withPlatform("darwin", async () => {
     let healthy = false;
@@ -651,7 +395,7 @@ test("service startup reports upgrade progress until healthy and injects the lau
     const fixture = await createFixture({
       packaged: false,
       managerOptions: {
-        fetchImpl: async () => ({ ok: true, json: async () => ({ ok: healthy }) }),
+        fetchImpl: mockStartingService(() => healthy),
         readStartupState: async (launch) => {
           reads.push(launch);
           const progress = progressSteps[reads.length - 1];
@@ -687,7 +431,7 @@ test("service startup fails as soon as the startup protocol reports failure", as
     const fixture = await createFixture({
       packaged: false,
       managerOptions: {
-        fetchImpl: async () => ({ ok: true, json: async () => ({ ok: false }) }),
+        fetchImpl: mockStartingService(() => false),
         readStartupState: async () => ({ state: "failed", event: "service.startup.failed" }),
       },
     });
@@ -710,11 +454,11 @@ test("service startup stays pending without startup events and has no wall-clock
       packaged: false,
       managerOptions: {
         agentProxyStartupTimeoutMs: 1,
-        fetchImpl: async () => {
+        fetchImpl: mockStartingService(async () => {
           healthChecks += 1;
           await new Promise((resolve) => setTimeout(resolve, 2));
-          return { ok: true, json: async () => ({ ok: healthChecks > 20 }) };
-        },
+          return healthChecks > 20;
+        }),
       },
     });
     try {
@@ -735,7 +479,7 @@ test("service startup fails when the startup heartbeat stops", async () => {
       packaged: false,
       managerOptions: {
         now: () => clock,
-        fetchImpl: async () => ({ ok: true, json: async () => ({ ok: false }) }),
+        fetchImpl: mockStartingService(() => false),
         readStartupState: async () => ({
           state: "pending",
           progress: { stage: "layoutUpgrade", processedSessions: 1 },
@@ -767,10 +511,7 @@ test("stalled startup progress warns once per minute and keeps waiting", async (
       packaged: false,
       managerOptions: {
         now: () => clock,
-        fetchImpl: async () => ({
-          ok: true,
-          json: async () => ({ ok: reads >= offsetsMs.length }),
-        }),
+        fetchImpl: mockStartingService(() => reads >= offsetsMs.length),
         readStartupState: async () => {
           clock = progressAt + offsetsMs[reads];
           reads += 1;

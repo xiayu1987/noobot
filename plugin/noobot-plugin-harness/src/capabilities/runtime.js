@@ -93,7 +93,7 @@ export function createCapabilityRuntime({ profile = {}, handlers = {} } = {}) {
       );
     },
     async runHook(point = "", ctx = {}, meta = {}) {
-      markHarnessTurnLifecycle(point, ctx);
+      markHarnessTurnLifecycle(point, ctx, meta.harness.runtimeParams);
       consumeDeferredCapabilityLogs(ctx);
       cleanupExpiredPendingOnHook(point, ctx, meta);
       applyAgentResolvedModelMessages(point, ctx, meta.harness);

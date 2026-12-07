@@ -133,8 +133,6 @@ test("RunConfigPluginPreparer.prepareRunConfig activates harness by Manifest id 
         harness: {
           enabled: true,
           mode: "on",
-          manifestDebounceMs: 0,
-          jsonlFlushStrategy: { maxSize: 1, maxTime: 0, onTerminal: true, onError: true },
         },
       },
     },
@@ -165,6 +163,7 @@ test("RunConfigPluginPreparer.prepareRunConfig activates harness by Manifest id 
     dialogProcessId: hookCtx.dialogProcessId,
   });
   await prepared.hookManager.emit(HOOK_POINT.AGENT.BEFORE_LLM_CALL, hookCtx);
+  await prepared.hookManager.emit(HOOK_POINT.AGENT.AFTER_TURN, hookCtx);
 
   const resolvedMessages = hookCtx.modelContext.messages;
   const resolvedBlocks = hookCtx.modelContext.messageBlocks;
@@ -279,31 +278,44 @@ test("Harness before_llm_call preserves canonical ids and block ownership across
   );
 });
 
-test("RunConfigPluginPreparer.prepareRunConfig reuses existing hookManager instead of replacing it", () => {
+test("preparation borrows a hook manager without taking ownership of existing handlers", () => {
   const hookManager = createHookManager();
   hookManager.on(HOOK_POINT.AGENT.BEFORE_LLM_CALL, () => {}, { id: "existing.before_llm_call" });
   const engine = createTestSessionExecutionEngine({
     workspaceService: createWorkspaceService("/tmp/noobot-test"),
   });
 
-  const prepared = engine.runConfigPluginPreparer.prepareRunConfig({
+  const input = {
     userId: "u1",
     runConfig: {
       hookManager,
       selectedPlugins: ["harness"],
       plugins: { harness: { enabled: true, mode: "on", basePath: "/tmp/noobot-test/u1" } },
     },
-  });
-
-  assert.equal(prepared.hookManager, hookManager);
-  assert.equal(hookManager.list(HOOK_POINT.AGENT.BEFORE_LLM_CALL).length, 2);
-
-  const preparedAgain = engine.runConfigPluginPreparer.prepareRunConfig({
-    userId: "u1",
-    runConfig: prepared,
-  });
-  assert.equal(preparedAgain.hookManager, hookManager);
-  assert.equal(hookManager.list(HOOK_POINT.AGENT.BEFORE_LLM_CALL).length, 2);
+  };
+  const host = engine.runConfigPluginPreparer;
+  const beforeLlmCall = HOOK_POINT.AGENT.BEFORE_LLM_CALL;
+  const existing = hookManager.list(beforeLlmCall);
+  const prepared = host.prepareRunConfig(input);
+  try {
+    assert.equal(prepared.hookManager, hookManager);
+    assert.equal(hookManager.list(beforeLlmCall).length, 2);
+    assert.throws(() => host.prepareRunConfig({ ...input, runConfig: prepared }), {
+      message: "prepareRunConfig requires an unprepared run config",
+    });
+    assert.equal(hookManager.list(beforeLlmCall).length, 2);
+  } finally {
+    prepared.pluginActivationScope.dispose();
+  }
+  assert.deepEqual(hookManager.list(beforeLlmCall), existing);
+  const next = host.prepareRunConfig(input);
+  try {
+    assert.equal(next.hookManager, hookManager);
+    assert.equal(hookManager.list(beforeLlmCall).length, 2);
+  } finally {
+    next.pluginActivationScope.dispose();
+  }
+  assert.deepEqual(hookManager.list(beforeLlmCall), existing);
 });
 
 test("global plugin defaults do not activate a plugin absent from selectedPlugins", () => {
@@ -336,6 +348,7 @@ test("runSession smoke writes harness artifacts through full execution pipeline"
   const restoreFetch = stubModelTransport("WORKFLOW_DSL/1\nEND");
   t.after(restoreFetch);
   const tempRoot = await createTempRoot();
+  t.after(() => fs.rm(tempRoot, { recursive: true, force: true }));
   const persistedTurns = [];
   const executionLogs = [];
   let capturedRuntime = null;
@@ -457,7 +470,7 @@ test("runSession smoke writes harness artifacts through full execution pipeline"
       );
       assert.equal(currentUserMessage.messageUid, "sm_turn-scope-smoke");
       const messages = [projectSessionRecordToContextMessage(currentUserMessage)];
-      await capturedRuntime.hookManager.emit(HOOK_POINT.AGENT.BEFORE_LLM_CALL, {
+      const hookContext = {
         userId: "u1",
         sessionId,
         dialogProcessId: capturedRuntime.systemRuntime.dialogProcessId,
@@ -466,7 +479,9 @@ test("runSession smoke writes harness artifacts through full execution pipeline"
         modelContext: createModelContext({
           messageBlocks: { system: [], history: [], incremental: messages },
         }),
-      });
+      };
+      await capturedRuntime.hookManager.emit(HOOK_POINT.AGENT.BEFORE_LLM_CALL, hookContext);
+      await capturedRuntime.hookManager.emit(HOOK_POINT.AGENT.AFTER_TURN, hookContext);
       return {
         output: "ok from fake agent",
         modelMessageId: "harness-assistant-message",
@@ -524,12 +539,6 @@ test("runSession smoke writes harness artifacts through full execution pipeline"
         ...createAcceptedRunIdentity("turn-scope-smoke", { commandId: "turn-scope-smoke" }),
         executionKind: "agent",
         selectedPlugins: ["harness"],
-        plugins: {
-          harness: {
-            manifestDebounceMs: 0,
-            jsonlFlushStrategy: { maxSize: 1, maxTime: 0, onTerminal: true, onError: true },
-          },
-        },
       },
     }),
   );
@@ -579,8 +588,9 @@ test("runSession smoke writes harness artifacts through full execution pipeline"
   assert.match(prompts, /noobot-harness-policy/);
 });
 
-test("harness records tool call and state commit hook artifacts", async () => {
+test("harness records tool call and state commit hook artifacts", async (t) => {
   const tempRoot = await createTempRoot();
+  t.after(() => fs.rm(tempRoot, { recursive: true, force: true }));
   const hookManager = createHookManager();
   const engine = createTestSessionExecutionEngine({
     workspaceService: createWorkspaceService(tempRoot),
@@ -596,8 +606,6 @@ test("harness records tool call and state commit hook artifacts", async () => {
         harness: {
           enabled: true,
           mode: "on",
-          manifestDebounceMs: 0,
-          jsonlFlushStrategy: { maxSize: 1, maxTime: 0, onTerminal: true, onError: true },
         },
       },
     },
@@ -689,6 +697,11 @@ test("harness records tool call and state commit hook artifacts", async () => {
     transferEnvelopes: successResult.transferEnvelopes,
     resourceRefs: successResult.resourceRefs,
     mutationRefs: successResult.mutationRefs,
+  });
+  await prepared.hookManager.emit(HOOK_POINT.AGENT.AFTER_TURN, {
+    userId: "u1",
+    sessionId,
+    dialogProcessId,
   });
 
   const runDir = path.join(

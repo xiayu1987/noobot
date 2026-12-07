@@ -15,6 +15,7 @@ export function registerWorkflowAgentHooks({
   hookManager,
   policy,
   config,
+  runtimeParams,
   workflowNodeStateRepository = createInMemoryWorkflowNodeStateRepository(),
 }) {
   const options = normalizeOptions(config);
@@ -25,6 +26,9 @@ export function registerWorkflowAgentHooks({
   const runtimeOptions = {
     ...options,
     ...resolveWorkflowAgentHostCapabilities(config),
+    nodeAgentTimeoutMs: runtimeParams.nodeAgentTimeoutMs,
+    planningToolDescriptionChars: runtimeParams.planningToolDescriptionChars,
+    semanticPreviewChars: runtimeParams.semanticPreviewChars,
     workflowNodeStateRepository,
   };
 
@@ -41,7 +45,7 @@ export function registerWorkflowAgentHooks({
       {
         id: WORKFLOW_HOOKS.BEFORE_AGENT_DISPATCH_LISTENER_ID,
         priority: runtimeOptions.priority,
-        timeoutMs: runtimeOptions.timeoutMs,
+        timeoutMs: runtimeParams.timeoutMs,
       },
     ),
   );
@@ -49,6 +53,11 @@ export function registerWorkflowAgentHooks({
   return disposers;
 }
 
-export function registerWorkflowServiceHooks({ hookManager, config }) {
-  return [registerWorkflowSessionCleanupHook({ hookManager, options: normalizeOptions(config) })];
+export function registerWorkflowServiceHooks({ hookManager, config, runtimeParams }) {
+  return [
+    registerWorkflowSessionCleanupHook({
+      hookManager,
+      options: { priority: normalizeOptions(config).priority, timeoutMs: runtimeParams.timeoutMs },
+    }),
+  ];
 }

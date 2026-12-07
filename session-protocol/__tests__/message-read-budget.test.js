@@ -248,6 +248,7 @@ test("thinking detail response rejects identity drift, sparse pages and invalid 
     generation: 3,
     messageCount: 2,
     messages: [message],
+    thinkingDetailCount: 11,
     lifecycle,
     activityTimeline: [],
     nextCursor: { after: 1, scope: "snapshot" },
@@ -304,6 +305,9 @@ test("thinking detail response rejects identity drift, sparse pages and invalid 
     { turnScopeId: "foreign" },
     { generation: 0 },
     { generation: 1.5 },
+    { thinkingDetailCount: undefined },
+    { thinkingDetailCount: -1 },
+    { thinkingDetailCount: 0.5 },
     { messageCount: 0 },
     { messageCount: 1.5 },
     { messages: [] },
@@ -322,6 +326,7 @@ test("thinking detail response rejects identity drift, sparse pages and invalid 
     );
   for (const change of [
     { generation: 4 },
+    { thinkingDetailCount: 12 },
     { lifecycle: { ...lifecycle, presentationMessageId: "other" } },
     { messageCount: 3 },
     { nextCursor: first.nextCursor },

@@ -30,7 +30,7 @@ async function publishAuthorityEvents(events, publishEvent, persistenceScope) {
     try {
       sent = await publishEvent(
         item.envelope.identity.eventType,
-        projectAuthorityOutboxEnvelope(item.envelope, item.ordinal),
+        projectAuthorityOutboxEnvelope(item.envelope, item.ordinal, item.thinkingDetails),
         {
           persistenceScope,
         },

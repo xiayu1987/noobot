@@ -10,7 +10,7 @@ import {
   createTestHookContext,
   createTestHookManager as createAgentHookManager,
 } from "../helpers/public-runtime-fixtures.js";
-import { registerHarnessCore } from "../../src/index.js";
+import { registerHarnessCore } from "../helpers/runtime-params-fixture.js";
 
 import { markGuidanceSummarizedMessages } from "../../src/capabilities/handlers/guidance/signal-tracker.js";
 import { resolveContextMessageSummarized } from "@noobot/context-protocol/message/codec";

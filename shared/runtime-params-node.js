@@ -5,19 +5,19 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isPlainObject } from "./value.js";
 import { TIME_THRESHOLDS } from "./time-thresholds.js";
 import {
   activateRuntimeParams,
   activeRuntimeParams,
   createDefaultRuntimeParamsDocument,
-  migrateRuntimeParamsDocument,
   validateRuntimeParamsDocument,
   validateRuntimeOverrides,
   runtimeParamsError,
   RUNTIME_PARAM_CATALOG,
   runtimeParamValue,
+  coreRuntimeParamOverrides,
 } from "./runtime-params.js";
 
 function parseRuntimeParamsDocument(filePath) {
@@ -38,24 +38,48 @@ function parseRuntimeParamsDocument(filePath) {
   }
 }
 
-export function readRuntimeParamsDocument(filePath) {
-  return validateRuntimeParamsDocument(parseRuntimeParamsDocument(filePath));
+export function readRuntimeParamsDocument(filePath, catalog) {
+  return validateRuntimeParamsDocument(parseRuntimeParamsDocument(filePath), catalog);
 }
 
-export function initializeRuntimeParams(filePath) {
+export function readRuntimeParamsSchemaVersion(filePath) {
+  return parseRuntimeParamsDocument(filePath)?.schemaVersion;
+}
+
+const lockStaleDefinition = RUNTIME_PARAM_CATALOG.find(
+  ({ key }) => key === "time.fileMutation.lockStaleMs",
+);
+
+export function migrateRuntimeParamsFile(filePath, { catalog, transform, write }) {
+  function prepare() {
+    const stored = parseRuntimeParamsDocument(filePath);
+    const { document, report } = transform(stored);
+    const next = validateRuntimeParamsDocument(document, catalog);
+    return { next, changed: document !== stored, report };
+  }
+  if (!write) return prepare().report;
+  return withStoreLock(
+    `${filePath}.lock`,
+    () => runtimeParamValue(prepare().next, lockStaleDefinition),
+    () => {
+      const { next, changed, report } = prepare();
+      if (changed) publishRuntimeParamsDocument(filePath, next);
+      return report;
+    },
+  );
+}
+
+let managedCatalog = RUNTIME_PARAM_CATALOG;
+
+export function initializeRuntimeParams(filePath, { catalog } = {}) {
   if (!path.isAbsolute(filePath)) throw new TypeError("runtime params path must be absolute");
   const stored = parseRuntimeParamsDocument(filePath);
-  const document =
-    migrateRuntimeParamsDocument(stored) === stored
-      ? validateRuntimeParamsDocument(stored)
-      : withStoreLock(`${filePath}.lock`, () => {
-          const current = parseRuntimeParamsDocument(filePath);
-          const migrated = migrateRuntimeParamsDocument(current);
-          const validated = validateRuntimeParamsDocument(migrated);
-          if (migrated !== current) publishRuntimeParamsDocument(filePath, validated);
-          return validated;
-        });
-  activateRuntimeParams(document);
+  const document = validateRuntimeParamsDocument(
+    catalog ? stored : { ...stored, overrides: coreRuntimeParamOverrides(stored?.overrides) },
+    catalog,
+  );
+  activateRuntimeParams(document, catalog);
+  if (catalog) managedCatalog = catalog;
   return document;
 }
 
@@ -73,8 +97,8 @@ function readLockOwner(lockFile) {
   return { text, modifiedAt: fs.statSync(lockFile).mtimeMs };
 }
 
-function isLockFresh(owner) {
-  return Date.now() - owner.modifiedAt < TIME_THRESHOLDS.fileMutation.lockStaleMs;
+function isLockFresh(owner, staleMs) {
+  return Date.now() - owner.modifiedAt < staleMs;
 }
 
 function busyError(lockFile) {
@@ -123,14 +147,14 @@ function reclaimStaleLock(lockPath, owner) {
   return true;
 }
 
-function acquireStoreLock(lockPath) {
+function acquireStoreLock(lockPath, readStaleMs) {
   const record = randomUUID();
   const candidate = `${lockPath}.${randomUUID()}.owner`;
   fs.writeFileSync(candidate, record, { mode: 0o600, flag: "wx" });
   try {
     while (!publishLock(candidate, lockPath)) {
       const owner = readLockOwner(lockPath);
-      if (isLockFresh(owner)) throw busyError(lockPath);
+      if (isLockFresh(owner, readStaleMs())) throw busyError(lockPath);
       reclaimStaleLock(lockPath, owner);
     }
     return record;
@@ -145,8 +169,8 @@ function releaseStoreLock(lockPath, record) {
   fs.unlinkSync(lockPath);
 }
 
-function withStoreLock(lockPath, work) {
-  const record = acquireStoreLock(lockPath);
+function withStoreLock(lockPath, readStaleMs, work) {
+  const record = acquireStoreLock(lockPath, readStaleMs);
   let result;
   try {
     result = work();
@@ -177,67 +201,94 @@ function publishRuntimeParamsDocument(filePath, document) {
   }
 }
 
-export function createRuntimeParamsStore(filePath, { active = activeRuntimeParams } = {}) {
-  function read() {
-    const saved = readRuntimeParamsDocument(filePath);
+export function createRuntimeParamsStore(
+  filePath,
+  { active = activeRuntimeParams, catalog = managedCatalog } = {},
+) {
+  const catalogRevision = createHash("sha256").update(JSON.stringify(catalog)).digest("hex");
+  function project(saved) {
     const running = active();
     return {
       ok: true,
       schemaVersion: saved.schemaVersion,
       revision: saved.revision,
+      catalogRevision,
       activeRevision: running.revision,
       restartRequired: saved.revision !== running.revision,
       overrides: saved.overrides,
-      catalog: RUNTIME_PARAM_CATALOG.map((definition) => ({
+      catalog: catalog.map((definition) => ({
         ...definition,
-        activeValue: runtimeParamValue(running, definition),
+        ...(!definition.consumers && { activeValue: runtimeParamValue(running, definition) }),
         savedValue: runtimeParamValue(saved, definition),
       })),
       lastChange: saved.history.at(-1) ?? null,
     };
   }
 
+  function read() {
+    return project(readRuntimeParamsDocument(filePath, catalog));
+  }
+
   function save(request, actor) {
     if (
       !isPlainObject(request) ||
-      Object.keys(request).some((key) => !["revision", "overrides"].includes(key))
+      Object.keys(request).some(
+        (key) => !["revision", "catalogRevision", "overrides"].includes(key),
+      )
     ) {
-      throw runtimeParamsError("INVALID_RUNTIME_PARAMS", "expected revision and overrides");
+      throw runtimeParamsError(
+        "INVALID_RUNTIME_PARAMS",
+        "expected revision, catalogRevision and overrides",
+      );
     }
-    const { revision, overrides } = request;
+    const { revision, catalogRevision: requestedCatalog, overrides } = request;
     if (!actor) throw runtimeParamsError("RUNTIME_PARAMS_ACTOR_REQUIRED", "actor is required");
     if (!Number.isSafeInteger(revision) || revision < 0)
       throw runtimeParamsError("INVALID_RUNTIME_PARAMS_REVISION", "revision is required");
-    const validated = validateRuntimeOverrides(overrides);
+    if (requestedCatalog !== catalogRevision)
+      throw runtimeParamsError(
+        "RUNTIME_PARAMS_CONFLICT",
+        "runtime parameter catalog changed; reload before saving",
+        409,
+      );
+    const validated = validateRuntimeOverrides(overrides, catalog);
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    return withStoreLock(`${filePath}.lock`, () => {
-      const previous = readRuntimeParamsDocument(filePath);
-      if (previous.revision !== revision)
-        throw runtimeParamsError(
-          "RUNTIME_PARAMS_CONFLICT",
-          "runtime parameters changed; reload before saving",
-          409,
+    return withStoreLock(
+      `${filePath}.lock`,
+      () => TIME_THRESHOLDS.fileMutation.lockStaleMs,
+      () => {
+        const previous = readRuntimeParamsDocument(filePath, catalog);
+        if (previous.revision !== revision)
+          throw runtimeParamsError(
+            "RUNTIME_PARAMS_CONFLICT",
+            "runtime parameters changed; reload before saving",
+            409,
+          );
+        const changes = catalog.flatMap((definition) => {
+          const before = runtimeParamValue(previous, definition);
+          const after = runtimeParamValue({ overrides: validated }, definition);
+          return before === after ? [] : [{ key: definition.key, before, after }];
+        });
+        if (!changes.length) return project(previous);
+        const next = validateRuntimeParamsDocument(
+          {
+            schemaVersion: previous.schemaVersion,
+            revision: revision + 1,
+            overrides: validated,
+            history: [
+              ...previous.history,
+              { revision: revision + 1, actor, at: new Date().toISOString(), changes },
+            ],
+          },
+          catalog,
         );
-      const changes = RUNTIME_PARAM_CATALOG.flatMap((definition) => {
-        const before = runtimeParamValue(previous, definition);
-        const after = runtimeParamValue({ overrides: validated }, definition);
-        return before === after ? [] : [{ key: definition.key, before, after }];
-      });
-      if (!changes.length) return read();
-      const next = validateRuntimeParamsDocument({
-        schemaVersion: previous.schemaVersion,
-        revision: revision + 1,
-        overrides: validated,
-        history: [
-          ...previous.history,
-          { revision: revision + 1, actor, at: new Date().toISOString(), changes },
-        ],
-      });
-      publishRuntimeParamsDocument(filePath, next);
-      return read();
-    });
+        const response = project(next);
+        publishRuntimeParamsDocument(filePath, next);
+        return response;
+      },
+    );
   }
-  return { read, save };
+  return { read, save, catalogRevision };
 }
 
 function canonicalWritePath(filePath) {

@@ -9,7 +9,8 @@ import { DEFAULT_QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds"
 import { MESSAGE_EVENT_TYPE } from "./message-event.js";
 import {
   compareCanonicalActivityOrder,
-  selectCanonicalActivityTimeline,
+  isDurableActivityMessageEvent,
+  selectMessageActivityTimeline,
 } from "./activity-timeline.js";
 import { normalizeSecurityRiskLevel } from "@noobot/security-assessment-protocol";
 import {
@@ -101,16 +102,17 @@ export function isToolResultMessage(event) {
   return event.eventType === MESSAGE_EVENT_TYPE.TOOL_CALL_END;
 }
 
+function mergeThinkingToolWindow(byId, window) {
+  for (const event of window) {
+    if (!byId.has(event.eventId) || !Object.hasOwn(event, "summary"))
+      byId.set(event.eventId, event);
+  }
+}
+
 export function mergeThinkingToolEventWindows(...windows) {
   if (windows.length === 1) return windows[0];
   const byId = new Map();
-  for (const window of windows) {
-    for (const event of window) {
-      const previous = byId.get(event.eventId);
-      if (previous === undefined || !Object.hasOwn(event, "summary"))
-        byId.set(event.eventId, event);
-    }
-  }
+  for (const window of windows) mergeThinkingToolWindow(byId, window);
   return selectThinkingToolEventWindow(byId.values(), compareCanonicalActivityOrder);
 }
 
@@ -140,20 +142,38 @@ export function countCanonicalToolTimelineEvents(timeline) {
   );
 }
 
+const thinkingMember = (kind, id) => JSON.stringify([kind, id]);
+
+function addCommittedToolMember(members, fact) {
+  if (isCommittedToolTimelineFact(fact)) members.add(thinkingMember("tool", fact.eventId));
+}
+
+export function thinkingDetailEventMember(envelope) {
+  if (envelope.protocol.family !== "message.timeline") return null;
+  if (isCanonicalToolMessageEvent(envelope))
+    return thinkingMember("tool", envelope.identity.eventId);
+  return isDurableActivityMessageEvent(envelope)
+    ? thinkingMember("activity", envelope.payload.activityId)
+    : null;
+}
+
+export function thinkingDetailMessageMembers(message) {
+  const members = new Set();
+  for (const entry of selectMessageToolTimeline(message)) {
+    addCommittedToolMember(members, entry.call);
+    addCommittedToolMember(members, entry.resultEvent);
+  }
+  for (const event of selectMessageToolEvents(message))
+    members.add(thinkingMember("tool", event.eventId));
+  for (const activity of selectMessageActivityTimeline(message)) {
+    if (activity.authorityPosition !== null)
+      members.add(thinkingMember("activity", activity.activityId));
+  }
+  return members;
+}
+
 export function countCanonicalThinkingDetailEvents(message) {
-  const timeline = selectMessageToolTimeline(message);
-  const eventIds = new Set();
-  for (const entry of timeline) {
-    if (entry.call) eventIds.add(entry.call.eventId);
-    if (entry.resultEvent) eventIds.add(entry.resultEvent.eventId);
-  }
-  let count = countCanonicalToolTimelineEvents(timeline);
-  for (const event of selectMessageToolEvents(message)) {
-    if (eventIds.has(event.eventId)) continue;
-    eventIds.add(event.eventId);
-    count += 1;
-  }
-  return count + selectCanonicalActivityTimeline(message).length;
+  return thinkingDetailMessageMembers(message).size;
 }
 
 export function toolTimelineEventFacet(envelope) {

@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { createHarnessCore } from "../../src/index.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -11,36 +12,33 @@ import { assertHarnessAgentHostCapabilities, normalizeOptions } from "../../src/
 
 const INJECT_MODE = { planningGuidanceMode: HARNESS_PLANNING_GUIDANCE_MODE.INJECT };
 
-test("normalizeOptions applies schema defaults and coercion", () => {
-  const options = normalizeOptions({
+test("registered runtime parameters are rejected as plugin options", () => {
+  for (const id of [
+    "maxPreviewChars",
+    "pendingTtlHookTurns",
+    "manifestDebounceMs",
+    "maxRuns",
+    "maxRunAgeDays",
+    "cleanupGraceMs",
+  ]) {
+    assert.throws(() => createHarnessCore({ [id]: 1 }), /through runtime parameters/);
+  }
+});
+
+test("standalone Harness applies manifest options and local defaults", () => {
+  const { options } = createHarnessCore({
     ...INJECT_MODE,
-    miniRunnerMaxTurns: "15",
-    manifestDebounceMs: "0",
-    jsonlFlushStrategy: { maxSize: "100", maxTime: "5000", onTerminal: false },
+    jsonlFlushStrategy: { onTerminal: false },
     fsmEnabled: false,
   });
 
-  assert.equal(options.miniRunnerMaxTurns, 15);
-  assert.equal(options.manifestDebounceMs, 0);
-  assert.equal(options.jsonlFlushStrategy.maxSize, 100);
-  assert.equal(options.jsonlFlushStrategy.maxTime, 5000);
   assert.equal(options.jsonlFlushStrategy.onTerminal, false);
   assert.equal(options.jsonlFlushStrategy.onError, true);
   assert.equal(options.fsmEnabled, false);
   assert.equal(Object.hasOwn(options, "nonProgramming" + "Workflow" + "Strategy"), false);
   assert.equal(Object.hasOwn(options, "nonProgramming" + "Execution" + "First"), false);
   assert.equal(options.summaryOnToolBurstThreshold, false);
-  assert.equal(options.capabilityModelTimeoutMs, 180000);
   assert.deepEqual(options.denyToolNames, []);
-  assert.equal(options.jsonlFlushStrategy.maxFileBytes, 5 * 1024 * 1024);
-  assert.equal(options.jsonlFlushStrategy.maxFiles, 20);
-});
-
-test("normalizeOptions requires capability calls to finish before the hook deadline", () => {
-  assert.throws(
-    () => normalizeOptions({ ...INJECT_MODE, timeoutMs: 1000, capabilityModelTimeoutMs: 1000 }),
-    /capabilityModelTimeoutMs/,
-  );
 });
 
 test("normalizeOptions does not expose workflow strategy options", () => {
@@ -93,4 +91,14 @@ test("normalizeOptions keeps separate_model with injected capabilityModelInvoker
   });
   assert.equal(options.planningGuidanceMode, HARNESS_PLANNING_GUIDANCE_MODE.SEPARATE_MODEL);
   assert.equal(options.capabilityModelInvoker, capabilityModelInvoker);
+});
+
+test("standalone Harness rejects invalid JSONL options", () => {
+  for (const [jsonlFlushStrategy, reason] of [
+    [{ maxSize: 1 }, /maxSize: unsupported option/],
+    [{ onError: "false" }, /onError: expected a boolean/],
+    [null, /jsonlFlushStrategy: expected a boolean options object/],
+  ]) {
+    assert.throws(() => createHarnessCore({ jsonlFlushStrategy }), reason);
+  }
 });

@@ -258,13 +258,10 @@ export class SessionExecutionEngine {
   _createDetachedSubSessionRunner() {
     return createDetachedSubSessionRunner({
       runInWorkspace: (userId, operation) => this._runInWorkspace(userId, operation),
-      workspaceService: this.workspaceService,
-      configService: this.configService,
       sessionRunner: this.runner,
       session: this.session,
       attachmentService: this.attach,
       mergeRunConfigPluginPolicy: (payload = {}) => this._mergeRunConfigPluginPolicy(payload),
-      prepareRunConfig: (payload = {}) => this._prepareRunConfig(payload),
       now: this.now,
     });
   }

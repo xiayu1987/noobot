@@ -49,7 +49,8 @@ const GUIDANCE_EVENTS = WORKFLOW_PARAMS.logging.events.guidance;
 
 export function schedulePlanUpdateByInject(
   ctx = {},
-  stage = "revision",
+  runtimeParams,
+  stage,
   { targetMainStepIndexes = [] } = {},
 ) {
   const holder = ensureHarnessBucket(ctx);
@@ -72,7 +73,7 @@ export function schedulePlanUpdateByInject(
     });
     return false;
   }
-  if (!canAttemptPlanUpdate(ctx, state, { increment: false, stage: normalizedStage })) {
+  if (!canAttemptPlanUpdate(ctx, state, { stage: normalizedStage, runtimeParams })) {
     return false;
   }
   return scheduleInjectTask(ctx, {
@@ -103,7 +104,7 @@ export function schedulePlanUpdateByInject(
   });
 }
 
-export function maybeInjectPlanUpdatePrompt(ctx = {}) {
+export function maybeInjectPlanUpdatePrompt(ctx, runtimeParams) {
   const holder = ensureHarnessBucket(ctx);
   if (!holder) return false;
   const { bucket, state } = holder;
@@ -125,7 +126,15 @@ export function maybeInjectPlanUpdatePrompt(ctx = {}) {
     });
     return false;
   }
-  const { scenario, dynamicPolicyPrompt } = resolveScenarioPolicyFlagsFromContext(ctx);
+  const { stage } = pendingData;
+  if (!canAttemptPlanUpdate(ctx, state, { stage, runtimeParams })) {
+    setPendingPlanUpdate(state, { active: false, stage });
+    return false;
+  }
+  const { scenario, dynamicPolicyPrompt } = resolveScenarioPolicyFlagsFromContext(
+    ctx,
+    runtimeParams,
+  );
   const systemChecklistContent = buildPlanChecklistSystemContent({
     locale,
     planText: bucket?.planText,
@@ -154,6 +163,7 @@ export function maybeInjectPlanUpdatePrompt(ctx = {}) {
     avoidBreakToolCallContinuity: true,
   });
   if (!userInjection.injected) return false;
+  canAttemptPlanUpdate(ctx, state, { stage, runtimeParams, increment: true });
   injectMessageWithPolicy(ctx, {
     role: "user",
     content: buildWorkflowResponsibilityConstraintUserPrompt(locale, pendingData.stage, {
@@ -184,7 +194,7 @@ export function maybeInjectPlanUpdatePrompt(ctx = {}) {
   return true;
 }
 
-export async function maybeCapturePlanUpdateByInject(ctx = {}) {
+export async function maybeCapturePlanUpdateByInject(ctx, runtimeParams) {
   return captureInjectedResult(ctx, {
     domain: CAPABILITY_DOMAIN.PLANNING,
     completedEvent: GUIDANCE_EVENTS.planUpdateCaptureCompletedInject,
@@ -197,9 +207,6 @@ export async function maybeCapturePlanUpdateByInject(ctx = {}) {
     },
     applyCaptureResult: ({ responseText, ctx: currentCtx, state, bucket, captureMeta }) => {
       const { stage } = captureMeta;
-      if (!canAttemptPlanUpdate(currentCtx, state, { increment: true, stage })) {
-        return { applied: false, detail: { stage, reason: "max_revision_attempts" } };
-      }
       applyDynamicPolicyPromptFromText(bucket, responseText, {
         source: stage === "revision" ? "planning_revision_inject" : "planning_refinement_inject",
         stage,
@@ -212,6 +219,7 @@ export async function maybeCapturePlanUpdateByInject(ctx = {}) {
       const locale = state?.locale || LOCALE.ZH_CN;
       if (applied) {
         relaySeparateModelOutputAsUserMessage(currentCtx, {
+          runtimeParams,
           toolNameBindings: currentCtx.modelResponse.toolNameBindings,
           locale,
           purpose: stage === "revision" ? "next_phase_plan" : "next_phase_plan_refinement",
@@ -219,6 +227,7 @@ export async function maybeCapturePlanUpdateByInject(ctx = {}) {
           dedupe: true,
         });
         relaySeparateModelOutputAsUserMessage(currentCtx, {
+          runtimeParams,
           toolNameBindings: currentCtx.modelResponse.toolNameBindings,
           locale,
           purpose:
@@ -240,7 +249,7 @@ export async function maybeCapturePlanUpdateByInject(ctx = {}) {
         const refinementTargetMainStepIndexes =
           resolveRefinementTargetMainStepIndexesAfterRevision(bucket);
         const scheduled = applied
-          ? schedulePlanUpdateByInject(currentCtx, "refinement", {
+          ? schedulePlanUpdateByInject(currentCtx, runtimeParams, "refinement", {
               targetMainStepIndexes: refinementTargetMainStepIndexes,
             })
           : false;

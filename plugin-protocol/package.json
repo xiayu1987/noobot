@@ -6,6 +6,7 @@
   "description": "Authoritative Noobot plugin manifest and activation protocol",
   "exports": {
     ".": "./src/index.js",
+    "./manifest-node": "./src/manifest-node.js",
     "./manifest": "./src/manifest.js",
     "./activation": "./src/activation.js",
     "./frontend": "./src/frontend.js",

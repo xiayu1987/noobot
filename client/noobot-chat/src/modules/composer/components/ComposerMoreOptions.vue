@@ -212,6 +212,7 @@ const composerExtensionBaseProps = computed(() => ({
         <el-button
           v-for="scenarioItem in normalizedScenarioOptions"
           :key="scenarioItem.key"
+          :data-scenario-key="scenarioItem.key"
           size="small"
           class="composer-option-button scenario-option-button noobot-pill-option"
           :type="String(botScenario || '').trim() === scenarioItem.key ? 'primary' : 'default'"

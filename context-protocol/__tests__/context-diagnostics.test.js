@@ -9,6 +9,7 @@ import test from "node:test";
 
 import {
   fingerprintDiagnosticMessages,
+  summarizeDiagnosticBlockSequences,
   summarizeDiagnosticMessages,
 } from "../src/assembly/diagnostics.js";
 
@@ -44,6 +45,23 @@ test("context diagnostics records compact role and dialog dimensions", () => {
   assert.equal(summary.fingerprintProtocolVersion, 2);
   assert.equal(summary.fingerprints.length, 4);
   assert.match(summary.sequenceHash, /^[a-f0-9]{64}$/);
+});
+
+test("intermediate context retains sequence identity without copying per-message evidence", () => {
+  const history = [
+    { role: "user", content: "first", additional_kwargs: { dialogProcessId: "d1" } },
+    { role: "assistant", content: "second" },
+  ];
+  const { fingerprints, evidence, preview, truncated, ...sequence } =
+    summarizeDiagnosticMessages(history);
+  const blocks = summarizeDiagnosticBlockSequences({ history });
+  assert.deepEqual(blocks.history, sequence);
+  assert.equal(blocks.system.count, 0);
+  assert.equal(blocks.incremental.count, 0);
+  assert.notEqual(
+    summarizeDiagnosticBlockSequences({ history: history.toReversed() }).history.sequenceHash,
+    sequence.sequenceHash,
+  );
 });
 
 test("message fingerprints cover provider content and tool protocol without key-order noise", () => {

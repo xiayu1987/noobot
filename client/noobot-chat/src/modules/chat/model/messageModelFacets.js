@@ -59,6 +59,8 @@ function buildMessageTimelineFacet(canonicalMessage = {}) {
     "activityTimeline",
     "thinkingContentTimeline",
     "thinkingDetailRef",
+    "thinkingDetailCount",
+    "thinkingDetailGeneration",
     "hasThinkingDetails",
   ]);
 }

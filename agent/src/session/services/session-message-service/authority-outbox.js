@@ -32,7 +32,7 @@ export async function planPendingOutbox(service, request, reader) {
 }
 
 export async function planOutboxDelivery(service, { consumerId }, reader) {
-  const page = await reader.readOutboxPage({ consumerId });
+  const page = await reader.readOutboxPage({ consumerId, includeThinkingCounts: true });
   const { events, hasMore } = page;
   const outboxCursors = cursorChange(page, consumerId, events[0]);
   if (!events.length && !outboxCursors.length) return () => ({ found: true, events, hasMore });

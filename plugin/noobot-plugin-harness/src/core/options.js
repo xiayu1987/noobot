@@ -6,10 +6,6 @@
 import { resolveCapabilityProfile } from "../capabilities/profile.js";
 import { HARNESS_PLANNING_GUIDANCE_MODE } from "./constants.js";
 import { WORKFLOW_PARAMS } from "./workflow-params.js";
-import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
-import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
-import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
-import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { z } from "zod";
 import { isFunction, isPlainObject, text } from "@noobot/shared/value";
 
@@ -29,19 +25,14 @@ function createDefaultOptions() {
     policyMode: "warn",
     promptPriority: 80,
     tracePriority: 20,
-    timeoutMs: TIME_THRESHOLDS.harness.hookTimeoutMs,
-    capabilityModelTimeoutMs: TIME_THRESHOLDS.harness.capabilityModelTimeoutMs,
-    maxPreviewChars: LENGTH_THRESHOLDS.display.harnessPreviewChars,
     planningGuidanceMode: HARNESS_PLANNING_GUIDANCE_MODE.SEPARATE_MODEL,
     summaryOnToolBurstThreshold: false,
     summaryDetailSaveToAttachment: false,
     capabilityModelInvoker: null,
     capabilityModelByPurpose: Object.freeze({}),
     stepModels: Object.freeze({}),
-    guidance: Object.freeze({}),
     capabilityToolAllowlist: [],
     capabilityToolAllowlistByPurpose: Object.freeze({}),
-    miniRunnerMaxTurns: TURN_THRESHOLDS.harness.miniRunnerMaxTurns,
     miniRunnerToolAllowlist: [],
     acceptance: {
       semanticValidation: WORKFLOW_PARAMS.acceptance.semanticValidation.enabled,
@@ -49,14 +40,7 @@ function createDefaultOptions() {
     review: {
       attachToFinalOutput: false,
     },
-    pendingTtlHookTurns: TURN_THRESHOLDS.harness.pendingTtlHookTurns,
-    manifestDebounceMs: TIME_THRESHOLDS.harness.manifestDebounceMs,
     flushHookPriority: 5,
-    flushHookTimeoutMs: TIME_THRESHOLDS.harness.flushHookTimeoutMs,
-    jsonlFlushStrategy: createDefaultJsonlFlushStrategy(),
-    maxRuns: QUANTITY_THRESHOLDS.harness.maxRuns,
-    maxRunAgeDays: TIME_THRESHOLDS.harness.maxRunAgeDays,
-    cleanupGraceMs: TIME_THRESHOLDS.harness.cleanupGraceMs,
     fsmEnabled: true,
     denyToolNames: [],
     promptText: "",
@@ -64,32 +48,29 @@ function createDefaultOptions() {
   };
 }
 
-function createDefaultJsonlFlushStrategy() {
-  return {
-    maxSize: QUANTITY_THRESHOLDS.harness.jsonlFlushMaxSize,
-    maxTime: TIME_THRESHOLDS.harness.jsonlFlushMaxTimeMs,
-    onTerminal: true,
-    onError: true,
-    maxRetry: TURN_THRESHOLDS.harness.jsonl.flushMaxRetry,
-    maxBufferEntries: QUANTITY_THRESHOLDS.harness.jsonlMaxBufferEntries,
-    maxBufferBytes: LENGTH_THRESHOLDS.harness.jsonlMaxBufferBytes,
-    maxFileBytes: LENGTH_THRESHOLDS.harness.jsonlFileBytes,
-    maxFiles: QUANTITY_THRESHOLDS.harness.jsonlMaxFiles,
-  };
-}
-
-export function createHarnessJsonlFlushStrategySchema() {
-  const defaults = createDefaultJsonlFlushStrategy();
-  return z.object({
-    maxSize: z.coerce.number().positive().default(defaults.maxSize),
-    maxTime: z.coerce.number().nonnegative().default(defaults.maxTime),
-    onTerminal: z.boolean().default(defaults.onTerminal),
-    onError: z.boolean().default(defaults.onError),
-    maxRetry: z.coerce.number().int().nonnegative().default(defaults.maxRetry),
-    maxBufferEntries: z.coerce.number().int().positive().default(defaults.maxBufferEntries),
-    maxBufferBytes: z.coerce.number().int().positive().default(defaults.maxBufferBytes),
-    maxFileBytes: z.coerce.number().int().nonnegative().default(defaults.maxFileBytes),
-    maxFiles: z.coerce.number().int().nonnegative().default(defaults.maxFiles),
+export function createJsonlFlushStrategy(runtimeParams, triggers) {
+  const {
+    jsonlFlushMaxSize: maxSize,
+    jsonlFlushMaxTimeMs: maxTime,
+    jsonlFlushMaxRetry: maxRetry,
+    jsonlRetryBaseDelayMs: retryBaseDelayMs,
+    jsonlRetryMaxDelayMs: retryMaxDelayMs,
+    jsonlMaxBufferEntries: maxBufferEntries,
+    jsonlMaxBufferBytes: maxBufferBytes,
+    jsonlFileBytes: maxFileBytes,
+    jsonlMaxFiles: maxFiles,
+  } = runtimeParams;
+  return Object.freeze({
+    maxSize,
+    maxTime,
+    maxRetry,
+    retryBaseDelayMs,
+    retryMaxDelayMs,
+    maxBufferEntries,
+    maxBufferBytes,
+    maxFileBytes,
+    maxFiles,
+    ...triggers,
   });
 }
 
@@ -98,11 +79,6 @@ export const HarnessPendingTtlHookTurnsSchema = z.number().int().nonnegative();
 function createHarnessOptionsSchema(defaults) {
   return z
     .object({
-      timeoutMs: z.coerce.number().positive().default(defaults.timeoutMs),
-      capabilityModelTimeoutMs: z.coerce
-        .number()
-        .positive()
-        .default(defaults.capabilityModelTimeoutMs),
       planningGuidanceMode: z
         .enum(Object.values(HARNESS_PLANNING_GUIDANCE_MODE))
         .default(defaults.planningGuidanceMode),
@@ -112,25 +88,12 @@ function createHarnessOptionsSchema(defaults) {
       capabilityModelInvoker: z.custom(isFunction).nullable().default(null),
       capabilityModelByPurpose: z.record(z.any()).default({}),
       stepModels: z.record(z.any()).default({}),
-      guidance: z.record(z.any()).default({}),
       capabilityToolAllowlist: z.array(z.any()).default([]),
       capabilityToolAllowlistByPurpose: z.record(z.any()).default({}),
-      miniRunnerMaxTurns: z.coerce.number().positive().default(defaults.miniRunnerMaxTurns),
       miniRunnerToolAllowlist: z.array(z.any()).default([]),
       acceptance: z.record(z.any()).default({}),
       review: z.record(z.any()).default({}),
-      planning: z.record(z.any()).optional(),
-      pendingTtlHookTurns: z.coerce
-        .number()
-        .pipe(HarnessPendingTtlHookTurnsSchema)
-        .default(defaults.pendingTtlHookTurns),
-      manifestDebounceMs: z.coerce.number().nonnegative().default(defaults.manifestDebounceMs),
       flushHookPriority: z.coerce.number().default(defaults.flushHookPriority),
-      flushHookTimeoutMs: z.coerce.number().positive().default(defaults.flushHookTimeoutMs),
-      jsonlFlushStrategy: createHarnessJsonlFlushStrategySchema().prefault({}),
-      maxRuns: z.coerce.number().positive().default(defaults.maxRuns),
-      maxRunAgeDays: z.coerce.number().positive().default(defaults.maxRunAgeDays),
-      cleanupGraceMs: z.coerce.number().nonnegative().default(defaults.cleanupGraceMs),
       fsmEnabled: z.boolean().default(defaults.fsmEnabled),
       capabilityProfile: z.any().optional(),
       capabilityHandlers: z.any().optional(),
@@ -162,19 +125,10 @@ export function assertHarnessAgentHostCapabilities(options) {
   }
 }
 
-export function normalizeOptions(userOptions = {}, api = {}) {
+export function normalizeOptions(userOptions = {}) {
   const defaults = createDefaultOptions();
-  const merged = { ...defaults, ...(userOptions || {}), ...(api.options?.harness || {}) };
+  const merged = { ...defaults, ...(userOptions || {}) };
   const safe = createHarnessOptionsSchema(defaults).parse(merged);
-  if (
-    safe.capabilityModelTimeoutMs + TIME_THRESHOLDS.harness.capabilityModelHookGraceMs >
-    safe.timeoutMs
-  ) {
-    throw new RangeError(
-      "harness capabilityModelTimeoutMs must leave the configured hook completion grace period",
-    );
-  }
-
   const capabilityToolAllowlistByPurpose = Object.fromEntries(
     Object.entries(safe.capabilityToolAllowlistByPurpose).map(([purpose, value]) => [
       text(purpose),

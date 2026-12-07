@@ -17,7 +17,7 @@ import {
   createTestModelResponse,
   readTestMainFlowControl,
 } from "../helpers/public-runtime-fixtures.js";
-import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
+import { harnessRuntimeParams } from "../helpers/runtime-params-fixture.js";
 import { consumeDeferredCapabilityLogs } from "../../src/capabilities/handlers/shared/attachment-log-utils.js";
 import { resolveLatestCompleteSummaryText } from "../../src/capabilities/handlers/shared/plan/latest-summary-context.js";
 
@@ -31,7 +31,7 @@ test("independent summary injects full text and clears pending only after checkp
     "[SUMMARY_DETAIL]",
     "## 详细明细",
     "- 执行了命令A",
-    "evidence\n".repeat(LENGTH_THRESHOLDS.harness.relayInjectionMaxChars),
+    "evidence\n".repeat(harnessRuntimeParams.relayMaxChars),
     "- 发现风险B",
     "[SUMMARY_END]",
   ].join("\n");

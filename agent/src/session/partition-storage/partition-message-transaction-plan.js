@@ -43,6 +43,12 @@ import { preparePartitionLifecycleIndex } from "./partition-lifecycle-index.js";
 import { preparePartitionContextIndex } from "./partition-context-index.js";
 import { readPartitionMessageTransitions } from "./partition-message-transitions.js";
 import { preparePartitionDisplayTransaction } from "./partition-display-transaction.js";
+import { createPartitionIndexMutations } from "./partition-index-mutations.js";
+import {
+  bindPartitionThinkingIndex,
+  initializeNewPartitionThinkingTurns,
+  indexPartitionThinkingMessages,
+} from "./partition-thinking-index.js";
 import { observePartitionCommitPhase } from "./partition-commit-observation.js";
 import { preparePartitionSessionTitle } from "./partition-session-title.js";
 
@@ -96,7 +102,7 @@ async function prepareSuffixChange({
   const prepare = turnReplacement
     ? preparePartitionTurnReplacement
     : preparePartitionMessageDeletion;
-  return prepare({
+  const prepared = await prepare({
     ...identity,
     view,
     request: turnReplacement ?? messageDeletion,
@@ -114,6 +120,9 @@ async function prepareSuffixChange({
       }),
     readSuffixPages: (suffix) => readSuffixPages(identity, view, suffix),
   });
+  if (prepared.action === "commit")
+    await initializeNewPartitionThinkingTurns(view, prepared.mutations);
+  return prepared;
 }
 
 function requirePreviousMessageReader(read, { scope, snapshot, generation }) {
@@ -308,6 +317,7 @@ async function prepareMessageBatch({ snapshot, view, read, scope, request, sourc
     }),
     committedAt,
   });
+  await initializeNewPartitionThinkingTurns(view, mutations);
   const outbox = await preparePartitionOutbox({
     view,
     mutations,
@@ -327,6 +337,11 @@ export async function prepareIndexedMessages(plan) {
   if (prepared.action !== "commit") return prepared;
   const transitions = await readPartitionMessageTransitions(view, prepared.mutations);
   for (const before of retiredMessages) transitions.push({ before, after: null });
+  if (transitions.length) {
+    const indexPlan = createPartitionIndexMutations(view, prepared.mutations);
+    await indexPartitionThinkingMessages(bindPartitionThinkingIndex(indexPlan), transitions);
+    await indexPlan.apply();
+  }
   await preparePartitionSessionTitle({ view, mutations: prepared.mutations, transitions });
   await observePartitionCommitPhase("prepareLifecycleIndex", () =>
     preparePartitionLifecycleIndex(view, prepared.mutations),

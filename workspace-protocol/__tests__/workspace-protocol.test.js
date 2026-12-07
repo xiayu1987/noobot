@@ -209,6 +209,7 @@ test("layout upgrade plans exclude retired storage handlers", () => {
     "session-query-read-budget-v56",
     "session-artifact-directory-v57",
     "execution-locations-v58",
+    "session-thinking-detail-count-v59",
   ];
   for (const [installedVersion, expected] of [
     [WORKSPACE_LAYOUT_UNMARKED_VERSION, activeIds],

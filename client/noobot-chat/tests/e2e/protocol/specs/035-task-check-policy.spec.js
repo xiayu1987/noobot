@@ -5,6 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { test, expect } from "../fixtures/noobot.fixture.js";
+import { HARNESS_RUNTIME_PROFILE } from "../fixtures/harness-runtime-profile.js";
 import { parseTaskCheckContent } from "@noobot/context-protocol/task/check";
 import { resolveSessionMessageRecordInternalMessageType } from "@noobot/session-protocol";
 import { CONTEXT_INJECTED_MESSAGE_TYPE } from "@noobot/context-protocol/policy/injected-message";
@@ -13,9 +14,9 @@ import { MODEL_CONTEXT_SEQUENCE_POLICY } from "@noobot/model-protocol";
 import { composeSystemInfoSections } from "../../../../../../agent/src/context/formatters/system-prompt-formatter.js";
 import {
   selectPlugins,
+  selectScenario,
   sendMessage,
   setHarnessCapability,
-  setHarnessRuntimeThresholds,
   setRunSummaryPolicy,
   waitForNaturalCompletion,
 } from "../helpers/browser-actions.js";
@@ -314,14 +315,10 @@ test("@full PBE-035 task_check 周期切片、checkpoint 保留与 history 模�
   await noobot.page.keyboard.press("Escape");
   await expect(thinkingDetailsPanel).toBeHidden();
 
+  await selectScenario(noobot.page, "full");
   await selectPlugins(noobot.page, ["harness"]);
   await setHarnessCapability(noobot.page, "Planning", false);
   await setHarnessCapability(noobot.page, "Planning Acceptance", false);
-  await setHarnessRuntimeThresholds(noobot.page, {
-    summaryTurns: 4,
-    planUpdateTurns: 12,
-    phaseAcceptanceTurns: 12,
-  });
   await setRunSummaryPolicy(noobot.page, {
     phaseSummaryLoopTurns: 12,
     taskCheckLoopTurns: 12,
@@ -356,6 +353,9 @@ test("@full PBE-035 task_check 周期切片、checkpoint 保留与 history 模�
     "turn.send",
     commandCountBeforeSecondSend,
   );
+  expect(secondSend.preferences.pluginModelConfig.harness).not.toHaveProperty(
+    "guidance.summary.turnsThreshold",
+  );
   const secondProcessing = await waitForLifecycle(
     protocolCapture,
     noobot.sessionId,
@@ -383,8 +383,9 @@ test("@full PBE-035 task_check 周期切片、checkpoint 保留与 history 模�
     (event) => event.event === "summary_scheduled_by_turn_threshold",
   );
   expect(secondSummarySchedule.detail).toMatchObject({
-    triggerTurns: 4,
-    thresholdSource: "runtime",
+    triggerTurns: HARNESS_RUNTIME_PROFILE.fullSummaryTurns,
+    thresholdSource: "registered",
+    thresholdMode: "full",
   });
   await waitForNaturalCompletion({
     page: noobot.page,

@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { RunConfigResolver } from "@noobot/agent-config-protocol";
+import { harnessRuntimeParams } from "../helpers/runtime-params-fixture.js";
 import { migrateHarnessBucket } from "../../src/core/bucket-migration.js";
 import {
   resolveWorkflowThresholdModeFromContext,
@@ -72,11 +73,11 @@ for (const initialScenario of ["text", "programming"]) {
       },
     };
     migrateHarnessBucket(ctx);
-    const flags = resolveScenarioPolicyFlagsFromContext(ctx);
+    const flags = resolveScenarioPolicyFlagsFromContext(ctx, harnessRuntimeParams);
     assert.equal(flags.scenario, "general");
     assert.equal(flags.dynamicPolicyPrompt, "Use general task handling.");
     assert.equal(resolveGuidanceSummaryPromptProtocolSelection(flags).scenario, "general");
-    const mainPrompt = buildDefaultPolicyPrompt("en-US", ctx);
+    const mainPrompt = buildDefaultPolicyPrompt("en-US", ctx, {}, flags.dynamicPolicyPromptRecord);
     assert.match(mainPrompt, /scenario = general/);
     assert.match(mainPrompt, /policy_prompt = harness_policy\/dynamic\/general/);
     assert.match(mainPrompt, /Use general task handling\./);

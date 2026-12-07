@@ -11,8 +11,8 @@ import { harnessRunsDirectory } from "../store/run-mutation.js";
 import { resolveHookClientEmitter } from "@noobot/context-protocol/assembly/hook-context";
 
 import { createCapabilityRuntime } from "../capabilities/runtime.js";
-import { normalizeOptions } from "./options.js";
-import { HARNESS_FILES, PLUGIN_NAME, PLUGIN_VERSION } from "./constants.js";
+import { createJsonlFlushStrategy, normalizeOptions } from "./options.js";
+import { HARNESS_FILES } from "./constants.js";
 import { formatHarnessCoreError, HARNESS_CORE_ERROR } from "./error-messages.js";
 import { text, isFunction } from "@noobot/shared/value";
 
@@ -48,14 +48,14 @@ export function isPrimaryExecutionScope(ctx = {}) {
   return !scope || scope === "primary";
 }
 
-export function emitHarnessHookProgress(ctx = {}, event = "", data = {}) {
+export function emitHarnessHookProgress(ctx, event, data, plugin) {
   const emit = resolveHookClientEmitter(ctx);
   if (!emit) return;
   try {
     emit(`harness.${text(event) || "progress"}`, {
-      plugin: PLUGIN_NAME,
-      version: PLUGIN_VERSION,
       ...(data && typeof data === "object" ? data : {}),
+      plugin: plugin.name,
+      version: plugin.version,
     });
   } catch (error) {
     console.warn(`[harness] Failed to emit hook progress ${event}:`, error);
@@ -72,7 +72,7 @@ export function createPluginRuntimeContextFactory(deps = {}) {
   const createCapabilityRuntimeFn = deps.createCapabilityRuntime || createCapabilityRuntime;
 
   return function createPluginRuntimeContext(api = {}, userOptions = {}) {
-    const options = normalizeOptionsFn(userOptions, api);
+    const options = normalizeOptionsFn(userOptions);
 
     const hookManager = resolveHookManagerFn(api);
     const capabilityRuntime = createCapabilityRuntimeFn({
@@ -80,17 +80,24 @@ export function createPluginRuntimeContextFactory(deps = {}) {
       handlers: options.capabilityHandlers,
     });
     options.capabilityRuntime = capabilityRuntime;
+    options.runtimeParams = api.runtimeParams;
+    const { timeoutMs, capabilityModelTimeoutMs, flushHookTimeoutMs } = api.runtimeParams;
+    Object.assign(options, { timeoutMs, capabilityModelTimeoutMs, flushHookTimeoutMs });
+    options.jsonlFlushStrategy = createJsonlFlushStrategy(
+      api.runtimeParams,
+      options.jsonlFlushStrategy,
+    );
 
     return { options, hookManager, capabilityRuntime };
   };
 }
 
-export function assertHookManager(hookManager, { locale = "en-US" } = {}) {
+export function assertHookManager(hookManager, { locale, pluginName }) {
   if (!hookManager || !isFunction(hookManager.on)) {
     throw new Error(
       formatHarnessCoreError(HARNESS_CORE_ERROR.HOOK_MANAGER_REQUIRED, {
         locale,
-        params: { pluginName: PLUGIN_NAME },
+        params: { pluginName },
       }),
     );
   }

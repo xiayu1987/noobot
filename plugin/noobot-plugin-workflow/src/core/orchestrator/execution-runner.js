@@ -14,11 +14,6 @@ import {
 import { isWorkflowAbortError, throwIfWorkflowAborted } from "../hooks/runtime.js";
 import { resolveSemanticNodeForPendingStep, runNodeAgent } from "../hooks/node-agent.js";
 import { buildWorkflowUpstreamAttachmentResults } from "../hooks/node-upstream-messages.js";
-import {
-  resolveSubSessionFinalOutput,
-  stripHarnessReviewAppendix,
-  truncateWorkflowResultText,
-} from "../hooks/persistence.js";
 import { WORKFLOW_NODE_STATUS } from "./node-state-repository.js";
 import {
   commitAndPublishWorkflowNodeState,
@@ -26,13 +21,13 @@ import {
   CHILD_TERMINAL_RECEIPT_INVALID_CODE,
   settleUnstartedWorkflowNodes,
 } from "./node-state-commit.js";
-import { isCanonicalText, text } from "@noobot/shared/value";
+import { projectExecutionFailure, TURN_FAILURE_CODE } from "@noobot/session-protocol";
+import { text } from "@noobot/shared/value";
 
 function resolveStepItemRefs(item) {
-  const { step, subSession, nodeIdentity } = item;
+  const { step, nodeIdentity } = item;
   return {
     step,
-    subSession,
     workflowRunId: nodeIdentity.workflowRunId,
     nodeExecutionId: nodeIdentity.nodeExecutionId,
     commandId: nodeIdentity.commandId,
@@ -58,10 +53,6 @@ function buildNodeAgentRunRecord({ item, snapshot, transitions, parallelWave }) 
     actionNodeStateId: refs.actionNodeStateId,
     stepId: refs.stepId,
     stepIndex: refs.stepIndex,
-    nodeResultText: truncateWorkflowResultText(
-      stripHarnessReviewAppendix(resolveSubSessionFinalOutput(refs.subSession)),
-      4000,
-    ),
     nodeResultTransferEnvelopes: refs.transferEnvelopes,
     upstreamNodeResults: item.upstreamNodeResults,
     parallelWave,
@@ -141,13 +132,12 @@ async function commitWaveChildTerminal({ repository, node, ctx, childTerminal })
   if (terminalError) throw terminalError;
 }
 
-const UNCODED_NODE_FAILURE_CODE = "WORKFLOW_NODE_EXECUTION_FAILED";
-
-function toWaveNodeFailure(error) {
+function toWaveNodeFailure(error, abortSignal) {
+  const { code, message } = projectExecutionFailure({ error, abortSignal });
   return {
-    source: error.code === CHILD_TERMINAL_RECEIPT_INVALID_CODE ? "workflow" : "workflow_node_agent",
-    code: isCanonicalText(error.code) ? error.code : UNCODED_NODE_FAILURE_CODE,
-    message: error.message,
+    source: code === CHILD_TERMINAL_RECEIPT_INVALID_CODE ? "workflow" : "workflow_node_agent",
+    code: code === TURN_FAILURE_CODE.UNCLASSIFIED_ERROR ? "WORKFLOW_NODE_EXECUTION_FAILED" : code,
+    message,
   };
 }
 
@@ -158,7 +148,7 @@ async function commitWaveNodeFailure({ error, repository, node, ctx, signal }) {
     node,
     ctx,
     status: stopped ? WORKFLOW_NODE_STATUS.STOPPED : WORKFLOW_NODE_STATUS.FAILED,
-    failure: toWaveNodeFailure(error),
+    failure: toWaveNodeFailure(error, signal),
   });
 }
 

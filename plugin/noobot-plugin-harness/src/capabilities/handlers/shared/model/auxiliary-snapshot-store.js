@@ -10,7 +10,6 @@ import {
   projectAuxiliaryMessagesForProvider,
   resolveAuxiliarySequenceIdentity,
 } from "@noobot/context-protocol/assembly/auxiliary-sequence";
-import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { text } from "@noobot/shared/value";
 
 const snapshots = new Map();
@@ -40,20 +39,22 @@ function buildCurrentContext(ctx = {}, messages = []) {
   };
 }
 
-function pruneSnapshots() {
-  while (snapshots.size > QUANTITY_THRESHOLDS.harness.incrementalMessageCacheEntries)
-    snapshots.delete(snapshots.keys().next().value);
+function pruneSnapshots(maxEntries) {
+  while (snapshots.size > maxEntries) snapshots.delete(snapshots.keys().next().value);
 }
 
-export function resolveAuxiliarySnapshotMessages({ ctx = {}, purpose = "", messages = [] } = {}) {
+export function resolveAuxiliarySnapshotMessages({ ctx, purpose, messages, maxEntries }) {
   const key = snapshotKey(ctx, purpose);
+  if (key && (!Number.isSafeInteger(maxEntries) || maxEntries < 1)) {
+    throw new TypeError("Harness auxiliary snapshot cache requires a registered entry limit");
+  }
   const transition = advanceAuxiliaryModelContext({
     previousSnapshot: key ? snapshots.get(key) : null,
     currentContext: buildCurrentContext(ctx, messages),
   });
   if (key) {
     snapshots.set(key, transition.snapshot);
-    pruneSnapshots();
+    pruneSnapshots(maxEntries);
   }
   return projectAuxiliaryMessagesForProvider(transition.messages);
 }

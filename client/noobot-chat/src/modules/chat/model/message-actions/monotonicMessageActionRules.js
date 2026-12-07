@@ -54,13 +54,8 @@ export function resolveMonotonicUserTarget(messageItem = {}, allMessages = []) {
   return findTurnUserMessage(getMessageTurnScopeId(messageItem), allMessages);
 }
 
-function isTerminalTurnStatusPlaceholder(messageItem = {}) {
-  const status = normalizeText(messageItem?.turnStatus?.status);
-  return messageItem?.turnStatusPlaceholder === true && isTurnTerminalNotice(status);
-}
-
 function isMonotonicSource(messageItem = {}) {
-  return isTerminalTurnStatusPlaceholder(messageItem) || isMonotonicMessage(messageItem);
+  return isTurnTerminalNotice(messageItem?.turnStatus?.status) || isMonotonicMessage(messageItem);
 }
 
 function hasAuthoritativeTerminalFact(messageItem = {}, context = {}) {

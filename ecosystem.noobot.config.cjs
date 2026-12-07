@@ -3,32 +3,33 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-const path = require("node:path");
 const {
+  GLOBAL_CONFIG_PATH_ENV,
   WORKSPACE_ROOT_ENV,
   resolveConfiguredWorkspaceRoot,
   resolveGlobalConfigPath,
   toProcessEnv,
 } = require("@noobot/runtime-topology-protocol");
+const { readServiceStartupEnv } = require("./service/bootstrap/startup-environment.js");
+const { resolvePm2Apps } = require("./scripts/lib/pm2-apps.cjs");
 
 const root = __dirname;
-const serviceDir = path.join(root, "service");
-const runtimeEnv = toProcessEnv(process.env);
-const workspaceRoot = resolveConfiguredWorkspaceRoot({
-  globalConfigPath: resolveGlobalConfigPath({ serviceDir, env: process.env }),
-  serviceDir,
-});
+const { service, agentProxy, modelProxy, client } = resolvePm2Apps(root);
+const serviceDir = service.cwd;
+const startupEnv = readServiceStartupEnv({ cwd: serviceDir, env: process.env });
+const runtimeEnv = toProcessEnv(startupEnv);
+const globalConfigPath = resolveGlobalConfigPath({ serviceDir, env: startupEnv });
+const workspaceRoot = resolveConfiguredWorkspaceRoot({ globalConfigPath, serviceDir });
 const serviceEnv = {
   PORT: runtimeEnv.PORT,
+  [GLOBAL_CONFIG_PATH_ENV]: globalConfigPath,
   [WORKSPACE_ROOT_ENV]: workspaceRoot,
 };
 
 module.exports = {
   apps: [
     {
-      name: "noobot-service",
-      cwd: serviceDir,
-      script: "app.js",
+      ...service,
       interpreter: process.execPath,
       exec_mode: "fork",
       instances: 1,
@@ -39,9 +40,7 @@ module.exports = {
       env: serviceEnv,
     },
     {
-      name: "noobot-agent-proxy",
-      cwd: path.join(root, "agent-proxy"),
-      script: "agent-proxy.js",
+      ...agentProxy,
       interpreter: process.execPath,
       exec_mode: "fork",
       instances: 1,
@@ -59,10 +58,8 @@ module.exports = {
       },
     },
     {
-      name: "noobot-model-proxy",
+      ...modelProxy,
       env: { [WORKSPACE_ROOT_ENV]: workspaceRoot },
-      cwd: path.join(root, "model-proxy"),
-      script: "src/index.js",
       interpreter: process.execPath,
       exec_mode: "fork",
       instances: 1,
@@ -72,9 +69,7 @@ module.exports = {
       merge_logs: true,
     },
     {
-      name: "noobot-client",
-      cwd: path.join(root, "client/noobot-chat"),
-      script: "deploy/run-caddy.sh",
+      ...client,
       interpreter: "/bin/bash",
       exec_mode: "fork",
       instances: 1,

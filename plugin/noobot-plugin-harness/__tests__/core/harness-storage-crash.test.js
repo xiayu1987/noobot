@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { jsonlStrategy } from "../helpers/runtime-params-fixture.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -17,7 +18,13 @@ const runtime = new URL("../../../../scripts/lib/isolated-node-runtime.mjs", imp
 const store = new URL("../../src/store/store.js", import.meta.url).href;
 const context = new URL("../../src/core/context.js", import.meta.url).href;
 const adapter = new URL("../../../../storage-engine/src/fs-adapter.js", import.meta.url).href;
-const strategy = { maxSize: 1, maxTime: 0, maxRetry: 0, maxFileBytes: 1, maxFiles: 2 };
+const strategy = jsonlStrategy({
+  maxSize: 1,
+  maxTime: 0,
+  maxRetry: 0,
+  maxFileBytes: 1,
+  maxFiles: 2,
+});
 
 async function fixture(t) {
   const basePath = await fs.mkdtemp(path.join(os.tmpdir(), "harness-crash-"));

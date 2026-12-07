@@ -37,10 +37,15 @@ export async function commitPartitionUpgradeWindow(context, snapshot, prepare, f
     {
       validateScope: (snapshot) =>
         assertPartitionSessionScope(snapshot, source.metadata, source.scope),
-      prepare: (...[, view]) => prepare(view),
+      prepare: async (...[, view]) => {
+        const mutations = await prepare(view);
+        return mutations.length
+          ? { action: "commit", mutations, result: null }
+          : { action: "abort", result: null };
+      },
     },
   );
-  if (outcome.status !== "committed")
+  if (outcome.status !== "committed" && outcome.status !== "aborted")
     throw partitionJournalError("SESSION_STORAGE_UPGRADE_BLOCKED", failureMessage);
 }
 

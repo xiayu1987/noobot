@@ -479,3 +479,21 @@ export function requireStorageKeyRanges(ranges) {
   return ranges;
 }
 export * from "./record-store.js";
+
+export function requireStorageCount(value) {
+  if (!Number.isSafeInteger(value) || value < 0) throw new TypeError("Invalid storage count");
+  return value;
+}
+
+export const EMPTY_STORAGE_COUNTED_MEMBERSHIP_ROOT = 0;
+
+export function requireStorageCountedMembershipRoot(stored) {
+  if (stored === EMPTY_STORAGE_COUNTED_MEMBERSHIP_ROOT)
+    return { count: 0, referenced: 0, floor: 0, tail: 0, first: null };
+  if (!Array.isArray(stored) || stored.length !== 5)
+    throw new TypeError("Invalid counted membership root");
+  const [count, referenced, floor, tail, first] = stored;
+  for (const value of [count, referenced, floor, tail]) requireStorageCount(value);
+  if (referenced > count) throw new TypeError("Invalid counted membership cardinality");
+  return { count, referenced, floor, tail, first };
+}

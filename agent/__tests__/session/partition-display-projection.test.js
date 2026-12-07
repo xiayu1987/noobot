@@ -209,6 +209,10 @@ test("partition display projection matches business rules across pages, pinned s
     before = await reader.readDisplayProjection();
     const expected = buildSessionDisplayProjection(await reader.exportSession());
     for (const entry of expected.messages) entry.sessionOrdinal = 1;
+    Object.assign(expected.messages[0], {
+      thinkingDetailCount: 0,
+      thinkingDetailGeneration: reader.generation,
+    });
     assert.deepEqual(before, expected);
     const page = await reader.readDisplayPage(selection);
     const [{ contentReference, contentBytes, contentPreview, ...facts }] = page.messages;
@@ -486,7 +490,10 @@ test("a checkpoint updates the display's message facts only in the new snapshot"
     assert.deepEqual(await retained.readDisplayPage(selection), before);
     await using current = await openPartitionSessionReader(options);
     latest = await current.readDisplayPage(selection);
-    assert.deepEqual(latest.messages, [{ ...before.messages[0], summarized: true }]);
+    assert.ok(current.generation > retained.generation);
+    assert.deepEqual(latest.messages, [
+      { ...before.messages[0], summarized: true, thinkingDetailGeneration: current.generation },
+    ]);
     assert.deepEqual(latest.stats, before.stats);
   }
   await journal.close();
@@ -683,6 +690,10 @@ test("partition display derives pending presentations and plugin artifacts from 
     before = await reader.readDisplayProjection();
     const expected = buildSessionDisplayProjection(await reader.exportSession());
     expected.messages[0].sessionOrdinal = 1;
+    Object.assign(expected.messages[1], {
+      thinkingDetailCount: 0,
+      thinkingDetailGeneration: reader.generation,
+    });
     assert.deepEqual(before, expected);
     assert.equal(before.messages[1].turnPlaceholder, true);
     assert.equal(Object.hasOwn(before.messages[1], "sessionOrdinal"), false);
@@ -746,9 +757,16 @@ test("partition display derives pending presentations and plugin artifacts from 
   };
   const { result, work } = await observeStorageIo(root, async () => {
     await using reader = await openPartitionSessionReader(options);
-    return reader.readDisplayProjection();
+    return { projection: await reader.readDisplayProjection(), generation: reader.generation };
   });
-  assert.deepEqual(result, before);
+  assert.ok(result.generation > before.messages[1].thinkingDetailGeneration);
+  assert.deepEqual(result.projection, {
+    ...before,
+    messages: [
+      before.messages[0],
+      { ...before.messages[1], thinkingDetailGeneration: result.generation },
+    ],
+  });
   assert.deepEqual([...decodedEvents].sort(), expectedEventIds.sort());
   t.diagnostic(`Cold display: ${work.readBytes} B, ${decodedEvents.size} decoded event`);
   await using reader = await openPartitionSessionReader(options);

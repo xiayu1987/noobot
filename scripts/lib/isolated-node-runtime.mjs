@@ -18,4 +18,8 @@ if (process.env.NODE_TEST_CONTEXT && !process.env[WORKER_INITIALIZED_ENV]) {
   process.env[WORKER_INITIALIZED_ENV] = "1";
 }
 
-await import("../../shared/testing/runtime-params.js");
+if (process.env.NOOBOT_TEST_PLUGIN_RUNTIME === "1") {
+  await import("./plugin-runtime-test-snapshot.mjs");
+} else {
+  await import("../../shared/testing/runtime-params.js");
+}

@@ -56,13 +56,25 @@ END
 - `parallelNodeExecution: boolean`（默认 `false`，开启后同一批 pending 节点并发派发 agent）
 - `maxParallelNodeAgents: integer >= 1`（默认 `10`，并发上限）
 - `priority: integer >= 0`（默认 `10`）
-- `timeoutMs: integer >= 1`（默认运行时参数 `time.workflow.timeoutMs`）
-- `miniRunnerMaxTurns: integer >= 1`（默认运行时参数 `turn.workflow.miniRunnerMaxTurns`，语义模型 mini-runner 轮数上限）
-- `nodeAgentTimeoutMs: integer >= 1000`（默认运行时参数 `time.workflow.nodeAgentTimeoutMs`，单个节点 Agent 超时）
+- 编排与清理 Hook 超时（`timeoutMs`）由管理端运行参数统一设置，不属于插件选项。
 - `mode` 只接受 `"on"` / `"off"`，其他值抛 `TypeError`
 - `denyToolNames: string[]`（可选；插件侧声明应禁用的工具名列表，默认为空）
 
 宿主可通过 JavaScript API 注入执行、模型调用、消息解析、落盘、节点状态仓库和扩展挂载函数；这些端口由 `resolveWorkflowAgentHostCapabilities()` 校验，不属于用户 JSON 配置。未知配置不会成为运行时行为。
+
+### 管理员运行参数
+
+节点 Agent 超时、Hook 超时、规划工具说明及语义预览长度由运行参数片段 `manifest/runtime-params/execution.json` 注册，只能在管理员的**运行参数**面板修改，服务重启后生效。独立调用 `buildWorkflowOrchestrationPayload` 时须显式提供 `semanticPreviewChars`。
+
+升级前备份旧配置。在仓库根目录运行以下命令预检；使用与服务相同的 `--startup-context`（如有），并对工作区外的运行配置重复传入 `--config`：
+
+```sh
+NOOBOT_GLOBAL_CONFIG_PATH="$GLOBAL_CONFIG" node scripts/migrate-plugin-runtime-params.mjs --service-dir ./service
+```
+
+若发现分作用域设置或新旧覆盖键同时存在，先由管理员确认要保留的全局值、清理冲突来源，再重跑预检。通过后停止所有配置写入者，再加 `--write` 执行原子迁移，原审计历史不变。运行期不识别旧覆盖键；旧调用方也必须停止发送同名插件选项。
+
+旧的 `workflowResultTextChars` 覆盖未影响节点结果。若预检报出该项，请在旧版本中明确恢复其默认值再升级。最终消息继续通过节点会话及传输附件引用结果，不另外生成节点文本副本。
 
 ## 会话接管与落盘（workflow session）
 

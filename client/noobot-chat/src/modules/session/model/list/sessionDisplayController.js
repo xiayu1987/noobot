@@ -9,6 +9,7 @@ import { requireCommittedMessageTimestamp } from "@noobot/session-protocol";
 import { sessionDisplayNextCursor } from "@noobot/session-protocol/session-reader";
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
+import { resolveTurnPresentationSource } from "../../../chat/runtime/engine/turnPresentation.js";
 import {
   readMessageResources,
   readTurnArtifactResources,
@@ -25,7 +26,8 @@ function findRetainedRow(owner, message) {
 
 function createRetainedContentReader(displayWindow, getAppliedWindow) {
   const contentRequests = new WeakMap();
-  return function readMessageContent(message) {
+  return function readMessageContent(presentation) {
+    const message = resolveTurnPresentationSource(presentation);
     const requestKey = toRaw(message);
     if (message.contentState === "loaded") return Promise.resolve(true);
     const owner = getAppliedWindow(message.sessionId);
@@ -181,13 +183,14 @@ export function createSessionDisplayController({
 
   async function readResources(message, userId) {
     if (!Object.hasOwn(message, "contentReference") && message.turnPlaceholder !== true) {
+      const source = resolveTurnPresentationSource(message);
       const session = sessions.value.find((item) => item.sessionId === message.sessionId);
       const requireOwner = () => {
         if (
           activeSessionId.value !== message.sessionId ||
           session === undefined ||
           !sessions.value.includes(session) ||
-          !session.messages.includes(message)
+          !session.messages.includes(source)
         )
           throw new Error("Resource session has retired");
       };

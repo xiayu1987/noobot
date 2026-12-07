@@ -7,33 +7,58 @@ Frontend hosts own capability implementations and lifecycle event persistence.
 
 ## Contract
 
-Each plugin has one strict `manifest.json` and one optional entry for each surface:
+Each plugin has one discovery index named `manifest.json`. Indexed file format 1 is
+versioned separately from activation protocol 2:
 
 ```json
 {
+  "manifestFormatVersion": 1,
   "protocolVersion": 2,
   "id": "example",
-  "name": "example",
+  "name": "Example",
   "version": "1.0.0",
-  "entries": { "agent": "src/entries/agent.js" },
-  "contributes": {
-    "agent": {
-      "hooks": {
-        "registers": ["agent.before_turn"],
-        "emits": []
-      }
-    }
-  },
-  "requires": {
-    "ports": ["hooks.register"],
-    "permissions": [],
-    "authenticatedRoutes": []
-  },
-  "enabledByDefault": true
+  "enabledByDefault": true,
+  "fragments": {
+    "agent": "./manifest/agent.json",
+    "requires": "./manifest/requirements.json",
+    "runtimeParams": ["./manifest/runtime-params/execution.json"]
+  }
 }
 ```
 
-Every declared surface entry exports only `activate(host, config)`. Activation returns:
+- `agent`, `service` and `frontend` each reference an object with an `entry` and optional `contributes`.
+- `requires` references the required host ports, permissions and authenticated routes (`{}` for none).
+- `configuration` optionally references defaults, preferences and removed options.
+  `booleanOptionGroups` declares closed option objects as maps of field names to boolean defaults.
+  Migration preflight and host activation reject unknown fields and non-boolean values; activation
+  fills omitted fields without replacing explicit `false`.
+- `runtimeParams` optionally references ordered, nonempty arrays of parameter declarations. IDs
+  and relationships are validated across the assembled arrays; fragments cannot override one another.
+  For frontend plugins, quick settings' `retiredOptionPaths` also identify browser preference
+  values to move to the canonical quick-setting key. The generated projection includes those
+  definitions so the one-time migration can validate values before the browser connects.
+
+Node consumers use `loadPluginManifest(pluginDir)` from `@noobot/plugin-protocol/manifest-node`.
+It loads only listed regular JSON files inside the plugin, rejects duplicate, escaping or symbolic
+references, and validates the complete manifest before returning it. `parsePluginManifest` validates
+assembled in-memory values and stays usable without Node filesystem APIs.
+
+Use `loadPluginManifestCatalog(pluginRootDir)` when a consumer requires a complete catalog. An
+existing empty root is valid; an unavailable root or a duplicate plugin ID is not. ID uniqueness is
+checked before filtering by surface. `scanPluginManifests` uses the same rules and preserves
+individual manifest errors for runtime lifecycle diagnostics.
+
+When upgrading an external plugin, move each old `entries[surface]` and `contributes[surface]`
+into its corresponding surface fragment, move `requires` and optional `configuration` into their
+own fragments, and move `contributes.runtimeParams` into ordered arrays. Replace the old inline root
+with the index above and ship it with all referenced files. The host rejects inline files; upgrade
+the plugin and host together. Keep parameter IDs, defaults and ordering unchanged to avoid changes
+to the runtime parameter catalog. No user data migration is needed for the file-layout change.
+
+Every declared surface entry exports only `activate(host, config, identity)`. The host projects
+the immutable `{ id, name, version }` identity from the same manifest snapshot used to resolve
+config and validate contributions. Plugins use that identity rather than rereading the manifest.
+Activation returns:
 
 ```js
 {

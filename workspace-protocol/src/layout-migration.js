@@ -5,6 +5,7 @@
  */
 import { isFunction } from "@noobot/shared/value";
 import {
+  HARNESS_PLUGIN_DATA_RELATIVE_PATH,
   WORKSPACE_LAYOUT,
   WORKSPACE_LAYOUT_VERSION,
   resolvePluginDataRelativePath,
@@ -341,6 +342,11 @@ export const WORKSPACE_LAYOUT_UPGRADES = Object.freeze([
     toVersion: 58,
     owner: WORKSPACE_LAYOUT_UPGRADE_OWNER.EXECUTION_LOCATIONS,
   }),
+  Object.freeze({
+    id: "session-thinking-detail-count-v59",
+    toVersion: 59,
+    owner: WORKSPACE_LAYOUT_UPGRADE_OWNER.SESSION_PARTITION_FORMAT,
+  }),
 ]);
 
 function layoutStateError(message) {
@@ -390,7 +396,7 @@ export const WORKSPACE_LAYOUT_MIGRATIONS = Object.freeze([
   Object.freeze({
     id: "harness-plugin-data",
     from: `${WORKSPACE_LAYOUT.RUNTIME_DIR}/harness`,
-    to: resolvePluginDataRelativePath("harness"),
+    to: HARNESS_PLUGIN_DATA_RELATIVE_PATH,
   }),
 ]);
 

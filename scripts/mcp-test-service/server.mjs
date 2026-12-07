@@ -7,13 +7,24 @@ import { createServer } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
-import { MCP_TEST_SERVICE } from "./config.mjs";
+import { MCP_TEST_SERVICE, WEATHER_FIXTURE_PATH } from "./config.mjs";
 
 export function createMcpTestHttpServer({ audit = console.log } = {}) {
   return createServer(async (request, response) => {
     if (request.method === "GET" && request.url === "/health") {
       response.writeHead(200, { "content-type": "application/json" });
       response.end(JSON.stringify({ ok: true, name: MCP_TEST_SERVICE.name }));
+      return;
+    }
+    if (request.method === "GET" && request.url === `${WEATHER_FIXTURE_PATH}/Shanghai?format=j1`) {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({
+          nearest_area: [{ areaName: [{ value: "Shanghai" }] }],
+          current_condition: [{ weatherDesc: [{ value: "Clear" }], temp_C: "20" }],
+          weather: [{ maxtempC: "22", mintempC: "14" }],
+        }),
+      );
       return;
     }
     if (request.url !== MCP_TEST_SERVICE.path) {

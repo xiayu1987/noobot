@@ -83,8 +83,7 @@ afterEach(() => {
 });
 async function mountArtifacts(readerFactory = createArtifactReader, downloadArtifactFile) {
   clearExtensionRegistry();
-  await activate({
-    pluginMeta: { pluginId: CHARACTER_PLUGIN_ID },
+  const host = {
     extensionPoints: EXTENSION_POINTS,
     services: { authenticatedRequest: { request: vi.fn() } },
     contributeExtension(point, contribution) {
@@ -95,7 +94,8 @@ async function mountArtifacts(readerFactory = createArtifactReader, downloadArti
           : contribution,
       );
     },
-  });
+  };
+  await activate(host, {}, { id: CHARACTER_PLUGIN_ID });
   wrapper = mount(SessionArtifactPanel, {
     attachTo: document.body,
     props: {

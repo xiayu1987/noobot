@@ -107,6 +107,23 @@ describe("session display requests", () => {
     expect(api.content).not.toHaveBeenCalled();
   });
 
+  it("does not join a pre-completion read at the same aggregate version and generation", async () => {
+    const f = fixture();
+    const old = deferred();
+    const fresh = deferred();
+    api.start.mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
+    const { promise: before } = await startRequest(f);
+    const after = f.fetchSessionDetail("s1", "completion-1");
+    const joined = f.fetchSessionDetail("s1", "completion-1");
+    fresh.resolve(response(2, 10, "fresh"));
+    expect(await after).toBe(await joined);
+    old.resolve(response(2, 10, "stale"));
+    await expect(before).resolves.toBeNull();
+    expect(api.start).toHaveBeenCalledTimes(2);
+    expect(f.applySessionDetail).toHaveBeenCalledOnce();
+    await f.disposeSessionDisplay();
+  });
+
   it("keeps the first-page failure until a replacement is admitted", async () => {
     const f = fixture();
     const failure = new Error("first page failed");

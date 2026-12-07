@@ -204,6 +204,25 @@ test("collection frame decoding rejects noncanonical lifecycle tokens after dige
     });
 });
 
+test("packed slots written with the original dictionary retain their relative references", () => {
+  const dictionary = Buffer.from(
+    "display:deps:display:row:display:statisticsdisplay:presentation:display:order:" +
+      "display:assistant-count:assistantsassistantpresentation-messageuserMessageUidcontextCandidateskeys00000000000000" +
+      '"15":"message","17":[],"14":"assistant","41":"","67":"","68":"","69":"","70":"","46":false' +
+      '"24":1,"25":{"26":[1]}',
+  );
+  const input = frame("display:statisticsdisplay:presentation:display:order:");
+  const [mutation] = input.payload.mutations;
+  const text = JSON.stringify([
+    PARTITION_COLLECTION_NAMES.indexOf(mutation.collection),
+    mutation.key,
+    mutation.value,
+  ]);
+  const packed = deflateRawSync(text, { dictionary });
+  assert.ok(packed.length < deflateRawSync(text).length);
+  assert.deepEqual(decodeCheckedSlot(input, Buffer.concat([Buffer.of(0), packed])), mutation);
+});
+
 function decodeCheckedSlot({ epoch, sequence }, bytes) {
   const offset = 100;
   const bodyBytes = offset + bytes.length;

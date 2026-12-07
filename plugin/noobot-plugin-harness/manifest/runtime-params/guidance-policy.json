@@ -1,0 +1,62 @@
+[
+  {
+    "kind": "operatorSetting",
+    "id": "relayMaxChars",
+    "type": "integer",
+    "unit": "characters",
+    "minimum": 1,
+    "maximum": 536870888,
+    "defaultValue": 25000,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Auxiliary output relay length",
+        "description": "Maximum body characters relayed to the main model, excluding summaries."
+      },
+      "zh-CN": {
+        "name": "辅助模型输出中继长度",
+        "description": "限制中继给主模型的正文字符数；摘要保留全文。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "auxiliarySnapshotMaxEntries",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 200,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Auxiliary model snapshot cache size",
+        "description": "Maximum retained session and purpose snapshots for auxiliary model context."
+      },
+      "zh-CN": {
+        "name": "辅助模型快照缓存容量",
+        "description": "限制辅助模型上下文保留的会话与用途快照数量。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "dynamicPolicyPromptMaxChars",
+    "type": "integer",
+    "unit": "characters",
+    "minimum": 1,
+    "maximum": 536870888,
+    "defaultValue": 4000,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Dynamic policy prompt length",
+        "description": "Maximum characters of dynamic policy injected into model context."
+      },
+      "zh-CN": {
+        "name": "动态策略提示词长度",
+        "description": "注入模型上下文的动态策略最大字符数。"
+      }
+    }
+  }
+]

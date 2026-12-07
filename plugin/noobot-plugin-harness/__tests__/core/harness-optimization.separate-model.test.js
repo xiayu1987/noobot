@@ -16,7 +16,7 @@ import {
   createTestModelResponse,
 } from "../helpers/public-runtime-fixtures.js";
 import { attachmentTransfer, TRANSFER_REASON } from "@noobot/semantic-transfer-protocol";
-import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
+import { harnessRuntimeParams } from "../helpers/runtime-params-fixture.js";
 import { readContextMessageValue } from "@noobot/context-protocol/message/codec";
 
 test("planning separate_model avoids duplicate invoker calls while one run is in-flight", async () => {
@@ -61,6 +61,7 @@ test("planning separate_model avoids duplicate invoker calls while one run is in
 test("relaySeparateModelOutputAsUserMessage dedupes repeated planning relay when enabled", () => {
   const ctx = createTestHookContext();
   const payload = {
+    runtimeParams: harnessRuntimeParams,
     toolNameBindings: {},
     purpose: "planning",
     content: "1. x",
@@ -80,10 +81,11 @@ test("relaySeparateModelOutputAsUserMessage dedupes repeated planning relay when
   );
 });
 
-test("relaySeparateModelOutputAsUserMessage preserves oversized relay content when transfer refs exist", () => {
+test("relaySeparateModelOutputAsUserMessage preserves relay content and transfer refs within the limit", () => {
   const ctx = createTestHookContext();
   const content = `HEAD-${"x".repeat(2400)}-TAIL`;
   const relayed = relaySeparateModelOutputAsUserMessage(ctx, {
+    runtimeParams: harnessRuntimeParams,
     toolNameBindings: {},
     purpose: "planning_refinement",
     content,
@@ -142,9 +144,10 @@ test("relaySeparateModelOutputAsUserMessage preserves oversized relay content wh
 
 test("relaySeparateModelOutputAsUserMessage truncates oversized relay content and appends truncation notice", () => {
   const ctx = createTestHookContext();
-  const maxChars = LENGTH_THRESHOLDS.harness.relayInjectionMaxChars;
+  const maxChars = harnessRuntimeParams.relayMaxChars;
   const content = `HEAD-${"y".repeat(maxChars)}-TAIL`;
   const relayed = relaySeparateModelOutputAsUserMessage(ctx, {
+    runtimeParams: harnessRuntimeParams,
     toolNameBindings: {},
     purpose: "guidance",
     content,
@@ -170,6 +173,7 @@ test("relaySeparateModelOutputAsUserMessage is blocked after agent turn ended", 
   await runtime.runHook(HOOK_POINT.AGENT.AFTER_TURN, ctx, createTestHarnessMeta());
 
   const relayed = relaySeparateModelOutputAsUserMessage(ctx, {
+    runtimeParams: harnessRuntimeParams,
     toolNameBindings: {},
     purpose: "planning",
     content: "1. x",

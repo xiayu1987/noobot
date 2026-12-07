@@ -50,8 +50,8 @@ export function resolveWorkflowThresholdModeFromContext(ctx = {}) {
   return "full";
 }
 
-export function resolveScenarioPolicyFlagsFromContext(ctx = {}) {
-  const dynamicPolicyPromptRecord = resolveActiveDynamicPolicyPromptFromContext(ctx);
+export function resolveScenarioPolicyFlagsFromContext(ctx, runtimeParams) {
+  const dynamicPolicyPromptRecord = resolveActiveDynamicPolicyPromptFromContext(ctx, runtimeParams);
   const scenario = dynamicPolicyPromptRecord
     ? dynamicPolicyPromptRecord.scenario
     : resolveHarnessScenarioFromContext(ctx);

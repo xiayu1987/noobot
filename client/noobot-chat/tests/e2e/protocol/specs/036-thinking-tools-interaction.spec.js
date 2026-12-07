@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { randomUUID } from "node:crypto";
+import { formatAttachmentIdentityRef } from "@noobot/attachment-protocol";
 import { createNamespacedToolId } from "@noobot/model-protocol/tool-identity-node";
 import { THINKING_TOOL_EVENT_LIMIT } from "@noobot/event-protocol/tool-timeline";
 import { test, expect } from "../fixtures/noobot.fixture.js";
@@ -12,7 +13,6 @@ import {
   selectPlugins,
   sendMessage,
   setHarnessCapability,
-  setHarnessGuidanceAnalysisIntensity,
   waitForNaturalCompletion,
 } from "../helpers/browser-actions.js";
 import { waitForCommand } from "../helpers/scenario-assertions.js";
@@ -43,6 +43,7 @@ import {
   toolEventsForTurn,
   waitForThinkingElapsedSeconds,
 } from "../helpers/thinking-tool-assertions.js";
+import { findProtocolObjects } from "../helpers/websocket-capture.js";
 import { PROTOCOL_TIMEOUTS } from "../helpers/protocol-timeouts.js";
 import { runOpsWorkdir, runOpsWorkdirPath } from "../helpers/run-ops-workdir.js";
 import { MCP_TEST_SERVICE } from "../../../../../../scripts/mcp-test-service/config.mjs";
@@ -75,28 +76,94 @@ function recentToolEvents(events) {
   return events.slice(-THINKING_TOOL_EVENT_LIMIT);
 }
 
+function thinkingCountLabel(count) {
+  return new RegExp(`\\(${count}\\)$`);
+}
+
+function latestThinkingCount(capture, turnScopeId) {
+  const events = findProtocolObjects(capture.websocketReceived);
+  let latest;
+  for (const { event, data } of events) {
+    if (event !== "message_event" || data.identity.turnScopeId !== turnScopeId) continue;
+    const { ordering } = data;
+    if (
+      Number.isSafeInteger(ordering.thinkingDetailGeneration) &&
+      (latest === undefined || ordering.thinkingDetailGeneration > latest.thinkingDetailGeneration)
+    )
+      latest = ordering;
+  }
+  return latest?.thinkingDetailCount;
+}
+
+async function assertThinkingCountAcrossPages(page, turnScopeId, total) {
+  const routePattern = "**/thinking-detail?*";
+  const isThinkingPage = (url, method) =>
+    method === "GET" &&
+    url.pathname.endsWith("/thinking-detail") &&
+    url.searchParams.get("turnScopeId") === turnScopeId;
+  const requestShortPage = (route) => {
+    const url = new URL(route.request().url());
+    if (!isThinkingPage(url, route.request().method())) return route.fallback();
+    url.searchParams.set("limit", "1");
+    return route.continue({ url: url.href });
+  };
+  async function readPage(button) {
+    const [response] = await Promise.all([
+      page.waitForResponse((response) =>
+        isThinkingPage(new URL(response.url()), response.request().method()),
+      ),
+      button.click(),
+    ]);
+    expect(response.ok()).toBe(true);
+    return response.json();
+  }
+
+  await page.route(routePattern, requestShortPage);
+  try {
+    const panel = page.locator(".thinking-details-panel");
+    const start = await readPage(panel.getByRole("button", { name: /^(Refresh|刷新)$/ }));
+    expect(start).toMatchObject({ turnScopeId, thinkingDetailCount: total });
+    expect(start.nextCursor).toMatchObject({ after: 1 });
+    const next = await readPage(panel.getByRole("button", { name: /^(Next page|下一页)$/ }));
+    expect(next).toMatchObject({
+      turnScopeId,
+      generation: start.generation,
+      messageCount: start.messageCount,
+      thinkingDetailCount: total,
+    });
+    expect(start.messages).toEqual([expect.objectContaining({ messageUid: expect.any(String) })]);
+    expect(next.messages).toEqual([expect.objectContaining({ messageUid: expect.any(String) })]);
+    expect(next.messages[0].messageUid).not.toBe(start.messages[0].messageUid);
+    await expect(panel.locator(".thinking-page-range")).toHaveText(/2–2/);
+    await expect(page.locator(".thinking-detail-action-button").last()).toHaveText(
+      thinkingCountLabel(total),
+    );
+  } finally {
+    await page.unroute(routePattern, requestShortPage);
+  }
+}
+
 async function assertGeneratedFilesConverged({ page, userId, sessionId, turnScopeId, filePath }) {
-  let executionResults = [];
-  let persistedFiles = [];
+  let executionMutations = [];
   await expect
     .poll(
       async () => {
         const events = await readSessionExecutionEvents(userId, sessionId);
-        executionResults = writeFileResultsForTurn(events, turnScopeId);
-        const executionResult = executionResults[0]
-          ? JSON.parse(String(executionResults[0].data.result || "{}"))
-          : {};
-        const executionMutationId = executionResult?.mutations?.[0]?.id || "";
-        persistedFiles = (await readFileMutationRecords(userId, sessionId)).filter(
-          (record) => record?.mutations?.[0]?.id === executionMutationId,
+        const executionResults = writeFileResultsForTurn(events, turnScopeId);
+        executionMutations = executionResults.flatMap(
+          ({ data }) => JSON.parse(data.result).mutations,
         );
+        const executionIds = executionMutations.map(({ id }) => id).sort();
+        const expectedIds = new Set(executionIds);
+        const persistedIds = (await readFileMutationRecords(userId, sessionId))
+          .flatMap(({ mutations }) => mutations.map(({ id }) => id))
+          .filter((id) => expectedIds.has(id))
+          .sort();
         return {
           executionCount: executionResults.length,
-          executionFileCount: executionResults.flatMap((record) => {
-            const result = JSON.parse(String(record.data.result || ""));
-            return Array.isArray(result?.mutations) ? result.mutations : [];
-          }).length,
-          persistedCount: persistedFiles.length,
+          executionFileCount: executionIds.length,
+          persistedCount: persistedIds.length,
+          receiptsMatch: persistedIds.every((id, index) => id === executionIds[index]),
         };
       },
       { timeout: 30000 },
@@ -105,15 +172,9 @@ async function assertGeneratedFilesConverged({ page, userId, sessionId, turnScop
       executionCount: 1,
       executionFileCount: 1,
       persistedCount: 1,
+      receiptsMatch: true,
     });
 
-  const executionMutations = executionResults.flatMap((record) => {
-    const result = JSON.parse(String(record.data.result || ""));
-    return Array.isArray(result?.mutations) ? result.mutations : [];
-  });
-  expect(persistedFiles.map((record) => record.mutations[0].id).sort()).toEqual(
-    executionMutations.map((mutation) => mutation.id).sort(),
-  );
   expect(executionMutations[0].locator).toEqual({ view: "workspace", path: filePath });
   await expect
     .poll(() => readRenderedFileNames(page), { timeout: 30000 })
@@ -122,7 +183,6 @@ async function assertGeneratedFilesConverged({ page, userId, sessionId, turnScop
     "title",
     filePath,
   );
-  expect(executionResults).toHaveLength(1);
 }
 
 async function assertFileMutationArtifacts(page, records, turnScopeId, filePath) {
@@ -195,7 +255,6 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
   await selectPlugins(noobot.page, ["harness"]);
   await setHarnessCapability(noobot.page, "Planning", false);
   await setHarnessCapability(noobot.page, "Planning Acceptance", false);
-  await setHarnessGuidanceAnalysisIntensity(noobot.page, 9);
   const generatedFileName = `case036-${randomUUID().slice(0, 8)}.txt`;
   const generatedFilePath = runOpsWorkdirPath(generatedFileName);
   await sendMessage(
@@ -207,7 +266,7 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
         `1) write_file 写 ${generatedFilePath}，content=${JSON.stringify("CASE036-TOOL-CONTENT\n")}（末尾保留换行），overwrite=true，riskLevel=low；`,
         `2) read_file 读取 ${generatedFilePath}，riskLevel=low；`,
         `3) search 在 ${generatedFilePath} 中查 CASE036-TOOL-CONTENT，riskLevel=low；`,
-        `4) patch_file 使用 read_file 返回的 baseSha256，对 ${generatedFileName} 应用这个精确 unified diff，dryRun=false、root=${runOpsWorkdir()}、strip=1、riskLevel=low：\n--- a/${generatedFileName}\n+++ b/${generatedFileName}\n@@ -1 +1 @@\n-CASE036-TOOL-CONTENT\n+CASE036-PATCH-CONTENT\n`,
+        `4) patch_file 对 ${generatedFileName} 应用以下精确 unified diff。baseVersions 的唯一元素使用步骤 2 结果的 path.path 作为 filePath、baseSha256 作为 sha256，均原样传递；dryRun=false、root=${runOpsWorkdir()}、strip=1、riskLevel=low：\n--- a/${generatedFileName}\n+++ b/${generatedFileName}\n@@ -1 +1 @@\n-CASE036-TOOL-CONTENT\n+CASE036-PATCH-CONTENT\n`,
         "5) execute_script 执行 printf CASE036-SCRIPT，foreground、riskLevel=low；",
         "6) list_skills 使用空参数；",
         ...EXTRA_SCRIPT_COMMANDS.map(
@@ -269,6 +328,11 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
   );
   await assertRealtimeToolDetails(shell, recentToolEvents(pendingEvents));
   const pendingProjectionBeforeRefresh = await readRealtimeToolProjection(noobot.page);
+  const action = shell.locator(".thinking-detail-action-button");
+  const turnScopeId = command.identity.turnScopeId;
+  const pendingCount = latestThinkingCount(protocolCapture, turnScopeId);
+  expect(pendingCount).toBeGreaterThan(THINKING_TOOL_EVENT_LIMIT);
+  await expect(action).toHaveText(thinkingCountLabel(pendingCount));
   const elapsedBeforeRefresh = await waitForThinkingElapsedSeconds(noobot.page);
 
   await reloadAndWaitForReconnect(noobot.page, protocolCapture);
@@ -283,6 +347,7 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
     filePath: generatedFilePath,
   });
   const pendingProjectionAfterRefresh = await readRealtimeToolProjection(noobot.page);
+  await expect(action).toHaveText(thinkingCountLabel(pendingCount));
   await waitForThinkingElapsedSeconds(noobot.page, elapsedBeforeRefresh);
   expect(pendingProjectionAfterRefresh.map(({ key, event }) => ({ key, event }))).toEqual(
     pendingProjectionBeforeRefresh.map(({ key, event }) => ({ key, event })),
@@ -322,6 +387,9 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
   expect(expectedRows.size).toBe(THINKING_TOOL_EVENT_LIMIT);
   const completedProjectionBeforeRefresh = await readRealtimeToolProjection(noobot.page);
   expect(completedProjectionBeforeRefresh.map(({ key }) => key)).toEqual([...expectedRows.keys()]);
+  const completedCount = latestThinkingCount(protocolCapture, turnScopeId);
+  expect(completedCount).toBeGreaterThan(pendingCount);
+  await expect(action).toHaveText(thinkingCountLabel(completedCount));
   await assertFileMutationArtifacts(
     noobot.page,
     records,
@@ -341,9 +409,14 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
   );
   expect(interactionCall.data?.args).toMatchObject({ content: "CASE036-INTERACTION" });
   expect(String(interactionResult.data?.result)).toContain("CASE036-UI-VALUE");
-  expect(String(results.find((event) => event.data?.tool === "read_file")?.data?.result)).toContain(
-    "CASE036-TOOL-CONTENT",
-  );
+  const readResult = JSON.parse(results.find(({ data }) => data.tool === "read_file").data.result);
+  expect(readResult).toMatchObject({
+    path: { view: "workspace", path: generatedFilePath },
+    numberedContent: expect.stringContaining("CASE036-TOOL-CONTENT"),
+  });
+  expect(calls.find(({ data }) => data.tool === "patch_file").data.args.baseVersions).toEqual([
+    { filePath: readResult.path.path, sha256: readResult.baseSha256 },
+  ]);
   expect(String(results.find((event) => event.data?.tool === "search")?.data?.result)).toContain(
     "CASE036-TOOL-CONTENT",
   );
@@ -378,6 +451,7 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
   await reloadAndWaitForReconnect(noobot.page, protocolCapture);
   await expect(interaction).toBeHidden();
   const completedProjectionAfterRefresh = await readRealtimeToolProjection(noobot.page);
+  await expect(action).toHaveText(thinkingCountLabel(completedCount));
   await assertGeneratedFilesConverged({
     page: noobot.page,
     userId: noobot.userId,
@@ -392,6 +466,7 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
   expect(detailProjection.slice(-recentEvents.length).map(({ event }) => event)).toEqual(
     completedProjectionAfterRefresh.map(({ event }) => event),
   );
+  await assertThinkingCountAcrossPages(noobot.page, turnScopeId, completedCount);
 });
 
 test("@full PBE-043 普通用户原生、多模态与外部工具结果闭环", async ({
@@ -407,7 +482,7 @@ test("@full PBE-043 普通用户原生、多模态与外部工具结果闭环", 
       [
         "严格按顺序且每种只调用一次以下七个工具；即使某个外部服务失败，也必须继续后续步骤，不得调用 switch_model：",
         '1) execute_native_script 不传输入，先 const target = await output.file(\'case036-native.svg\'); 再执行 await files.writeText(target, \'<svg xmlns="http://www.w3.org/2000/svg" width="320" height="80"><rect width="320" height="80" fill="white"/><text x="10" y="45" fill="black" font-size="24">CASE036-NATIVE</text></svg>\');；',
-        `2) multimodal_parse 解析上一步返回的 case036-native.svg 附件身份，model_name 使用 ${noobot.modelAlias}，提示词为 Extract the exact visible text；`,
+        `2) multimodal_parse 的 inputs[0].source 原样使用上一步返回的 attachmentRef，model_name 使用 ${noobot.modelAlias}，提示词为 Extract the exact visible text；`,
         "3) multimodal_generate 不传 model_name，生成一张简洁的红色正方形图片，n=1；",
         "4) call_service 调用 weather_service.get_weather，queryString.city=Shanghai，custom_param=j1；",
         "5) do_search_web 搜索 Noobot GitHub；",
@@ -456,7 +531,17 @@ test("@full PBE-043 普通用户原生、多模态与外部工具结果闭环", 
     expect(typeof result.data.success).toBe("boolean");
     expect(result.data.result.trim()).toBeTruthy();
   }
+  const nativeResult = results.find((event) => event.data.tool === "execute_native_script");
+  expect(nativeResult.data.success, nativeResult.data.result).toBe(true);
+  const native = JSON.parse(nativeResult.data.result);
+  expect(native).toMatchObject({ ok: true, output_file_count: 1 });
+  expect(native.outputResources).toHaveLength(1);
+  const [resource] = native.outputResources;
+  expect(resource.logical).toEqual({ view: "attachment", path: "case036-native.svg" });
   const parseCall = calls.find((event) => event.data.tool === "multimodal_parse");
+  expect(parseCall.data.args.inputs).toEqual([
+    { source: formatAttachmentIdentityRef(resource.attachment) },
+  ]);
   expect(parseCall.data.args.model_name).toBe(noobot.modelAlias);
   const parseResult = results.find((event) => event.data.toolCallId === parseCall.data.toolCallId);
   expect(parseResult.data.success, parseResult.data.result).toBe(true);

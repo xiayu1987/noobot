@@ -304,6 +304,7 @@ export const createHarness = ({
     applyTurnRuntimeEvent: commitTurnRuntimeEvent,
     applyTurnLifecycleEnvelope: commitTurnLifecycleEnvelope,
     commitTurnTerminalResolution,
+    onTerminalResolutionCommitted: vi.fn(),
     input,
     uploadFiles,
     clearUploads: vi.fn(),

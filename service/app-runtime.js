@@ -14,6 +14,7 @@ import { startHttpServer } from "./bootstrap/start-http-server.js";
 import { prepareUserWorkspaces } from "./bootstrap/prepare-user-workspaces.js";
 import { openStartupWorkspaceStorage } from "noobot-agent/workspace-session-storage";
 import { closeRuntimeResources } from "./bootstrap/close-runtime-resources.js";
+import { createServicePluginHost } from "./services/service-plugin-host.js";
 import {
   createThrottledProgressReporter,
   startStartupHeartbeat,
@@ -36,7 +37,10 @@ const {
   connectorRuntime,
   connectorAccessPort,
   releaseConnectors,
-} = await createHeadlessRuntime({ argv: process.argv, cwd: process.cwd() });
+} = await createHeadlessRuntime({ cwd: process.cwd() });
+const servicePluginHost = createServicePluginHost({
+  pluginRootDir: startupContext.paths.pluginRootDir,
+});
 
 const desktopFrontendRoot = startupContext.paths.frontendRoot;
 const shouldServeDesktopFrontend =
@@ -78,6 +82,7 @@ function closeResources() {
       closeHttp: async () => {
         if (httpServer) await httpServer.close();
       },
+      closePlugins: servicePluginHost.dispose,
       closeBot: async () => {
         await workspacePreparationSettled;
         await closeRuntime();
@@ -115,7 +120,12 @@ try {
   });
   startupController.signal.throwIfAborted();
   registerGlobalMiddlewares(app, { resolveRequestLocale, defaultLocale });
-  await registerHttpModules(app, { ...buildHttpModuleDependencies(), connectorRuntime });
+  await registerHttpModules(app, {
+    ...buildHttpModuleDependencies(),
+    connectorRuntime,
+    servicePluginHost,
+  });
+  startupController.signal.throwIfAborted();
   app.get("/health", (...[, res]) => res.json({ ok: true }));
   if (shouldServeDesktopFrontend) {
     app.use(express.static(desktopFrontendRoot));

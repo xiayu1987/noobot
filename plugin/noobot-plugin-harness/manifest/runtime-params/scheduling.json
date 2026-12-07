@@ -1,0 +1,185 @@
+[
+  {
+    "kind": "operatorSetting",
+    "id": "fullSummaryTurns",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 30,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "General: Summary turns",
+        "description": "Summary turns for the general scenario."
+      },
+      "zh-CN": {
+        "name": "通用：摘要轮次",
+        "description": "通用场景的摘要轮次。"
+      }
+    },
+    "retiredOptionPaths": ["guidance.summary.turnsThreshold"]
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "fullPlanUpdateTriggerTurns",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 8,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "General: Plan revision trigger turns",
+        "description": "Plan revision trigger turns for the general scenario."
+      },
+      "zh-CN": {
+        "name": "通用：计划修订触发轮次",
+        "description": "通用场景的计划修订触发轮次。"
+      }
+    },
+    "retiredOptionPaths": ["planning.planUpdate.triggerTurnsThreshold"]
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "fullPhaseAcceptanceTriggerTurns",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 9,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "General: Phase acceptance trigger turns",
+        "description": "Phase acceptance trigger turns for the general scenario."
+      },
+      "zh-CN": {
+        "name": "通用：阶段验收触发轮次",
+        "description": "通用场景的阶段验收触发轮次。"
+      }
+    },
+    "retiredOptionPaths": ["acceptance.phase.triggerTurnsThreshold"]
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "programmingSummaryTurns",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 50,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Programming: Summary turns",
+        "description": "Summary turns for the programming scenario."
+      },
+      "zh-CN": {
+        "name": "编程：摘要轮次",
+        "description": "编程场景的摘要轮次。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "programmingPlanUpdateTriggerTurns",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 20,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Programming: Plan revision trigger turns",
+        "description": "Plan revision trigger turns for the programming scenario."
+      },
+      "zh-CN": {
+        "name": "编程：计划修订触发轮次",
+        "description": "编程场景的计划修订触发轮次。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "programmingPhaseAcceptanceTriggerTurns",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 30,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Programming: Phase acceptance trigger turns",
+        "description": "Phase acceptance trigger turns for the programming scenario."
+      },
+      "zh-CN": {
+        "name": "编程：阶段验收触发轮次",
+        "description": "编程场景的阶段验收触发轮次。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "textSummaryTurns",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 20,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Text: Summary turns",
+        "description": "Summary turns for the text scenario."
+      },
+      "zh-CN": {
+        "name": "文本：摘要轮次",
+        "description": "文本场景的摘要轮次。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "textPlanUpdateTriggerTurns",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 8,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Text: Plan revision trigger turns",
+        "description": "Plan revision trigger turns for the text scenario."
+      },
+      "zh-CN": {
+        "name": "文本：计划修订触发轮次",
+        "description": "文本场景的计划修订触发轮次。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "textPhaseAcceptanceTriggerTurns",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 14,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Text: Phase acceptance trigger turns",
+        "description": "Phase acceptance trigger turns for the text scenario."
+      },
+      "zh-CN": {
+        "name": "文本：阶段验收触发轮次",
+        "description": "文本场景的阶段验收触发轮次。"
+      }
+    }
+  }
+]

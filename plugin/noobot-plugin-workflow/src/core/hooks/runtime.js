@@ -4,11 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-import {
-  assertExecutionNotAborted,
-  isExecutionAbortError,
-  raceExecutionAbort,
-} from "@noobot/session-protocol";
+import { assertExecutionNotAborted, isExecutionAbortError } from "@noobot/session-protocol";
 
 export function resolveWorkflowAgentContext(ctx = {}) {
   return ctx?.agentContext && typeof ctx.agentContext === "object" ? ctx.agentContext : null;
@@ -26,20 +22,4 @@ export function isWorkflowAbortError(error, signal) {
 
 export function throwIfWorkflowAborted(signal) {
   assertExecutionNotAborted({ abortSignal: signal });
-}
-
-export function withTimeout(promise, timeoutMs, message, { signal }) {
-  const ms = Number(timeoutMs);
-  if (!Number.isSafeInteger(ms) || ms <= 0) {
-    throw new TypeError("workflow node timeout requires a positive integer");
-  }
-  const { promise: timeout, reject } = Promise.withResolvers();
-  const timer = setTimeout(() => {
-    const err = new Error(message);
-    err.code = "WORKFLOW_NODE_TIMEOUT";
-    reject(err);
-  }, ms);
-  return raceExecutionAbort(Promise.race([promise, timeout]), { abortSignal: signal }).finally(() =>
-    clearTimeout(timer),
-  );
 }

@@ -82,6 +82,7 @@ export async function handleBeforeAgentDispatch({ hookManager, options, ctx, sig
       signal,
       semanticText,
       semantic,
+      semanticPreviewChars: options.semanticPreviewChars,
       nodeAgentRuns,
       nodeStateSnapshot,
     });

@@ -12,7 +12,7 @@ import {
   createTestModelResponse,
   TestModelMessageRuntimeHelpers as ModelMessageRuntimeHelpers,
 } from "../helpers/public-runtime-fixtures.js";
-import { registerHarnessCore } from "../../src/index.js";
+import { registerHarnessCore } from "../helpers/runtime-params-fixture.js";
 import { createAcceptanceHandler } from "../helpers/context-aware-handler-fixtures.js";
 import { readContextMessageField } from "@noobot/context-protocol/message/codec";
 

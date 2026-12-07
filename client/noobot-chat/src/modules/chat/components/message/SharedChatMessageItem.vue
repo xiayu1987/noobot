@@ -36,6 +36,7 @@ import { useChatStore } from "../../stores/useChatStore.js";
 import MonotonicMessageActions from "./actions/MonotonicMessageActions.vue";
 import AssistantCopyActions from "./AssistantCopyActions.vue";
 import MessageStatusRow from "./MessageStatusRow.vue";
+import MessageTurnTerminalNotice from "./MessageTurnTerminalNotice.vue";
 import MessageAttachmentList from "./MessageAttachmentList.vue";
 import { resolveMonotonicMessageActionProps } from "../../model/message-actions/monotonicMessageActionRules.js";
 import {
@@ -375,12 +376,7 @@ const hideMessageMarkdownForInlineEditor = computed(
   () =>
     getMessageRole(props.messageItem) === "user" && props.messageItem?.__monotonicEditing === true,
 );
-const defaultMonotonicMessageActionProps = computed(() =>
-  resolveMonotonicMessageActionProps(resolveRendererContext()),
-);
-
-function resolveRendererContext() {
-  const selectSessionMessages = (sessionId) => chatStore.selectSubSessionMessages(sessionId);
+const extensionRendererContext = computed(() => {
   return requireMessageCardHostCapabilities({
     messageItem: props.messageItem,
     allMessages: props.allMessages,
@@ -393,7 +389,7 @@ function resolveRendererContext() {
     selectExecutionDetail: chatStore.selectExecutionDetail,
     stopExecution: props.stopExecution,
     fetchExecutionReport: props.fetchExecutionReport,
-    selectSessionMessages,
+    selectSessionMessages: (sessionId) => chatStore.selectSubSessionMessages(sessionId),
     applyWorkflowRuntimeEvent: chatStore.applyWorkflowRuntimeEvent,
     logWorkflowDiagnostics,
     userId: props.userId,
@@ -418,44 +414,9 @@ function resolveRendererContext() {
     onDownloadAttachment,
     onOpenThinkingDetails: handleOpenThinkingDetails,
   });
-}
-
-const extensionRendererContext = computed(() => {
-  return resolveRendererContext();
 });
-const extensionContextDiagnosticsSignature = computed(() =>
-  [
-    String(props.messageItem?.sessionId || ""),
-    String(props.messageItem?.dialogProcessId || ""),
-    String(props.messageItem?.turnScopeId || ""),
-    Number(chatStore.subSessionMessageRegistryVersion || 0),
-  ].join("|"),
-);
-watch(
-  extensionContextDiagnosticsSignature,
-  () => {
-    logWorkflowDiagnostics("frontend.workflowRender.extensionContextProjected", () => {
-      const context = extensionRendererContext.value;
-      const sessions = context.subSessionMessageRegistry?.sessions || {};
-      return {
-        sessionId: String(props.messageItem?.sessionId || ""),
-        dialogProcessId: String(props.messageItem?.dialogProcessId || ""),
-        turnScopeId: String(props.messageItem?.turnScopeId || ""),
-        subSessionMessageRegistryVersion: Number(context.subSessionMessageRegistryVersion || 0),
-        subSessions: Object.values(sessions).map((session = {}) => ({
-          sessionId: String(session?.sessionId || ""),
-          messages: (Array.isArray(session?.messages) ? session.messages : []).map(
-            (message = {}) => ({
-              messageViewKey: resolveMessageViewKey(message),
-              role: String(message?.role || ""),
-              contentLength: String(message?.content || "").length,
-            }),
-          ),
-        })),
-      };
-    });
-  },
-  { flush: "post" },
+const defaultMonotonicMessageActionProps = computed(() =>
+  resolveMonotonicMessageActionProps(extensionRendererContext.value),
 );
 
 function handleOpenThinkingDetails(payload = {}) {
@@ -540,6 +501,10 @@ function toggleAssistantContent() {
     />
 
     <BaseMessageErrorAlert :error="messageItem.error" />
+    <MessageTurnTerminalNotice
+      v-if="messageItem.turnStatus"
+      :turn-status="messageItem.turnStatus"
+    />
     <BaseLoadingState
       v-if="messageItem.contentState === 'unloaded' || messageItem.contentState === 'loading'"
     />

@@ -8,13 +8,21 @@ import assert from "node:assert/strict";
 import { canonicalizeTestContextMessage } from "../helpers/context-message.js";
 
 import { WORKFLOW_PARAMS } from "../../src/core/workflow-params.js";
-import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
+import { harnessRuntimeParams } from "../helpers/runtime-params-fixture.js";
 import { LOCALE } from "../../src/capabilities/handlers/shared/index.js";
-import { processPlanningResult } from "../../src/capabilities/handlers/planning/result-pipeline.js";
+import { processPlanningResult as processResult } from "../../src/capabilities/handlers/planning/result-pipeline.js";
 import { replaceMessages } from "../../src/core/message-store.js";
 import { createTestHookContext } from "../helpers/public-runtime-fixtures.js";
 
-const MAX_PLANNING_CAPTURE_ATTEMPTS = TURN_THRESHOLDS.harness.planning.captureMaxAttempts;
+const MAX_PLANNING_CAPTURE_ATTEMPTS = harnessRuntimeParams.planningCaptureMaxAttempts;
+
+function processPlanningResult(ctx, { harness }, input) {
+  return processResult(
+    ctx,
+    { harness: { ...harness, runtimeParams: harnessRuntimeParams } },
+    input,
+  );
+}
 
 function createCtx() {
   return createTestHookContext({

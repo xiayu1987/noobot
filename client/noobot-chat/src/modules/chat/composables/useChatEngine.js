@@ -41,6 +41,7 @@ export function useChatEngine({
   selectedModel,
   memoryModel,
   pluginModelConfig,
+  pluginQuickSettings,
   frontendThresholdsEnabled,
   summaryPolicy,
   selectedPlugins,
@@ -52,6 +53,7 @@ export function useChatEngine({
   applyTurnRuntimeEvent,
   applyTurnLifecycleEnvelope: commitTurnLifecycleEnvelope,
   commitTurnTerminalResolution,
+  onTerminalResolutionCommitted,
   input,
   uploadFiles,
   clearUploads,
@@ -90,6 +92,7 @@ export function useChatEngine({
     clearPendingInteraction,
     onConversationState,
     applyTurnRuntimeEvent,
+    onTerminalResolutionCommitted,
     logSession: sessionLogWebSocketClient.log,
   });
   const { translate, locale } = useLocale();
@@ -111,7 +114,6 @@ export function useChatEngine({
   const applyAuthoritativeTerminalResolution = (response) => {
     const { sessionId, turnScopeId, turn } = response;
     const result = commitTurnTerminalResolution(response);
-    navigateOnTurnTerminalCommit(result);
     if (result.applied !== true) {
       const current = selectTurnRuntimeByScope(turnRuntimeRegistry.value, sessionId, turnScopeId);
       logTerminalResolutionDebug("frontend.terminalResolution.reducerRejected", () => ({
@@ -130,6 +132,8 @@ export function useChatEngine({
     if (text(targetSession?.sessionId) === sessionId) {
       applyLatestSessionAggregateVersion(targetSession, response);
     }
+    navigateOnTurnTerminalCommit(result);
+    onTerminalResolutionCommitted(response);
     const projected = projectTurnRuntimeView(
       sessionId,
       selectTurnRuntimeByScope(turnRuntimeRegistry.value, sessionId, turnScopeId),
@@ -330,6 +334,7 @@ export function useChatEngine({
     selectedModel,
     memoryModel,
     pluginModelConfig,
+    pluginQuickSettings,
     frontendThresholdsEnabled,
     summaryPolicy,
     selectedPlugins,

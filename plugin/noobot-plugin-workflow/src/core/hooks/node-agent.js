@@ -21,7 +21,8 @@ import {
   buildWorkflowInputAttachmentSystemMessage,
   buildWorkflowUpstreamAttachmentSystemMessage,
 } from "./node-upstream-messages.js";
-import { isWorkflowAbortError, throwIfWorkflowAborted, withTimeout } from "./runtime.js";
+import { isWorkflowAbortError, throwIfWorkflowAborted } from "./runtime.js";
+import { createLinkedAbortScope } from "@noobot/shared/linked-abort";
 import { resolveWorkflowRunIdentity } from "../workflow-run-identity.js";
 import { text, isObjectLike } from "@noobot/shared/value";
 import { mergeTransferEnvelopes } from "@noobot/semantic-transfer-protocol";
@@ -166,22 +167,34 @@ async function runWorkflowNodeSubSession(params) {
 }
 
 async function executeWorkflowNodeSubSession(params) {
-  const request = createWorkflowNodeSubSessionRequest(params);
   throwIfWorkflowAborted(params.signal);
   const timeoutMs = params.options.nodeAgentTimeoutMs;
-  const runPromise = Promise.resolve(params.options.subSessionRunner(request));
-  try {
-    const result = await withTimeout(
-      runPromise,
-      timeoutMs,
-      `workflow node sub-session timeout (${timeoutMs}ms)`,
-      { signal: params.signal },
+  const scope = createLinkedAbortScope({
+    parentSignal: params.signal,
+    timeoutMs,
+    createTimeoutReason: () =>
+      Object.assign(new Error(`workflow node sub-session timeout (${timeoutMs}ms)`), {
+        code: "WORKFLOW_NODE_TIMEOUT",
+      }),
+  });
+  const runPromise = Promise.resolve().then(() => {
+    scope.signal.throwIfAborted();
+    return params.options.subSessionRunner(
+      createWorkflowNodeSubSessionRequest({ ...params, signal: scope.signal }),
     );
-    throwIfWorkflowAborted(params.signal);
+  });
+  try {
+    const result = await scope.race(runPromise);
+    scope.signal.throwIfAborted();
     return result;
   } catch (error) {
-    if (isWorkflowAbortError(error, params.signal)) await Promise.allSettled([runPromise]);
+    if (scope.signal.aborted) {
+      await Promise.allSettled([runPromise]);
+      throwIfWorkflowAborted(scope.signal);
+    }
     throw error;
+  } finally {
+    scope.dispose();
   }
 }
 

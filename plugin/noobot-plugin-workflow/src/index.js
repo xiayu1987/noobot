@@ -4,7 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
-export { PLUGIN_NAME, PLUGIN_VERSION } from "./core/constants.js";
+import { fileURLToPath } from "node:url";
+import { loadPluginManifest } from "@noobot/plugin-protocol/manifest-node";
+
+export const { name: PLUGIN_NAME, version: PLUGIN_VERSION } = await loadPluginManifest(
+  fileURLToPath(new URL("../", import.meta.url)),
+);
 export { registerWorkflowAgentHooks, registerWorkflowServiceHooks } from "./core/orchestrator.js";
 export { normalizeOptions, resolveWorkflowDenyToolNames } from "./core/options.js";
 export { buildWorkflowOrchestrationPayload } from "./core/orchestration-payload.js";

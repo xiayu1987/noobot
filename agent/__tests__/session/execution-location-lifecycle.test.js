@@ -115,7 +115,12 @@ for (const boundary of ["index", "layout-state"])
         return adapter.rename(source, destination);
       },
     });
-    const options = { base, scopedSessionRoots: [], backupBase: join(base, "backups") };
+    const options = {
+      base,
+      scopedSessionRoots: [],
+      backupBase: join(base, "backups"),
+      targetStorageBudget: fixture.storageBudget,
+    };
     try {
       const [upgrade] = await upgradeWorkspaceLayout(options);
       assert.equal(upgrade.failed.code, failure.code);
@@ -125,10 +130,12 @@ for (const boundary of ["index", "layout-state"])
     }
     assert.equal(JSON.parse(await readFile(stateFile, "utf8")).version, 57);
     await assert.rejects(assertWorkspaceStorageReady(base, "u1"));
-    const [completed] = await upgradeWorkspaceLayout(options);
+    const [completed, counting] = await upgradeWorkspaceLayout(options);
     assert.equal(completed.id, "execution-locations-v58");
     assert.equal(Object.hasOwn(completed, "failed"), false);
-    assert.equal(JSON.parse(await readFile(stateFile, "utf8")).version, 58);
+    assert.equal(counting.id, "session-thinking-detail-count-v59");
+    assert.equal(counting.failed, undefined);
+    assert.equal(JSON.parse(await readFile(stateFile, "utf8")).version, 59);
     await assertWorkspaceStorageReady(base, "u1");
     assert.deepEqual(await upgradeWorkspaceLayout(options), []);
     await fixture.reopen();

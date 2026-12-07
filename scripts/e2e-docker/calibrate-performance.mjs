@@ -8,6 +8,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import {
   PERF_SCENARIO,
+  PERF_REPORT_VERSION,
   PERF_ROUNDS,
   PERF_PLUGINS,
   PERF_HARNESS,
@@ -15,7 +16,7 @@ import {
 import { assertPerformanceCoverage, evaluatePerformance, median } from "./performance-gate.mjs";
 
 function validateReport(report) {
-  assert.equal(report.version, 2, "unsupported performance report");
+  assert.equal(report.version, PERF_REPORT_VERSION, "unsupported performance report");
   assert.equal(report.scenario, PERF_SCENARIO, "scenario mismatch");
   assert.deepEqual(report.plan, PERF_ROUNDS, "scenario plan mismatch");
   assert.deepEqual(report.plugins, PERF_PLUGINS, "plugin configuration mismatch");
@@ -41,6 +42,7 @@ export function calibratePerformance(reports, metadata) {
     );
   const baseline = {
     version: 2,
+    reportVersion: PERF_REPORT_VERSION,
     scenario: PERF_SCENARIO,
     plan: PERF_ROUNDS,
     plugins: PERF_PLUGINS,

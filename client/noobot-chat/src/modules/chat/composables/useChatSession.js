@@ -5,6 +5,7 @@
  */
 import { ref, watch } from "vue";
 import { storeToRefs } from "pinia";
+import { TURN_STATE } from "@noobot/session-protocol";
 import { toIsoTime } from "../model/timeFields.js";
 import { AGENT_CHANNEL_STATE, AGENT_CHANNEL_STATE_SCOPE } from "@noobot/agent-transport-protocol";
 import {
@@ -84,6 +85,7 @@ export function useChatSession({
   selectedModel,
   memoryModel,
   pluginModelConfig,
+  pluginQuickSettings,
   frontendThresholdsEnabled,
   summaryPolicy,
   selectedPlugins,
@@ -448,6 +450,28 @@ export function useChatSession({
     onSessionDetailApplied: hydrateStoppedRunStateFromSessionDetail,
   });
 
+  function reconcileCompletedReply({ sessionId, turnScopeId, turn }) {
+    const session = activeSession.value;
+    if (session?.sessionId !== sessionId || turn.state !== TURN_STATE.COMPLETED) return;
+    const lifecycle = session.displaySnapshot?.turnLifecycleSnapshot;
+    if (
+      lifecycle?.recentTerminalTurns.some(
+        (record) =>
+          record.turnScopeId === turnScopeId &&
+          record.completionCommitId === turn.completionCommitId,
+      ) ||
+      session.messages.some(
+        (message) =>
+          message.turnScopeId === turnScopeId &&
+          message.messageEventState?.finalContentSequence > 0,
+      )
+    )
+      return;
+    void chatList.fetchSessionDetail(sessionId, turn.completionCommitId).catch((error) => {
+      if (activeSession.value === session) notify({ type: "error", message: error.message });
+    });
+  }
+
   const chatEngine = useChatEngine({
     userId,
     allowUserInteraction,
@@ -459,6 +483,7 @@ export function useChatSession({
     selectedModel,
     memoryModel,
     pluginModelConfig,
+    pluginQuickSettings,
     frontendThresholdsEnabled,
     summaryPolicy,
     selectedPlugins,
@@ -494,6 +519,7 @@ export function useChatSession({
     applyTurnRuntimeEvent: submitTurnRuntimeEvent,
     applyTurnLifecycleEnvelope: chatStore.applyTurnLifecycleEnvelope,
     commitTurnTerminalResolution: chatStore.applyTurnTerminalResolution,
+    onTerminalResolutionCommitted: reconcileCompletedReply,
     applyWorkflowRuntimeEvent: chatStore.applyWorkflowRuntimeEvent,
     reduceSubSessionMessageEvent: chatStore.reduceSubSessionMessageEvent,
     removeWorkflowOwnersForReplacedTurns: chatStore.removeWorkflowOwnersForReplacedTurns,

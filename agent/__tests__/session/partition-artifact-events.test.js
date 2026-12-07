@@ -188,10 +188,14 @@ test("workspace v56 rebuilds its visible directory before opening v103 and does 
   });
   assert.deepEqual(
     upgrades.map(({ id }) => id),
-    ["session-artifact-directory-v57", "execution-locations-v58"],
+    [
+      "session-artifact-directory-v57",
+      "execution-locations-v58",
+      "session-thinking-detail-count-v59",
+    ],
   );
   assert.deepEqual(upgrades[0].result, { upgraded: [target], quarantined: [], sessionTree: null });
-  assert.equal(JSON.parse(await readFile(state, "utf8")).version, 58);
+  assert.equal(JSON.parse(await readFile(state, "utf8")).version, 59);
   const reopened = await PartitionJournal.open({ root: target, sessionId });
   t.after(() => reopened.close());
   assert.equal(reopened.head.format, PARTITION_JOURNAL_FORMAT);

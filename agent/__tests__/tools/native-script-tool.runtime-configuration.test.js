@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
 import childProcess from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { syncBuiltinESMExports } from "node:module";
 import fs from "node:fs/promises";
 import { createNativeScriptTool } from "../../src/tools/execution/native-script-tool.js";
@@ -81,6 +82,36 @@ test("LibreOffice success cannot publish a missing or empty converted artifact",
   }
   assert.equal(calls.length, 2);
   assert.ok(calls.every((call) => call.command === "office-test-command"));
+});
+
+test("native script child starts with an active plugin parameter override", async () => {
+  const { promisify } = await import("node:util");
+  const execFile = promisify(childProcess.execFile);
+  const env = {
+    ...process.env,
+    NOOBOT_TEST_RUNTIME_OVERRIDES: JSON.stringify({
+      "plugin:harness:fullSummaryTurns": 2,
+      "length.nativeScript.resultBytes": 1024,
+    }),
+  };
+  delete env.NODE_TEST_CONTEXT;
+  delete env.NOOBOT_TEST_WORKSPACE_INITIALIZED;
+  const { stdout } = await execFile(
+    process.execPath,
+    [
+      fileURLToPath(new URL("../../../scripts/run-with-isolated-tmp.mjs", import.meta.url)),
+      "--plugin-runtime",
+      "node",
+      "--test",
+      "--test-name-pattern=injects capabilities and persists task output",
+      fileURLToPath(new URL("./native-script-tool.execution-and-output.test.js", import.meta.url)),
+    ],
+    {
+      env,
+      timeout: 30000,
+    },
+  );
+  assert.match(stdout, /injects capabilities and persists task output/);
 });
 
 test("execute_native_script is absent when effective configuration disables it", () => {

@@ -8,23 +8,76 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { HOOK_POINT } from "@noobot/hook-protocol";
+import { flushAllManifests } from "../../src/store/store.js";
 
 import { createTestHookManager as createAgentHookManager } from "../helpers/public-runtime-fixtures.js";
-import { registerHarnessCore } from "../../src/index.js";
+import { harnessRuntimeParams, registerHarnessCore } from "../helpers/runtime-params-fixture.js";
 
 import { waitForFile, readJsonl } from "../test-helpers.js";
+
+for (const sweep of [true, false])
+  test(`Harness resumes expired FSM state before manifest flush (sweep: ${sweep})`, async (t) => {
+    const basePath = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-harness-"));
+    t.after(async () => {
+      await flushAllManifests();
+      await fs.rm(basePath, { recursive: true });
+    });
+    let now = Date.now();
+    t.mock.method(Date, "now", () => now);
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    const hookManager = createAgentHookManager();
+    const runtimeParams = {
+      ...harnessRuntimeParams,
+      fsmCacheMaxAgeMs: 10,
+      fsmCacheCleanupIntervalMs: 11,
+      manifestDebounceMs: 60000,
+      jsonlFlushMaxSize: 1,
+    };
+    registerHarnessCore(
+      { runtimeParams, hookManager },
+      { basePath, planningGuidanceMode: "inject", promptPolicy: false },
+    );
+    const identity = { userId: "u", sessionId: "s", dialogProcessId: "dp-expiry" };
+    const manifestPath = path.join(
+      basePath,
+      "runtime",
+      "plugin-data",
+      "harness",
+      "runs",
+      identity.dialogProcessId,
+      "harness-run.json",
+    );
+    const readManifest = async () => JSON.parse(await fs.readFile(manifestPath, "utf8"));
+    await hookManager.emit(HOOK_POINT.AGENT.BEFORE_CONTEXT_BUILD, { ...identity });
+    await flushAllManifests();
+    assert.equal((await readManifest()).fsmStatus, "planning");
+    await hookManager.emit(HOOK_POINT.AGENT.AFTER_LLM_CALL, {
+      ...identity,
+      calls: [{ id: "call", name: "read_file", args: {} }],
+    });
+    assert.equal((await readManifest()).fsmStatus, "planning");
+    now += sweep ? runtimeParams.fsmCacheCleanupIntervalMs : runtimeParams.fsmCacheMaxAgeMs;
+    if (sweep) t.mock.timers.tick(runtimeParams.fsmCacheCleanupIntervalMs);
+    await hookManager.emit(HOOK_POINT.AGENT.BEFORE_TOOL_CALLS, { ...identity });
+    await flushAllManifests();
+    const manifest = await readManifest();
+    assert.equal(manifest.fsmStatus, "executing");
+    assert.equal(manifest.fsm.resumedFromCheckpoint, true);
+  });
 
 test("harness plugin rejects illegal FSM transitions and audits state commits", async () => {
   const basePath = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-harness-"));
   const hookManager = createAgentHookManager();
   registerHarnessCore(
-    { hookManager },
+    {
+      runtimeParams: { ...harnessRuntimeParams, jsonlFlushMaxSize: 1, manifestDebounceMs: 0 },
+      hookManager,
+    },
     {
       planningGuidanceMode: "inject",
       basePath,
       promptPolicy: false,
-      manifestDebounceMs: 0,
-      jsonlFlushStrategy: { maxSize: 1, maxTime: 0 },
     },
   );
 
@@ -83,13 +136,14 @@ test("harness plugin can resume FSM from manifest checkpoint", async () => {
   {
     const hookManager = createAgentHookManager();
     registerHarnessCore(
-      { hookManager },
+      {
+        runtimeParams: { ...harnessRuntimeParams, jsonlFlushMaxSize: 1, manifestDebounceMs: 0 },
+        hookManager,
+      },
       {
         planningGuidanceMode: "inject",
         basePath,
         promptPolicy: false,
-        manifestDebounceMs: 0,
-        jsonlFlushStrategy: { maxSize: 1, maxTime: 0 },
       },
     );
     await hookManager.emit("agent.after_llm_call", {
@@ -126,18 +180,20 @@ test("harness plugin can resume FSM from manifest checkpoint", async () => {
   );
 });
 
-test("harness FSM transition matrix (table-driven)", async () => {
+test("harness FSM transition matrix (table-driven)", async (t) => {
   const basePath = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-harness-"));
+  t.after(() => fs.rm(basePath, { recursive: true }));
   const hookManager = createAgentHookManager();
   const runId = "dp-fsm-matrix";
   registerHarnessCore(
-    { hookManager },
+    {
+      runtimeParams: { ...harnessRuntimeParams, jsonlFlushMaxSize: 1, manifestDebounceMs: 0 },
+      hookManager,
+    },
     {
       planningGuidanceMode: "inject",
       basePath,
       promptPolicy: false,
-      manifestDebounceMs: 0,
-      jsonlFlushStrategy: { maxSize: 1, maxTime: 0 },
     },
   );
   const runDir = path.join(basePath, "runtime", "plugin-data", "harness", "runs", runId);
@@ -196,9 +252,19 @@ test("harness FSM transition matrix (table-driven)", async () => {
       expectedCommitType: "fsm_transition_rejected",
       expectedAttemptedTo: "executing",
     },
+    {
+      name: "late failure cannot replace success",
+      point: "agent.on_error",
+      ctx: { error: new Error("late failure") },
+      expectedState: "done",
+      expectedAccepted: false,
+      expectedCommitType: "fsm_transition_rejected",
+      expectedAttemptedTo: "failed",
+    },
   ];
 
   let seenCommits = 0;
+  let completion;
   for (const item of cases) {
     await hookManager.emit(item.point, {
       userId: "u-fsm-matrix",
@@ -209,6 +275,16 @@ test("harness FSM transition matrix (table-driven)", async () => {
 
     const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
     assert.equal(manifest.fsmStatus, item.expectedState, item.name);
+    if (item.expectedState === "done") {
+      assert.equal(manifest.status, "success", item.name);
+      assert.ok(manifest.endedAt, item.name);
+      const outcome = { endedAt: manifest.endedAt, error: manifest.error };
+      if (completion) assert.deepEqual(outcome, completion, item.name);
+      else completion = outcome;
+    } else {
+      assert.equal(manifest.status, "running", item.name);
+      assert.equal(manifest.endedAt, undefined, item.name);
+    }
 
     await waitForFile(eventsPath);
     const commits = await readJsonl(eventsPath);
@@ -234,13 +310,14 @@ test("harness FSM remains planning when checklist is absent", async () => {
   const basePath = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-harness-"));
   const hookManager = createAgentHookManager();
   registerHarnessCore(
-    { hookManager },
+    {
+      runtimeParams: { ...harnessRuntimeParams, jsonlFlushMaxSize: 1, manifestDebounceMs: 0 },
+      hookManager,
+    },
     {
       planningGuidanceMode: "inject",
       basePath,
       promptPolicy: false,
-      manifestDebounceMs: 0,
-      jsonlFlushStrategy: { maxSize: 1, maxTime: 0 },
     },
   );
   const runId = "dp-fsm-stay";

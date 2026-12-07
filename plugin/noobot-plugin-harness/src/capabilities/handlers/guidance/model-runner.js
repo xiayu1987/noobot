@@ -92,14 +92,13 @@ export async function runPendingPlanUpdateBySeparateModel(ctx = {}, meta = {}) {
   setPendingPlanUpdate(state, { active: false, stage: pendingData.stage });
 
   if (pendingData.stage === GUIDANCE_DECISION.stage.refinement) {
-    if (!canAttemptPlanUpdate(ctx, state, { increment: true, stage: "refinement" })) {
-      appendCapabilityLog(ctx, {
-        domain: CAPABILITY_DOMAIN.PLANNING,
-        event: GUIDANCE_EVENTS.refinementSkippedByMaxAttempts,
-        detail: {
-          refinementTargetMainStepIndexes: pendingData.targetMainStepIndexes,
-        },
-      });
+    if (
+      !canAttemptPlanUpdate(ctx, state, {
+        increment: true,
+        stage: "refinement",
+        runtimeParams: meta.harness.runtimeParams,
+      })
+    ) {
       return false;
     }
     const refinementResult = await runPlanningRefinementBySeparateModel(ctx, meta, {
@@ -111,8 +110,11 @@ export async function runPendingPlanUpdateBySeparateModel(ctx = {}, meta = {}) {
   return runPlanUpdateAfterSummary(ctx, meta);
 }
 
-function buildPlanRevisionModelMessages({ ctx, locale, bucket, modelMessages }) {
-  const { scenario, dynamicPolicyPrompt } = resolveScenarioPolicyFlagsFromContext(ctx);
+function buildPlanRevisionModelMessages({ ctx, locale, bucket, modelMessages, runtimeParams }) {
+  const { scenario, dynamicPolicyPrompt } = resolveScenarioPolicyFlagsFromContext(
+    ctx,
+    runtimeParams,
+  );
   const revisionContextMessages = buildPlanChecklistContextMessages({
     locale,
     planText: bucket?.planText,
@@ -141,7 +143,7 @@ export async function runPlanUpdateAfterSummary(ctx = {}, meta = {}, { baseMessa
   if (!holder) return false;
   const { bucket, state } = holder;
   if (!shouldUseSeparateModel(meta)) {
-    return schedulePlanUpdateByInject(ctx, "revision");
+    return schedulePlanUpdateByInject(ctx, meta.harness.runtimeParams, "revision");
   }
   const invoker = readCapabilityModelInvoker(meta);
   const pendingPlanUpdate = resolvePendingPlanUpdate(state);
@@ -156,7 +158,13 @@ export async function runPlanUpdateAfterSummary(ctx = {}, meta = {}, { baseMessa
   const modelMessages = [...(Array.isArray(baseMessages) ? baseMessages : fallbackMessages)];
   let changed = false;
 
-  if (!canAttemptPlanUpdate(ctx, state, { increment: true, stage: "revision" })) {
+  if (
+    !canAttemptPlanUpdate(ctx, state, {
+      increment: true,
+      stage: "revision",
+      runtimeParams: meta.harness.runtimeParams,
+    })
+  ) {
     return changed;
   }
   const revisionMessagesFinal = buildPlanRevisionModelMessages({
@@ -164,10 +172,12 @@ export async function runPlanUpdateAfterSummary(ctx = {}, meta = {}, { baseMessa
     locale,
     bucket,
     modelMessages,
+    runtimeParams: meta.harness.runtimeParams,
   });
   let revisionResponse = null;
   try {
     revisionResponse = await invokeCapabilityModel({
+      runtimeParams: meta.harness?.runtimeParams,
       invoker,
       invokePayload: {
         purpose: "planning_revision",
@@ -216,6 +226,7 @@ export async function runPlanUpdateAfterSummary(ctx = {}, meta = {}, { baseMessa
     domain: CAPABILITY_DOMAIN.PLANNING,
   });
   relaySeparateModelOutputAsUserMessage(ctx, {
+    runtimeParams: meta.harness.runtimeParams,
     locale,
     purpose: "planning_revision",
     content: revisionText,
@@ -236,6 +247,7 @@ export async function runPlanUpdateAfterSummary(ctx = {}, meta = {}, { baseMessa
     return changed;
   }
   relaySeparateModelOutputAsUserMessage(ctx, {
+    runtimeParams: meta.harness.runtimeParams,
     toolNameBindings: revisionResponse.toolNameBindings,
     locale,
     purpose: "next_phase_plan",
@@ -243,6 +255,7 @@ export async function runPlanUpdateAfterSummary(ctx = {}, meta = {}, { baseMessa
     dedupe: true,
   });
   relaySeparateModelOutputAsUserMessage(ctx, {
+    runtimeParams: meta.harness.runtimeParams,
     toolNameBindings: revisionResponse.toolNameBindings,
     locale,
     purpose: "next_phase_plan_followup",
@@ -255,14 +268,13 @@ export async function runPlanUpdateAfterSummary(ctx = {}, meta = {}, { baseMessa
   if (!refinementTargetMainStepIndexes.length) {
     return changed;
   }
-  if (!canAttemptPlanUpdate(ctx, state, { increment: false, stage: "refinement" })) {
-    appendCapabilityLog(ctx, {
-      domain: CAPABILITY_DOMAIN.PLANNING,
-      event: GUIDANCE_EVENTS.refinementSkippedByMaxAttempts,
-      detail: {
-        refinementTargetMainStepIndexes,
-      },
-    });
+  if (
+    !canAttemptPlanUpdate(ctx, state, {
+      increment: false,
+      stage: "refinement",
+      runtimeParams: meta.harness.runtimeParams,
+    })
+  ) {
     return changed;
   }
   setPendingPlanUpdate(state, {
@@ -450,6 +462,7 @@ async function invokeGuidanceModel({
   }
   try {
     const response = await invokeCapabilityModel({
+      runtimeParams: meta.harness?.runtimeParams,
       invoker,
       invokePayload: {
         purpose,
@@ -590,7 +603,10 @@ export async function runGuidanceBySeparateModel(ctx = {}, meta = {}, { action =
   }
   const invoker = readCapabilityModelInvoker(meta);
   const locale = state?.locale || LOCALE.ZH_CN;
-  const { scenario, dynamicPolicyPrompt } = resolveScenarioPolicyFlagsFromContext(ctx);
+  const { scenario, dynamicPolicyPrompt } = resolveScenarioPolicyFlagsFromContext(
+    ctx,
+    meta.harness?.runtimeParams,
+  );
   const policy = { locale, scenario, dynamicPolicyPrompt };
   const request = selectGuidanceRequest({ ctx, state, action, policy });
   if (!request) return false;
@@ -628,6 +644,7 @@ export async function runGuidanceBySeparateModel(ctx = {}, meta = {}, { action =
     assertPhaseSummaryTargetsUnchanged(summarySnapshot, resolveModelMessageBlocks(ctx));
   }
   const relayInjected = relaySeparateModelOutputAsUserMessage(ctx, {
+    runtimeParams: meta.harness?.runtimeParams,
     locale,
     purpose,
     relayCorrelationId,

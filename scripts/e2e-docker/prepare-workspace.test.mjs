@@ -12,10 +12,17 @@ import { test } from "node:test";
 import { promisify } from "node:util";
 import { normalizeKnownConfigKeys } from "@noobot/agent-config-protocol";
 import { resolveConfiguredWorkspaceRoot } from "@noobot/runtime-topology-protocol/workspace-root";
-import { mcpTestServers } from "../mcp-test-service/config.mjs";
+import { mcpTestServers, weatherFixtureUrl } from "../mcp-test-service/config.mjs";
 import { MOCK_MODEL } from "../mock-model-service/scenario.mjs";
 import { BUILTIN_TOOL_IDS } from "../../agent/src/tools/constants/index.js";
 import { createWorkspacePathService } from "../../service/services/workspace-path-service.js";
+import { WORKSPACE_ROOT_LAYOUT } from "@noobot/workspace-protocol/layout";
+import { pluginRuntimeParamKey } from "@noobot/plugin-protocol";
+import {
+  createDefaultRuntimeParamsDocument,
+  RUNTIME_PARAMS_SCHEMA_VERSION,
+} from "@noobot/shared/runtime-params";
+import { HARNESS_RUNTIME_PROFILE } from "../../client/noobot-chat/tests/e2e/protocol/fixtures/harness-runtime-profile.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -49,14 +56,43 @@ test("Docker workspace refresh isolates MCP configuration and preserves runtime 
   const evidencePath = path.join(target, "admin", "runtime", "evidence.json");
   await writeFile(evidencePath, "preserve-session-and-audit");
   const prepareScript = path.join(import.meta.dirname, "prepare-workspace.mjs");
+  const runtimeFile = WORKSPACE_ROOT_LAYOUT.RUNTIME_PARAMS_FILE;
+  const originalRuntime = JSON.stringify({
+    ...createDefaultRuntimeParamsDocument(),
+    schemaVersion: 3,
+  });
+  await writeFile(path.join(source, runtimeFile), originalRuntime);
   for (let pass = 0; pass < 2; pass += 1) {
-    await execFileAsync(process.execPath, [prepareScript, source, target, globalPath], {
-      env: { ...process.env, NOOBOT_E2E_PERF: String(pass) },
-    });
+    await execFileAsync(
+      process.execPath,
+      [prepareScript, source, target, globalPath, pass === 0 ? "full" : "perf"],
+      {
+        env: { ...process.env, NOOBOT_E2E_PERF: String(pass) },
+      },
+    );
+    assert.equal(await readFile(path.join(source, runtimeFile), "utf8"), originalRuntime);
+    const runtime = JSON.parse(await readFile(path.join(target, runtimeFile), "utf8"));
+    assert.equal(runtime.schemaVersion, RUNTIME_PARAMS_SCHEMA_VERSION);
+    assert.deepEqual(
+      runtime.overrides,
+      pass === 0
+        ? Object.fromEntries(
+            Object.entries(HARNESS_RUNTIME_PROFILE).map(([id, value]) => [
+              pluginRuntimeParamKey("harness", id),
+              value,
+            ]),
+          )
+        : {},
+    );
     for (const file of ["global.config.json", "admin/config.json"]) {
       const configPath = path.join(target, file);
       const config = JSON.parse(await readFile(configPath, "utf8"));
       assert.deepEqual(config.mcp_servers, mcpTestServers());
+      const weather = example.services.weather_service;
+      assert.deepEqual(config.services.weather_service, {
+        ...weather,
+        endpoints: { get_weather: { ...weather.endpoints.get_weather, url: weatherFixtureUrl() } },
+      });
       if (file === "global.config.json") {
         const serviceDir = path.resolve(import.meta.dirname, "../../service");
         const paths = createWorkspacePathService({
@@ -86,6 +122,16 @@ test("Docker workspace refresh isolates MCP configuration and preserves runtime 
       }
     }
     assert.equal(await readFile(evidencePath, "utf8"), "preserve-session-and-audit");
+    assert.equal(
+      await readFile(path.join(target, "admin", "services", "weather-service-handler.js"), "utf8"),
+      await readFile(
+        new URL(
+          "../../user-template/default-user/services/weather-service-handler.js",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
     assert.equal(await readFile(path.join(source, "admin", "config.json"), "utf8"), sourceConfig);
     assert.deepEqual(JSON.parse(await readFile(globalPath, "utf8")), sourceGlobal);
   }

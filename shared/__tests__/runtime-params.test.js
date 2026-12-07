@@ -11,7 +11,6 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import {
   createDefaultRuntimeParamsDocument,
-  migrateRuntimeParamsDocument,
   RUNTIME_PARAM_CATALOG,
   RUNTIME_PARAMS_SCHEMA_VERSION,
   validateRuntimeOverrides,
@@ -26,23 +25,6 @@ import { runtimeParamsZhCN } from "../../i18n/src/client/locales/runtime-params-
 import { runtimeParamsEnUS } from "../../i18n/src/client/locales/runtime-params-en-US.js";
 
 const key = "quantity.memory.maxItems";
-const retiredV3Keys = [
-  "length.artifact.artifactEventJournalCacheBytes",
-  "length.artifact.authorityOutboxJournalTailGuardBytes",
-  "length.artifact.turnMaterializerIdentityCacheBytes",
-  "length.artifact.turnMaterializerPayloadCacheBytes",
-  "length.artifact.verifiedCheckpointIdentityCacheBytes",
-  "length.artifact.verifiedSnapshotCacheBytes",
-  "length.contextPreview.planningCompactTextChars",
-  "length.toolIO.connectorCommandFileBytes",
-  "quantity.agentProxy.maxReplayEvents",
-  "quantity.artifact.checkpointVerificationConcurrency",
-  "quantity.eventProtocol.authorityOutboxProjectionCacheSessions",
-  "quantity.web.readableExtractMaxLines",
-  "time.agent.snapshotIdentityGuardMs",
-  "turn.subTasks.processConnectorToolMaxToolLoopTurns",
-  "turn.subTasks.processContentTaskMaxToolLoopTurns",
-];
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "runtime-params-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -108,40 +90,67 @@ test("override keys come from the catalog and cannot inject object properties", 
 
 test("save is atomic, audited, revision guarded, and does not change the active snapshot", (t) => {
   const { file, store } = fixture(t);
-  const saved = store.save({ revision: 0, overrides: { [key]: 42 } }, "admin");
+  const saved = store.save(
+    { catalogRevision: store.catalogRevision, revision: 0, overrides: { [key]: 42 } },
+    "admin",
+  );
   assert.equal(saved.revision, 1);
   assert.equal(saved.activeRevision, 0);
   assert.equal(saved.restartRequired, true);
   assert.equal(saved.catalog.find((item) => item.key === key).savedValue, 42);
   assert.notEqual(saved.catalog.find((item) => item.key === key).activeValue, 42);
   const before = fs.readFileSync(file, "utf8");
-  assert.throws(() => store.save({ revision: 0, overrides: {} }, "admin"), {
-    code: "RUNTIME_PARAMS_CONFLICT",
-    statusCode: 409,
-  });
-  assert.throws(() => store.save({ revision: 1, overrides: { [key]: -1 } }, "admin"));
+  assert.throws(
+    () =>
+      store.save({ catalogRevision: store.catalogRevision, revision: 0, overrides: {} }, "admin"),
+    {
+      code: "RUNTIME_PARAMS_CONFLICT",
+      statusCode: 409,
+    },
+  );
+  assert.throws(() =>
+    store.save(
+      { catalogRevision: store.catalogRevision, revision: 1, overrides: { [key]: -1 } },
+      "admin",
+    ),
+  );
   assert.equal(fs.readFileSync(file, "utf8"), before);
   const lockRecord = "00000000-0000-4000-8000-000000000000";
   fs.writeFileSync(`${file}.lock`, lockRecord);
-  assert.throws(() => store.save({ revision: 1, overrides: {} }, "admin"), {
-    code: "RUNTIME_PARAMS_BUSY",
-    statusCode: 409,
-  });
+  assert.throws(
+    () =>
+      store.save({ catalogRevision: store.catalogRevision, revision: 1, overrides: {} }, "admin"),
+    {
+      code: "RUNTIME_PARAMS_BUSY",
+      statusCode: 409,
+    },
+  );
   fs.writeFileSync(`${file}.lock`, `${process.pid}:${lockRecord}`);
-  assert.throws(() => store.save({ revision: 1, overrides: {} }, "admin"), {
-    code: "RUNTIME_PARAMS_BUSY",
-    statusCode: 409,
-  });
+  assert.throws(
+    () =>
+      store.save({ catalogRevision: store.catalogRevision, revision: 1, overrides: {} }, "admin"),
+    {
+      code: "RUNTIME_PARAMS_BUSY",
+      statusCode: 409,
+    },
+  );
   fs.writeFileSync(`${file}.lock`, "");
-  assert.throws(() => store.save({ revision: 1, overrides: {} }, "admin"), {
-    code: "RUNTIME_PARAMS_LOCK_CORRUPTED",
-    statusCode: 500,
-  });
+  assert.throws(
+    () =>
+      store.save({ catalogRevision: store.catalogRevision, revision: 1, overrides: {} }, "admin"),
+    {
+      code: "RUNTIME_PARAMS_LOCK_CORRUPTED",
+      statusCode: 500,
+    },
+  );
   assert.equal(fs.readFileSync(file, "utf8"), before);
   fs.writeFileSync(`${file}.lock`, lockRecord);
   const expired = new Date(Date.now() - 120000);
   fs.utimesSync(`${file}.lock`, expired, expired);
-  const restored = store.save({ revision: 1, overrides: {} }, "admin");
+  const restored = store.save(
+    { catalogRevision: store.catalogRevision, revision: 1, overrides: {} },
+    "admin",
+  );
   assert.equal(restored.revision, 2);
   assert.deepEqual(restored.overrides, {});
   const document = readRuntimeParamsDocument(file);
@@ -162,14 +171,23 @@ test("a lock replaced during save reports corruption and keeps the work failure 
     },
   });
   assert.throws(
-    () => store.save({ revision: 0, overrides: { [key]: 42 } }, "admin"),
+    () =>
+      store.save(
+        { catalogRevision: store.catalogRevision, revision: 0, overrides: { [key]: 42 } },
+        "admin",
+      ),
     (error) => error.code === "RUNTIME_PARAMS_LOCK_CORRUPTED" && error.cause === workFailure,
   );
 });
 
 test("invalid requests never create a parameter document", (t) => {
   const { file, store } = fixture(t);
-  assert.throws(() => store.save({ revision: 0, overrides: { [key]: -1 } }, "admin"));
+  assert.throws(() =>
+    store.save(
+      { catalogRevision: store.catalogRevision, revision: 0, overrides: { [key]: -1 } },
+      "admin",
+    ),
+  );
   assert.throws(() => fs.readFileSync(file), { code: "ENOENT" });
   assert.throws(() =>
     validateRuntimeParamsDocument({ ...createDefaultRuntimeParamsDocument(), revision: 1 }),
@@ -262,83 +280,28 @@ test("generic writes reject protected file, temporary siblings and symlink alias
   );
 });
 
-test("v1 and v2 retire all unused overrides without losing live values or audit history", () => {
-  for (const schemaVersion of [1, 2]) {
-    const document = {
-      schemaVersion,
-      revision: 1,
-      overrides: { [key]: 42, ...Object.fromEntries(retiredV3Keys.map((name) => [name, 2])) },
-      history: [
-        {
-          revision: 1,
-          actor: "admin",
-          at: "2026-12-01T00:00:00Z",
-          changes: retiredV3Keys.map((name) => ({ key: name, before: 1, after: 2 })),
-        },
-      ],
-    };
-    const migrated = migrateRuntimeParamsDocument(document);
-    assert.deepEqual(validateRuntimeParamsDocument(migrated).overrides, { [key]: 42 });
-    assert.equal(migrated.history, document.history);
-    assert.equal(migrateRuntimeParamsDocument(migrated), migrated);
-    assert.equal(Object.keys(document.overrides).length, 16);
-    for (const retired of retiredV3Keys) {
-      assert.throws(() => validateRuntimeOverrides({ [retired]: 2 }), {
-        code: "UNKNOWN_RUNTIME_PARAM",
-      });
-      assert.throws(
-        () => migrateRuntimeParamsDocument({ ...document, overrides: { [retired]: -1 } }),
-        { code: "INVALID_RUNTIME_PARAM_VALUE" },
-      );
-    }
-    assert.throws(() => validateRuntimeParamsDocument({ ...migrated, overrides: { unknown: 2 } }), {
-      code: "UNKNOWN_RUNTIME_PARAM",
-    });
-  }
-});
-
-test("startup removes retired overrides once and preserves audit history across restarts", (t) => {
-  const { file, store } = fixture(t);
-  store.save({ revision: 0, overrides: { [key]: 42 } }, "admin");
-  const retiredKey = "quantity.client.executionLogDisplayLimit";
-  const stored = JSON.parse(fs.readFileSync(file, "utf8"));
-  stored.schemaVersion = 1;
-  stored.overrides[retiredKey] = 25;
-  for (const retired of retiredV3Keys) stored.overrides[retired] = 2;
-  stored.history[0].changes.push({ key: retiredKey, before: 10, after: 25 });
-  for (const retired of retiredV3Keys)
-    stored.history[0].changes.push({ key: retired, before: 1, after: 2 });
-  fs.writeFileSync(file, JSON.stringify(stored));
-  assert.throws(() => readRuntimeParamsDocument(file), { code: "INVALID_RUNTIME_PARAMS_DOCUMENT" });
+test("startup rejects old schemas and invalid current overrides without modifying the file", (t) => {
+  const { file } = fixture(t);
   const script = `import {initializeRuntimeParams} from ${JSON.stringify(new URL("../runtime-params-node.js", import.meta.url).href)};
-    initializeRuntimeParams(${JSON.stringify(file)});
-    const {activeRuntimeParams} = await import(${JSON.stringify(new URL("../runtime-params.js", import.meta.url).href)});
-    const {QUANTITY_THRESHOLDS} = await import(${JSON.stringify(new URL("../quantity-thresholds.js", import.meta.url).href)});
-    console.log(JSON.stringify({revision: activeRuntimeParams().revision, value: QUANTITY_THRESHOLDS.memory.maxItems}));`;
-  for (let index = 0; index < 2; index += 1) {
+    initializeRuntimeParams(${JSON.stringify(file)});`;
+  for (const [schemaVersion, overrides, message] of [
+    [1, { [key]: 42 }, /run the offline runtime parameter migration/],
+    [2, { [key]: 42 }, /run the offline runtime parameter migration/],
+    [3, { [key]: 42 }, /run the offline runtime parameter migration/],
+    [
+      RUNTIME_PARAMS_SCHEMA_VERSION,
+      { "quantity.client.executionLogDisplayLimit": 25 },
+      /parameter is not editable/,
+    ],
+  ]) {
+    const stored = JSON.stringify({ schemaVersion, revision: 0, overrides, history: [] });
+    fs.writeFileSync(file, stored);
     const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
       encoding: "utf8",
     });
-    assert.equal(child.status, 0, child.stderr);
-    assert.deepEqual(JSON.parse(child.stdout), { revision: 1, value: 42 });
-    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), {
-      ...stored,
-      schemaVersion: RUNTIME_PARAMS_SCHEMA_VERSION,
-      overrides: { [key]: 42 },
-    });
+    assert.equal(child.status, 1);
+    assert.match(child.stderr, message);
+    assert.equal(fs.readFileSync(file, "utf8"), stored);
+    assert.deepEqual(fs.readdirSync(path.dirname(file)), [path.basename(file)]);
   }
-  assert.throws(() => store.save({ revision: 1, overrides: { [retiredKey]: 25 } }, "admin"), {
-    code: "UNKNOWN_RUNTIME_PARAM",
-  });
-  store.save({ revision: 1, overrides: { [key]: 43 } }, "admin");
-  assert.deepEqual(readRuntimeParamsDocument(file).history[0], stored.history[0]);
-  const current = JSON.parse(fs.readFileSync(file, "utf8"));
-  current.overrides[retiredKey] = 25;
-  fs.writeFileSync(file, JSON.stringify(current));
-  const rejected = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
-    encoding: "utf8",
-  });
-  assert.equal(rejected.status, 1);
-  assert.match(rejected.stderr, /parameter is not editable/);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), current);
 });

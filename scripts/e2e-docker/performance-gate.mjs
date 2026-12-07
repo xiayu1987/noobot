@@ -10,6 +10,7 @@ import { PARTITION_CHECKPOINT_JOURNAL_WORK } from "@noobot/session-protocol/part
 import {
   PERF_ROUNDS,
   PERF_SCENARIO,
+  PERF_REPORT_VERSION,
   PERF_PLUGINS,
   PERF_HARNESS,
   PERF_STOP_CONTINUE_CYCLES,
@@ -214,6 +215,11 @@ export function evaluatePerformance(samples, baseline, continuations, stops) {
     Object.assign(metrics, collection.metrics);
     if (!collection.passed) return { passed: false, failures, metrics };
     assert.equal(baseline?.version, 2, "Expected mixed-session baseline v2");
+    assert.equal(
+      baseline.reportVersion,
+      PERF_REPORT_VERSION,
+      "baseline measurement version mismatch",
+    );
     assert.equal(baseline.scenario, PERF_SCENARIO, "baseline scenario mismatch");
     assert.deepEqual(baseline.plan, PERF_ROUNDS, "baseline plan mismatch");
     assert.deepEqual(baseline.plugins, PERF_PLUGINS, "baseline plugins mismatch");

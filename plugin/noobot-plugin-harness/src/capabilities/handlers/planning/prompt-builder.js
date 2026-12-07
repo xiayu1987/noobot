@@ -29,8 +29,8 @@ import {
   getPlanningToolContextMarker,
 } from "../shared/workflow/prompts.js";
 import { buildPlanChecklistSystemContent } from "../shared/plan/checklist-context.js";
-import { isHarnessInjectedMessage } from "../shared/message/utils.js";
-import { resolveModelMessageBlocks, resolveModelMessages } from "../../../core/message-store.js";
+import { compactTextPreview, isHarnessInjectedMessage } from "../shared/message/utils.js";
+import { resolveModelMessages } from "../../../core/message-store.js";
 import { text } from "@noobot/shared/value";
 
 const PLANNING_EVENTS = WORKFLOW_PARAMS.logging.events.planning;
@@ -135,17 +135,14 @@ function buildPlanningToolContextPrompt(locale = LOCALE.ZH_CN, ctx = {}, meta = 
   ].join("\n");
 }
 
-function buildPlanningContextSummaryPrompt(locale = LOCALE.ZH_CN, ctx = {}, meta = {}) {
-  const latestUserGoal =
-    resolveLatestUserMessageText(ctx) ||
-    translateI18nText(
-      locale,
-      HARNESS_I18N_KEYSET.WORKFLOW_PROMPTS.PLANNING_LATEST_USER_GOAL_FALLBACK,
-    );
+function buildPlanningContextSummaryPrompt(locale, ctx, meta, userGoal) {
   const contextSummary = {
     locale,
     turn: Number.isFinite(Number(ctx?.turn)) ? Number(ctx.turn) : undefined,
-    latestUserGoal: text(latestUserGoal),
+    latestUserGoal: compactTextPreview(
+      userGoal,
+      meta.harness.runtimeParams.planningContextGoalChars,
+    ),
     operationDirectory: resolveOperationDirectoryContext(ctx),
     sceneTools: resolveSceneToolNames(ctx),
     toolAllowlist: resolvePlanningToolAllowlist(meta),
@@ -158,20 +155,19 @@ function buildPlanningContextSummaryPrompt(locale = LOCALE.ZH_CN, ctx = {}, meta
   ].join("\n");
 }
 
-function buildPlanningPromptBase(locale = LOCALE.ZH_CN, ctx = {}, options = {}) {
-  const userGoal =
-    resolveLatestUserMessageText(ctx) ||
+function buildPlanningPromptBase(locale, userGoal, scenario) {
+  const goalText =
+    userGoal ||
     translateI18nText(
       locale,
       HARNESS_I18N_KEYSET.WORKFLOW_PROMPTS.PLANNING_LATEST_USER_GOAL_FALLBACK,
     );
-  const { scenario } = resolveScenarioPolicyFlagsFromContext(ctx);
   return buildPlanningMainPrompt({
     locale,
     marker: getPlanningPromptMarker(locale),
-    data: { userGoal },
+    data: { userGoal: goalText },
     scenario,
-    includeWorkflowPolicy: options?.includeWorkflowPolicy !== false,
+    includeWorkflowPolicy: false,
   });
 }
 
@@ -182,47 +178,18 @@ function resolveLatestUserTextFromSource(messages = []) {
   );
 }
 
-function resolveFallbackUserText(ctx = {}) {
-  const fallbackCandidates = [
-    ctx?.userMessage,
-    ctx?.message,
-    ctx?.agentContext?.bindings?.runtime?.systemRuntime?.currentTurnUserMessage,
-    ctx?.latestUserGoal,
-    ctx?.agentContext?.bindings?.extensions?.latestUserGoal,
-  ];
-  for (const candidate of fallbackCandidates) {
-    const trimmedText = text(candidate);
-    if (trimmedText) return trimmedText;
-  }
-  return "";
-}
-
-export function resolveLatestUserMessageText(ctx = {}) {
-  return (
-    resolveLatestUserTextFromSource(resolveModelMessages(ctx)) ||
-    resolveLatestUserTextFromSource(resolveModelMessageBlocks(ctx).history) ||
-    resolveFallbackUserText(ctx)
-  );
-}
-
-export function buildPlanningMessagePlan(
-  locale = LOCALE.ZH_CN,
-  ctx = {},
-  meta = {},
-  {
-    contextSummaryContent = "",
-    toolContextContent = "",
-    taskContent = "",
-    includeWorkflowPolicy = false,
-  } = {},
-) {
+export function buildPlanningMessagePlan(locale, ctx, meta, messages) {
   const { bucket } = ensureHarnessBucket(ctx);
+  const userGoal = resolveLatestUserTextFromSource(messages);
   const planChecklistContent = buildPlanChecklistSystemContent({
     locale,
     planText: bucket.planText,
     bucket,
   });
-  const { scenario, dynamicPolicyPrompt } = resolveScenarioPolicyFlagsFromContext(ctx);
+  const { scenario, dynamicPolicyPrompt } = resolveScenarioPolicyFlagsFromContext(
+    ctx,
+    meta.harness?.runtimeParams,
+  );
   const workflowPolicyPrompt = buildScenarioPolicyPromptText(locale, {
     scenario,
     dynamicPolicyPrompt,
@@ -232,7 +199,7 @@ export function buildPlanningMessagePlan(
       kind: "planning_context_summary",
       injectRole: "system",
       separateRole: "constraint",
-      content: contextSummaryContent || buildPlanningContextSummaryPrompt(locale, ctx, meta),
+      content: buildPlanningContextSummaryPrompt(locale, ctx, meta, userGoal),
     },
     {
       kind: "planning_plan_checklist_context",
@@ -244,13 +211,13 @@ export function buildPlanningMessagePlan(
       kind: "planning_tool_context",
       injectRole: "system",
       separateRole: "constraint",
-      content: toolContextContent || buildPlanningToolContextPrompt(locale, ctx, meta),
+      content: buildPlanningToolContextPrompt(locale, ctx, meta),
     },
     {
       kind: "planning_task",
       injectRole: "user",
       separateRole: "task",
-      content: taskContent || buildPlanningPromptBase(locale, ctx, { includeWorkflowPolicy }),
+      content: buildPlanningPromptBase(locale, userGoal, scenario),
     },
     {
       kind: "planning_workflow_policy",
@@ -265,7 +232,7 @@ export function buildPlanningMessagePlan(
       content: buildWorkflowResponsibilityConstraintUserPrompt(locale, "planning", {
         scenario,
         dynamicPolicyPrompt,
-        includeWorkflowPolicy,
+        includeWorkflowPolicy: false,
       }),
     },
   ]);
@@ -277,8 +244,7 @@ export function maybeInjectPlanningPrompt(ctx = {}, meta = {}) {
   const { state } = holder;
   const locale = state?.locale || LOCALE.ZH_CN;
   if (state.flags.planningPromptInjected === true) return false;
-  resolveModelMessages(ctx);
-  const messagePlan = buildPlanningMessagePlan(locale, ctx, meta);
+  const messagePlan = buildPlanningMessagePlan(locale, ctx, meta, resolveModelMessages(ctx));
   const injectMessages = renderMessagePlanForInject(messagePlan);
   for (const messageItem of injectMessages) {
     injectMessageWithPolicy(ctx, {

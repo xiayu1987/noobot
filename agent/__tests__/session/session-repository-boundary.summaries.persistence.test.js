@@ -85,7 +85,8 @@ test("message delta refreshes the display projection with live activity timeline
     );
     assert.equal(display.messages.length, 1);
     assert.equal(display.messages[0].presentationMessageId, "presentation-live");
-    assert.equal(Object.hasOwn(display.messages[0], "thinkingDetailCount"), false);
+    assert.equal(display.messages[0].thinkingDetailCount, 1);
+    assert.equal(display.messages[0].thinkingDetailGeneration, display.generation);
     assert.equal(display.messages[0].hasThinkingDetails, true);
     assert.equal(Object.hasOwn(display.messages[0], "activityTimeline"), false);
     const { turnScopeId, dialogProcessId } = messages[0];
@@ -98,6 +99,8 @@ test("message delta refreshes the display projection with live activity timeline
       limit: 1,
     });
     assert.equal(detail.exists, true);
+    assert.equal(detail.thinkingDetailCount, display.messages[0].thinkingDetailCount);
+    assert.equal(detail.generation, display.generation);
     assert.equal(detail.messageCount, 1);
     assert.equal(detail.nextCursor, null);
     assert.equal(detail.messages[0].presentationMessageId, "presentation-live");

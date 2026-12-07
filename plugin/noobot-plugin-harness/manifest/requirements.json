@@ -1,0 +1,4 @@
+{
+  "ports": ["hooks.register", "policy.patch", "frontend.contribute"],
+  "permissions": ["session.delete.observe"]
+}

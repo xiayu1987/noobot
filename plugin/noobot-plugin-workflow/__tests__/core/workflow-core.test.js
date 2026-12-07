@@ -9,14 +9,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { HOOK_POINT } from "@noobot/hook-protocol";
-import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
-import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
 
 import { normalizeOptions } from "../../src/core/options.js";
-import {
-  registerWorkflowAgentHooks,
-  registerWorkflowServiceHooks,
-} from "../../src/core/orchestrator.js";
+import { registerWorkflowServiceHooks } from "../../src/core/orchestrator.js";
 import { WORKFLOW_PLUGIN_DEFAULTS } from "../../src/core/constants.js";
 import { getWorkflowDefaultSemanticPrompt } from "../../src/core/i18n.js";
 import { parseWorkflowDslText } from "../../src/protocol/text-protocol.js";
@@ -24,6 +19,8 @@ import {
   createExecutionResult,
   installTurnMessageEventRuntimeFixture,
   createTestHookInvocation,
+  registerWorkflowAgentHooks,
+  workflowRuntimeParamDefaults,
 } from "../helpers/workflow-hook-session-strategy-helper.js";
 
 test("default semantic prompt documents closed state-node constructs", () => {
@@ -87,24 +84,19 @@ test("normalizeOptions applies workflow execution defaults", () => {
     enabled: true,
     mode: "on",
   });
-  assert.equal(options.timeoutMs, TIME_THRESHOLDS.workflow.timeoutMs);
-  assert.equal(options.nodeAgentTimeoutMs, TIME_THRESHOLDS.workflow.nodeAgentTimeoutMs);
+  assert.equal(Object.hasOwn(options, "timeoutMs"), false);
+  assert.equal(Object.hasOwn(options, "nodeAgentTimeoutMs"), false);
   assert.equal(options.maxAutoTransitions, WORKFLOW_PLUGIN_DEFAULTS.DEFAULT_MAX_AUTO_TRANSITIONS);
   assert.equal(
     options.maxParallelNodeAgents,
     WORKFLOW_PLUGIN_DEFAULTS.DEFAULT_MAX_PARALLEL_NODE_AGENTS,
   );
-  assert.equal(options.miniRunnerMaxTurns, TURN_THRESHOLDS.workflow.miniRunnerMaxTurns);
 });
 
 test("normalizeOptions rejects invalid configured values", () => {
   const invalidInputs = [
-    { timeoutMs: 0 },
-    { timeoutMs: "12345" },
-    { nodeAgentTimeoutMs: 999 },
     { maxAutoTransitions: 1.5 },
     { maxParallelNodeAgents: -1 },
-    { miniRunnerMaxTurns: Number.NaN },
     { priority: -1 },
     { mode: "auto" },
   ];
@@ -117,15 +109,11 @@ test("normalizeOptions keeps valid workflow execution overrides", () => {
   const options = normalizeOptions({
     enabled: true,
     mode: "on",
-    timeoutMs: 12345,
     maxAutoTransitions: 6,
     maxParallelNodeAgents: 2,
-    miniRunnerMaxTurns: 1,
   });
-  assert.equal(options.timeoutMs, 12345);
   assert.equal(options.maxAutoTransitions, 6);
   assert.equal(options.maxParallelNodeAgents, 2);
-  assert.equal(options.miniRunnerMaxTurns, 1);
 });
 
 test("normalizeOptions defaults workflow denyToolNames to empty", () => {
@@ -557,7 +545,11 @@ test("workflow hook in before_agent_dispatch mode can request skipping main agen
 
 test("workflow plugin cleans workflow runtime dirs when session is deleted", async () => {
   const hookManager = createMockBotHookManager();
-  registerWorkflowServiceHooks({ hookManager, config: { enabled: true, mode: "on" } });
+  registerWorkflowServiceHooks({
+    hookManager,
+    config: { enabled: true, mode: "on" },
+    runtimeParams: workflowRuntimeParamDefaults,
+  });
   const cleanupHook = hookManager.listeners.get(HOOK_POINT.SERVICE.AFTER_SESSION_DELETE);
   assert.ok(cleanupHook?.handler);
 
@@ -581,12 +573,15 @@ test("workflow plugin cleans workflow runtime dirs when session is deleted", asy
     "utf8",
   );
   try {
-    const cleanupResult = await cleanupHook.handler({
-      userId: "u1",
-      deletionKey: '["s-delete"]',
-      deletedSessionIds: ["s-delete"],
-      basePath: tempRoot,
-    });
+    const cleanupResult = await cleanupHook.handler(
+      {
+        userId: "u1",
+        deletionKey: '["s-delete"]',
+        deletedSessionIds: ["s-delete"],
+        basePath: tempRoot,
+      },
+      createTestHookInvocation(),
+    );
 
     assert.equal(cleanupResult, undefined);
     await assert.rejects(

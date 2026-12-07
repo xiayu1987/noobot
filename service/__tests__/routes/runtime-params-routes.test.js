@@ -10,6 +10,9 @@ import os from "node:os";
 import path from "node:path";
 import express from "express";
 import { createServer } from "node:http";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { readPluginRuntimeParamReceipt } from "@noobot/plugin-runtime";
 import { listenHttpTestServer } from "@noobot/shared/testing/http-test-server";
 import { RUNTIME_PARAMS_API } from "@noobot/shared/runtime-params";
 import { createAuthService } from "../../services/auth-service.js";
@@ -22,7 +25,13 @@ test("runtime parameter HTTP API enforces real authentication, authorization, va
   const auth = createAuthService({ translateText: (key) => key });
   const admin = auth.issueApiKey({ userId: "admin", role: "super_admin" });
   const user = auth.issueApiKey({ userId: "ordinary", role: "user" });
-  registerRuntimeParamsRoutes(app, { ...auth, workspaceRootPath: () => root });
+  const readUnloadedReceipt = (id, param) => readPluginRuntimeParamReceipt(undefined, id, param);
+  registerRuntimeParamsRoutes(app, {
+    ...auth,
+    workspaceRootPath: () => root,
+    readAgentRuntimeParamReceipt: readUnloadedReceipt,
+    readServiceRuntimeParamReceipt: readUnloadedReceipt,
+  });
   const server = await listenHttpTestServer(createServer(app));
   t.after(async () => {
     await new Promise((resolve, reject) =>
@@ -40,9 +49,16 @@ test("runtime parameter HTTP API enforces real authentication, authorization, va
   assert.equal((await request(null)).status, 401);
   assert.equal((await request(user)).status, 403);
   assert.equal((await request(user, "PUT", { revision: 0, overrides: {} })).status, 403);
-  assert.equal((await request(admin)).status, 200);
+  const initial = await request(admin);
+  assert.equal(initial.status, 200);
+  const { catalogRevision } = await initial.json();
+  assert.equal(
+    (await request(admin, "PUT", { revision: 0, catalogRevision: "stale", overrides: {} })).status,
+    409,
+  );
   const invalid = await request(admin, "PUT", {
     revision: 0,
+    catalogRevision,
     overrides: { "quantity.memory.maxItems": -1 },
   });
   assert.equal(invalid.status, 400);
@@ -51,6 +67,7 @@ test("runtime parameter HTTP API enforces real authentication, authorization, va
     [41, 42].map((value) =>
       request(admin, "PUT", {
         revision: 0,
+        catalogRevision,
         overrides: { "quantity.memory.maxItems": value },
       }),
     ),
@@ -61,4 +78,36 @@ test("runtime parameter HTTP API enforces real authentication, authorization, va
   assert.equal(state.activeRevision, 0);
   assert.equal(state.restartRequired, true);
   assert.equal(state.lastChange.actor, "admin");
+});
+
+test("the Workflow node timer uses the saved value only after restarting the host", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "workflow-runtime-params-restart-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const probe = fileURLToPath(
+    new URL("../helpers/workflow-runtime-params-probe.js", import.meta.url),
+  );
+  for (const phase of ["save", "restart"]) {
+    const child = spawnSync(process.execPath, [probe, root, phase, "2345"], {
+      encoding: "utf8",
+      timeout: 10000,
+    });
+    assert.equal(child.error, undefined, phase);
+    assert.equal(child.status, 0, `${phase}: ${child.stderr}`);
+  }
+});
+
+test("Harness JSONL relations reject invalid saves and actual flush and retry change only after restart", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "harness-runtime-params-restart-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const probe = fileURLToPath(
+    new URL("../helpers/harness-runtime-params-probe.js", import.meta.url),
+  );
+  for (const phase of ["save", "restart"]) {
+    const child = spawnSync(process.execPath, [probe, root, phase], {
+      encoding: "utf8",
+      timeout: 10000,
+    });
+    assert.equal(child.error, undefined, phase);
+    assert.equal(child.status, 0, `${phase}: ${child.stderr}`);
+  }
 });

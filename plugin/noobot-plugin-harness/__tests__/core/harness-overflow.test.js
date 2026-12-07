@@ -6,11 +6,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
+import { harnessRuntimeParams } from "../helpers/runtime-params-fixture.js";
 import { createGuidanceHandler } from "../helpers/context-aware-handler-fixtures.js";
 import { readTestMainFlowControl } from "../helpers/public-runtime-fixtures.js";
 
-const LLM_SUMMARY_MESSAGE_CHARS_THRESHOLD = LENGTH_THRESHOLDS.context.harnessSummaryMessageChars;
+const LLM_SUMMARY_MESSAGE_CHARS_THRESHOLD = harnessRuntimeParams.summaryMessageChars;
 
 async function finishGuidanceSummaryRound(
   guidanceHandler,

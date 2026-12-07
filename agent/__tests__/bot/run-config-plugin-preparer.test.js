@@ -6,9 +6,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { RunConfigPluginPreparer } from "../../src/bot/session/run-config-plugin-preparer.js";
+import { createDetachedSubSessionRunner } from "../../src/bot/session/detached-subsession-runner.js";
+import {
+  DETACHED_REQUEST_METADATA,
+  createCompleteStrategy,
+  createDeps,
+  createParentExecutionScope,
+} from "./detached-subsession-runner.test-helpers.js";
 import { createTestRuntimeContext } from "../helpers/test-runtime-context.js";
 import { createTestAgentExecutionScope } from "../helpers/agent-execution-scope.js";
 import { createTestModelHost } from "../helpers/test-model-host.js";
+import { TEST_RUN_PREFERENCES } from "../helpers/run-preferences.js";
+import {
+  ACCEPTED_TURN_STARTED_AT,
+  createCanonicalHandledResult,
+  createRunner,
+  persistedUserMessage,
+} from "./execution/runner-bot-hook.fixtures.js";
 
 function entry({ id, hooks = [], emits = [], executionIntent, activate } = {}) {
   const ports = ["hooks.register"];
@@ -49,15 +63,205 @@ function activation(id, hostAction = () => {}) {
   };
 }
 
-function preparer(entries, { globalConfig = {} } = {}) {
+function preparer(entries, { globalConfig = {}, runtimeParamsRevision } = {}) {
   return new RunConfigPluginPreparer({
     globalConfig,
     workspaceService: { getWorkspacePath: (userId) => `/tmp/noobot-preparer/${userId}` },
-    loadedDynamicPlugins: { registry: new Map(entries.map((item) => [item.pluginId, item])) },
+    loadedDynamicPlugins: {
+      registry: new Map(entries.map((item) => [item.pluginId, item])),
+      runtimeParamsRevision,
+    },
     createPluginResolveModelMessages: () => () => [],
     createDetachedSubSessionRunner: () => async () => {
       throw new Error("detached runner not provided");
     },
+  });
+}
+
+test("runtime parameter receipts reflect live concurrent scopes, not historical activations", () => {
+  const demo = {
+    ...entry({ id: "demo", activate: activation("demo") }),
+    runtimeParams: { limit: 7 },
+  };
+  const host = preparer([demo], { runtimeParamsRevision: 3 });
+  const read = () => host.readRuntimeParamReceipt("demo", "limit");
+  const loaded = { state: "loaded", revision: 3, value: 7 };
+  const active = { ...loaded, state: "active" };
+  assert.deepEqual(read(), loaded);
+  const input = { userId: "u1", runConfig: { selectedPlugins: ["demo"] } };
+  const first = host.prepareRunConfig(input).pluginActivationScope;
+  const second = host.prepareRunConfig(input).pluginActivationScope;
+  assert.deepEqual(read(), active);
+  first.dispose();
+  assert.deepEqual(read(), active);
+  second.dispose();
+  second.dispose();
+  assert.deepEqual(read(), loaded);
+});
+
+test("failed detached handoff does not activate the child or release the parent", async () => {
+  let activations = 0;
+  const demo = {
+    ...entry({ id: "demo", activate: activation("demo", () => activations++) }),
+    runtimeParams: { limit: 7 },
+  };
+  const host = preparer([demo], { runtimeParamsRevision: 3 });
+  const read = () => host.readRuntimeParamReceipt("demo", "limit");
+  const loaded = { state: "loaded", revision: 3, value: 7 };
+  const active = { ...loaded, state: "active" };
+  const error = new Error("detached start could not be committed");
+  const { calls, deps } = createDeps();
+  deps.session.applyTurnLifecycleEvent = async () => {
+    throw error;
+  };
+  const run = createDetachedSubSessionRunner(deps);
+  const request = (runConfig) => ({
+    strategy: createCompleteStrategy(),
+    metadata: DETACHED_REQUEST_METADATA,
+    abortSignal: new AbortController().signal,
+    attachments: [],
+    parentExecutionScope: createParentExecutionScope({
+      runConfig: { hookManager: null, ...runConfig },
+    }),
+  });
+  const runConfig = { selectedPlugins: ["demo"] };
+  await assert.rejects(run(request(runConfig)), (failure) => failure === error);
+  assert.deepEqual(read(), loaded);
+  assert.equal(activations, 0);
+
+  const parent = host.prepareRunConfig({ userId: "u1", runConfig });
+  try {
+    await assert.rejects(run(request(parent)), (failure) => failure === error);
+    assert.deepEqual(read(), active);
+    assert.equal(activations, 1);
+    assert.deepEqual(calls.runSessionPayloads, []);
+  } finally {
+    parent.pluginActivationScope.dispose();
+  }
+  assert.deepEqual(read(), loaded);
+});
+
+test("activation rollback disposes staged plugins without replacing the original error", () => {
+  const failure = new Error("plugin activation failed");
+  let disposals = 0;
+  const demo = {
+    ...entry({
+      id: "demo",
+      activate: () => ({
+        protocolVersion: 2,
+        pluginId: "demo",
+        surface: "agent",
+        dispose: () => disposals++,
+      }),
+    }),
+    runtimeParams: { limit: 7 },
+  };
+  const failing = entry({
+    id: "failing",
+    activate: () => {
+      throw failure;
+    },
+  });
+  const host = preparer([demo, failing], { runtimeParamsRevision: 3 });
+  assert.throws(
+    () =>
+      host.prepareRunConfig({ userId: "u1", runConfig: { selectedPlugins: ["demo", "failing"] } }),
+    (error) => error === failure,
+  );
+  assert.equal(disposals, 1);
+  assert.deepEqual(host.readRuntimeParamReceipt("demo", "limit"), {
+    state: "loaded",
+    revision: 3,
+    value: 7,
+  });
+});
+
+for (const fails of [false, true]) {
+  test(`detached handoff releases only the child activation on ${fails ? "failure" : "success"}`, async () => {
+    const { calls, deps } = createDeps();
+    const activity = [];
+    const demo = entry({
+      id: "demo",
+      activate: () => {
+        const owner = activity.length ? "child" : "parent";
+        activity.push(`activate:${owner}`);
+        return {
+          protocolVersion: 2,
+          pluginId: "demo",
+          surface: "agent",
+          dispose: () => activity.push(`dispose:${owner}`),
+        };
+      },
+    });
+    const host = preparer([demo]);
+    const parent = host.prepareRunConfig({
+      userId: "u1",
+      runConfig: { ...TEST_RUN_PREFERENCES, selectedPlugins: ["demo"] },
+    });
+    const failure = new Error("child agent failed");
+    deps.sessionRunner = createRunner({
+      initializeRunSessionRuntime: async ({
+        sessionId,
+        parentSessionId,
+        dialogProcessId,
+        eventListener,
+      }) => ({
+        usedSessionId: sessionId,
+        parentSessionId,
+        dialogProcessId,
+        startedAt: ACCEPTED_TURN_STARTED_AT,
+        userConfig: {},
+        runtimeEventListener: eventListener,
+      }),
+      assertReusedUserTurnIdentity: async (identity) => ({
+        userMessage: {
+          ...persistedUserMessage(identity),
+          ...calls.lifecyclePayloads[0].userMessage,
+          messageUid: `sm_${identity.turnScopeId}`,
+        },
+      }),
+      prepareRunConfig: (payload) => {
+        assert.deepEqual(
+          calls.lifecyclePayloads.map(({ eventType }) => eventType),
+          ["turn.action_accepted", "turn.processing_started"],
+        );
+        return host.prepareRunConfig(payload);
+      },
+      agentRunner: async () => {
+        assert.deepEqual(activity, ["activate:parent", "activate:child"]);
+        if (fails) throw failure;
+        return createCanonicalHandledResult("child done");
+      },
+      finalizeRunSession: async ({ sessionId, dialogProcessId, turnScopeId }) => ({
+        answer: "child done",
+        traces: [],
+        sessionId,
+        dialogProcessId,
+        turnScopeId,
+        messageSource: { sessionId, dialogProcessId, turnScopeId },
+        transferEnvelopes: [],
+      }),
+    });
+    try {
+      const run = createDetachedSubSessionRunner(deps)({
+        strategy: createCompleteStrategy(),
+        metadata: DETACHED_REQUEST_METADATA,
+        parentExecutionScope: createParentExecutionScope({ runConfig: parent }),
+        message: "child request",
+        abortSignal: new AbortController().signal,
+        attachments: [],
+      });
+      if (fails) await assert.rejects(run, { message: failure.message });
+      else assert.equal((await run).result.answer, "child done");
+      assert.equal(
+        calls.lifecyclePayloads.at(-1).eventType,
+        fails ? "turn.failed" : "turn.completed",
+      );
+      assert.deepEqual(activity, ["activate:parent", "activate:child", "dispose:child"]);
+    } finally {
+      parent.pluginActivationScope.dispose();
+    }
+    assert.equal(activity.at(-1), "dispose:parent");
   });
 }
 
@@ -210,6 +414,7 @@ test("agent lifecycle capability invoker prefixes flow with the plugin id", asyn
       host.hooks.register("agent.before_turn", () => {}, { id: "before" }),
     ),
   });
+  demo.manifest.contributes.agent.capabilityModel = true;
   const instance = preparer([demo], {
     globalConfig: {
       defaultProvider: "openai",

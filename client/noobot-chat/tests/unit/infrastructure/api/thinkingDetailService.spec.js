@@ -65,6 +65,7 @@ function page(messages, overrides = {}) {
     turnScopeId: TARGET.turnScopeId,
     generation: 3,
     messageCount: messages.length,
+    thinkingDetailCount: 11,
     messages,
     lifecycle: null,
     activityTimeline: [],
@@ -74,18 +75,22 @@ function page(messages, overrides = {}) {
 }
 
 function detail(messages, { after = 0, messageCount = messages.length, nextCursor = null } = {}) {
+  const projection = buildThinkingDetailPayload(
+    { ...TARGET, messages, contentRevision: JSON.stringify([TARGET.sessionId, 3, after]) },
+    { after },
+  );
   return {
-    ...buildThinkingDetailPayload(
-      {
-        ...TARGET,
-        messages,
-        contentRevision: JSON.stringify([TARGET.sessionId, 3, after]),
-      },
-      { after },
-    ),
+    ...projection,
+    messageItem: {
+      ...projection.messageItem,
+      thinkingDetailCount: 11,
+      thinkingDetailGeneration: 3,
+      hasThinkingDetails: true,
+    },
     page: {
       generation: 3,
       messageCount,
+      thinkingDetailCount: 11,
       presentationMessageId: "presentation",
       after,
       count: messages.length,
@@ -179,6 +184,7 @@ describe("thinkingDetailService.getPage", () => {
 
   for (const invalid of [
     { generation: 4 },
+    { thinkingDetailCount: 12 },
     { messageCount: 3 },
     { sessionId: "foreign" },
     { messages: [] },

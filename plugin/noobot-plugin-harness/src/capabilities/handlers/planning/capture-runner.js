@@ -6,7 +6,8 @@
 import { HOOK_POINT } from "@noobot/hook-protocol";
 import { WORKFLOW_PARAMS } from "../../../core/workflow-params.js";
 import { processPlanningResult } from "./result-pipeline.js";
-import { buildPlanningMessagePlan, resolveLatestUserMessageText } from "./prompt-builder.js";
+import { buildPlanningMessagePlan } from "./prompt-builder.js";
+import { compactTextPreview } from "../shared/message/utils.js";
 import { renderMessagePlanForSeparateModel } from "../shared/model/message-plan.js";
 import {
   CAPABILITY_DOMAIN,
@@ -15,7 +16,6 @@ import {
   appendCapabilityLog,
   appendCapabilityModelTraceLog,
   ensureHarnessBucket,
-  extractRawTextContent,
   readAfterLlmCallText,
   relaySeparateModelOutputAsUserMessage,
   saveCapabilityOutputAsTransferArtifacts,
@@ -24,11 +24,9 @@ import {
   resolveCapabilityModelName,
   resolveCapabilityModelMessages,
   resolvePlanningToolAllowlist,
-  resolveSceneToolNames,
 } from "./deps.js";
 import {
   buildPostPlanUserFollowupPrompt,
-  getPlanningContextSummaryHeader,
   getPlanningSeparateModelEmptyRelay,
 } from "../shared/workflow/prompts.js";
 import {
@@ -36,25 +34,14 @@ import {
   resolveOperationDirectoryContext,
 } from "../shared/operation-directory.js";
 import { applyDynamicPolicyPromptFromText } from "../shared/workflow/dynamic-policy-prompt.js";
-import { resolveModelMessageBlocks, resolveModelMessages } from "../../../core/message-store.js";
-import { text, isObjectLike } from "@noobot/shared/value";
-import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
-import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
+import { text } from "@noobot/shared/value";
 
 const PLANNING_EVENTS = WORKFLOW_PARAMS.logging.events.planning;
 const PLANNING_RAW_OUTPUT_LIMIT = WORKFLOW_PARAMS.planning.capture.rawOutputLimit;
 
-function compactText(inputText, maxChars) {
-  const raw = String(inputText || "")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (!raw) return "";
-  if (raw.length <= maxChars) return raw;
-  return `${raw.slice(0, maxChars)}...`;
-}
-
 function recordPlanningRawOutput(
-  ctx = {},
+  ctx,
+  { planningRawOutputPreviewChars },
   { source = "unknown", content = "", parsedCount = 0 } = {},
 ) {
   const holder = ensureHarnessBucket(ctx);
@@ -85,91 +72,22 @@ function recordPlanningRawOutput(
       source: entry.source,
       chars: rawText.length,
       parsedCount: entry.parsedCount,
-      preview: compactText(rawText, LENGTH_THRESHOLDS.display.planningRawOutputPreviewChars),
+      preview: compactTextPreview(rawText, planningRawOutputPreviewChars),
     },
   });
   return true;
 }
 
-function normalizePlanningTextContent(content = "") {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .map((item) => {
-      if (typeof item === "string") return item;
-      if (isObjectLike(item) && typeof item.text === "string") return item.text;
-      return "";
-    })
-    .join("\n")
-    .trim();
-}
-
-function collectAgentStyleHistoryMessages(ctx = {}) {
-  const history = resolveModelMessageBlocks(ctx).history;
-  const source = history.length ? history : resolveModelMessages(ctx);
-
-  return source
-    .map((msg = {}) => {
-      const role = text(msg?.role || msg?.lc_kwargs?.role).toLowerCase();
-      const assistantRaw =
-        typeof msg?.rawModelContent === "string" || Array.isArray(msg?.rawModelContent)
-          ? msg.rawModelContent
-          : (msg?.content ?? msg?.lc_kwargs?.content);
-      const content =
-        role === "assistant"
-          ? normalizePlanningTextContent(assistantRaw)
-          : normalizePlanningTextContent(msg?.content ?? msg?.lc_kwargs?.content);
-      return { role, content };
-    })
-    .filter((msg) => msg.role && msg.content);
-}
-
-function buildPlanningContextSummary(ctx = {}, meta = {}, locale = LOCALE.ZH_CN) {
-  const unifiedMessages = resolveCapabilityModelMessages(meta, {
-    ctx,
-    purpose: "planning",
-  });
-  const messages =
-    Array.isArray(unifiedMessages) && unifiedMessages.length
-      ? unifiedMessages
-      : collectAgentStyleHistoryMessages(ctx);
-  const latestUserMessage = [...messages]
-    .reverse()
-    .find((item) => text(item?.role).toLowerCase() === "user");
-  const latestUserGoalText =
-    resolveLatestUserMessageText(ctx) ||
-    compactText(
-      extractRawTextContent(latestUserMessage?.content),
-      LENGTH_THRESHOLDS.contextPreview.planningContextGoalChars,
-    );
-  return {
-    locale,
-    turn: Number.isFinite(Number(ctx?.turn)) ? Number(ctx.turn) : undefined,
-    latestUserGoal: compactText(
-      latestUserGoalText,
-      LENGTH_THRESHOLDS.contextPreview.planningContextGoalChars,
-    ),
-    operationDirectory: resolveOperationDirectoryContext(ctx),
-    sceneTools: resolveSceneToolNames(ctx),
-    toolAllowlist: resolvePlanningToolAllowlist(meta),
-  };
-}
-
-function buildPlanningMessagesForSeparateModel(ctx = {}, meta = {}, locale = LOCALE.ZH_CN) {
-  const contextSummary = buildPlanningContextSummary(ctx, meta, locale);
+function buildPlanningMessagesForSeparateModel(ctx, meta, locale) {
   const agentMessages = resolveCapabilityModelMessages(meta, {
     ctx,
     purpose: "planning",
   });
-  const messagePlan = buildPlanningMessagePlan(locale, ctx, meta, {
-    contextSummaryContent: `${getPlanningContextSummaryHeader(locale)}\n\`\`\`json\n${JSON.stringify(contextSummary, null, 2)}\n\`\`\``,
-    includeWorkflowPolicy: false,
-  });
-  const messages = renderMessagePlanForSeparateModel({
+  const messagePlan = buildPlanningMessagePlan(locale, ctx, meta, agentMessages);
+  return renderMessagePlanForSeparateModel({
     agentMessages,
     plan: messagePlan,
   });
-  return messages;
 }
 
 function extractPlanningResponseText(response = null) {
@@ -223,7 +141,7 @@ function handleAfterLlmPlanningProcessResult(ctx = {}, processed = {}, state = {
       event: PLANNING_EVENTS.checklistRetryScheduled,
       detail: {
         attempts: processed.attempts,
-        maxAttempts: TURN_THRESHOLDS.harness.planning.captureMaxAttempts,
+        maxAttempts: processed.maxAttempts,
         emptyResponse: processed.emptyResponse === true,
       },
     });
@@ -238,6 +156,7 @@ function handleAfterLlmPlanningProcessResult(ctx = {}, processed = {}, state = {
 }
 
 async function handleSeparateModelPlanningProcessResult({
+  runtimeParams,
   ctx,
   bucket,
   processed,
@@ -264,6 +183,7 @@ async function handleSeparateModelPlanningProcessResult({
   });
   if (processed.retryScheduled) {
     relaySeparateModelOutputAsUserMessage(ctx, {
+      runtimeParams,
       locale,
       purpose: "planning",
       content: relayText,
@@ -276,13 +196,14 @@ async function handleSeparateModelPlanningProcessResult({
       event: PLANNING_EVENTS.checklistRetryScheduledBySeparateModel,
       detail: {
         attempts: processed.attempts,
-        maxAttempts: TURN_THRESHOLDS.harness.planning.captureMaxAttempts,
+        maxAttempts: processed.maxAttempts,
       },
     });
     return true;
   }
 
   relaySeparateModelOutputAsUserMessage(ctx, {
+    runtimeParams,
     locale,
     purpose: "planning",
     content: relayText,
@@ -291,6 +212,7 @@ async function handleSeparateModelPlanningProcessResult({
     attachments,
   });
   relaySeparateModelOutputAsUserMessage(ctx, {
+    runtimeParams,
     toolNameBindings: {},
     locale,
     purpose: "planning_followup",
@@ -323,11 +245,12 @@ export async function runPlanningBySeparateModel(ctx = {}, meta = {}) {
   const invoker = readCapabilityModelInvoker(meta);
   state.flags.planningSeparateModelInFlight = true;
   const locale = state?.locale || LOCALE.ZH_CN;
-  const planningMessages = buildPlanningMessagesForSeparateModel(ctx, meta, locale);
   try {
+    const planningMessages = buildPlanningMessagesForSeparateModel(ctx, meta, locale);
     let response = null;
     try {
       response = await invokeCapabilityModel({
+        runtimeParams: meta.harness?.runtimeParams,
         invoker,
         invokePayload: {
           purpose: "planning",
@@ -365,7 +288,7 @@ export async function runPlanningBySeparateModel(ctx = {}, meta = {}) {
     }
     if (response === null) return false;
     const responseText = extractPlanningResponseText(response);
-    recordPlanningRawOutput(ctx, {
+    recordPlanningRawOutput(ctx, meta.harness.runtimeParams, {
       source: "separate_model",
       content: responseText,
     });
@@ -376,6 +299,7 @@ export async function runPlanningBySeparateModel(ctx = {}, meta = {}) {
       appendCapabilityModelTraceLog,
     });
     return await handleSeparateModelPlanningProcessResult({
+      runtimeParams: meta.harness.runtimeParams,
       ctx,
       bucket,
       processed,
@@ -416,7 +340,7 @@ export async function maybeCapturePlanningResult(ctx = {}, meta = {}) {
     });
     return handleAfterLlmPlanningProcessResult(ctx, processed, state);
   }
-  recordPlanningRawOutput(ctx, {
+  recordPlanningRawOutput(ctx, meta.harness.runtimeParams, {
     source: HOOK_POINT.AGENT.AFTER_LLM_CALL,
     content: sourceContent,
   });

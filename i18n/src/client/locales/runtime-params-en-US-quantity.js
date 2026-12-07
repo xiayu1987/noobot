@@ -245,32 +245,6 @@ export default {
       description: "Count threshold used by desktop log retain count.",
     },
   },
-  harness: {
-    jsonlFlushMaxSize: {
-      name: "Harness JSONL flush max size",
-      description: "Count threshold used by harness jsonl flush max size.",
-    },
-    jsonlMaxBufferEntries: {
-      name: "Harness JSONL max buffer entries",
-      description: "Count threshold used by harness jsonl max buffer entries.",
-    },
-    jsonlMaxFiles: {
-      name: "Harness JSONL max files",
-      description: "Count threshold used by harness jsonl max files.",
-    },
-    maxRuns: {
-      name: "Harness max runs",
-      description: "Count threshold used by harness max runs.",
-    },
-    completedDialogIds: {
-      name: "Harness completed dialog ids",
-      description: "Count threshold used by harness completed dialog ids.",
-    },
-    incrementalMessageCacheEntries: {
-      name: "Harness incremental message cache entries",
-      description: "Count threshold used by harness incremental message cache entries.",
-    },
-  },
   client: {
     resendDebugLimit: {
       name: "Client resend debug limit",

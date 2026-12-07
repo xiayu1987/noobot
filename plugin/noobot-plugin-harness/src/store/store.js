@@ -19,11 +19,9 @@ import {
 import { createTextFileStore } from "@noobot/storage-engine/text-file";
 import path from "node:path";
 import { HARNESS_FLUSH_REASONS, HARNESS_TERMINAL_RUN_STATUSES } from "../core/constants.js";
-import { createHarnessJsonlFlushStrategySchema } from "../core/options.js";
 import { ensureIntervalCleanupTask } from "../utils/cleanup-scheduler.js";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { randomUUID } from "node:crypto";
-import { isPlainObject, text } from "@noobot/shared/value";
 import { rotatedPluginLogName, isRotatedPluginLogName } from "@noobot/plugin-protocol/log-artifact";
 import {
   findDeletedRunSession,
@@ -32,7 +30,6 @@ import {
 } from "./run-mutation.js";
 
 const manifestCache = new Map();
-const manifestWriteTimers = new Map();
 const pendingJsonlRuns = new Map();
 const runWriteQueues = new Map();
 const pendingJsonlAppends = new Map();
@@ -49,105 +46,80 @@ const MISSING_MANIFEST = Symbol("missing harness manifest");
 
 function cleanupStaleManifests() {
   const now = Date.now();
-  for (const [key, entry] of manifestCache) {
-    if (now - entry.updatedAt <= TIME_THRESHOLDS.harness.manifestCacheMaxAgeMs) continue;
-    void flushManifestDebounced(key);
+  for (const entry of manifestCache.values()) {
+    if (now <= entry.expiresAt) continue;
+    void flushScheduledManifest(entry);
   }
 }
 
-export async function updateManifestCached(
-  paths,
-  ctx,
-  patch,
-  options,
-  capabilityRuntime,
-  mergeFn,
-  debounceMs = TIME_THRESHOLDS.harness.manifestDebounceMs,
-) {
+export async function updateManifestCached(paths, runtimeParams, mergeFn) {
+  const debounceMs = runtimeParams.manifestDebounceMs;
+  if (!Number.isSafeInteger(debounceMs) || debounceMs < 0)
+    throw new TypeError("harness manifest write requires runtimeParams.manifestDebounceMs");
   return withRunWrite(paths, (manifest) =>
-    updateManifestLocked({
-      paths,
-      ctx,
-      patch,
-      options,
-      capabilityRuntime,
-      mergeFn,
-      debounceMs,
-      manifest,
-    }),
+    updateManifestLocked({ paths, runtimeParams, mergeFn, debounceMs, manifest }),
   );
 }
 
-async function updateManifestLocked({
-  paths,
-  ctx,
-  patch,
-  options,
-  capabilityRuntime,
-  mergeFn,
-  debounceMs,
-  manifest,
-}) {
+async function updateManifestLocked({ paths, runtimeParams, mergeFn, debounceMs, manifest }) {
   const key = paths.manifest;
   ensureIntervalCleanupTask(
     "harness_manifest_cache_cleanup",
     cleanupStaleManifests,
-    TIME_THRESHOLDS.harness.manifestCleanupIntervalMs,
+    runtimeParams.manifestCleanupIntervalMs,
   );
-  const current = manifestCache.get(key)?.value ?? manifest;
-
-  const next = mergeFn(current, ctx, patch, options, capabilityRuntime);
+  const previous = manifestCache.get(key);
+  const next = mergeFn(previous?.value ?? manifest);
   assertRunOwnership(paths, next);
-  manifestCache.set(key, { run: paths, value: next, updatedAt: Date.now() });
+  clearTimeout(previous?.timer);
+  const entry = {
+    run: paths,
+    value: next,
+    expiresAt: Date.now() + runtimeParams.manifestCacheMaxAgeMs,
+  };
+  manifestCache.set(key, entry);
 
-  const existingTimer = manifestWriteTimers.get(key);
-  if (existingTimer) clearTimeout(existingTimer);
-
-  const isTerminal = HARNESS_TERMINAL_RUN_STATUSES.has(String(patch.status || ""));
-
-  if (isTerminal) {
-    clearTimeout(manifestWriteTimers.get(key));
-    manifestWriteTimers.delete(key);
-    await writeJsonValidated(key, next);
-    manifestCache.delete(key);
-  } else if (debounceMs > 0) {
-    manifestWriteTimers.set(
-      key,
-      setTimeout(() => flushManifestDebounced(key), debounceMs),
-    );
+  if (HARNESS_TERMINAL_RUN_STATUSES.has(next.status) || debounceMs === 0) {
+    await publishBufferedManifest(entry);
   } else {
-    await writeJsonValidated(key, next);
-    manifestCache.delete(key);
+    entry.timer = setTimeout(() => flushScheduledManifest(entry), debounceMs);
   }
 }
 
-async function flushManifestDebounced(key) {
+async function publishBufferedManifest(entry) {
+  const key = entry.run.manifest;
+  clearTimeout(entry.timer);
+  await writeJsonValidated(key, entry.value);
+  manifestCache.delete(key);
+}
+
+async function flushScheduledManifest(entry) {
+  if (entry.flushQueued) return;
+  entry.flushQueued = true;
   try {
-    await flushManifest(key);
+    await flushManifest(entry.run, (current) => current === entry);
   } catch (err) {
-    console.warn(`[harness] Manifest debounced write failed for ${key}: ${err.message}`);
+    console.warn(
+      `[harness] Manifest scheduled write failed for ${entry.run.manifest}: ${err.message}`,
+    );
+  } finally {
+    entry.flushQueued = false;
   }
 }
 
-async function flushManifest(key) {
-  const run = manifestCache.get(key)?.run;
-  if (!run) return;
+async function flushManifest(run, shouldFlush) {
   await withRunWrite(
     run,
     async () => {
-      const entry = manifestCache.get(key);
-      if (!entry) return;
-      clearTimeout(manifestWriteTimers.get(key));
-      manifestWriteTimers.delete(key);
-      await writeJsonValidated(key, entry.value);
-      manifestCache.delete(key);
+      const entry = manifestCache.get(run.manifest);
+      if (entry && shouldFlush(entry)) await publishBufferedManifest(entry);
     },
     { buffered: true },
   );
 }
 
 export async function flushAllManifests() {
-  for (const key of [...manifestCache.keys()]) await flushManifest(key);
+  for (const { run } of [...manifestCache.values()]) await flushManifest(run, () => true);
 }
 
 const jsonlBuffers = new Map();
@@ -244,10 +216,9 @@ async function executeRunWrite(run, operation, buffered) {
 }
 
 export function discardRunBuffers(runDir) {
-  for (const key of manifestCache.keys()) {
+  for (const [key, entry] of manifestCache) {
     if (path.dirname(key) !== runDir) continue;
-    clearTimeout(manifestWriteTimers.get(key));
-    manifestWriteTimers.delete(key);
+    clearTimeout(entry.timer);
     manifestCache.delete(key);
   }
   for (const key of pendingJsonlRuns.keys()) {
@@ -261,55 +232,25 @@ export function discardRunBuffers(runDir) {
   }
 }
 
-function normalizeFlushStrategy(input) {
-  if (!isPlainObject(input)) {
-    throw new TypeError("harness appendJsonlBuffered requires a jsonlFlushStrategy object");
-  }
-  return createHarnessJsonlFlushStrategySchema().parse(input);
-}
-
 function clearJsonlFlushTimer(filePath = "") {
   const timer = jsonlFlushTimers.get(filePath);
   if (timer) clearTimeout(timer);
   jsonlFlushTimers.delete(filePath);
 }
 
-function scheduleJsonlFlush(filePath, maxTime, strategy) {
-  if (!filePath || jsonlFlushTimers.has(filePath) || maxTime <= 0) return;
-  jsonlFlushTimers.set(
-    filePath,
-    setTimeout(async () => {
-      jsonlFlushTimers.delete(filePath);
-      await flushJsonlBuffer(filePath, strategy).catch((error) => {
-        console.error(`[harness] Background JSONL flush failed for ${filePath}:`, error);
-      });
-    }, maxTime),
-  );
+function scheduleJsonlFlush(filePath, delayMs) {
+  if (jsonlFlushTimers.has(filePath) || delayMs <= 0) return;
+  const timer = setTimeout(() => {
+    flushJsonlBuffer(filePath, timer).catch((error) => {
+      console.error(`[harness] Background JSONL flush failed for ${filePath}:`, error);
+    });
+  }, delayMs);
+  jsonlFlushTimers.set(filePath, timer);
 }
 
-function computeJsonlRetryDelayMs(retries = 1) {
-  const cappedRetries = Math.max(1, Number(retries) || 1);
-  const backoff = Math.min(
-    TIME_THRESHOLDS.harness.jsonlRetryMaxDelayMs,
-    TIME_THRESHOLDS.harness.jsonlRetryBaseDelayMs * 2 ** (cappedRetries - 1),
-  );
-  const jitterFactor = 0.5 + Math.random();
-  return Math.max(50, Math.round(backoff * jitterFactor));
-}
-
-function scheduleJsonlRetry(filePath, strategy, retries) {
-  if (!filePath) return;
-  const delayMs = computeJsonlRetryDelayMs(retries);
-  clearJsonlFlushTimer(filePath);
-  jsonlFlushTimers.set(
-    filePath,
-    setTimeout(async () => {
-      jsonlFlushTimers.delete(filePath);
-      await flushJsonlBuffer(filePath, strategy).catch((error) => {
-        console.error(`[harness] Background JSONL retry failed for ${filePath}:`, error);
-      });
-    }, delayMs),
-  );
+function computeJsonlRetryDelayMs(retries, { retryBaseDelayMs, retryMaxDelayMs }) {
+  const jitteredBackoff = retryBaseDelayMs * 2 ** (retries - 1) * (0.5 + Math.random());
+  return Math.min(retryMaxDelayMs, Math.max(1, Math.round(jitteredBackoff)));
 }
 
 function estimateUtf8Bytes(inputText = "") {
@@ -321,10 +262,9 @@ function calculateJsonlBufferBytes(buffer = []) {
   return buffer.reduce((sum, line) => sum + estimateUtf8Bytes(line), 0);
 }
 
-export async function appendJsonlBuffered(run, filePath, record, flushStrategy, flushHint = {}) {
+export async function appendJsonlBuffered(run, filePath, record, strategy, flushHint = {}) {
   requireRunArtifactPath(run, filePath);
   if (!filePath || !record) throw new TypeError("JSONL append requires a path and record");
-  const strategy = normalizeFlushStrategy(flushStrategy);
   const line = JSON.stringify(record);
   if (typeof line !== "string" || estimateUtf8Bytes(line) > strategy.maxBufferBytes)
     throw new RangeError("JSONL record exceeds buffer capacity");
@@ -333,7 +273,6 @@ export async function appendJsonlBuffered(run, filePath, record, flushStrategy, 
 
 async function appendJsonlRecord({ run, filePath, line, strategy, flushHint }) {
   if (jsonlFlushFailures.has(filePath)) {
-    clearJsonlFlushTimer(filePath);
     await flushJsonlBufferLocked(filePath, requireJsonlFlushStrategy(filePath));
   }
   let buffer = jsonlBuffers.get(filePath);
@@ -342,7 +281,6 @@ async function appendJsonlRecord({ run, filePath, line, strategy, flushHint }) {
     (buffer.length >= strategy.maxBufferEntries ||
       calculateJsonlBufferBytes(buffer) + estimateUtf8Bytes(line) > strategy.maxBufferBytes)
   ) {
-    clearJsonlFlushTimer(filePath);
     await flushJsonlBufferLocked(filePath, strategy);
     buffer = jsonlBuffers.get(filePath);
   }
@@ -355,26 +293,59 @@ async function appendJsonlRecord({ run, filePath, line, strategy, flushHint }) {
   jsonlFlushStrategies.set(filePath, strategy);
   pendingJsonlRuns.set(filePath, run);
 
-  const reason = text(flushHint?.reason).toLowerCase();
-  const shouldFlushByReason =
-    (reason === HARNESS_FLUSH_REASONS.TERMINAL && strategy.onTerminal) ||
-    (reason === HARNESS_FLUSH_REASONS.ERROR && strategy.onError);
-
-  if (buffer.length >= strategy.maxSize || shouldFlushByReason) {
-    clearJsonlFlushTimer(filePath);
+  if (buffer.length >= strategy.maxSize || shouldFlushJsonl(flushHint.reason, strategy)) {
     await flushJsonlBufferLocked(filePath, strategy);
   } else {
-    scheduleJsonlFlush(filePath, strategy.maxTime, strategy);
+    scheduleJsonlFlush(filePath, strategy.maxTime);
   }
 }
 
-async function flushJsonlBuffer(filePath, strategy) {
+function shouldFlushJsonl(reason, strategy) {
+  return (
+    (reason === HARNESS_FLUSH_REASONS.TERMINAL && strategy.onTerminal) ||
+    (reason === HARNESS_FLUSH_REASONS.ERROR && strategy.onError)
+  );
+}
+
+export async function flushRunArtifacts(run, reason) {
+  const files = [run.events, run.prompts, run.capabilityTraces];
+  if (
+    !runWriteQueues.has(run.runDir) &&
+    !manifestCache.has(run.manifest) &&
+    !files.some((file) => jsonlBuffers.has(file))
+  )
+    return;
+  await withRunWrite(
+    run,
+    async () => {
+      const entry = manifestCache.get(run.manifest);
+      if (entry) await publishBufferedManifest(entry);
+      for (const file of files) {
+        const strategy = jsonlFlushStrategies.get(file);
+        if (!strategy || !shouldFlushJsonl(reason, strategy)) continue;
+        await flushJsonlBufferLocked(file, strategy);
+      }
+    },
+    { buffered: true },
+  );
+}
+
+async function flushJsonlBuffer(filePath, timer) {
   const run = pendingJsonlRuns.get(filePath);
   if (!run) return;
-  return withRunWrite(run, () => flushJsonlBufferLocked(filePath, strategy), { buffered: true });
+  return withRunWrite(
+    run,
+    () => {
+      if (timer && jsonlFlushTimers.get(filePath) !== timer) return;
+      if (!jsonlBuffers.has(filePath)) return;
+      return flushJsonlBufferLocked(filePath, requireJsonlFlushStrategy(filePath));
+    },
+    { buffered: true },
+  );
 }
 
 async function flushJsonlBufferLocked(filePath, strategy) {
+  clearJsonlFlushTimer(filePath);
   const buffer = jsonlBuffers.get(filePath);
   if (!buffer || buffer.length === 0) return;
 
@@ -389,8 +360,8 @@ async function flushJsonlBufferLocked(filePath, strategy) {
     console.error(`[harness] JSONL flush failed for ${filePath}:`, err.message);
     const retries = Number(jsonlFlushFailures.get(filePath) || 0) + 1;
     jsonlFlushFailures.set(filePath, retries);
-    if (retries <= strategy.maxRetry) scheduleJsonlRetry(filePath, strategy, retries);
-    else clearJsonlFlushTimer(filePath);
+    if (retries <= strategy.maxRetry)
+      scheduleJsonlFlush(filePath, computeJsonlRetryDelayMs(retries, strategy));
     throw err;
   }
 }
@@ -398,8 +369,7 @@ async function flushJsonlBufferLocked(filePath, strategy) {
 export async function flushAllJsonlBuffers() {
   const filePaths = Array.from(jsonlBuffers.keys());
   for (const filePath of filePaths) {
-    clearJsonlFlushTimer(filePath);
-    await flushJsonlBuffer(filePath, requireJsonlFlushStrategy(filePath));
+    await flushJsonlBuffer(filePath);
   }
 }
 

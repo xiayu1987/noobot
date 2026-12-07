@@ -1,126 +1,25 @@
 {
+  "manifestFormatVersion": 1,
   "protocolVersion": 2,
   "id": "harness",
   "name": "noobot-plugin-harness",
   "version": "4.5.0",
-  "entries": {
-    "agent": "src/entries/agent.js",
-    "service": "src/entries/service.js",
-    "frontend": "frontend/index.js"
-  },
-  "contributes": {
-    "agent": {
-      "hooks": {
-        "registers": [
-          {
-            "id": "noobot-plugin-harness.trace.agent.before_context_build",
-            "point": "agent.before_context_build"
-          },
-          {
-            "id": "noobot-plugin-harness.trace.agent.after_context_build",
-            "point": "agent.after_context_build"
-          },
-          {
-            "id": "noobot-plugin-harness.trace.agent.context_build_error",
-            "point": "agent.context_build_error"
-          },
-          { "id": "noobot-plugin-harness.trace.agent.before_turn", "point": "agent.before_turn" },
-          { "id": "noobot-plugin-harness.trace.agent.after_turn", "point": "agent.after_turn" },
-          { "id": "noobot-plugin-harness.trace.agent.on_abort", "point": "agent.on_abort" },
-          { "id": "noobot-plugin-harness.trace.agent.on_error", "point": "agent.on_error" },
-          {
-            "id": "noobot-plugin-harness.trace.agent.before_llm_call",
-            "point": "agent.before_llm_call"
-          },
-          {
-            "id": "noobot-plugin-harness.trace.agent.after_llm_call",
-            "point": "agent.after_llm_call"
-          },
-          {
-            "id": "noobot-plugin-harness.trace.agent.llm_call_error",
-            "point": "agent.llm_call_error"
-          },
-          {
-            "id": "noobot-plugin-harness.trace.agent.before_tool_calls",
-            "point": "agent.before_tool_calls"
-          },
-          {
-            "id": "noobot-plugin-harness.trace.agent.after_tool_calls",
-            "point": "agent.after_tool_calls"
-          },
-          {
-            "id": "noobot-plugin-harness.trace.agent.before_tool_call",
-            "point": "agent.before_tool_call"
-          },
-          {
-            "id": "noobot-plugin-harness.trace.agent.after_tool_call",
-            "point": "agent.after_tool_call"
-          },
-          {
-            "id": "noobot-plugin-harness.trace.agent.tool_call_error",
-            "point": "agent.tool_call_error"
-          },
-          {
-            "id": "noobot-plugin-harness.trace.agent.before_state_commit",
-            "point": "agent.before_state_commit"
-          },
-          {
-            "id": "noobot-plugin-harness.trace.agent.after_state_commit",
-            "point": "agent.after_state_commit"
-          },
-          {
-            "id": "noobot-plugin-harness.trace.agent.before_final_output",
-            "point": "agent.before_final_output"
-          },
-          { "id": "noobot-plugin-harness.flush.agent.after_turn", "point": "agent.after_turn" },
-          { "id": "noobot-plugin-harness.flush.agent.on_abort", "point": "agent.on_abort" },
-          { "id": "noobot-plugin-harness.flush.agent.on_error", "point": "agent.on_error" },
-          {
-            "id": "noobot-plugin-harness.flush.agent.context_build_error",
-            "point": "agent.context_build_error"
-          }
-        ],
-        "emits": []
-      }
-    },
-    "service": {
-      "hooks": {
-        "registers": [
-          {
-            "id": "noobot-plugin-harness.cleanup.service.after_session_delete",
-            "point": "service.after_session_delete"
-          }
-        ],
-        "emits": []
-      }
-    },
-    "frontend": {
-      "extensions": [
-        { "id": "harness-legacy-collapse-marker", "point": "markdown.collapse.markers" },
-        {
-          "id": "harness-model-extension",
-          "point": "composer.options.model",
-          "component": {
-            "module": "./frontend/components/HarnessModelExtension.vue",
-            "export": "default"
-          }
-        },
-        { "id": "harness-guidance-analysis", "point": "thinking.content.item" }
-      ]
-    }
-  },
-  "requires": {
-    "ports": ["hooks.register", "policy.patch", "frontend.contribute"],
-    "permissions": ["session.delete.observe"]
-  },
-  "configuration": {
-    "defaults": { "enabled": true, "mode": "on" },
-    "preferences": {
-      "capabilityProfile": {
-        "planning": { "enabled": false },
-        "acceptance": { "enabled": false }
-      }
-    }
-  },
-  "enabledByDefault": true
+  "enabledByDefault": true,
+  "fragments": {
+    "agent": "./manifest/agent.json",
+    "service": "./manifest/service.json",
+    "frontend": "./manifest/frontend.json",
+    "requires": "./manifest/requirements.json",
+    "configuration": "./manifest/configuration.json",
+    "runtimeParams": [
+      "./manifest/runtime-params/quick-settings.json",
+      "./manifest/runtime-params/guidance-policy.json",
+      "./manifest/runtime-params/scheduling.json",
+      "./manifest/runtime-params/planning.json",
+      "./manifest/runtime-params/guidance-limits.json",
+      "./manifest/runtime-params/retention.json",
+      "./manifest/runtime-params/jsonl.json",
+      "./manifest/runtime-params/execution-deadlines.json"
+    ]
+  }
 }

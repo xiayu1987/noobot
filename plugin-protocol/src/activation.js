@@ -128,6 +128,10 @@ export function serializePluginContributionIdentity(identity = {}) {
   return `${normalized.pluginId}:${normalized.localId}`;
 }
 
+export function projectPluginIdentity({ id, name, version }) {
+  return Object.freeze({ id, name, version });
+}
+
 export function createPluginLifecycleRecord({
   event = "",
   entry = null,

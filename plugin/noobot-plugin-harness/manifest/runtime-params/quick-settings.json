@@ -1,0 +1,24 @@
+[
+  {
+    "kind": "quickSetting",
+    "id": "analysisTurns",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 10,
+    "defaultValue": 1,
+    "consumers": ["agent"],
+    "control": "inverseSlider",
+    "messages": {
+      "en-US": {
+        "name": "Analysis intensity",
+        "description": "Higher intensity runs analysis more often. Applies on the next send."
+      },
+      "zh-CN": {
+        "name": "分析强度",
+        "description": "强度越高，分析越频繁。下次发送时生效。"
+      }
+    },
+    "retiredOptionPaths": ["guidance.analysis.turnsThreshold"]
+  }
+]

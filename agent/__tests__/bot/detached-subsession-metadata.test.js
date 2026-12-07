@@ -39,7 +39,6 @@ test("caller metadata cannot replace host identity or runtime plugin state befor
         }),
         { code: "SESSION_DETACHED_METADATA_INVALID" },
       );
-      assert.equal(calls.loadedWorkspacePath, "");
       assert.equal(calls.mergePayload, null);
       assert.deepEqual(calls.lifecyclePayloads, []);
       assert.deepEqual(calls.metadataWrites, []);

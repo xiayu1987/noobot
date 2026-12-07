@@ -7,7 +7,9 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { test } from "node:test";
 import { createMcpTestHttpServer } from "./server.mjs";
+import { WEATHER_FIXTURE_PATH } from "./config.mjs";
 import { StreamableHttpMcpClient } from "../../agent/src/integrations/mcp/clients/streamable-http.js";
+import weatherServiceHandler from "../../user-template/default-user/services/weather-service-handler.js";
 
 test("production MCP client initializes, lists and calls an SDK tool", async (t) => {
   const audit = [];
@@ -32,4 +34,26 @@ test("production MCP client initializes, lists and calls an SDK tool", async (t)
     audit.map(({ method }) => method),
     ["initialize", "notifications/initialized", "tools/list", "tools/call", "tools/call"],
   );
+});
+
+test("weather fixture handles the production service handler's HTTP request", async (t) => {
+  const server = createMcpTestHttpServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}${WEATHER_FIXTURE_PATH}`;
+  const args = {
+    runtime: { sharedTools: { fetch } },
+    failureCode: { UPSTREAM_FAILED: "UPSTREAM_FAILED" },
+    endpointCfg: { url: base, custom_param_format: "j1" },
+    queryString: { city: "Shanghai" },
+  };
+  const valid = await weatherServiceHandler(args);
+  assert.equal(valid.ok, true);
+  assert.equal(valid.output.httpStatus, 200);
+  assert.equal(valid.output.data.location.area, "Shanghai");
+  const invalid = await weatherServiceHandler({ ...args, custom_param: "invalid" });
+  assert.equal(invalid.ok, false);
+  assert.equal(invalid.code, args.failureCode.UPSTREAM_FAILED);
+  assert.equal(invalid.output.httpStatus, 404);
 });

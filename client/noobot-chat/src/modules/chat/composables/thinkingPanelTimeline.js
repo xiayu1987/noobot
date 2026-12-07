@@ -23,7 +23,6 @@ import { resolveThinkingDetailIdentity } from "../model/thinkingDetailRequest.js
 import {
   selectToolTimelineCount,
   selectToolTimelineLogs,
-  mergeToolTimelines,
   selectLatestTaskCheckReceipt,
   selectTaskCheckReceipts,
   selectThinkingToolEvents,
@@ -38,8 +37,6 @@ import {
 } from "@noobot/event-protocol/activity-timeline";
 import {
   countCanonicalToolTimelineEvents,
-  mergeThinkingToolEventWindows,
-  selectMessageToolEvents,
   selectMessageToolTimeline,
   THINKING_TOOL_EVENT_LIMIT,
 } from "@noobot/event-protocol/tool-timeline";
@@ -47,7 +44,10 @@ import {
   createThinkingAnalysisProjection,
   sourceToProjectionLatencyMs,
 } from "./thinkingPanelAnalysis.js";
-import { selectThinkingDetailCount } from "../model/thinkingDetailCount.js";
+import {
+  selectLatestThinkingDetailFacts,
+  selectThinkingDetailCount,
+} from "../model/thinkingDetailCount.js";
 import { selectThinkingDetailContentTimeline } from "@noobot/event-protocol/thinking-detail-content";
 import { thinkingDetailService } from "../../../infrastructure/api/thinking/thinkingDetailService.js";
 import { useThinkingDetailPagination } from "./thinkingDetailPagination.js";
@@ -193,22 +193,11 @@ export function useThinkingTimeline(
     selectLatestAnalysisActivities(selectActivityMessage()),
   );
   const currentToolMessage = computed(() => timelineMessage(props.messageItem));
-  const thinkingDetailCount = computed(() => {
-    const current = currentToolMessage.value;
-    const detail = loadedThinkingDetail.value?.messageItem;
-    if (props.variant === "details" || !detail) return selectThinkingDetailCount(current);
-    return selectThinkingDetailCount({
-      toolEvents: mergeThinkingToolEventWindows(
-        selectMessageToolEvents(detail),
-        selectMessageToolEvents(current),
-      ),
-      toolTimeline: mergeToolTimelines(
-        selectMessageToolTimeline(detail),
-        selectMessageToolTimeline(current),
-      ),
-      activityTimeline: selectActivityMessage().activityTimeline,
-    });
-  });
+  const thinkingDetailCount = computed(() =>
+    selectThinkingDetailCount(
+      selectLatestThinkingDetailFacts(props.messageItem, loadedThinkingDetail.value?.messageItem),
+    ),
+  );
   const thinkingToolEvents = computed(() =>
     props.variant === "details"
       ? []

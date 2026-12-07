@@ -19,6 +19,41 @@ import {
 } from "./activation.js";
 import { EXTENSION_POINT_DEFINITIONS, FRONTEND_EXTENSION_KIND } from "./frontend.js";
 import { text } from "@noobot/shared/value";
+import {
+  PLUGIN_RUNTIME_PARAM_KIND,
+  pluginRuntimeParamsOfKind,
+  pluginRuntimeParamsSchema,
+  validatePluginRuntimeParams,
+} from "./runtime-params.js";
+export {
+  configuredPluginOptionIssues,
+  resolvePluginOptions,
+  PLUGIN_RUNTIME_HOST_CONSTRAINT,
+  PLUGIN_RUNTIME_PARAM_CONSUMER_STATE,
+  pluginRuntimeParamKey,
+  pluginRuntimeParamsOfKind,
+  isPluginQuickSettingValue,
+  isPluginQuickSettingsSelection,
+  migratePluginQuickSettingPreferences,
+  pluginQuickSettingApplies,
+  resolvePluginQuickSettings,
+  PLUGIN_RUNTIME_PARAM_KIND,
+} from "./runtime-params.js";
+
+export function projectFrontendPluginManifest(manifest) {
+  const contributes = { ...manifest.contributes };
+  const migrations = pluginRuntimeParamsOfKind(manifest, PLUGIN_RUNTIME_PARAM_KIND.QUICK).filter(
+    ({ retiredOptionPaths }) => retiredOptionPaths !== undefined,
+  );
+  if (migrations.length) contributes.runtimeParams = migrations;
+  else delete contributes.runtimeParams;
+  const projected = { ...manifest, contributes };
+  if (manifest.configuration?.booleanOptionGroups) {
+    projected.configuration = { ...manifest.configuration };
+    delete projected.configuration.booleanOptionGroups;
+  }
+  return projected;
+}
 
 const strictString = z.string().trim().min(1);
 const frontendModuleSpecifierSchema = strictString.refine(
@@ -120,6 +155,7 @@ const surfaceContributionSchema = z
       .strict()
       .optional(),
     executionIntent: pluginExecutionIntentSchema.optional(),
+    capabilityModel: z.literal(true).optional(),
 
     scopedSessionRoots: z.array(strictString).optional(),
     tools: z.array(pluginToolContributionSchema).optional(),
@@ -227,6 +263,13 @@ const SURFACE_CONTRIBUTION_OWNERS = Object.freeze([
 ]);
 
 function validateSurfaceContributionKinds(surface, contributes, context) {
+  if (contributes?.capabilityModel && surface !== PLUGIN_SURFACE.AGENT) {
+    addManifestIssue(
+      context,
+      ["contributes", surface, "capabilityModel"],
+      "capabilityModel is agent-only",
+    );
+  }
   for (const [key, ownerSurface, message] of SURFACE_CONTRIBUTION_OWNERS) {
     if (contributes?.[key]?.length && surface !== ownerSurface) {
       addManifestIssue(context, ["contributes", surface, key], message);
@@ -304,6 +347,7 @@ const pluginManifestSchema = z
       .strict(),
     contributes: z
       .object({
+        runtimeParams: pluginRuntimeParamsSchema.optional(),
         agent: surfaceContributionSchema.optional(),
         service: surfaceContributionSchema.optional(),
         frontend: surfaceContributionSchema.optional(),
@@ -319,7 +363,16 @@ const pluginManifestSchema = z
     configuration: z
       .object({
         defaults: z.record(z.string(), z.unknown()).default({}),
+        booleanOptionGroups: z
+          .record(
+            z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]*$/),
+            z
+              .record(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]*$/), z.boolean())
+              .refine((fields) => Object.keys(fields).length > 0, "empty boolean option group"),
+          )
+          .optional(),
         preferences: z.record(z.string(), z.unknown()).optional(),
+        removedOptions: z.array(strictString).min(1).optional(),
       })
       .strict()
       .optional(),
@@ -331,6 +384,27 @@ const pluginManifestSchema = z
     validateContributionPorts(manifest, context);
     validateSurfaceContributions(manifest, context);
     validateContributionIdUniqueness(manifest, context);
+    validatePluginRuntimeParams(manifest, context);
+    const { defaults, booleanOptionGroups, removedOptions = [] } = manifest.configuration ?? {};
+    if (
+      hasDuplicates(removedOptions) ||
+      removedOptions.some((key) => Object.hasOwn(defaults, key))
+    ) {
+      addManifestIssue(
+        context,
+        ["configuration", "removedOptions"],
+        "invalid removed plugin options",
+      );
+    }
+    for (const key of Object.keys(booleanOptionGroups ?? {})) {
+      if (Object.hasOwn(defaults, key) || removedOptions.includes(key)) {
+        addManifestIssue(
+          context,
+          ["configuration", "booleanOptionGroups", key],
+          "boolean option group cannot also be a default or removed option",
+        );
+      }
+    }
     validateFrontendExtensionModules(manifest.contributes.frontend?.extensions, context);
   });
 

@@ -1,0 +1,102 @@
+[
+  {
+    "kind": "operatorSetting",
+    "id": "planUpdateRevisionMaxAttempts",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 20,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Plan revision attempt limit",
+        "description": "Maximum plan revision attempts per run."
+      },
+      "zh-CN": {
+        "name": "计划修订尝试上限",
+        "description": "每次运行中计划修订的最大尝试次数。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "planUpdateRefinementMaxAttempts",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 20,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Plan refinement attempt limit",
+        "description": "Maximum plan refinement attempts per run."
+      },
+      "zh-CN": {
+        "name": "计划细化尝试上限",
+        "description": "每次运行中计划细化的最大尝试次数。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "planningCaptureMaxAttempts",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 2,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Planning capture attempts",
+        "description": "Total attempts to capture a main plan, including the initial attempt."
+      },
+      "zh-CN": {
+        "name": "主计划捕获次数",
+        "description": "捕获主计划的总尝试次数，包含首次尝试。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "planningRawOutputPreviewChars",
+    "type": "integer",
+    "unit": "characters",
+    "minimum": 1,
+    "maximum": 536870888,
+    "defaultValue": 300,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Planning output preview",
+        "description": "Maximum characters excerpted from raw planning output."
+      },
+      "zh-CN": {
+        "name": "规划输出预览",
+        "description": "规划原始输出的摘录字符数。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "planningContextGoalChars",
+    "type": "integer",
+    "unit": "characters",
+    "minimum": 1,
+    "maximum": 536870888,
+    "defaultValue": 800,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Planning goal preview",
+        "description": "Maximum characters excerpted from the latest user goal for planning."
+      },
+      "zh-CN": {
+        "name": "规划目标预览",
+        "description": "传给规划模型的用户目标摘录字符数。"
+      }
+    }
+  }
+]

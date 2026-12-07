@@ -20,10 +20,14 @@ import {
   TRANSFER_REASON,
 } from "@noobot/semantic-transfer-protocol";
 
-import { registerWorkflowAgentHooks } from "../../src/core/orchestrator.js";
+import { registerWorkflowAgentHooks as register } from "../../src/core/orchestrator.js";
+import { fileURLToPath } from "node:url";
+import { loadPluginManifest } from "@noobot/plugin-protocol/manifest-node";
 import { WORKFLOW_PLUGIN_DEFAULTS } from "../../src/core/constants.js";
 import { resolveWorkflowDialogProcessId } from "../../frontend/utils/workflowDialogProcessId.js";
 import { text, isFunction, isObjectLike } from "@noobot/shared/value";
+
+const manifest = await loadPluginManifest(fileURLToPath(new URL("../../", import.meta.url)));
 
 export function createMockBotHookManager() {
   const listeners = new Map();
@@ -421,6 +425,16 @@ export function workflowTurn(agentResult) {
   return agentResult.turnMessages.find(
     (item) => item?.pluginMessage === true && item?.pluginMeta?.kind === "workflow",
   );
+}
+
+export const workflowRuntimeParamDefaults = Object.freeze(
+  Object.fromEntries(
+    manifest.contributes.runtimeParams.map(({ id, defaultValue }) => [id, defaultValue]),
+  ),
+);
+
+function registerWorkflowAgentHooks(options) {
+  return register({ runtimeParams: workflowRuntimeParamDefaults, ...options });
 }
 
 export { registerWorkflowAgentHooks, WORKFLOW_PLUGIN_DEFAULTS, resolveWorkflowDialogProcessId };

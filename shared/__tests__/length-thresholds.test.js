@@ -36,10 +36,10 @@ test("length thresholds are deeply frozen", () => {
   assert.ok(Object.isFrozen(LENGTH_THRESHOLDS.contextPreview));
 });
 
-test("preview truncation groups stay converged on display and contextPreview", () => {
+test("core display preview limits do not retain a retired context preview group", () => {
   assert.equal(LENGTH_THRESHOLDS.preview, undefined);
   assert.ok(LENGTH_THRESHOLDS.display);
-  assert.ok(LENGTH_THRESHOLDS.contextPreview);
+  assert.equal(LENGTH_THRESHOLDS.contextPreview, undefined);
 });
 
 test("session summary truncation keys are resolvable from the display group", () => {
@@ -52,14 +52,4 @@ test("session summary truncation keys are resolvable from the display group", ()
 test("memory parser previews resolve from their owning group", () => {
   assert.equal(typeof LENGTH_THRESHOLDS.memory.parserCandidatePreviewChars, "number");
   assert.equal(typeof LENGTH_THRESHOLDS.memory.parserRawPreviewChars, "number");
-});
-
-test("context preview group only carries model context payload budgets", () => {
-  assert.deepEqual(Object.keys(LENGTH_THRESHOLDS.contextPreview).sort(), [
-    "harnessDynamicPolicyPromptChars",
-    "planningContextGoalChars",
-    "workflowCompactTextChars",
-    "workflowResultTextChars",
-    "workflowSemanticTextPreviewChars",
-  ]);
 });

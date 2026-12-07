@@ -1,0 +1,242 @@
+[
+  {
+    "kind": "operatorSetting",
+    "id": "manifestCacheMaxAgeMs",
+    "type": "integer",
+    "unit": "milliseconds",
+    "minimum": 1,
+    "maximum": 2147483647,
+    "defaultValue": 600000,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Manifest cache age",
+        "description": "Flush cached manifests older than this duration."
+      },
+      "zh-CN": {
+        "name": "清单缓存时限",
+        "description": "超过此时限的缓存清单将被刷盘。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "manifestCleanupIntervalMs",
+    "type": "integer",
+    "unit": "milliseconds",
+    "minimum": 1,
+    "maximum": 2147483647,
+    "defaultValue": 300000,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Manifest cache sweep interval",
+        "description": "Interval between sweeps of pending manifests."
+      },
+      "zh-CN": {
+        "name": "清单缓存扫描间隔",
+        "description": "扫描待写入清单的时间间隔。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "fsmCacheMaxAgeMs",
+    "type": "integer",
+    "unit": "milliseconds",
+    "minimum": 1,
+    "maximum": 2147483647,
+    "defaultValue": 1800000,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "FSM cache age",
+        "description": "Discard in-memory workflow state after this idle time."
+      },
+      "zh-CN": {
+        "name": "状态机缓存时限",
+        "description": "状态机在此时长内未被访问则释放缓存。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "fsmCacheCleanupIntervalMs",
+    "type": "integer",
+    "unit": "milliseconds",
+    "minimum": 1,
+    "maximum": 2147483647,
+    "defaultValue": 300000,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "FSM cache sweep interval",
+        "description": "Interval between sweeps for expired workflow state."
+      },
+      "zh-CN": {
+        "name": "状态机缓存扫描间隔",
+        "description": "扫描过期状态机缓存的时间间隔。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "pendingWarnCooldownTurns",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 3,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Pending cleanup warning interval",
+        "description": "Minimum hook turns between pending cleanup warnings."
+      },
+      "zh-CN": {
+        "name": "待办清理告警间隔",
+        "description": "两次待办清理告警之间的最少 Hook 轮次。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "maxPreviewChars",
+    "type": "integer",
+    "unit": "characters",
+    "minimum": 1,
+    "maximum": 536870888,
+    "defaultValue": 1200,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Trace preview length",
+        "description": "Maximum characters in recorded prompt and payload previews."
+      },
+      "zh-CN": {
+        "name": "追踪预览长度",
+        "description": "限制记录中提示词和载荷预览的字符数。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "pendingTtlHookTurns",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 0,
+    "maximum": 1000000,
+    "defaultValue": 8,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Pending state lifetime",
+        "description": "Hook turns before pending state expires. Zero disables expiry."
+      },
+      "zh-CN": {
+        "name": "待办状态有效期",
+        "description": "待办状态过期前允许的 Hook 轮次，零表示关闭过期清理。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "manifestDebounceMs",
+    "type": "integer",
+    "unit": "milliseconds",
+    "minimum": 0,
+    "maximum": 2147483647,
+    "defaultValue": 500,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Manifest write debounce",
+        "description": "Delay before writing non-terminal run state. Zero writes immediately."
+      },
+      "zh-CN": {
+        "name": "清单写入防抖",
+        "description": "非终态运行清单的写入延迟，零表示立即写入。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "completedDialogIds",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 80,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Retained completed dialog IDs",
+        "description": "Maximum completed dialog IDs retained per session to block late injections."
+      },
+      "zh-CN": {
+        "name": "已完成对话标识保留数",
+        "description": "每个会话保留的已完成对话标识上限，用于阻止迟到的注入。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "maxRuns",
+    "type": "integer",
+    "unit": "count",
+    "minimum": 1,
+    "maximum": 1000000,
+    "defaultValue": 100,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Retained runs",
+        "description": "Target number of retained runs, excluding grace-period protection."
+      },
+      "zh-CN": {
+        "name": "运行记录保留数量",
+        "description": "运行记录保留目标数量，保护期内的记录不受此限制。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "maxRunAgeDays",
+    "type": "integer",
+    "unit": "days",
+    "minimum": 1,
+    "maximum": 3650,
+    "defaultValue": 30,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Run retention age",
+        "description": "Age after which a run is eligible for retention cleanup."
+      },
+      "zh-CN": {
+        "name": "运行记录保留期限",
+        "description": "运行记录达到此天数后可被清理。"
+      }
+    }
+  },
+  {
+    "kind": "operatorSetting",
+    "id": "cleanupGraceMs",
+    "type": "integer",
+    "unit": "milliseconds",
+    "minimum": 0,
+    "maximum": 2147483647,
+    "defaultValue": 600000,
+    "consumers": ["agent"],
+    "messages": {
+      "en-US": {
+        "name": "Retention grace period",
+        "description": "Minimum age before a run can be removed by retention cleanup."
+      },
+      "zh-CN": {
+        "name": "留存清理保护期",
+        "description": "运行记录达到此时长后才允许被留存清理移除。"
+      }
+    }
+  }
+]

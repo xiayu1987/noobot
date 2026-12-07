@@ -35,7 +35,6 @@ const HARNESS_FRONTEND_MESSAGES = Object.freeze({
       capabilitySuffix: "能力",
       enabled: "启用",
       disabled: "不启用",
-      guidanceAnalysisIntensity: "分析强度",
       acceptanceModelDisabled: "启用 Planning Acceptance 后可选择模型",
     }),
     thinkingSection: Object.freeze({
@@ -70,7 +69,6 @@ const HARNESS_FRONTEND_MESSAGES = Object.freeze({
       capabilitySuffix: "Capability",
       enabled: "Enabled",
       disabled: "Disabled",
-      guidanceAnalysisIntensity: "Analysis intensity",
       acceptanceModelDisabled: "Enable Planning Acceptance to select a model",
     }),
     thinkingSection: Object.freeze({

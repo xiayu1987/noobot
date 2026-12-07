@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { jsonlStrategy } from "../helpers/runtime-params-fixture.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -13,17 +14,16 @@ import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { createRunPaths } from "../../src/core/context.js";
 import {
   appendJsonlBuffered,
+  discardRunBuffers,
   flushAllJsonlBuffers,
+  flushRunArtifacts,
   initializeRun,
   readJson,
   writeJson,
 } from "../../src/store/store.js";
 
-async function storeRun(basePath) {
-  const run = createRunPaths(
-    { sessionId: "store-session", dialogProcessId: "store-run" },
-    { basePath },
-  );
+async function storeRun(basePath, dialogProcessId = "store-run") {
+  const run = createRunPaths({ sessionId: "store-session", dialogProcessId }, { basePath });
   await initializeRun(run);
   return run;
 }
@@ -45,13 +45,13 @@ test("JSONL failures retain ordered records, reject capacity overflow and recove
   t.after(() => fs.rm(base, { recursive: true, force: true }));
   const run = await storeRun(base);
   const target = run.events;
-  const strategy = {
+  const strategy = jsonlStrategy({
     maxSize: 1,
     maxTime: 0,
     maxRetry: 0,
     maxBufferEntries: 2,
     maxBufferBytes: 100,
-  };
+  });
   const original = getFsAdapter();
   t.after(() => setFsAdapter(original));
   const failure = new Error("injected append failure");
@@ -117,7 +117,7 @@ test("partial UTF-8 JSONL append recovers before accepting the next record", asy
       });
     },
   });
-  const strategy = { maxSize: 1, maxTime: 0, maxRetry: 0 };
+  const strategy = jsonlStrategy({ maxSize: 1, maxTime: 0, maxRetry: 0 });
   await assert.rejects(
     appendJsonlBuffered(run, run.events, { id: 1, text: "😀" }, strategy),
     /partial append/,
@@ -134,7 +134,13 @@ test("archive cleanup retries after rotation without duplicating buffered record
   const base = await fs.mkdtemp(path.join(os.tmpdir(), "harness-prune-"));
   t.after(() => fs.rm(base, { recursive: true, force: true }));
   const run = await storeRun(base);
-  const strategy = { maxSize: 1, maxTime: 0, maxRetry: 0, maxFileBytes: 1, maxFiles: 1 };
+  const strategy = jsonlStrategy({
+    maxSize: 1,
+    maxTime: 0,
+    maxRetry: 0,
+    maxFileBytes: 1,
+    maxFiles: 1,
+  });
   for (const id of [1, 2]) await appendJsonlBuffered(run, run.events, { id }, strategy);
   const original = getFsAdapter();
   t.after(() => setFsAdapter(original));
@@ -250,7 +256,7 @@ test("appendJsonlBuffered supports adaptive flush by reason", async () => {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-harness-jsonl-"));
   const run = await storeRun(base);
   const filePath = run.events;
-  const strategy = { maxSize: 100, maxTime: 60000, onTerminal: true, onError: true };
+  const strategy = jsonlStrategy({ maxSize: 100, maxTime: 60000, onTerminal: true, onError: true });
 
   await appendJsonlBuffered(run, filePath, { id: 1 }, strategy, { reason: "terminal" });
   const first = await fs.readFile(filePath, "utf8");
@@ -263,18 +269,67 @@ test("appendJsonlBuffered supports adaptive flush by reason", async () => {
   await flushAllJsonlBuffers();
 });
 
+test("terminal flush includes queued appends and leaves other runs to their own timers", async (t) => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-harness-jsonl-isolation-"));
+  const run = await storeRun(base, "run-terminal");
+  const other = await storeRun(base, "run-timed");
+  t.after(async () => {
+    discardRunBuffers(run.runDir);
+    discardRunBuffers(other.runDir);
+    await fs.rm(base, { recursive: true, force: true });
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const maxTime = 2000;
+  const immediate = jsonlStrategy({ maxTime, onTerminal: true });
+  const deferred = jsonlStrategy({ maxTime, onTerminal: false, onError: false });
+  await Promise.all([
+    appendJsonlBuffered(other, other.events, { id: 1 }, deferred, { reason: "terminal" }),
+    appendJsonlBuffered(run, run.events, { id: 2 }, immediate),
+    flushRunArtifacts(run, "terminal"),
+  ]);
+  assert.match(await fs.readFile(run.events, "utf8"), /"id":2/);
+  await flushRunArtifacts(other, "terminal");
+  await assert.rejects(fs.readFile(other.events, "utf8"), { code: "ENOENT" });
+  t.mock.timers.tick(maxTime);
+  await flushRunArtifacts(other, "terminal");
+  assert.match(await fs.readFile(other.events, "utf8"), /"id":1/);
+});
+
+test("a queued expired timer cannot flush a replacement JSONL buffer", async (t) => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-harness-jsonl-timer-"));
+  const run = await storeRun(base);
+  t.after(async () => {
+    discardRunBuffers(run.runDir);
+    await fs.rm(base, { recursive: true, force: true });
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const maxTime = 2000;
+  const strategy = jsonlStrategy({ maxTime, onTerminal: true, onError: false });
+  await appendJsonlBuffered(run, run.events, { id: 1 }, strategy);
+  const firstFlush = flushRunArtifacts(run, "terminal");
+  const replacement = appendJsonlBuffered(run, run.events, { id: 2 }, strategy);
+  t.mock.timers.tick(maxTime);
+  await Promise.all([firstFlush, replacement]);
+  await flushRunArtifacts(run, "error");
+  assert.equal(await fs.readFile(run.events, "utf8"), '{"id":1}\n');
+
+  t.mock.timers.tick(maxTime);
+  await flushRunArtifacts(run, "error");
+  assert.equal(await fs.readFile(run.events, "utf8"), '{"id":1}\n{"id":2}\n');
+});
+
 test("appendJsonlBuffered rotates active JSONL and prunes old archives", async () => {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-harness-jsonl-rotate-"));
   const run = await storeRun(base);
   const filePath = run.events;
-  const strategy = {
+  const strategy = jsonlStrategy({
     maxSize: 1,
     maxTime: 60000,
     onTerminal: true,
     onError: true,
     maxFileBytes: 80,
     maxFiles: 2,
-  };
+  });
 
   await appendJsonlBuffered(run, filePath, { id: 1, payload: "x".repeat(120) }, strategy, {
     reason: "terminal",

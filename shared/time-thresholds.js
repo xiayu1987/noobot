@@ -28,10 +28,8 @@ const TIME_TIERS = deepFreeze({
   fiveMinutesMs: 5 * MINUTE_MS,
   oneHourMs: HOUR_MS,
   threeHoursMs: 3 * HOUR_MS,
-  fiveHoursMs: 5 * HOUR_MS,
   thirtyHoursMs: 30 * HOUR_MS,
   oneDayMs: DAY_MS,
-  thirtyDays: 30,
   micDurationSeconds: 60,
 });
 
@@ -158,28 +156,6 @@ export const DEFAULT_TIME_THRESHOLDS = deepFreeze({
     touchPersistIntervalMs: TIME_TIERS.standardCommandMs,
     portProbeTimeoutMs: TIME_TIERS.fastProbeMs,
     waitProbeTimeoutMs: 350,
-  },
-
-  harness: {
-    hookTimeoutMs: TIME_TIERS.fiveMinutesMs,
-    manifestDebounceMs: TIME_TIERS.fastProbeMs,
-    manifestCacheMaxAgeMs: 10 * MINUTE_MS,
-    manifestCleanupIntervalMs: TIME_TIERS.fiveMinutesMs,
-    jsonlFlushMaxTimeMs: TIME_TIERS.flushMs,
-    jsonlRetryBaseDelayMs: 200,
-    jsonlRetryMaxDelayMs: TIME_TIERS.fiveSecondsMs,
-    flushHookTimeoutMs: TIME_TIERS.flushMs,
-    cleanupGraceMs: 10 * MINUTE_MS,
-    maxRunAgeDays: TIME_TIERS.thirtyDays,
-    fsmCacheMaxAgeMs: 30 * MINUTE_MS,
-    fsmCacheCleanupIntervalMs: TIME_TIERS.fiveMinutesMs,
-    capabilityModelTimeoutMs: TIME_TIERS.threeMinutesMs,
-    capabilityModelHookGraceMs: TIME_TIERS.fiveSecondsMs,
-  },
-
-  workflow: {
-    timeoutMs: TIME_TIERS.fiveHoursMs,
-    nodeAgentTimeoutMs: TIME_TIERS.fiveHoursMs,
   },
 
   client: {

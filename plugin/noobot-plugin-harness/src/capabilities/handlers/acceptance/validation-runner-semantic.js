@@ -74,7 +74,7 @@ function scheduleAcceptanceSemanticValidationByInject(ctx = {}, baseReport = nul
   });
 }
 
-export function maybeInjectAcceptanceSemanticValidationPrompt(ctx = {}) {
+export function maybeInjectAcceptanceSemanticValidationPrompt(ctx, runtimeParams) {
   const holder = ensureHarnessBucket(ctx);
   if (!holder) return false;
   const { bucket, state } = holder;
@@ -83,7 +83,10 @@ export function maybeInjectAcceptanceSemanticValidationPrompt(ctx = {}) {
   const messages = resolveModelMessages(ctx);
   if (!messages) return false;
   const locale = state.locale || LOCALE.ZH_CN;
-  const { scenario, dynamicPolicyPrompt } = resolveScenarioPolicyFlagsFromContext(ctx);
+  const { scenario, dynamicPolicyPrompt } = resolveScenarioPolicyFlagsFromContext(
+    ctx,
+    runtimeParams,
+  );
   const promptPayload = pendingData.payload;
   const mainPlanContext = resolveAcceptanceMainPlanContext(promptPayload, bucket);
   const requestPayload = resolveAcceptanceValidationRequestPayload(promptPayload);
@@ -212,7 +215,7 @@ export async function runAcceptanceBySeparateModel(ctx = {}, meta = {}, baseRepo
   }
   const invoker = readCapabilityModelInvoker(meta);
   const locale = state.locale || LOCALE.ZH_CN;
-  const scenarioPolicy = resolveScenarioPolicyFlagsFromContext(ctx);
+  const scenarioPolicy = resolveScenarioPolicyFlagsFromContext(ctx, meta.harness?.runtimeParams);
   const finalOutput = text(ctx?.result?.output);
   const promptPayload = buildSemanticValidationPromptPayload({
     bucket,
@@ -256,6 +259,7 @@ export async function runAcceptanceBySeparateModel(ctx = {}, meta = {}, baseRepo
   let response = null;
   try {
     response = await invokeCapabilityModel({
+      runtimeParams: meta.harness?.runtimeParams,
       invoker,
       invokePayload: {
         purpose: "acceptance_semantic_validation",
@@ -301,6 +305,7 @@ export async function runAcceptanceBySeparateModel(ctx = {}, meta = {}, baseRepo
     domain: CAPABILITY_DOMAIN.ACCEPTANCE,
   });
   relaySeparateModelOutputAsUserMessage(ctx, {
+    runtimeParams: meta.harness?.runtimeParams,
     locale,
     purpose: "acceptance_semantic_validation",
     content: responseText,

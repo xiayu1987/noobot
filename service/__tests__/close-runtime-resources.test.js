@@ -7,41 +7,44 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { closeRuntimeResources } from "../bootstrap/close-runtime-resources.js";
 
-test("shutdown keeps connectors alive until bot operations drain and flushes last", async () => {
+test("shutdown drains HTTP before closing plugins, keeps the bot available for cleanup, and flushes last", async () => {
   const calls = [];
   const gate = Promise.withResolvers();
   const admitted = Promise.withResolvers();
   const closing = closeRuntimeResources({
     stopManagedInstances: () => calls.push("managed"),
     closeHttp: () => calls.push("http"),
-    closeBot: async () => {
-      calls.push("bot");
+    closePlugins: async () => {
+      calls.push("plugins");
       admitted.resolve();
       await gate.promise;
     },
+    closeBot: () => calls.push("bot"),
     releaseConnectors: () => calls.push("connectors"),
     flushEvents: () => calls.push("flush"),
   });
   await admitted.promise;
-  assert.deepEqual(calls, ["managed", "http", "bot"]);
+  assert.deepEqual(calls, ["managed", "http", "plugins"]);
   gate.resolve();
   await closing;
-  assert.deepEqual(calls, ["managed", "http", "bot", "connectors", "flush"]);
+  assert.deepEqual(calls, ["managed", "http", "plugins", "bot", "connectors", "flush"]);
 });
 
 test("every resource release is attempted and all synchronous and asynchronous failures remain visible", async () => {
-  const errors = Array.from({ length: 5 }, (_, i) => new Error(`close ${i}`));
+  const errors = Array.from({ length: 6 }, (_, i) => new Error(`close ${i}`));
   const calls = [];
   const operations = errors.map((error, i) => () => {
     calls.push(i);
     if (i % 2 === 0) throw error;
     return Promise.reject(error);
   });
-  const [stopManagedInstances, closeHttp, closeBot, releaseConnectors, flushEvents] = operations;
+  const [stopManagedInstances, closeHttp, closePlugins, closeBot, releaseConnectors, flushEvents] =
+    operations;
   await assert.rejects(
     closeRuntimeResources({
       stopManagedInstances,
       closeHttp,
+      closePlugins,
       closeBot,
       releaseConnectors,
       flushEvents,
@@ -52,5 +55,5 @@ test("every resource release is attempted and all synchronous and asynchronous f
       return true;
     },
   );
-  assert.deepEqual(calls, [0, 1, 2, 3, 4]);
+  assert.deepEqual(calls, [0, 1, 2, 3, 4, 5]);
 });

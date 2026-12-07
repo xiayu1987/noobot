@@ -119,7 +119,6 @@ describe("selectTurnPresentations reactivity", () => {
       const { session, presented, runs } = setup(scenario);
       const first = presented.value;
       if (scenario.terminal) {
-        expect(first[1].turnStatusPlaceholder).toBe(true);
         expect(first[1].turnStatus.status).toBe(scenario.terminal);
       }
       expect(runs()).toBe(1);

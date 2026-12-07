@@ -10,8 +10,8 @@ import {
 import { emitModelContextTrace } from "../../observability/model-context-trace-emitter.js";
 import { getRuntimeFromAgentContext } from "../../context/agent-context-accessor.js";
 import {
-  summarizeDiagnosticBlocks,
-  summarizeDiagnosticMessages,
+  summarizeDiagnosticBlockSequences,
+  summarizeDiagnosticMessageSequence,
 } from "@noobot/context-protocol/assembly/diagnostics";
 import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
 import { text } from "@noobot/shared/value";
@@ -34,8 +34,8 @@ export class ModelMessageRuntimeHelpers {
         () => ({
           purpose: text(purpose),
           blockSource: "ctx.modelContext.messageBlocks",
-          blocks: summarizeDiagnosticBlocks(ctx.modelContext.messageBlocks),
-          resolvedMessages: summarizeDiagnosticMessages(resolved.messages),
+          blocks: summarizeDiagnosticBlockSequences(ctx.modelContext.messageBlocks),
+          resolvedMessages: summarizeDiagnosticMessageSequence(resolved.messages),
         }),
       );
       return resolved.messages;

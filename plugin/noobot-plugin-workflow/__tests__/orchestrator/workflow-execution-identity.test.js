@@ -16,6 +16,7 @@ import {
   createExecutionResult,
   createSemanticTransferTool,
   installTurnMessageEventRuntimeFixture,
+  workflowRuntimeParamDefaults,
 } from "../helpers/workflow-hook-session-strategy-helper.js";
 
 async function runWithPlanning({ options, workflowRunId, planningNodeSessions, ...rest }) {
@@ -72,6 +73,7 @@ function buildCtx() {
 function buildOptions({ subSessionRunner, maxAutoTransitions = 3 } = {}) {
   return {
     ...normalizeOptions({ mode: "on", maxAutoTransitions }),
+    ...workflowRuntimeParamDefaults,
     workflowNodeStateRepository: createInMemoryWorkflowNodeStateRepository(),
     subSessionRunner:
       subSessionRunner ||

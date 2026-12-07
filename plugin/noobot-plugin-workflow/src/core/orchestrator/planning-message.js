@@ -54,7 +54,13 @@ export async function prepareWorkflowPlanningMessage({
   planningNodeSessions,
 }) {
   const planningWorkflowPayload = {
-    ...buildWorkflowOrchestrationPayload({ workflowRunId, ctx, semanticText, semantic }),
+    ...buildWorkflowOrchestrationPayload({
+      workflowRunId,
+      ctx,
+      semanticText,
+      semantic,
+      semanticPreviewChars: options.semanticPreviewChars,
+    }),
     nodeSessions: planningNodeSessions,
   };
   const workflowMessage = await appendWorkflowPlanningMessage({

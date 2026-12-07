@@ -86,15 +86,15 @@ export function createSessionDetailRequests({
     { flush: "sync" },
   );
 
-  function fetchSessionDetail(sessionId) {
-    return requestDetail(sessionId, null);
+  function fetchSessionDetail(sessionId, completionCommitId) {
+    return requestDetail(sessionId, null, completionCommitId);
   }
 
   function fetchRoutedSessionDetail(sessionId, createRouteTarget) {
     return requestDetail(sessionId, createRouteTarget);
   }
 
-  async function requestDetail(sessionId, createRouteTarget) {
+  async function requestDetail(sessionId, createRouteTarget, completionCommitId) {
     const accountId = userId.value;
     const selection = selectionRevision;
     const target = findSessionByAnyId(sessions.value, sessionId);
@@ -110,6 +110,7 @@ export function createSessionDetailRequests({
       target?.knownGeneration,
       reconcileTurnScopeIds,
       navigationTurnScopeId,
+      completionCommitId,
     ]);
     const owner = { target, identity, sessionId, selection, createRouteTarget, request: null };
     if (sameDisplayRequest(pending.value, owner)) return pending.value.request;

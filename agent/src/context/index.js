@@ -19,7 +19,7 @@ import { buildSystemContext, buildSystemRuntime } from "./application/build-syst
 import { tSystem } from "noobot-i18n/agent/system-text";
 import { validateSessionPersistenceScope } from "@noobot/session-protocol";
 import { emitModelContextTrace } from "../observability/model-context-trace-emitter.js";
-import { summarizeDiagnosticMessages } from "@noobot/context-protocol/assembly/diagnostics";
+import { summarizeDiagnosticMessageSequence } from "@noobot/context-protocol/assembly/diagnostics";
 import { emitEvent } from "../events/index.js";
 import { isAbortError } from "../shared/utils/error-utils.js";
 import { BOT_MANAGE_LOG_EVENT, BOT_MANAGE_LOG_SOURCE } from "../bot/config/constants.js";
@@ -294,7 +294,7 @@ export class ContextBuilder {
     ]);
     const sessionRecords = sessionProjection.messages;
     emitModelContextTrace(this.eventListener, "context_records_resolved", () => ({
-      records: summarizeDiagnosticMessages(sessionRecords),
+      records: summarizeDiagnosticMessageSequence(sessionRecords),
     }));
     return this.buildAgentContext(systemContext, sessionRecords, {
       attachments,

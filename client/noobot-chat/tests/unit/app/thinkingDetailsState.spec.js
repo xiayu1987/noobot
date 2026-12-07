@@ -14,20 +14,21 @@ import {
 } from "../../../src/app/state/thinkingDetailsState.js";
 
 describe("thinking details state", () => {
-  it("counts only the canonical timeline and ignores a stale count field", () => {
+  it("uses the protocol count instead of the visible timeline length", () => {
     expect(
       getThinkingDetailsCount({
         role: "assistant",
         turnScopeId: "turn-1",
-        thinkingDetailCount: 1,
+        thinkingDetailCount: 5,
+        thinkingDetailGeneration: 3,
         toolTimeline: [
           { key: "call:1", call: { eventId: "call-1" }, resultEvent: { eventId: "result-1" } },
         ],
       }),
-    ).toBe(2);
+    ).toBe(5);
   });
 
-  it("counts the canonical tool timeline when the protocol count is unavailable", () => {
+  it("does not infer an unknown count from the canonical tool timeline", () => {
     expect(
       getThinkingDetailsCount({
         toolTimeline: [
@@ -35,13 +36,13 @@ describe("thinking details state", () => {
           { key: "call:2", call: { eventId: "call-2" } },
         ],
       }),
-    ).toBe(3);
+    ).toBeUndefined();
   });
 
   it("does not infer detail counts from legacy fields or raw tool calls", () => {
-    expect(getThinkingDetailsCount({ toolCalls: [{ id: 1 }] })).toBe(0);
-    expect(getThinkingDetailsCount({ tool_calls: [{ id: 1 }] })).toBe(0);
-    expect(getThinkingDetailsCount({ thinking_detail_count: 3 })).toBe(0);
+    expect(getThinkingDetailsCount({ toolCalls: [{ id: 1 }] })).toBeUndefined();
+    expect(getThinkingDetailsCount({ tool_calls: [{ id: 1 }] })).toBeUndefined();
+    expect(getThinkingDetailsCount({ thinking_detail_count: 3 })).toBeUndefined();
   });
 
   it("does not treat legacy realtime arrays as a second tool fact source", () => {
@@ -54,26 +55,29 @@ describe("thinking details state", () => {
           { event: "THINKING" },
         ],
       }),
-    ).toBe(0);
+    ).toBeUndefined();
   });
 
-  it("counts zero when a summary message carries no canonical timeline", () => {
+  it("distinguishes an absent count from a published zero on a summary", () => {
     expect(
       getThinkingDetailsCount({
         role: "assistant",
         turnScopeId: "turn-1",
         hasThinkingDetails: true,
       }),
-    ).toBe(0);
+    ).toBeUndefined();
+    expect(getThinkingDetailsCount({ thinkingDetailCount: 0, thinkingDetailGeneration: 3 })).toBe(
+      0,
+    );
   });
 
-  it("includes counts from loaded records and leaves unknown counts blank", () => {
+  it("includes published counts and leaves unknown counts blank", () => {
     const translate = vi.fn((key) => key);
     expect(getThinkingDetailsTitle({ hasThinkingDetails: true }, translate)).toBe(
       "message.thinkingDetails",
     );
     expect(translate).toHaveBeenCalledWith("message.thinkingDetails");
-    const message = { toolTimeline: [{ key: "call:1", call: { eventId: "call-1" } }] };
+    const message = { thinkingDetailCount: 1, thinkingDetailGeneration: 3 };
     expect(getThinkingDetailsTitle(message, translate)).toBe("message.thinkingDetailsCount");
     expect(translate).toHaveBeenCalledWith("message.thinkingDetailsCount", { count: 1 });
   });

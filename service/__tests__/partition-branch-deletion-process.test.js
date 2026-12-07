@@ -212,7 +212,7 @@ for (const deleteAncestor of [false, true])
         const { termination, output } = await runDeletionWorker(
           [
             "--import",
-            new URL("../../shared/testing/runtime-params.js", import.meta.url).href,
+            new URL("../../scripts/lib/plugin-runtime-test-snapshot.mjs", import.meta.url).href,
             "--input-type=module",
             "--eval",
             deleteSource,
@@ -295,7 +295,7 @@ test(
     const { termination, output } = await runDeletionWorker(
       [
         "--import",
-        new URL("../../shared/testing/runtime-params.js", import.meta.url).href,
+        new URL("../../scripts/lib/plugin-runtime-test-snapshot.mjs", import.meta.url).href,
         "--input-type=module",
         "--eval",
         crashSource,

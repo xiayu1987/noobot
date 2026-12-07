@@ -23,9 +23,13 @@ export function resolveChatMessageNavRoleLabelKey(role) {
 }
 
 export function normalizeChatMessageNavContent(messageItem) {
-  const content = Object.hasOwn(messageItem, "contentReference")
-    ? messageItem.contentPreview
-    : messageItem.content;
+  const hasContentReference = Object.hasOwn(messageItem, "contentReference");
+  const isBodylessTerminalNotice =
+    messageItem.turnStatusPlaceholder === true &&
+    !hasContentReference &&
+    !Object.hasOwn(messageItem, "content");
+  if (isBodylessTerminalNotice) return "";
+  const content = hasContentReference ? messageItem.contentPreview : messageItem.content;
   if (typeof content !== "string") {
     throw new TypeError("chat_message_nav_content_not_string");
   }
