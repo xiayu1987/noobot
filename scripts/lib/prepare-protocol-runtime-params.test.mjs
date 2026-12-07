@@ -15,22 +15,24 @@ import {
   RUNTIME_PARAMS_SCHEMA_VERSION,
 } from "@noobot/shared/runtime-params";
 import { WORKSPACE_ROOT_LAYOUT } from "@noobot/workspace-protocol/layout";
+import { pluginRuntimeParamKey } from "@noobot/plugin-protocol";
+import { HARNESS_RUNTIME_PROFILE } from "../../client/noobot-chat/tests/e2e/protocol/fixtures/harness-runtime-profile.js";
 const execute = promisify(execFile);
-const entry = new URL("./prepare-runtime-params.mjs", import.meta.url).href;
+const entry = new URL("./prepare-protocol-runtime-params.mjs", import.meta.url).href;
 const source = `
-  const { prepareNativeRuntimeParams } = await import(${JSON.stringify(entry)});
-  console.log(JSON.stringify(await prepareNativeRuntimeParams(JSON.parse(process.argv[1]))));
+  const { prepareProtocolRuntimeParams } = await import(${JSON.stringify(entry)});
+  const { activeRuntimeParams } = await import("@noobot/shared/runtime-params");
+  const result = await prepareProtocolRuntimeParams(JSON.parse(process.argv[1]));
+  console.log(JSON.stringify({ ...result, active: activeRuntimeParams() }));
 `;
 
-test("Windows E2E initializes its proxy separately and stages unchanged bytes for desktop migration", async (t) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "noobot-native-params-"));
+test("filtered protocol E2E stages Harness settings without replacing its active snapshot", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "noobot-protocol-params-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const sourceRoot = path.join(root, "source");
   const workspaceRoot = path.join(root, "target");
   const globalConfigPath = path.join(root, "global.json");
   const pluginRootDir = path.resolve(import.meta.dirname, "../../plugin");
   const file = WORKSPACE_ROOT_LAYOUT.RUNTIME_PARAMS_FILE;
-  const sourceFile = path.join(sourceRoot, file);
   const targetFile = path.join(workspaceRoot, file);
   const overrides = { "time.tools.processSettleGraceMs": 7000 };
   const legacy = JSON.stringify({
@@ -38,8 +40,8 @@ test("Windows E2E initializes its proxy separately and stages unchanged bytes fo
     schemaVersion: 3,
     overrides,
   });
-  await Promise.all([mkdir(sourceRoot), mkdir(workspaceRoot)]);
-  await writeFile(sourceFile, legacy);
+  await mkdir(workspaceRoot);
+  await writeFile(targetFile, legacy);
   const env = { ...process.env };
   delete env.NODE_OPTIONS;
   const prepare = () =>
@@ -49,23 +51,30 @@ test("Windows E2E initializes its proxy separately and stages unchanged bytes fo
         "--input-type=module",
         "-e",
         source,
-        JSON.stringify({ sourceRoot, workspaceRoot, globalConfigPath, pluginRootDir }),
+        JSON.stringify({ workspaceRoot, globalConfigPath, pluginRootDir, suite: "all" }),
       ],
-      { env },
+      { env, cwd: import.meta.dirname },
     );
   await writeFile(
     globalConfigPath,
     JSON.stringify({ plugins: { workflow: { nodeAgentTimeoutMs: 1000 } } }),
   );
   await assert.rejects(prepare, /Resolve scoped plugin runtime options/);
-  await assert.rejects(readFile(targetFile, "utf8"), { code: "ENOENT" });
+  assert.equal(await readFile(targetFile, "utf8"), legacy);
 
   await writeFile(globalConfigPath, "{}");
-  const { sourceSchemaVersion, expected, fileExpected } = JSON.parse((await prepare()).stdout);
+  const { sourceSchemaVersion, expected, active } = JSON.parse((await prepare()).stdout);
   assert.equal(sourceSchemaVersion, 3);
-  assert.equal(fileExpected, true);
   assert.equal(expected.schemaVersion, RUNTIME_PARAMS_SCHEMA_VERSION);
-  assert.deepEqual(expected.overrides, overrides);
-  assert.equal(await readFile(targetFile, "utf8"), legacy);
-  assert.equal(await readFile(sourceFile, "utf8"), legacy);
+  assert.deepEqual(expected.overrides, {
+    ...overrides,
+    ...Object.fromEntries(
+      Object.entries(HARNESS_RUNTIME_PROFILE).map(([id, value]) => [
+        pluginRuntimeParamKey("harness", id),
+        value,
+      ]),
+    ),
+  });
+  assert.deepEqual(JSON.parse(await readFile(targetFile, "utf8")), expected);
+  assert.deepEqual(active.overrides, overrides);
 });

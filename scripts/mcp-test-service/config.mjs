@@ -12,22 +12,32 @@ export const MCP_TEST_SERVICE = Object.freeze({
 
 export const WEATHER_FIXTURE_PATH = "/fixtures/weather";
 
-export function weatherFixtureUrl() {
-  const { hostname, port } = MCP_TEST_SERVICE;
-  return `http://${hostname}:${port}${WEATHER_FIXTURE_PATH}`;
-}
+export const DOCKER_TEST_SERVICE_ORIGIN = `http://${MCP_TEST_SERVICE.hostname}:${MCP_TEST_SERVICE.port}`;
 
-export function mcpTestServers() {
-  const { name, hostname, port, path } = MCP_TEST_SERVICE;
+export function protocolTestServiceConfig(weather, origin) {
+  const { name, path } = MCP_TEST_SERVICE;
   return {
-    [name]: {
-      type: "streamableHttp",
-      name,
-      description: "MCP protocol test service",
-      prompt: "Use echo to return the supplied text unchanged.",
-      isActive: true,
-      baseUrl: `http://${hostname}:${port}${path}`,
-      headers: {},
+    mcp_servers: {
+      [name]: {
+        type: "streamableHttp",
+        name,
+        description: "MCP protocol test service",
+        prompt: "Use echo to return the supplied text unchanged.",
+        isActive: true,
+        baseUrl: new URL(path, origin).href,
+        headers: {},
+      },
+    },
+    services: {
+      weather_service: {
+        ...weather,
+        endpoints: {
+          get_weather: {
+            ...weather.endpoints.get_weather,
+            url: new URL(WEATHER_FIXTURE_PATH, origin).href,
+          },
+        },
+      },
     },
   };
 }

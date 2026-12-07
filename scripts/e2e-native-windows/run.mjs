@@ -15,7 +15,8 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import { toProcessEnv } from "../../runtime-topology-protocol/src/ports.js";
 import { DEVELOPMENT_THRESHOLDS } from "../lib/development-thresholds.mjs";
-import { prepareNativeRuntimeParams } from "./prepare-runtime-params.mjs";
+import { prepareProtocolRuntimeParams } from "../lib/prepare-protocol-runtime-params.mjs";
+import { protocolTestServiceConfig } from "../mcp-test-service/config.mjs";
 import { WORKSPACE_ROOT_LAYOUT } from "@noobot/workspace-protocol/layout";
 
 const { values } = parseArgs({
@@ -186,11 +187,9 @@ async function prepareRun() {
   };
 }
 
-async function provisionDatabase(context) {
-  const { out, docker, container, owner, rootPassword, rootShell, password, distribution } =
-    context;
+async function startTestService(context) {
+  const { out } = context;
   const { createMcpTestHttpServer } = await import("../mcp-test-service/server.mjs");
-  const { MCP_TEST_SERVICE } = await import("../mcp-test-service/config.mjs");
   const mcp = createMcpTestHttpServer({
     audit: (line) => fs.appendFileSync(path.join(out, "mcp-audit.jsonl"), `${line}\n`),
   });
@@ -199,8 +198,12 @@ async function provisionDatabase(context) {
     mcp.once("error", reject);
     mcp.listen(0, "127.0.0.1", resolve);
   });
-  const endpoint = `http://127.0.0.1:${mcp.address().port}${MCP_TEST_SERVICE.path}`;
-  context.endpoint = endpoint;
+  const { address, port } = mcp.address();
+  context.testServiceOrigin = `http://${address}:${port}`;
+}
+
+async function provisionDatabase(context) {
+  const { docker, container, owner, rootPassword, rootShell, password, distribution } = context;
   docker([
     "run",
     "-d",
@@ -286,33 +289,38 @@ async function provisionDatabase(context) {
 async function prepareSuiteConfig({
   current,
   code,
-  endpoint,
+  testServiceOrigin,
   workspace,
   configPath,
   packagedBackend,
+  status,
 }) {
-  const { MCP_TEST_SERVICE } = await import("../mcp-test-service/config.mjs");
+  const example = readJson(
+    new URL("../../service/config/global.config.example.json", import.meta.url),
+  );
+  const fixtures = protocolTestServiceConfig(example.services.weather_service, testServiceOrigin);
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
   fs.mkdirSync(workspace, { recursive: true });
   const config = structuredClone(current);
   config.super_admin = { user_id: "native_e2e", connect_code: code };
-  config.mcp_servers = {
-    ...config.mcp_servers,
-    [MCP_TEST_SERVICE.name]: {
-      type: "streamableHttp",
-      name: MCP_TEST_SERVICE.name,
-      description: "Isolated E2E echo service",
-      isActive: true,
-      baseUrl: endpoint,
-    },
-  };
+  config.mcp_servers = { ...config.mcp_servers, ...fixtures.mcp_servers };
+  config.services = { ...config.services, ...fixtures.services };
   config.workspace_root = workspace;
   writeJson(configPath, config);
-  const runtimeParams = await prepareNativeRuntimeParams({
-    sourceRoot: current.workspace_root,
+  const runtimeFilename = WORKSPACE_ROOT_LAYOUT.RUNTIME_PARAMS_FILE;
+  const sourceRuntimePath = path.join(current.workspace_root, runtimeFilename);
+  if (fs.statSync(sourceRuntimePath, { throwIfNoEntry: false })) {
+    fs.copyFileSync(
+      sourceRuntimePath,
+      path.join(workspace, runtimeFilename),
+      fs.constants.COPYFILE_EXCL,
+    );
+  }
+  const runtimeParams = await prepareProtocolRuntimeParams({
     workspaceRoot: workspace,
     globalConfigPath: configPath,
     pluginRootDir: path.join(packagedBackend, "plugin"),
+    suite: status.suite,
   });
   return { config, runtimeParams };
 }
@@ -419,7 +427,6 @@ async function executeSuite(context) {
       );
     });
     status.exitCode = exitCode;
-    assert.equal(exitCode, 0, "Native protocol suite failed; inspect run.log");
   } finally {
     fs.closeSync(log);
   }
@@ -434,18 +441,11 @@ async function executeSuite(context) {
     "Unexpected runtime parameter changes",
   );
   const runtimeParamsPath = path.join(workspace, WORKSPACE_ROOT_LAYOUT.RUNTIME_PARAMS_FILE);
-  if (runtimeParams.fileExpected) {
-    assert.deepEqual(
-      readJson(runtimeParamsPath),
-      runtimeParams.expected,
-      "Unexpected desktop runtime parameter document",
-    );
-  } else {
-    assert(
-      !fs.existsSync(runtimeParamsPath),
-      "Desktop unexpectedly wrote a default runtime parameter file",
-    );
-  }
+  assert.deepEqual(
+    readJson(runtimeParamsPath),
+    runtimeParams.expected,
+    "Unexpected desktop runtime parameter document",
+  );
   writeJson(path.join(out, "configuration-audit.json"), {
     status: "passed",
     model: alias,
@@ -456,6 +456,7 @@ async function executeSuite(context) {
     runtimeParamsEffectiveSchemaVersion: runtimeParams.expected.schemaVersion,
     templateContentsIdentical: true,
   });
+  assert.equal(status.exitCode, 0, "Native protocol suite failed; inspect run.log");
   status.state = "passed";
 }
 
@@ -539,6 +540,7 @@ async function run() {
   const context = await prepareRun();
   if (!context) return;
   try {
+    await startTestService(context);
     await provisionDatabase(context);
     await executeSuite(context);
   } catch (error) {

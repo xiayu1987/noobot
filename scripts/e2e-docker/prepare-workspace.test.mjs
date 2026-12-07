@@ -12,7 +12,11 @@ import { test } from "node:test";
 import { promisify } from "node:util";
 import { normalizeKnownConfigKeys } from "@noobot/agent-config-protocol";
 import { resolveConfiguredWorkspaceRoot } from "@noobot/runtime-topology-protocol/workspace-root";
-import { mcpTestServers, weatherFixtureUrl } from "../mcp-test-service/config.mjs";
+import {
+  DOCKER_TEST_SERVICE_ORIGIN,
+  MCP_TEST_SERVICE,
+  WEATHER_FIXTURE_PATH,
+} from "../mcp-test-service/config.mjs";
 import { MOCK_MODEL } from "../mock-model-service/scenario.mjs";
 import { BUILTIN_TOOL_IDS } from "../../agent/src/tools/constants/index.js";
 import { createWorkspacePathService } from "../../service/services/workspace-path-service.js";
@@ -87,11 +91,20 @@ test("Docker workspace refresh isolates MCP configuration and preserves runtime 
     for (const file of ["global.config.json", "admin/config.json"]) {
       const configPath = path.join(target, file);
       const config = JSON.parse(await readFile(configPath, "utf8"));
-      assert.deepEqual(config.mcp_servers, mcpTestServers());
+      assert.deepEqual(Object.keys(config.mcp_servers), [MCP_TEST_SERVICE.name]);
+      assert.equal(
+        config.mcp_servers[MCP_TEST_SERVICE.name].baseUrl,
+        `${DOCKER_TEST_SERVICE_ORIGIN}${MCP_TEST_SERVICE.path}`,
+      );
       const weather = example.services.weather_service;
       assert.deepEqual(config.services.weather_service, {
         ...weather,
-        endpoints: { get_weather: { ...weather.endpoints.get_weather, url: weatherFixtureUrl() } },
+        endpoints: {
+          get_weather: {
+            ...weather.endpoints.get_weather,
+            url: `${DOCKER_TEST_SERVICE_ORIGIN}${WEATHER_FIXTURE_PATH}`,
+          },
+        },
       });
       if (file === "global.config.json") {
         const serviceDir = path.resolve(import.meta.dirname, "../../service");
