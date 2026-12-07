@@ -21,6 +21,10 @@ export default {
       name: "消息读取预算",
       description: "单次有界会话消息请求允许读取的最大字节数。",
     },
+    quarantineTitleReadBytes: {
+      name: "隔离会话标题读取预算",
+      description: "预览一个隔离会话标题时允许读取的最大分区数据字节数。",
+    },
     messageWriteBatchBytes: {
       name: "消息写入批次预算",
       description: "单批会话消息持久化数据编码后的最大字节数。",

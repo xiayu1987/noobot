@@ -120,6 +120,15 @@ export function planPartitionJournalFormatUpgrade(format) {
   return steps;
 }
 
+export function requirePartitionJournalUpgradeHead(head, resolveLegacyQueryReadBytes) {
+  if (!planPartitionJournalFormatUpgrade(head.format)) return requirePartitionJournalHead(head);
+  return requirePartitionJournalHead({
+    ...head,
+    format: PARTITION_JOURNAL_FORMAT,
+    limits: { ...head.limits, queryReadBytes: resolveLegacyQueryReadBytes(head.limits) },
+  });
+}
+
 export const PARTITION_JOURNAL_PUBLICATION_LOCK = "publication.lock";
 export const PARTITION_SNAPSHOT_FORMAT = "noobot.partition-snapshot/1";
 export const PARTITION_SNAPSHOT_OWNERSHIP_DIRECTORY = "retention-owners";

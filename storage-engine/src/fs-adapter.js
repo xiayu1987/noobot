@@ -3,6 +3,8 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { AsyncLocalStorage } from "node:async_hooks";
+import { filePath as path } from "@noobot/path-resolver";
 import {
   access as nodeAccess,
   readFile as nodeReadFile,
@@ -36,6 +38,7 @@ function createDefaultFsAdapter() {
 }
 
 const defaultFsAdapter = requireStorageFilesystem(createDefaultFsAdapter());
+const containedFileReads = new AsyncLocalStorage();
 let activeFsAdapter = defaultFsAdapter;
 
 export function setFsAdapter(adapter) {
@@ -104,6 +107,27 @@ export function fsSyncDirectory(directory) {
   return activeFsAdapter.syncDirectory(directory);
 }
 
+export function withContainedStorageFileReads(root, operation) {
+  return containedFileReads.run(root, operation);
+}
+
 export async function fsOpen(...args) {
+  const root = containedFileReads.getStore();
+  if (root !== undefined) {
+    const [file, flags] = args;
+    const resolved = path.resolve(file);
+    const relative = path.relative(root, resolved);
+    if (
+      flags !== "r" ||
+      !relative ||
+      relative.split(path.sep)[0] === ".." ||
+      path.isAbsolute(relative) ||
+      path.relative(resolved, await fsRealpath(resolved)) ||
+      !(await fsLstat(resolved)).isFile()
+    )
+      throw Object.assign(new Error("Expected a regular file within the storage read root"), {
+        code: "EACCES",
+      });
+  }
   return activeFsAdapter.open(...args);
 }

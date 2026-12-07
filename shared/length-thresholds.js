@@ -154,6 +154,7 @@ export const DEFAULT_LENGTH_THRESHOLDS = deepFreeze({
     partitionDirectoryCacheBytes: 4 * MiB,
     executionProjectionOutputRecordBytes: 32 * MiB,
     messageReadBytes: 16 * MiB,
+    quarantineTitleReadBytes: 4 * MiB,
     messageWriteBatchBytes: 16 * MiB,
     listMessagePreviewChars: 256,
     journalControlBytes: 64 * KiB,

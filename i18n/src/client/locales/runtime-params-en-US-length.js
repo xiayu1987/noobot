@@ -23,6 +23,10 @@ export default {
       name: "Message read budget",
       description: "Maximum bytes read in a bounded session message request.",
     },
+    quarantineTitleReadBytes: {
+      name: "Quarantined session title read budget",
+      description: "Maximum partition data bytes read to preview one quarantined session title.",
+    },
     messageWriteBatchBytes: {
       name: "Message write batch budget",
       description: "Maximum encoded bytes in one session message persistence batch.",

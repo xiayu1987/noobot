@@ -28,11 +28,11 @@ export async function readPartitionTitleCandidate(read, record) {
 export async function readPartitionSessionAutoTitle({ journal, snapshot, scope }) {
   const transactions = new PartitionSessionTransactions(journal, scope);
   return transactions.read(snapshot, (read, scope, { generation }) =>
-    readIndexedTitle({ read, snapshot, scope, generation }),
+    readIndexedPartitionTitle({ read, snapshot, scope, generation }),
   );
 }
 
-async function readIndexedTitle({ read, snapshot, scope, generation }) {
+export async function readIndexedPartitionTitle({ read, snapshot, scope, generation }) {
   const ordinal = await readFirstPartitionTitleCandidate({
     get: async (collection, key) =>
       (await read({ collection, keys: [key] })).get(key)?.value ?? null,

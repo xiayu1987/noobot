@@ -24,6 +24,7 @@ import { getFsAdapter, setFsAdapter } from "@noobot/storage-engine/fs-adapter";
 import { upgradeWorkspaceLayout } from "../src/workspace-lifecycle/sections.js";
 import { upgradeWorkspacePartitionFormat } from "../src/workspace-lifecycle/upgrade-workspace-partition-format.js";
 import { listQuarantinedUnits } from "../src/workspace-lifecycle/migration-quarantine.js";
+import { listQuarantinedSessions } from "../src/workspace-lifecycle/quarantined-sessions.js";
 import { commitFixtureTransaction } from "./helpers/partition-journal-cases.js";
 import {
   committedAt,
@@ -248,10 +249,29 @@ for (const [format, version, upgradeId] of [
             "SESSION_STORAGE_CORRUPT",
         );
         const preserved = join(base, unit.quarantinePath);
-        assert.deepEqual(await readFile(join(preserved, "CURRENT")), legacy);
-        const partition = await readFile(journalPartitionPath(preserved, 0));
+        const heldCurrent = join(preserved, "CURRENT");
+        const heldPartition = journalPartitionPath(preserved, 0);
+        const partition = await readFile(heldPartition);
+        if (failure === "policy" || failure === "title-index") {
+          const [row] = await listQuarantinedSessions(base);
+          assert.equal(row.sessionId, sessionId);
+          const expectedTitle =
+            format === 93 ? "Old title" : failure === "title-index" ? "" : "Title from history";
+          assert.equal(row.title, expectedTitle);
+          assert.equal(row.status, "upgrade-failed");
+          assert.deepEqual(await readFile(heldPartition), partition);
+        }
+        assert.deepEqual(await readFile(heldCurrent), legacy);
         assert.deepEqual(partition.subarray(0, originalPartition.length), originalPartition);
         await assert.rejects(readFile(current), { code: "ENOENT" });
+        if (failure === "title-index") {
+          await writeFile(heldCurrent, "broken control file");
+          const [row] = await listQuarantinedSessions(base);
+          assert.equal(row.sessionId, sessionId);
+          assert.equal(row.title, "");
+          assert.equal(row.status, "upgrade-failed");
+          assert.equal(await readFile(heldCurrent, "utf8"), "broken control file");
+        }
         return;
       }
       const reopened = await PartitionJournal.open({ root: sessionDir, sessionId });

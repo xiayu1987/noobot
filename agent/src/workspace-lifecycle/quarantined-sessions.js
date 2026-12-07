@@ -7,17 +7,14 @@ import { hash } from "node:crypto";
 import { filePath as path } from "@noobot/path-resolver";
 import { WORKSPACE_LAYOUT } from "@noobot/workspace-protocol";
 import { classifyHistoricalMigrationQuarantine } from "@noobot/workspace-protocol/migration-quarantine";
-import { resolveSessionNamedTitle } from "@noobot/session-protocol";
-import { SESSION_DOCUMENT_FILE } from "@noobot/session-protocol/session-reader";
-import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
-import { readFilePrefix } from "@noobot/shared/read-file-prefix";
-import { fsLstat, fsOpen, fsRealpath, fsRm } from "@noobot/storage-engine/fs-adapter";
+import { fsLstat, fsRealpath, fsRm } from "@noobot/storage-engine/fs-adapter";
 import { syncStorageDirectory, writeDurableJsonFile } from "@noobot/storage-engine/durable-file";
 import {
   readQuarantineIdentity,
   readQuarantineInventory,
   withQuarantineMutation,
 } from "./migration-quarantine.js";
+import { readQuarantineSessionTitle } from "./quarantine-session-title.js";
 
 async function* sessionInventory(base) {
   for await (const entry of readQuarantineInventory(base)) {
@@ -34,22 +31,24 @@ async function* sessionInventory(base) {
   }
 }
 
-async function readSessionTitle(held, sessionId) {
-  const file = path.join(held, SESSION_DOCUMENT_FILE);
+async function readSessionTitle(base, held, sessionId, record) {
+  if (record.deleting) return "";
+  let parent;
   try {
-    if (!(await fsLstat(held)).isDirectory() || !(await fsLstat(file)).isFile()) return "";
-    const limit = LENGTH_THRESHOLDS.sessionStorage.journalControlBytes;
-    const document = JSON.parse(await readFilePrefix(file, limit, fsOpen));
-    if (document?.sessionId !== sessionId) return "";
-    return resolveSessionNamedTitle(document).slice(
-      0,
-      LENGTH_THRESHOLDS.sessionStorage.listMessagePreviewChars,
-    );
+    parent = await verifyRetainedPath(base, held);
+    if (!(await fsLstat(held)).isDirectory()) return "";
+    if (record.moveIdentity && (await readQuarantineIdentity(held)) !== record.moveIdentity)
+      return "";
   } catch (error) {
-    if (error instanceof SyntaxError || error.code === "ENOENT" || error.code === "ENOTDIR")
+    if (["ENOENT", "ENOTDIR", "WORKSPACE_MIGRATION_QUARANTINE_CONFLICT"].includes(error.code))
       return "";
     throw error;
   }
+  return readQuarantineSessionTitle(
+    path.join(parent, path.basename(held)),
+    sessionId,
+    record.sessionStorage.format,
+  );
 }
 
 export function listQuarantinedSessions(base) {
@@ -60,7 +59,7 @@ export function listQuarantinedSessions(base) {
       sessions.push({
         id,
         sessionId,
-        title: record.deleting ? "" : await readSessionTitle(held, sessionId),
+        title: await readSessionTitle(base, held, sessionId, record),
         quarantinedAt: record.quarantinedAt,
         quarantinePath,
         status: record.sessionStorage.status,
@@ -86,7 +85,10 @@ async function verifyRetainedPath(base, held) {
     relative.split(path.sep)[0] === ".." ||
     path.isAbsolute(relative)
   )
-    throw new Error("Invalid retained quarantine directory");
+    throw Object.assign(new Error("Invalid retained quarantine directory"), {
+      code: "WORKSPACE_MIGRATION_QUARANTINE_CONFLICT",
+    });
+  return parent;
 }
 
 export async function deleteQuarantinedSession(base, id) {

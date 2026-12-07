@@ -17,7 +17,7 @@ import {
   PARTITION_JOURNAL_PUBLICATION_LOCK,
   partitionJournalError,
   planPartitionJournalFormatUpgrade,
-  requirePartitionJournalHead,
+  requirePartitionJournalUpgradeHead,
   requirePartitionSessionStorageBudget,
 } from "@noobot/session-protocol/partition-journal";
 import {
@@ -67,13 +67,7 @@ const publisher = createDurableFilePublisher((file) => `${file}.format-upgrade.t
 });
 
 function requireUpgradeHead(head, queryReadBytes) {
-  if (planPartitionJournalFormatUpgrade(head.format))
-    return requirePartitionJournalHead({
-      ...head,
-      format: PARTITION_JOURNAL_FORMAT,
-      limits: { ...head.limits, queryReadBytes },
-    });
-  return requirePartitionJournalHead(head);
+  return requirePartitionJournalUpgradeHead(head, () => queryReadBytes);
 }
 
 function readUpgradeHead(root, queryReadBytes) {

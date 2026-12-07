@@ -67,8 +67,8 @@ watch(
   { immediate: true },
 );
 
-function sessionLabel(session) {
-  return session.title || translate(`quarantinedSessions.status.${session.status}`);
+function deletionLabel({ title, sessionId }) {
+  return title ? `${title} (${sessionId})` : sessionId;
 }
 
 async function deleteSession(session) {
@@ -76,7 +76,7 @@ async function deleteSession(session) {
   deletingId.value = session.id;
   try {
     await overlayMessageBox.confirm(
-      translate("quarantinedSessions.confirmDelete", { title: sessionLabel(session) }),
+      translate("quarantinedSessions.confirmDelete", { title: deletionLabel(session) }),
       translate("common.deleteSession"),
       {
         confirmButtonText: translate("common.deleteSession"),
@@ -133,7 +133,8 @@ async function deleteSession(session) {
       <ul v-else class="quarantine-list">
         <li v-for="session in sessions" :key="session.id" class="quarantine-row noobot-subtle-row">
           <div class="quarantine-entry">
-            <strong>{{ sessionLabel(session) }}</strong>
+            <strong v-if="session.title">{{ session.title }}</strong>
+            <strong v-else>{{ session.sessionId }}</strong>
             <div class="quarantine-meta">
               <span :title="session.errorCode">{{
                 translate(`quarantinedSessions.status.${session.status}`)
@@ -142,7 +143,7 @@ async function deleteSession(session) {
                 dateFormatter.format(new Date(session.quarantinedAt))
               }}</time>
             </div>
-            <span>{{ session.sessionId }}</span>
+            <span v-if="session.title">{{ session.sessionId }}</span>
             <code>{{ session.quarantinePath }}</code>
             <span v-if="session.deleting" class="quarantine-interrupted">{{
               translate("quarantinedSessions.deleteInterrupted")

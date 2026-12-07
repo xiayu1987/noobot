@@ -62,7 +62,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-it("shows the canonical title and full identity and confirms deletion using the same label", async () => {
+it("shows the canonical title and uses the full identity to disambiguate deletion", async () => {
   getQuarantinedSessionsApi.mockResolvedValue(response([record("session-one", "Project notes")]));
   deleteQuarantinedSessionApi.mockResolvedValue(Response.json({ ok: true }));
   overlayMessageBox.confirm.mockResolvedValue(undefined);
@@ -75,7 +75,7 @@ it("shows the canonical title and full identity and confirms deletion using the 
   await row.get("button").trigger("click");
   await flushPromises();
   expect(overlayMessageBox.confirm.mock.calls[0][0]).toBe(
-    "quarantinedSessions.confirmDelete: Project notes",
+    "quarantinedSessions.confirmDelete: Project notes (session-one)",
   );
   expect(deleteQuarantinedSessionApi.mock.calls[0][0]).toEqual({
     userId: "first",
@@ -84,12 +84,22 @@ it("shows the canonical title and full identity and confirms deletion using the 
   expect(wrapper.find(".quarantine-row").exists()).toBe(false);
 });
 
-it("identifies an unreadable title by its quarantine status while retaining the full identity", async () => {
+it("uses the full session ID when no title is readable and shows the status separately", async () => {
   getQuarantinedSessionsApi.mockResolvedValue(response([record("session-unreadable")]));
+  overlayMessageBox.confirm.mockResolvedValue(undefined);
+  deleteQuarantinedSessionApi.mockResolvedValue(Response.json({ ok: true }));
   const wrapper = mountPanel();
   await flushPromises();
-  expect(wrapper.get("strong").text()).toBe("quarantinedSessions.status.unsupported-format");
-  expect(wrapper.get(".quarantine-row").text()).toContain("session-unreadable");
+  const row = wrapper.get(".quarantine-row");
+  expect(row.get("strong").text()).toBe("session-unreadable");
+  expect(row.get(".quarantine-meta").text()).toContain(
+    "quarantinedSessions.status.unsupported-format",
+  );
+  await row.get("button").trigger("click");
+  await flushPromises();
+  expect(overlayMessageBox.confirm.mock.calls[0][0]).toBe(
+    "quarantinedSessions.confirmDelete: session-unreadable",
+  );
 });
 
 it("aborts superseded and unmounted requests and rejects stale responses", async () => {
