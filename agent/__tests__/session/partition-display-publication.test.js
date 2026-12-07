@@ -62,6 +62,48 @@ test("projection writes batch ownership checks within the snapshot key budget", 
   ]);
 });
 
+test("projection presence batches creation owners and reads only previously allocated values", async (t) => {
+  const collection = "metadata";
+  const owner = { epoch: "epoch", partition: 0, sequence: 1 };
+  const original = new Map([
+    ["retired", { owner, mutation: { remove: true } }],
+    ["large", { owner, mutation: { value: "x".repeat(64 * 1024) } }],
+  ]);
+  const view = {
+    pageRecords: 2,
+    async getCreationOwners({ keys }) {
+      return new Map(keys.map((key) => [key, original.get(key)?.owner ?? null]));
+    },
+    async getLatestMany({ keys }) {
+      const [key] = keys;
+      assert.equal(keys.length, 1, "row bodies must not share a query budget");
+      assert.ok(original.has(key), "unallocated rows must not be read");
+      return new Map([[key, original.get(key)]]);
+    },
+  };
+  const owners = t.mock.method(view, "getCreationOwners");
+  const latest = t.mock.method(view, "getLatestMany");
+  const mutations = [];
+  const plan = createPartitionIndexMutations(view, mutations);
+  plan.set(collection, "staged", true);
+  assert.equal(await plan.hasAny(collection, ["new-1", "retired", "new-2", "new-3"]), false);
+  assert.equal(await plan.hasAny(collection, ["new-3", "large"]), true);
+  assert.equal(await plan.hasAny(collection, ["staged"]), true);
+  plan.set(collection, "retired", true);
+  plan.set(collection, "new-1", true);
+  await plan.apply();
+  const batches = (method) => method.mock.calls.map(({ arguments: [{ keys }] }) => keys);
+  assert.deepEqual(batches(owners), [
+    ["new-1", "retired"],
+    ["new-2", "new-3"],
+    ["large"],
+    ["staged"],
+  ]);
+  assert.deepEqual(batches(latest), [["retired"], ["large"]]);
+  assert.equal(mutations.find(({ key }) => key === "retired").owner, owner);
+  assert.equal(mutations.find(({ key }) => key === "new-1").owner, null);
+});
+
 test("projection readers reuse the same original lookup without exposing staged values", async () => {
   const collection = "metadata";
   const key = "statistics";

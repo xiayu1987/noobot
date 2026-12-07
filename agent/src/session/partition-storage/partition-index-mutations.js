@@ -6,6 +6,26 @@
 import { createPartitionMutationReader } from "@noobot/session-protocol/partition-transaction";
 
 const address = (collection, key) => JSON.stringify([collection, key]);
+const isAbsentEntry = (entry) => entry === null || entry.mutation.remove;
+
+async function hasAnyValue(
+  { loadOwners, originalOwner, staged, readOriginalValue },
+  collection,
+  keys,
+) {
+  await loadOwners(
+    collection,
+    keys.filter((key) => staged(collection, key) === undefined),
+  );
+  for (const key of keys) {
+    const mutation = staged(collection, key);
+    if (mutation !== undefined && !mutation.remove && mutation.value !== null) return true;
+    if (mutation !== undefined) continue;
+    const wasAllocated = originalOwner(collection, key) !== null;
+    if (wasAllocated && (await readOriginalValue(collection, key)) !== null) return true;
+  }
+  return false;
+}
 
 export function createPartitionIndexMutations(view, mutations) {
   const slots = new Map(
@@ -81,13 +101,9 @@ export function createPartitionIndexMutations(view, mutations) {
       }),
     );
   });
-  async function read(collection, key) {
+  async function readOriginalValue(collection, key) {
     const entry = await original(collection, key);
     return isAbsentEntry(entry) ? null : entry.mutation.value;
-  }
-
-  function isAbsentEntry(entry) {
-    return entry === null || entry.mutation.remove;
   }
   async function getMany(collection, keys) {
     await loadOriginals(
@@ -138,14 +154,16 @@ export function createPartitionIndexMutations(view, mutations) {
 
   return {
     changes: () => mutations,
-    read,
+    read: readOriginalValue,
     readOriginal,
     readStaged,
     getMany,
+    hasAny: (collection, keys) =>
+      hasAnyValue({ loadOwners, originalOwner, staged, readOriginalValue }, collection, keys),
     hasStaged: (collection, key) => staged(collection, key) !== undefined,
     get(collection, key) {
       const mutation = staged(collection, key);
-      if (mutation === undefined) return read(collection, key);
+      if (mutation === undefined) return readOriginalValue(collection, key);
       return mutation.remove ? null : mutation.value;
     },
     set(collection, key, value) {

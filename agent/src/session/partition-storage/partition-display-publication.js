@@ -192,6 +192,7 @@ export function stagePartitionDisplayPublication(
     {
       getStatistics: () => plan.get(collection, statisticsKey),
       setStatistics: (value) => plan.set(collection, statisticsKey, value),
+      hasAnyRows: (keys) => plan.hasAny(collection, keys.map(rowKey)),
       getRow: (key) => plan.get(collection, rowKey(key)),
       setRow: (key, value) => plan.set(collection, rowKey(key), value),
       removeRow: (key) => plan.remove(collection, rowKey(key)),

@@ -36,6 +36,14 @@ export function bindPartitionThinkingIndex(plan) {
   };
 }
 
+async function initializeThinkingRoots({ view, plan, index }, collection, keys) {
+  const owners = await view.getCreationOwners({ collection, keys });
+  for (const key of keys) {
+    if (owners.get(key) === null || (await plan.read(collection, key)) === null)
+      await index.members(key).initialize();
+  }
+}
+
 export async function initializeNewPartitionThinkingTurns(view, mutations) {
   const sources = new Map([
     ["turns", "turnOutbox"],
@@ -47,9 +55,12 @@ export async function initializeNewPartitionThinkingTurns(view, mutations) {
   if (!created.length) return;
   const plan = createPartitionIndexMutations(view, mutations);
   const index = bindPartitionThinkingIndex(plan);
-  for (const { collection, key } of created) {
-    if ((await plan.read(sources.get(collection), key)) === null)
-      await index.members(key).initialize();
+  for (const [collection, entries] of Map.groupBy(created, ({ collection }) => collection)) {
+    await initializeThinkingRoots(
+      { view, plan, index },
+      sources.get(collection),
+      entries.map(({ key }) => key),
+    );
   }
   await plan.apply();
 }

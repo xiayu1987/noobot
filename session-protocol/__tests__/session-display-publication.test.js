@@ -49,6 +49,7 @@ function overlay(base) {
       remove: (key) => pages.delete(key),
     },
     getRow: (key) => rows.get(key) ?? null,
+    hasAnyRows: (keys) => keys.some((key) => rows.has(key)),
     setRow: (key, value) => rows.set(key, value),
     removeRow: (key) => rows.delete(key),
     describeRow: (row, jsonBytes) => ({ jsonBytes, read: () => row }),
@@ -184,6 +185,37 @@ test("the final row publication replaces, retires and inserts rows relative to a
   assert.deepEqual(await collectWindow(after, { after: 2, length: 1 }), {
     stats: stats(3, 1, 2),
     messages: [row(4)],
+  });
+});
+
+test("publication rejects a conflicting insertion before changing the retained view", async () => {
+  const store = overlay();
+  const options = {
+    sourceStatistics: sourceStatistics(1),
+    countAttachments,
+    artifactAttachmentDelta: 0,
+  };
+  await stageSessionDisplayPublication(store, {
+    ...options,
+    changes: [{ order: order(2), existed: false, row: row(2) }],
+  });
+  await assert.rejects(
+    stageSessionDisplayPublication(
+      { ...store, getRow: () => assert.fail("insertion must not read retained rows directly") },
+      {
+        ...options,
+        changes: [
+          { order: order(1), existed: false, row: row(1) },
+          { order: order(2), existed: false, row: row(3) },
+        ],
+      },
+    ),
+    { code: "SESSION_STORAGE_CORRUPT", message: "Display row membership transition mismatch" },
+  );
+  assert.equal(store.rows.size, 1);
+  assert.deepEqual(await collectWindow(store, { after: 0, length: 1 }), {
+    stats: stats(1),
+    messages: [row(2)],
   });
 });
 

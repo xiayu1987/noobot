@@ -162,15 +162,18 @@ export async function stageSessionDisplayPublication(
     throw new TypeError("Display publication derives final row statistics from row transitions");
   const edits = captureTransitions(changes);
   const previous = await readStatistics(store);
+  const newKeys = edits.filter(({ before }) => !before).map(({ key }) => key);
+  if (newKeys.length > 0 && (await store.hasAnyRows(newKeys)))
+    corrupt("Display row membership transition mismatch");
   let counts = Object.fromEntries(rowFields.map((field) => [field, previous[field]]));
   for (const { key, before, row } of edits) {
-    const old = await store.getRow(key);
     if (before) {
+      const old = await store.getRow(key);
       requireDisplayRow(old);
       const prior = sessionDisplayRowContribution(old, countAttachments(old));
       const retirement = Object.fromEntries(rowFields.map((field) => [field, -prior[field]]));
       counts = applySessionDisplayRowDelta(counts, retirement);
-    } else if (old !== null) corrupt("Display row membership transition mismatch");
+    }
     if (row !== null)
       counts = applySessionDisplayRowDelta(
         counts,
