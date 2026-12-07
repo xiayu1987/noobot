@@ -347,7 +347,13 @@ for (const scenario of [
   "ports-timeout",
   "ports-failure",
 ]) {
-  test(`PM2 shared startup handles ${scenario}`, { skip: process.platform === "win32" }, () => {
+  test(`PM2 shared startup handles ${scenario}`, { skip: process.platform === "win32" }, (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "noobot-pm2-startup-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const configPath = path.join(root, "global.json");
+    const envPath = path.join(root, ".env");
+    fs.writeFileSync(configPath, JSON.stringify({ workspace_root: root }));
+    fs.writeFileSync(envPath, `NOOBOT_GLOBAL_CONFIG_PATH=${JSON.stringify(configPath)}\n`);
     const result = spawnSync(
       "bash",
       [
@@ -400,6 +406,8 @@ for (const scenario of [
         timeout: 5000,
         env: {
           ...process.env,
+          NOOBOT_GLOBAL_CONFIG_PATH: undefined,
+          DOTENV_PATH: envPath,
           SCENARIO: scenario,
           PM2_LOG_ROTATE_ENABLED: scenario === "disabled" ? "false" : "TrUe",
         },
