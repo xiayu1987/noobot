@@ -103,12 +103,13 @@ for (const [profile, contents] of Object.entries({
       profile === "conflict" ? { plugins: { workflow: { nodeAgentTimeoutMs: 1000 } } } : {};
     const globalConfigPath = path.join(root, "global.json");
     await writeFile(globalConfigPath, JSON.stringify(config));
-    const env = { ...process.env };
-    delete env.NODE_OPTIONS;
+    const sourceEntryEnv = { ...process.env };
+    delete sourceEntryEnv.NODE_OPTIONS;
+    delete sourceEntryEnv.NOOBOT_DESKTOP_REPO_ROOT;
     await execute(
       process.execPath,
       ["--input-type=module", "-e", source, root, globalConfigPath, profile],
-      { env },
+      { env: sourceEntryEnv },
     );
     const after = await readFile(store, "utf8");
     if (profile === "outdated") {

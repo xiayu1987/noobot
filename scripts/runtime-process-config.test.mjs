@@ -85,7 +85,7 @@ test("environment file selects the same workspace for preflight, bootstrap, PM2 
     const envPath = path.join(configDir, ".env");
     fs.writeFileSync(
       envPath,
-      `NOOBOT_GLOBAL_CONFIG_PATH=${JSON.stringify(globalConfigPath)}\nPORT=31061\nCADDY_ADDR=:31060\nAGENT_PROXY_PORT=31062\n`,
+      `NOOBOT_GLOBAL_CONFIG_PATH='${globalConfigPath}'\nPORT=31061\nCADDY_ADDR=:31060\nAGENT_PROXY_PORT=31062\n`,
     );
     process.env.DOTENV_PATH = envPath;
     const ecosystemPath = require.resolve("../ecosystem.noobot.config.cjs");

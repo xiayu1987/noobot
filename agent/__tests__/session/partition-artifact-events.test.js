@@ -21,7 +21,7 @@ import {
   encodePartitionJournalControl,
   PARTITION_JOURNAL_FORMAT,
 } from "@noobot/session-protocol/partition-journal";
-import { WORKSPACE_LAYOUT } from "@noobot/workspace-protocol";
+import { WORKSPACE_LAYOUT, WORKSPACE_LAYOUT_VERSION } from "@noobot/workspace-protocol";
 import { upgradeWorkspaceLayout } from "../../src/workspace-lifecycle/sections.js";
 import { PartitionTransactions } from "../../src/session/partition-storage/partition-transactions.js";
 import { createPartitionIndexMutations } from "../../src/session/partition-storage/partition-index-mutations.js";
@@ -112,7 +112,7 @@ async function readFirstArtifactPage(journal, sessionId) {
   return reader.readSessionArtifactPage(directorySelection);
 }
 
-test("workspace v56 rebuilds its visible directory before opening v103 and does not resurrect replaced artifacts", async (t) => {
+async function assertArtifactDirectoryUpgrade(t, { format, layout, expectedSteps }) {
   const context = await fixture(t, { autoClose: false });
   const { journal, repository, sessionId, root } = context;
   await seed(context);
@@ -138,28 +138,34 @@ test("workspace v56 rebuilds its visible directory before opening v103 and does 
       messageDeletion: { commandId: "upgrade-retire", anchor: { turnScopeId: other.turnScopeId } },
     }),
   );
-  const transactions = new PartitionTransactions(journal);
-  await transactions.commit(
-    {
-      epoch: journal.head.epoch,
-      expectedGeneration: journal.head.sequence,
-      operationId: "recreate-v102-without-visible-artifact-index",
-      input: {},
-    },
-    {
-      validateScope(snapshot) {
-        assert.equal(snapshot.sessionId, sessionId);
+  if (format === 102) {
+    const transactions = new PartitionTransactions(journal);
+    await transactions.commit(
+      {
+        epoch: journal.head.epoch,
+        expectedGeneration: journal.head.sequence,
+        operationId: "recreate-v102-without-visible-artifact-index",
+        input: {},
       },
-      async prepare(_snapshot, view) {
-        const mutations = [];
-        const plan = createPartitionIndexMutations(view, mutations);
-        await bindArtifactIndex(plan).update(visible.envelope, 3, false);
-        await plan.apply();
-        return { action: "commit", mutations, result: {} };
+      {
+        validateScope(snapshot) {
+          assert.equal(snapshot.sessionId, sessionId);
+        },
+        async prepare(_snapshot, view) {
+          const mutations = [];
+          const plan = createPartitionIndexMutations(view, mutations);
+          await bindArtifactIndex(plan).update(visible.envelope, 3, false);
+          await plan.apply();
+          return { action: "commit", mutations, result: {} };
+        },
       },
-    },
+    );
+  }
+  const before = await readFirstArtifactPage(journal, sessionId);
+  assert.deepEqual(
+    before.events.map(({ envelope }) => envelope.identity.eventId),
+    format === 102 ? [] : [visible.eventId],
   );
-  assert.deepEqual((await readFirstArtifactPage(journal, sessionId)).events, []);
   await journal.close();
   const base = path.join(path.dirname(root), "artifact-upgrade-workspace");
   const target = path.join(base, WORKSPACE_LAYOUT.SESSION_DIR, sessionId);
@@ -169,11 +175,11 @@ test("workspace v56 rebuilds its visible directory before opening v103 and does 
     path.join(target, "CURRENT"),
     encodePartitionJournalControl({
       ...journal.head,
-      format: "noobot.partition-journal-prototype/102",
+      format: `noobot.partition-journal-prototype/${format}`,
     }),
   );
   const state = path.join(base, WORKSPACE_LAYOUT.LAYOUT_STATE_FILE);
-  await writeFile(state, JSON.stringify({ version: 56 }));
+  await writeFile(state, JSON.stringify({ version: layout }));
   await writeFile(
     path.join(base, WORKSPACE_LAYOUT.SESSION_TREE_FILE),
     JSON.stringify({
@@ -188,14 +194,11 @@ test("workspace v56 rebuilds its visible directory before opening v103 and does 
   });
   assert.deepEqual(
     upgrades.map(({ id }) => id),
-    [
-      "session-artifact-directory-v57",
-      "execution-locations-v58",
-      "session-thinking-detail-count-v59",
-    ],
+    expectedSteps,
   );
-  assert.deepEqual(upgrades[0].result, { upgraded: [target], quarantined: [], sessionTree: null });
-  assert.equal(JSON.parse(await readFile(state, "utf8")).version, 59);
+  assert.deepEqual(upgrades[0].result.upgraded, [target]);
+  assert.deepEqual(upgrades[0].result.quarantined, []);
+  assert.equal(JSON.parse(await readFile(state, "utf8")).version, WORKSPACE_LAYOUT_VERSION);
   const reopened = await PartitionJournal.open({ root: target, sessionId });
   t.after(() => reopened.close());
   assert.equal(reopened.head.format, PARTITION_JOURNAL_FORMAT);
@@ -205,7 +208,25 @@ test("workspace v56 rebuilds its visible directory before opening v103 and does 
     [visible.eventId],
   );
   assert.equal(page.nextCursor, null);
-});
+}
+
+test("workspace v56 rebuilds the missing format 102 directory without resurrecting replaced artifacts", (t) =>
+  assertArtifactDirectoryUpgrade(t, {
+    format: 102,
+    layout: 56,
+    expectedSteps: [
+      "session-artifact-directory-v57",
+      "execution-locations-v58",
+      "session-thinking-detail-count-v59",
+    ],
+  }));
+
+test("workspace v58 preserves the existing format 103 artifact directory when upgrading", (t) =>
+  assertArtifactDirectoryUpgrade(t, {
+    format: 103,
+    layout: 58,
+    expectedSteps: ["session-thinking-detail-count-v59"],
+  }));
 
 test("retiring hundreds of artifacts does not make the first page scan history or permit its retired anchor", async (t) => {
   const context = await fixture(t);

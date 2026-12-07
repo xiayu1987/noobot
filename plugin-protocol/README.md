@@ -44,9 +44,10 @@ references, and validates the complete manifest before returning it. `parsePlugi
 assembled in-memory values and stays usable without Node filesystem APIs.
 
 Use `loadPluginManifestCatalog(pluginRootDir)` when a consumer requires a complete catalog. An
-existing empty root is valid; an unavailable root or a duplicate plugin ID is not. ID uniqueness is
-checked before filtering by surface. `scanPluginManifests` uses the same rules and preserves
-individual manifest errors for runtime lifecycle diagnostics.
+existing empty root is valid; an unavailable root or a duplicate plugin ID is not. Both catalog APIs
+propagate the native filesystem error when the root cannot be scanned; its code may vary by platform.
+ID uniqueness is checked before filtering by surface. `scanPluginManifests` preserves individual
+manifest errors for runtime lifecycle diagnostics.
 
 When upgrading an external plugin, move each old `entries[surface]` and `contributes[surface]`
 into its corresponding surface fragment, move `requires` and optional `configuration` into their

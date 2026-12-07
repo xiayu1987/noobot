@@ -638,12 +638,20 @@ test("scoped session root declarations come from every installed manifest withou
     const obstructedRoot = path.join(root, "obstructed-root");
     await writeFile(obstructedRoot, "obstruction");
     for (const pluginRootDir of [obstructedRoot, path.join(obstructedRoot, "plugins")]) {
-      await assert.rejects(loadNoobotPlugins({ pluginRootDir, surface: "agent" }), {
-        code: "ENOTDIR",
-      });
-      await assert.rejects(collectNoobotPluginScopedSessionRootDeclarations({ pluginRootDir }), {
-        code: "ENOTDIR",
-      });
+      const nativeError = await fs.readdir(pluginRootDir, { withFileTypes: true }).then(
+        () => assert.fail(`Expected native directory scan to reject ${pluginRootDir}`),
+        (error) => error,
+      );
+      const expected = {
+        code: nativeError.code,
+        path: nativeError.path,
+        syscall: nativeError.syscall,
+      };
+      await assert.rejects(loadNoobotPlugins({ pluginRootDir, surface: "agent" }), expected);
+      await assert.rejects(
+        collectNoobotPluginScopedSessionRootDeclarations({ pluginRootDir }),
+        expected,
+      );
     }
 
     const lockedRoot = path.join(root, "locked-root");

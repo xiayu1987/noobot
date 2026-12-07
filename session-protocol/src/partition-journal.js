@@ -107,6 +107,7 @@ const partitionFormatUpgrades = new Map(
       ...steps,
       rebuildActivityOrder: version < 98,
       rebuildDisplayResources: version < 102,
+      rebuildArtifactDirectory: version < 103,
     }),
   ]),
 );
