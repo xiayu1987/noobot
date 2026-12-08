@@ -4,8 +4,10 @@
   SPDX-License-Identifier: MIT
 -->
 <template>
-  <el-form-item class="field-full" :label="item.key">
+  <el-form-item class="setup-field field-full" :label="item.key">
     <el-input
+      class="noobot-input--tall noobot-textarea--compact-code"
+      resize="none"
       :model-value="value"
       :placeholder="item.defaultValue || ''"
       :type="

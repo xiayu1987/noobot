@@ -1,0 +1,228 @@
+/*
+ * Copyright (c) 2026 xiayu
+ * Contact: 126240622+xiayu1987@users.noreply.github.com
+ * SPDX-License-Identifier: MIT
+ */
+.el-anchor.noobot-subtle-list {
+  --el-anchor-marker-bg-color: var(--noobot-accent);
+  --el-anchor-bg-color: transparent;
+  --el-anchor-text-color: var(--noobot-text-secondary);
+}
+
+.el-anchor.noobot-subtle-list > .el-anchor__list {
+  padding: 0;
+  margin: 0;
+}
+
+.noobot-subtle-list .el-anchor__item {
+  position: relative;
+}
+
+.noobot-subtle-list .el-anchor__link {
+  position: relative;
+  display: block;
+  width: 100%;
+  margin: var(--noobot-space-3xs) 0;
+  padding: var(--noobot-space-xs) var(--noobot-space-lg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--noobot-text-secondary);
+  font-size: var(--noobot-font-size-sm);
+  line-height: var(--noobot-line-height-balanced);
+}
+
+.noobot-subtle-row,
+.noobot-subtle-list .el-anchor__link {
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--noobot-panel-border) 20%, transparent);
+  border-radius: var(--noobot-radius-sm);
+  background: color-mix(in srgb, var(--noobot-panel-bg) 78%, transparent);
+  transition: var(--noobot-transition-colors);
+}
+
+.noobot-subtle-row:hover,
+.noobot-subtle-list .el-anchor__link:hover {
+  background: var(--noobot-panel-muted);
+  border-color: color-mix(in srgb, var(--noobot-panel-border) 28%, transparent);
+}
+
+.noobot-subtle-row.is-active,
+.noobot-subtle-row.active,
+.noobot-subtle-list .el-anchor__item.is-current .el-anchor__link,
+.noobot-subtle-list .el-anchor__link.is-current {
+  background: color-mix(in srgb, var(--noobot-surface-primary-soft) 68%, var(--noobot-panel-bg));
+  border-color: color-mix(in srgb, var(--noobot-panel-border) 35%, transparent);
+}
+
+.noobot-subtle-row:focus-visible,
+.noobot-subtle-list .el-anchor__link:focus-visible {
+  outline: var(--noobot-focus-outline);
+  outline-offset: var(--noobot-focus-outline-inset);
+}
+
+.noobot-navigation-popover.el-popover.el-popper {
+  padding: var(--noobot-space-md) var(--noobot-space-lg);
+  background: var(--noobot-panel-bg);
+  border: 1px solid var(--noobot-panel-border);
+  color: var(--noobot-text-strong);
+}
+
+.noobot-navigation-popover.el-popover.el-popper .el-popper__arrow::before {
+  background: var(--noobot-panel-bg);
+  border: 1px solid var(--noobot-panel-border);
+}
+
+@media (--noobot-mobile) {
+  .noobot-subtle-list .el-anchor__link {
+    padding: var(--noobot-space-sm) var(--noobot-space-lg);
+    font-size: var(--noobot-font-size-md);
+  }
+}
+
+.el-collapse.noobot-collapse--compact {
+  border: 0;
+}
+
+.noobot-collapse--compact > .el-collapse-item > .el-collapse-item__header {
+  height: var(--noobot-control-height-sm);
+  padding: 0 var(--noobot-space-sm);
+  border: 0;
+  color: var(--noobot-text-secondary);
+  font-size: var(--noobot-font-size-sm);
+  font-weight: var(--noobot-font-weight-semibold);
+}
+
+.noobot-collapse--compact > .el-collapse-item > .el-collapse-item__wrap {
+  border: 0;
+}
+
+.noobot-collapse--compact
+  > .el-collapse-item
+  > .el-collapse-item__wrap
+  > .el-collapse-item__content {
+  padding: 0;
+}
+
+.noobot-collapse--compact.noobot-collapse--centered
+  > .el-collapse-item
+  > .el-collapse-item__header {
+  justify-content: center;
+  font-size: var(--noobot-font-size-xs);
+}
+
+.el-collapse.noobot-collapse--inline,
+.el-collapse.noobot-collapse--fill {
+  border: 0;
+  background: transparent;
+}
+
+.noobot-collapse--inline > .el-collapse-item > .el-collapse-item__header {
+  height: 36px;
+  line-height: var(--noobot-line-height-none);
+  background: transparent;
+  border: 0;
+  padding: 0 0 0 var(--noobot-space-xs);
+  font-size: var(--noobot-font-size-md);
+  color: var(--noobot-text-secondary);
+}
+
+.noobot-collapse--inline
+  > .el-collapse-item
+  > .el-collapse-item__header
+  > .el-collapse-item__arrow {
+  order: -1;
+  margin: 0 var(--noobot-space-xs) 0 0;
+  font-size: var(--noobot-font-size-lg);
+}
+
+.noobot-collapse--inline > .el-collapse-item > .el-collapse-item__wrap {
+  background: transparent;
+  border: 0;
+}
+
+.noobot-collapse--inline
+  > .el-collapse-item
+  > .el-collapse-item__wrap
+  > .el-collapse-item__content {
+  padding: 0 var(--noobot-space-md) var(--noobot-space-md);
+}
+
+.el-collapse.noobot-collapse--fill {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.noobot-collapse--fill > .el-collapse-item {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 0 0 auto;
+}
+
+.noobot-collapse--fill > .el-collapse-item:last-child {
+  margin-bottom: 0;
+}
+
+.noobot-collapse--fill > .el-collapse-item.is-active {
+  flex: 1;
+}
+
+.noobot-collapse--fill > .el-collapse-item.is-active ~ .el-collapse-item {
+  margin-top: auto;
+}
+
+.noobot-collapse--fill > .el-collapse-item > .el-collapse-item__header {
+  height: var(--noobot-panel-header-height);
+  line-height: var(--noobot-line-height-none);
+  padding: 0 var(--noobot-space-md);
+  background: var(--noobot-panel-head-bg);
+  color: var(--noobot-text-main);
+  border-bottom: 1px solid var(--noobot-divider);
+  font-size: var(--noobot-font-size-md);
+  font-weight: var(--noobot-font-weight-semibold);
+}
+
+.noobot-collapse--fill > .el-collapse-item > .el-collapse-item__header:hover {
+  background: var(--noobot-panel-muted);
+}
+
+.noobot-collapse--fill > .el-collapse-item > .el-collapse-item__wrap {
+  border-bottom: 1px solid var(--noobot-divider);
+  background: color-mix(in srgb, var(--noobot-panel-bg) 92%, var(--noobot-surface-sidebar));
+}
+
+.noobot-collapse--fill > .el-collapse-item > .el-collapse-item__wrap > .el-collapse-item__content {
+  padding: 0;
+}
+
+.noobot-collapse--fill > .el-collapse-item.is-active > .el-collapse-item__wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.noobot-collapse--fill
+  > .el-collapse-item.is-active
+  > .el-collapse-item__wrap
+  > .el-collapse-item__content {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (--noobot-mobile) {
+  .el-collapse.noobot-collapse--fill,
+  .noobot-collapse--fill > .el-collapse-item.is-active > .el-collapse-item__wrap,
+  .noobot-collapse--fill
+    > .el-collapse-item.is-active
+    > .el-collapse-item__wrap
+    > .el-collapse-item__content {
+    height: auto;
+    min-height: auto;
+    overflow: visible;
+  }
+}

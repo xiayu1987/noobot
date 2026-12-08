@@ -161,6 +161,14 @@
   line-height: var(--noobot-line-height-body);
 }
 
+.noobot-form--muted-labels .el-form-item__label {
+  color: var(--noobot-text-secondary);
+}
+
+.noobot-form--mono-labels .el-form-item__label {
+  font-family: var(--noobot-font-mono);
+}
+
 .el-form-item--label-top > .el-form-item__label {
   max-width: 100%;
   overflow-wrap: anywhere;
@@ -186,7 +194,7 @@
 
 .el-switch {
   --el-switch-on-color: var(--noobot-accent);
-  --el-switch-off-color: var(--noobot-panel-muted);
+  --el-switch-off-color: var(--noobot-status-idle);
 }
 
 .el-switch__core {
@@ -252,4 +260,216 @@
   border-color: var(--noobot-accent);
   background: var(--noobot-control-bg);
   box-shadow: var(--noobot-focus-ring);
+}
+
+.noobot-input--semibold .el-input__inner {
+  font-weight: var(--noobot-font-weight-semibold);
+  letter-spacing: var(--noobot-letter-spacing-subtle);
+}
+
+.noobot-input--mono .el-input__inner {
+  font-family: var(--noobot-font-mono);
+}
+
+.noobot-input--tall > .el-input__wrapper,
+.noobot-input--tall > .el-textarea__inner {
+  min-height: var(--noobot-control-height-xl);
+}
+
+.noobot-input--search > .el-input__wrapper {
+  padding-inline: var(--noobot-space-md);
+}
+
+.noobot-input--transparent:not(.is-disabled) > .el-input__wrapper {
+  background: transparent;
+}
+
+.noobot-textarea--embedded > .el-textarea__inner {
+  border: 0;
+  box-shadow: none;
+  padding: var(--noobot-space-xs) var(--noobot-space-2xs);
+  background: transparent;
+  font-size: var(--noobot-font-size-lg);
+  line-height: var(--noobot-line-height-comfortable);
+}
+
+.noobot-textarea--prose > .el-textarea__inner {
+  padding: var(--noobot-space-lg) var(--noobot-space-xl);
+  font-size: var(--noobot-font-size-md);
+  line-height: var(--noobot-line-height-body);
+}
+
+.noobot-textarea--compact-code > .el-textarea__inner {
+  font-family: var(--noobot-font-mono);
+  font-size: var(--noobot-font-size-sm);
+}
+
+.noobot-editor-textarea > .el-textarea__inner {
+  height: 100%;
+  min-height: 180px;
+  overflow: auto;
+  border-radius: 0 0 var(--noobot-radius-lg) var(--noobot-radius-lg);
+  padding: var(--noobot-space-xl);
+  font-family: var(--noobot-font-mono);
+  font-size: var(--noobot-font-size-md);
+  line-height: var(--noobot-line-height-body);
+}
+
+.noobot-editor-textarea--fill > .el-textarea__inner {
+  min-height: 0;
+}
+
+@media (--noobot-mobile) {
+  .noobot-textarea--embedded > .el-textarea__inner {
+    font-size: var(--noobot-font-size-md);
+  }
+
+  .noobot-editor-textarea--fill > .el-textarea__inner {
+    padding: 0;
+  }
+}
+
+.el-tag.noobot-tag--muted {
+  color: var(--noobot-text-secondary);
+  border-color: var(--noobot-panel-border);
+  background: var(--noobot-panel-muted);
+  border-radius: var(--noobot-radius-xs);
+  font-size: var(--noobot-font-size-xs);
+}
+
+.el-tag.noobot-tag--truncate,
+.noobot-tag--truncate > .el-tag__content {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.noobot-tag--with-icon > .el-tag__content {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--noobot-space-2xs);
+  line-height: var(--noobot-line-height-none);
+}
+
+.el-checkbox.noobot-checkbox--card.is-bordered {
+  height: auto;
+  margin: 0;
+  padding: var(--noobot-space-xl);
+  align-items: flex-start;
+  border: 1px solid var(--noobot-panel-border);
+  border-radius: var(--noobot-radius-lg);
+  background: var(--noobot-control-bg);
+}
+
+.el-checkbox.noobot-checkbox--card.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.el-checkbox.noobot-checkbox--card.is-checked {
+  border-color: var(--noobot-accent-border);
+  background: var(--noobot-surface-primary-soft);
+}
+
+.noobot-checkbox--stacked .el-checkbox__label {
+  display: grid;
+  gap: var(--noobot-space-xs);
+  color: var(--noobot-text-secondary);
+  font-size: var(--noobot-font-size-xs);
+  line-height: var(--noobot-line-height-comfortable);
+}
+
+.noobot-checkbox--wrap .el-checkbox__label {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.el-slider.noobot-slider--compact {
+  --el-slider-height: 4px;
+  --el-slider-button-size: 14px;
+}
+
+.noobot-slider--compact .el-slider__stop {
+  width: 3px;
+  height: 3px;
+}
+
+.noobot-slider--compact .el-slider__button-wrapper:not(:focus-visible) > .el-slider__button {
+  box-shadow: none;
+}
+
+.noobot-slider--labeled .el-slider__runway {
+  margin: var(--noobot-space-lg) 0 var(--noobot-space-3xl);
+}
+
+.noobot-slider--labeled .el-slider__marks-text {
+  top: 100%;
+  margin-top: var(--noobot-space-xl);
+  color: var(--noobot-text-secondary);
+  font-size: var(--noobot-font-size-xs);
+  font-weight: var(--noobot-font-weight-medium);
+  line-height: var(--noobot-line-height-compact);
+  white-space: nowrap;
+}
+
+.el-tree {
+  --el-tree-node-hover-bg-color: var(--noobot-panel-muted);
+  --el-tree-text-color: var(--noobot-text-main);
+  --el-tree-expand-icon-color: var(--noobot-text-secondary);
+}
+
+.el-tree .el-tree-node__content {
+  height: var(--noobot-control-icon-size);
+  border-radius: var(--noobot-radius-xs);
+  margin-bottom: var(--noobot-space-3xs);
+}
+
+.el-tree .el-tree-node.is-current > .el-tree-node__content {
+  background-color: var(--noobot-accent-soft);
+  color: var(--noobot-text-accent);
+}
+
+.el-card.noobot-card--flush {
+  --el-card-padding: 0;
+  --el-card-border-color: var(--noobot-divider);
+  --el-card-border-radius: var(--noobot-radius-lg);
+  --el-card-bg-color: var(--noobot-control-bg);
+}
+
+.noobot-card--flush > .el-card__header {
+  padding: 0;
+}
+
+.el-radio-group.noobot-radio-group--segmented {
+  display: flex;
+  align-items: stretch;
+  min-height: var(--noobot-control-height-sm);
+}
+
+.noobot-radio-group--segmented > .el-radio-button {
+  flex: 1 1 0;
+  display: flex;
+  --el-radio-button-checked-bg-color: var(--noobot-accent);
+  --el-radio-button-checked-border-color: var(--noobot-accent);
+  --el-radio-button-checked-text-color: var(--noobot-text-on-accent);
+}
+
+.noobot-radio-group--segmented .el-radio-button__inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 0 var(--noobot-space-xs);
+  font-size: var(--noobot-font-size-xs);
+}
+
+.noobot-radio-group--segmented
+  .el-radio-button:not(.is-active):not(.is-disabled)
+  .el-radio-button__inner {
+  border-color: var(--noobot-panel-border);
+  background: var(--noobot-control-bg);
+  color: var(--noobot-text-secondary);
 }

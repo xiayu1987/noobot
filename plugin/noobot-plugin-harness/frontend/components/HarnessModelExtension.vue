@@ -110,7 +110,8 @@ function isHarnessStepModelDisabled(stepKey = "") {
           v-if="canToggleHarnessCapability(stepItem.key)"
           :model-value="isHarnessCapabilityEnabled(stepItem.key)"
           size="small"
-          class="plugin-capability-toggle"
+          class="noobot-radio-group--segmented"
+          data-testid="harness-capability-toggle"
           @update:model-value="onHarnessCapabilityEnabledChange(stepItem.key, $event)"
         >
           <el-radio-button :value="true">{{ translate("modelExtension.enabled") }}</el-radio-button>
@@ -145,45 +146,6 @@ function isHarnessStepModelDisabled(stepKey = "") {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: var(--noobot-space-md);
-}
-
-.plugin-capability-toggle {
-  width: 100%;
-  height: 28px;
-  min-height: 28px;
-  align-items: stretch;
-  box-sizing: border-box;
-}
-
-.plugin-capability-toggle :deep(.el-radio-button) {
-  flex: 1 1 0;
-}
-
-.plugin-capability-toggle :deep(.el-radio-button__inner) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 28px;
-  line-height: var(--noobot-line-height-none);
-  padding-top: 0;
-  padding-bottom: 0;
-  padding-left: var(--noobot-space-xs);
-  padding-right: var(--noobot-space-xs);
-  box-sizing: border-box;
-  font-size: var(--noobot-font-size-xs);
-  border-color: var(--noobot-panel-border);
-  background: var(--noobot-control-bg);
-  color: var(--noobot-text-secondary);
-  box-shadow: none;
-}
-
-.plugin-capability-toggle
-  :deep(.el-radio-button__original-radio:checked + .el-radio-button__inner) {
-  border-color: var(--noobot-accent);
-  background: var(--noobot-accent);
-  color: var(--noobot-text-on-accent);
-  box-shadow: none;
 }
 
 @media (--noobot-mobile) {

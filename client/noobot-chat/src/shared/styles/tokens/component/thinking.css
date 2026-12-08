@@ -16,7 +16,6 @@
   --noobot-thinking-log-detail-radius: var(--noobot-radius-xs);
   --noobot-thinking-log-event-radius: 3px;
   --noobot-thinking-detail-background: var(--noobot-panel-muted);
-  --noobot-thinking-header: var(--noobot-text-secondary);
   --noobot-thinking-text: var(--noobot-text-main);
   --noobot-thinking-muted: var(--noobot-text-secondary);
   --noobot-thinking-line-border: var(--noobot-divider);

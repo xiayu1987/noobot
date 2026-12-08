@@ -21,6 +21,8 @@ import {
 import { text, isObjectLike } from "@noobot/shared/value";
 
 const HARNESS_TAKEOVER_INJECTED_MESSAGE_TYPE = "harness_takeover";
+const SYSTEM_BLOCKS = ["system"];
+const CONTEXT_BLOCKS = ["system", "history", "incremental"];
 
 function findAfterLeadingSystemIndex(messages = []) {
   let index = 0;
@@ -34,19 +36,27 @@ function findAfterLeadingSystemIndex(messages = []) {
   return index;
 }
 
-function filterInternalForcedMessages(messages = [], directive = {}) {
-  if (!Array.isArray(messages)) return { messages: [], removed: 0 };
-  const removeAll = directive?.cancelInternalForcedMessages === true;
-  const removeTypesInput = directive?.removeInternalMessageTypes || [];
-  const removeTypes = Array.isArray(removeTypesInput)
-    ? new Set(removeTypesInput.map((item) => text(item)).filter(Boolean))
-    : new Set();
-  if (!removeAll && !removeTypes.size) return { messages: [...messages], removed: 0 };
-  const retained = messages.filter((message) => {
+function removeInternalForcedMessages(blocks, directive, blockNames) {
+  const removeAll = directive.cancelInternalForcedMessages === true;
+  const types = directive.removeInternalMessageTypes;
+  const removeTypes = new Set(
+    !removeAll && Array.isArray(types) ? types.map((item) => text(item)).filter(Boolean) : [],
+  );
+  if (!removeAll && !removeTypes.size) return false;
+
+  const retain = (message) => {
     const marker = readContextMessageField(message, "noobotInternalMessageType");
     return !marker || (!removeAll && !removeTypes.has(marker));
-  });
-  return { messages: retained, removed: messages.length - retained.length };
+  };
+  let changed = false;
+  for (const blockName of blockNames) {
+    const messages = blocks[blockName];
+    const retained = messages.filter(retain);
+    if (retained.length === messages.length) continue;
+    blocks[blockName] = retained;
+    changed = true;
+  }
+  return changed;
 }
 
 function buildTakeoverMessage(directive = {}) {
@@ -65,91 +75,43 @@ function buildTakeoverMessage(directive = {}) {
   };
 }
 
-function resolveBlockForMessage(message = {}) {
-  return isContextSystemMessage(message) ? "system" : "incremental";
-}
-
-function cloneBlocks(blocks = {}) {
-  return {
-    system: Array.isArray(blocks.system) ? [...blocks.system] : [],
-    history: Array.isArray(blocks.history) ? [...blocks.history] : [],
-    incremental: Array.isArray(blocks.incremental) ? [...blocks.incremental] : [],
-  };
-}
-
-function removeInternalForcedMessagesFromBlocks(blocks = {}, directive = {}, blockNames = []) {
-  let removed = 0;
-  for (const blockName of blockNames) {
-    const result = filterInternalForcedMessages(blocks[blockName], directive);
-    blocks[blockName] = result.messages;
-    removed += result.removed;
-  }
-  return removed;
-}
-
-function applyCtxMessagesTakeover(ctx = {}, directive = {}) {
-  const currentMessages = resolveModelMessages(ctx);
-  const blocks = cloneBlocks(resolveModelMessageBlocks(ctx));
-  const removed = removeInternalForcedMessagesFromBlocks(blocks, directive, [
-    "system",
-    "history",
-    "incremental",
-  ]);
-  const takeoverMessage = buildTakeoverMessage(directive);
-  if (!takeoverMessage) {
-    if (removed) writeMessageBlocks(ctx, blocks);
-    return removed > 0;
-  }
-  const mode = text(directive?.mode) || "prepend";
-  const dedupe = directive?.dedupe !== false;
-  const { id, messageContent, message: nextMessage } = takeoverMessage;
-  if (dedupe && isMessageInjected(currentMessages, id, messageContent)) {
-    if (removed) writeMessageBlocks(ctx, blocks);
-    return removed > 0;
-  }
-  const block = resolveBlockForMessage(nextMessage);
-
+function insertTakeoverMessage(blocks, message, mode, systemOnly) {
   if (mode === "replace") {
-    writeMessageBlocks(ctx, {
-      system: block === "system" ? [nextMessage] : [],
-      history: [],
-      incremental: block === "incremental" ? [nextMessage] : [],
-    });
-    return true;
+    blocks.system = [message];
+    if (!systemOnly) {
+      blocks.history = [];
+      blocks.incremental = [];
+    }
+    return;
   }
-  if (mode === "append") {
-    blocks[block].push(nextMessage);
-    writeMessageBlocks(ctx, blocks);
-    return true;
-  }
-  if (block === "system") {
-    blocks.system.splice(findAfterLeadingSystemIndex(blocks.system), 0, nextMessage);
-    writeMessageBlocks(ctx, blocks);
-    return true;
-  }
-  blocks.incremental.unshift(nextMessage);
-  writeMessageBlocks(ctx, blocks);
-  return true;
+
+  const system = [...blocks.system];
+  if (mode === "append") system.push(message);
+  else if (systemOnly) system.unshift(message);
+  else system.splice(findAfterLeadingSystemIndex(system), 0, message);
+  blocks.system = system;
 }
 
-function applyAgentSystemTakeover(ctx = {}, directive = {}) {
-  const blocks = cloneBlocks(resolveModelMessageBlocks(ctx));
-  const removed = removeInternalForcedMessagesFromBlocks(blocks, directive, ["system"]);
-  const takeoverMessage = buildTakeoverMessage(directive);
-  if (!takeoverMessage) {
+function isDuplicateTakeover({ ctx, blocks, directive, systemOnly, takeover }) {
+  if (directive.dedupe === false) return false;
+  const messages = systemOnly ? blocks.system : resolveModelMessages(ctx);
+  return isMessageInjected(messages, takeover.id, takeover.messageContent);
+}
+
+function applyTakeover(ctx, directive, systemOnly) {
+  const { system, history, incremental } = resolveModelMessageBlocks(ctx);
+  const blocks = { system, history, incremental };
+  const removed = removeInternalForcedMessages(
+    blocks,
+    directive,
+    systemOnly ? SYSTEM_BLOCKS : CONTEXT_BLOCKS,
+  );
+  const takeover = buildTakeoverMessage(directive);
+  if (!takeover || isDuplicateTakeover({ ctx, blocks, directive, systemOnly, takeover })) {
     if (removed) writeMessageBlocks(ctx, blocks);
-    return removed > 0;
+    return removed;
   }
-  const mode = text(directive?.mode) || "prepend";
-  const dedupe = directive?.dedupe !== false;
-  const { id, messageContent, message: nextMessage } = takeoverMessage;
-  if (dedupe && isMessageInjected(blocks.system, id, messageContent)) {
-    if (removed) writeMessageBlocks(ctx, blocks);
-    return removed > 0;
-  }
-  if (mode === "replace") blocks.system = [nextMessage];
-  else if (mode === "append") blocks.system.push(nextMessage);
-  else blocks.system.unshift(nextMessage);
+  insertTakeoverMessage(blocks, takeover.message, text(directive.mode), systemOnly);
   writeMessageBlocks(ctx, blocks);
   return true;
 }
@@ -157,10 +119,8 @@ function applyAgentSystemTakeover(ctx = {}, directive = {}) {
 export function applyMessageTakeover(ctx = {}, takeover = {}) {
   if (!isObjectLike(takeover)) return false;
   if (takeover.enabled === false) return false;
-  const target = text(takeover?.target) || "auto";
-  if (target === "ctx_messages") return applyCtxMessagesTakeover(ctx, takeover);
-  if (target === "agent_system") return applyAgentSystemTakeover(ctx, takeover);
-  if (target !== "auto") return false;
-
-  return applyCtxMessagesTakeover(ctx, takeover);
+  const target = text(takeover.target) || "auto";
+  if (target === "agent_system") return applyTakeover(ctx, takeover, true);
+  if (target === "auto" || target === "ctx_messages") return applyTakeover(ctx, takeover, false);
+  return false;
 }

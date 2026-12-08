@@ -319,7 +319,9 @@ test(
       await expect.poll(() => userReads).toBe(1);
       const user = page.getByRole("tab", { name: "User Params", exact: true });
       const system = page.getByRole("tab", { name: "System Params", exact: true });
-      const value = page.locator(".param-value-input input:visible");
+      const value = page
+        .getByRole("tabpanel")
+        .getByRole("textbox", { name: "Param value", exact: true });
       await system.click();
       await expect(value).toHaveValue("system-before");
       await expect(page.getByRole("status")).toContainText("waiting to take effect");

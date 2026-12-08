@@ -20,7 +20,7 @@ const collapseValue = computed({
 </script>
 
 <template>
-  <el-collapse v-model="collapseValue" class="base-thinking-collapse noobot-flat-card">
+  <el-collapse v-model="collapseValue" class="base-thinking-collapse noobot-collapse--inline">
     <el-collapse-item :name="itemName">
       <template #title>
         <slot name="title"></slot>
@@ -35,36 +35,9 @@ const collapseValue = computed({
 
 <style scoped>
 .base-thinking-collapse {
-  border: none;
   margin-bottom: var(--noobot-space-md);
-  background: transparent;
   border-radius: var(--noobot-radius-xs);
   overflow: hidden;
-}
-
-.base-thinking-collapse :deep(.el-collapse-item__header) {
-  height: 36px;
-  line-height: var(--noobot-line-height-none);
-  background: transparent;
-  border-bottom: none;
-  padding: 0 0 0 var(--noobot-space-xs);
-  font-size: var(--noobot-msg-caption-font-size);
-  color: var(--noobot-thinking-header);
-}
-
-.base-thinking-collapse :deep(.el-collapse-item__arrow) {
-  order: -1;
-  margin: 0 var(--noobot-space-xs) 0 0;
-  font-size: var(--noobot-msg-disclosure-icon-size);
-}
-
-.base-thinking-collapse :deep(.el-collapse-item__wrap) {
-  background: transparent;
-  border-bottom: none;
-}
-
-.base-thinking-collapse :deep(.el-collapse-item__content) {
-  padding: 0 var(--noobot-space-md) var(--noobot-space-md);
 }
 
 .base-thinking-footer {

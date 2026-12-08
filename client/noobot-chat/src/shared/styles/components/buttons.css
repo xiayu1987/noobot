@@ -41,18 +41,6 @@
   background: color-mix(in srgb, var(--noobot-accent) 12%, transparent);
 }
 
-.noobot-pill-option.el-button {
-  min-height: 28px;
-  box-sizing: border-box;
-  margin: 0;
-  padding: var(--noobot-space-2xs) var(--noobot-space-md);
-  border-radius: var(--noobot-radius-pill);
-  font-size: var(--noobot-font-size-sm);
-  font-weight: var(--noobot-font-weight-semibold);
-  line-height: var(--noobot-line-height-none);
-}
-
-.noobot-pill-option.el-button,
 .noobot-flat-icon-btn,
 .noobot-flat-inline-icon-btn {
   transition:
@@ -60,38 +48,6 @@
     border-color var(--noobot-duration-normal) var(--noobot-ease-standard),
     color var(--noobot-duration-normal) var(--noobot-ease-standard),
     box-shadow var(--noobot-duration-normal) var(--noobot-ease-standard);
-}
-
-.noobot-pill-option.el-button--default {
-  color: var(--noobot-text-main);
-  border-color: color-mix(in srgb, var(--noobot-panel-border) 82%, transparent);
-  background: var(--noobot-control-bg);
-}
-
-.noobot-pill-option.el-button--default:hover,
-.noobot-pill-option.el-button--default:focus {
-  color: var(--noobot-text-accent);
-  border-color: color-mix(in srgb, var(--noobot-accent) 48%, var(--noobot-panel-border));
-  background: color-mix(in srgb, var(--noobot-accent) 9%, var(--noobot-control-bg));
-}
-
-.noobot-pill-option.el-button--primary {
-  border-color: color-mix(in srgb, var(--noobot-accent) 72%, var(--noobot-panel-border));
-  background: color-mix(in srgb, var(--noobot-accent) 88%, var(--noobot-panel-bg));
-}
-
-.noobot-pill-option.is-disabled,
-.noobot-pill-option.is-disabled:hover,
-.noobot-pill-option.is-disabled:focus {
-  color: var(--noobot-text-secondary);
-  border-color: color-mix(in srgb, var(--noobot-panel-border) 58%, transparent);
-  background: color-mix(in srgb, var(--noobot-control-bg) 72%, transparent);
-}
-
-.noobot-floating-action-btn.el-button {
-  border: 1px solid color-mix(in srgb, var(--noobot-accent) 24%, transparent);
-  background: var(--noobot-panel-bg);
-  color: var(--noobot-text-accent);
 }
 
 .noobot-icon-button.noobot-flat-icon-btn,
@@ -108,16 +64,6 @@
   background: transparent;
   color: var(--noobot-text-main);
   cursor: pointer;
-}
-
-.noobot-copy-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 0;
-}
-
-.noobot-copy-actions .el-button + .el-button {
-  margin-left: 0;
 }
 
 .noobot-flat-icon-btn {
@@ -153,36 +99,16 @@
   opacity: var(--noobot-btn-muted-disabled-opacity);
 }
 
-.noobot-flat-soft-btn {
-  border: 1px solid color-mix(in srgb, var(--noobot-btn-secondary-border) 58%, transparent);
-  background: var(--noobot-btn-secondary-bg);
-  color: var(--noobot-btn-secondary-text);
-}
-
-.noobot-flat-soft-btn:hover:not(:disabled) {
-  background: var(--noobot-btn-secondary-bg-hover);
-  border-color: color-mix(in srgb, var(--noobot-btn-secondary-border) 68%, transparent);
-  color: var(--noobot-text-strong);
-}
-
 .noobot-flat-soft-btn.settings-btn,
 .noobot-flat-soft-btn.mobile-menu-btn,
-.noobot-flat-soft-btn.collapse-btn,
-.noobot-flat-soft-btn.status-btn {
+.noobot-flat-soft-btn.collapse-btn {
   border: 0;
   background: transparent;
 }
 
-.noobot-action-btn.noobot-flat-soft-btn,
-.el-button.noobot-flat-soft-btn {
-  border-color: color-mix(in srgb, var(--noobot-panel-border) 42%, transparent);
-}
-
-.connector-toggle-btn.noobot-flat-soft-btn,
 .workspace-btn.noobot-flat-soft-btn,
 .dark-btn.noobot-flat-soft-btn,
 .collapse-btn.noobot-flat-soft-btn,
-.connector-toggle-btn.noobot-flat-soft-btn:hover,
 .workspace-btn.noobot-flat-soft-btn:hover,
 .dark-btn.noobot-flat-soft-btn:hover,
 .collapse-btn.noobot-flat-soft-btn:hover {
@@ -204,19 +130,10 @@
   color: var(--noobot-text-main);
 }
 
-.connector-toggle-btn.noobot-flat-soft-btn:hover,
 .workspace-btn.noobot-flat-soft-btn:hover,
 .dark-btn.noobot-flat-soft-btn:hover,
 .collapse-btn.noobot-flat-soft-btn:hover {
   border-color: color-mix(in srgb, var(--noobot-panel-border) 18%, transparent);
-}
-
-.attachment-download-btn.noobot-flat-icon-btn .el-icon,
-.workspace-btn.noobot-flat-soft-btn .el-icon,
-.dark-btn.noobot-flat-soft-btn .el-icon,
-.collapse-btn.noobot-flat-soft-btn .el-icon {
-  color: inherit;
-  opacity: 0.98;
 }
 
 .noobot-tail-btn {
@@ -227,10 +144,6 @@
   border: 0;
   color: var(--noobot-btn-soft-text);
   font-size: var(--noobot-font-size-lg);
-}
-
-.noobot-tail-btn .el-icon {
-  margin: 0;
 }
 
 .noobot-tail-btn:hover:not(:disabled) {

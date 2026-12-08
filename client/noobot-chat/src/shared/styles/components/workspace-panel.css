@@ -58,17 +58,6 @@
   flex-direction: column;
 }
 
-.noobot-editor-textarea > .el-textarea__inner {
-  height: 100%;
-  min-height: 180px;
-  overflow: auto;
-  border-radius: 0 0 var(--noobot-radius-lg) var(--noobot-radius-lg);
-  padding: var(--noobot-space-xl);
-  font-family: var(--noobot-font-mono);
-  font-size: var(--noobot-msg-caption-font-size);
-  line-height: var(--noobot-line-height-body);
-}
-
 @media (--noobot-mobile) {
   .noobot-workspace-layout {
     grid-template-columns: 1fr;
@@ -100,18 +89,6 @@
     overflow: visible;
   }
 
-  :where(.noobot-workspace-layout) .noobot-editor-textarea {
-    height: auto;
-    display: block;
-    min-height: 240px;
-  }
-
-  :where(.noobot-workspace-layout) .noobot-editor-textarea > .el-textarea__inner {
-    min-height: 240px;
-    overflow: hidden;
-    padding: 0;
-  }
-
   .noobot-workspace-layout .empty-tip {
     position: static;
     inset: auto;
@@ -137,15 +114,4 @@
   flex: 1;
   height: 100%;
   min-height: 0;
-}
-
-.noobot-editor-textarea--fill > .el-textarea__inner {
-  min-height: 0;
-  overflow: auto;
-}
-
-.noobot-workspace-layout .el-card {
-  border: 1px solid var(--noobot-panel-border);
-  box-shadow: none;
-  background: transparent;
 }

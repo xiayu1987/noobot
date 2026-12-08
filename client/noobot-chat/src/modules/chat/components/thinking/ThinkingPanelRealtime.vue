@@ -226,11 +226,6 @@ watch(
   width: 100%;
 }
 
-.thinking-realtime-shell.is-running {
-  border: none;
-  background: transparent;
-}
-
 .thinking-elapsed,
 .thinking-loop-round {
   font-size: var(--noobot-font-size-xs);
@@ -256,11 +251,6 @@ watch(
   max-height: none;
   overflow: visible;
   white-space: pre-wrap;
-}
-.thinking-realtime-shell :deep(.el-collapse-item__content) {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
 }
 .thinking-realtime-body {
   display: flex;

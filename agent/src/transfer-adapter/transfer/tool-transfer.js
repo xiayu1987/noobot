@@ -7,16 +7,19 @@ import { firstText, isPlainObject, text } from "@noobot/shared/value";
 import {
   decideTransfer,
   DEFAULT_TRANSFER_MIME_TYPE,
-  directTransfer,
   requireTransferCharLimit,
   resolveTransferIntent,
+  TRANSFER_DECISION_REASON,
   TRANSFER_DIRECTION,
   TRANSFER_MODE,
   TRANSFER_REASON,
   TRANSFER_SOURCE,
   getToolInputPolicy,
 } from "@noobot/semantic-transfer-protocol";
-import { persistTransferFile } from "../storage/attachment-adapter.js";
+import {
+  createDirectTransferEnvelope,
+  persistTransferFile,
+} from "../storage/attachment-adapter.js";
 import {
   materializeTextForToolResult,
   resolveToolResultInlineTextLimit,
@@ -33,10 +36,9 @@ function resolveToolInputOverflowFromCall(call = {}, runtime = {}) {
   const args = isPlainObject(call?.args) ? call.args : {};
   const policy = getToolInputPolicy(toolName, args);
   if (!policy) return null;
-  const inputText = normalizeRawString(args?.[policy.field]);
-  const maxChars = Number(policy.maxChars || 0);
+  const { field, maxChars, forceAttachment } = policy;
+  const inputText = normalizeRawString(args[field]);
   const exceeded = inputText.length > maxChars;
-  const forceAttachment = policy.forceAttachment === true;
   if (!exceeded && !forceAttachment) return null;
   const policyMeta = toolName === "write_file" ? { targetPath: text(args?.filePath) } : {};
   return {
@@ -47,8 +49,8 @@ function resolveToolInputOverflowFromCall(call = {}, runtime = {}) {
     exceeded,
     forceAttachment,
     message: tTool(runtime, policy.messageKey),
-    name: typeof policy.name === "function" ? policy.name({ call, args }) : "tool-input.txt",
-    mimeType: policy.mimeType || DEFAULT_TRANSFER_MIME_TYPE,
+    name: policy.name({ call, args }),
+    mimeType: policy.mimeType,
     source: TRANSFER_SOURCE.TOOL,
     reason: policy.reason,
     meta: {
@@ -149,6 +151,85 @@ export async function transferToolOutput({
   });
 }
 
+function resolveToolInput({ runtime, call, inputText, name, mimeType, source, reason, meta }) {
+  const attributes = isPlainObject(meta) ? meta : {};
+  if (inputText !== "" || !call) {
+    return { content: String(inputText), name, mimeType, source, reason, attributes };
+  }
+
+  const overflow = resolveToolInputOverflowFromCall(call, runtime);
+  if (!overflow) return null;
+  return {
+    content: overflow.text,
+    name: overflow.name,
+    mimeType: overflow.mimeType,
+    source: overflow.source,
+    reason: overflow.reason,
+    attributes: { ...attributes, ...overflow.meta },
+    overflow,
+  };
+}
+
+async function materializeToolInput({
+  input,
+  runtime,
+  attachmentSource,
+  generationSource,
+  identity,
+  decision,
+}) {
+  const { content, name, mimeType, source, reason, attributes, overflow } = input;
+  const intent = {
+    ...resolveTransferIntent({
+      source,
+      reason,
+      fallbackSource: TRANSFER_SOURCE.TOOL,
+      fallbackReason: TRANSFER_REASON.SEMANTIC_TRANSFER_TOOL_INPUT,
+    }),
+    scenario: "tool",
+    strategy: "tool_input",
+  };
+  const direction = TRANSFER_DIRECTION.INPUT;
+  const meta = { mimeType, originalLength: content.length };
+
+  if (decision.mode === TRANSFER_MODE.DIRECT) {
+    const envelope = createDirectTransferEnvelope({
+      identity,
+      direction,
+      content,
+      intent,
+      meta: { ...meta, previewLength: content.length },
+    });
+    return { transferEnvelopes: [envelope] };
+  }
+
+  const persisted = await persistTransferFile({
+    runtime,
+    content,
+    name: firstText(name, "tool-input.txt"),
+    mimeType: firstText(mimeType, DEFAULT_TRANSFER_MIME_TYPE),
+    attachmentSource,
+    generationSource,
+    source: intent.source,
+    reason: intent.reason,
+    identity,
+    direction,
+    intent,
+    meta: {
+      ...meta,
+      attributes: buildToolInputTransferMeta({
+        baseMeta: attributes,
+        normalizedText: content,
+        resolvedMimeType: mimeType,
+        intent,
+        callOverflow: overflow,
+        exceeded: decision.reason === TRANSFER_DECISION_REASON.THRESHOLD,
+      }),
+    },
+  });
+  return buildTransferResponse({ transferEnvelopes: persisted.transferEnvelopes });
+}
+
 export async function transferToolInput({
   runtime = {},
   call = null,
@@ -162,99 +243,32 @@ export async function transferToolInput({
   meta = {},
   forceAttachment = false,
   inlineMaxChars = null,
-  identity = null,
+  identity,
 } = {}) {
-  const hasExplicitText = inputText !== "";
-  const callOverflow =
-    !hasExplicitText && call ? resolveToolInputOverflowFromCall(call, runtime) : null;
-  if (!hasExplicitText && call && !callOverflow) {
-    return {
-      transferEnvelopes: [],
-    };
-  }
-  const normalizedText = callOverflow ? callOverflow.text : String(inputText);
-  const resolvedName = callOverflow?.name || name;
-  const resolvedMimeType = callOverflow?.mimeType || mimeType;
-  const resolvedSource = callOverflow?.source || source;
-  const resolvedReason = callOverflow?.reason || reason;
-  const resolvedMeta = {
-    ...(isPlainObject(meta) ? meta : {}),
-    ...(callOverflow?.meta || {}),
-  };
-  const intent = resolveTransferIntent({
-    source: resolvedSource,
-    reason: resolvedReason,
-    fallbackSource: TRANSFER_SOURCE.TOOL,
-    fallbackReason: TRANSFER_REASON.SEMANTIC_TRANSFER_TOOL_INPUT,
+  const input = resolveToolInput({
+    runtime,
+    call,
+    inputText,
+    name,
+    mimeType,
+    source,
+    reason,
+    meta,
   });
-  const resolvedInlineLimit =
-    inlineMaxChars == null
-      ? (callOverflow?.maxChars ?? resolveToolResultInlineTextLimit(runtime))
-      : inlineMaxChars;
-  const maxInline = requireTransferCharLimit(resolvedInlineLimit);
+  if (!input) return { transferEnvelopes: [] };
+  const maxInline =
+    inlineMaxChars ?? input.overflow?.maxChars ?? resolveToolResultInlineTextLimit(runtime);
   const decision = decideTransfer({
-    content: normalizedText,
-    forceAttachment: forceAttachment === true || callOverflow?.forceAttachment === true,
+    content: input.content,
+    forceAttachment: forceAttachment === true || input.overflow?.forceAttachment === true,
     policy: { maxDirectChars: maxInline },
   });
-  const inputExceeded = callOverflow?.exceeded === true || decision.reason === "threshold_exceeded";
-
-  if (decision.mode === TRANSFER_MODE.DIRECT) {
-    const envelope = directTransfer({
-      transferId: identity.transferId,
-      presentationMessageId: identity.presentationMessageId,
-      identity,
-      direction: TRANSFER_DIRECTION.INPUT,
-      content: normalizedText,
-      intent: {
-        source: intent.source,
-        reason: intent.reason,
-        scenario: "tool",
-        strategy: "tool_input",
-      },
-      meta: {
-        mimeType: resolvedMimeType,
-        originalLength: normalizedText.length,
-        previewLength: normalizedText.length,
-      },
-    });
-    return await buildTransferResponse({
-      transferEnvelopes: [envelope],
-    });
-  }
-
-  const persisted = await persistTransferFile({
+  return materializeToolInput({
+    input,
     runtime,
-    content: normalizedText,
-    name: firstText(resolvedName, "tool-input.txt"),
-    mimeType: firstText(resolvedMimeType, DEFAULT_TRANSFER_MIME_TYPE),
     attachmentSource,
     generationSource,
-    source: intent.source,
-    reason: intent.reason,
     identity,
-    direction: TRANSFER_DIRECTION.INPUT,
-    intent: {
-      source: intent.source,
-      reason: intent.reason,
-      scenario: "tool",
-      strategy: "tool_input",
-    },
-    meta: {
-      mimeType: resolvedMimeType,
-      originalLength: normalizedText.length,
-      attributes: buildToolInputTransferMeta({
-        baseMeta: resolvedMeta,
-        normalizedText,
-        resolvedMimeType,
-        intent,
-        callOverflow,
-        exceeded: inputExceeded,
-      }),
-    },
-  });
-
-  return await buildTransferResponse({
-    transferEnvelopes: persisted.transferEnvelopes,
+    decision,
   });
 }

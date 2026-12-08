@@ -241,10 +241,6 @@ function handleHeaderAction(command = "") {
   line-height: var(--noobot-line-height-none);
 }
 
-.mobile-menu-btn :deep(.el-icon) {
-  margin: 0;
-}
-
 .header-info {
   display: flex;
   flex: 1;

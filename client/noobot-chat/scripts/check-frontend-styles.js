@@ -5,10 +5,12 @@
  */
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { OffsetToLocation } from "css-tree";
 import { clientFilePath as path } from "@noobot/client-shared/path-resolver";
 import { RESPONSIVE_MEDIA } from "@noobot/client-shared/styles/responsive-breakpoints";
 import { text } from "@noobot/shared/value";
 import { discoverPluginFrontendDirectories } from "./plugin-frontend-directories.js";
+import { findSharedControlOverrides } from "./shared-control-selectors.js";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(projectRoot, "../..");
@@ -162,55 +164,46 @@ function getStyleRegions(filePath, source) {
     : [{ source, offset: 0 }];
 }
 
-function inspectEmptyStyleRules(filePath, source, regions) {
+function inspectEmptyStyleRules(file, regions) {
   for (const region of regions) {
-    inspectEmptyStyleRegion(filePath, source, region);
+    inspectEmptyStyleRegion(file, region);
   }
 }
 
-function inspectSharedButtonRules(filePath, source, regions) {
-  if (isInside(sharedIntegrationRoot, filePath)) return;
+function inspectSharedControlRules(file, regions) {
+  if (isInside(sharedIntegrationRoot, file.filePath)) return;
   for (const region of regions) {
-    inspectSharedButtonRegion(filePath, source, region);
+    inspectSharedControlRegion(file, region);
   }
 }
 
-function inspectSharedButtonRegion(filePath, source, region) {
-  for (const match of region.source.matchAll(/(?:^|})\s*([^{}]+)\{/g)) {
-    const selectors = match[1].replace(/\/\*[\s\S]*?\*\//g, "").split(",");
-    if (
-      !selectors.some((selector) =>
-        /^(?:\.el-button(?:--[\w-]+)?|\.noobot-action-btn|\.noobot-icon-button)(?::[\w-]+(?:\([^)]*\))?)*$/.test(
-          selector.trim(),
-        ),
-      )
-    )
-      continue;
-    const lineNumber = source.slice(0, region.offset + match.index).split(/\r?\n/).length;
+function inspectSharedControlRegion({ filePath, lineAt }, region) {
+  for (const offset of findSharedControlOverrides(region.source)) {
+    const lineNumber = lineAt(region.offset + offset);
     violations.push(
-      `${path.relative(repoRoot, filePath)}:${lineNumber}: global button rules must be maintained in client/shared/styles/integrations`,
+      `${path.relative(repoRoot, filePath)}:${lineNumber}: rules targeting Element Plus classes or global shared buttons belong to client/shared/styles/integrations; use a component-owned class for local layout`,
     );
   }
 }
 
-function inspectEmptyStyleRegion(filePath, source, region) {
+function inspectEmptyStyleRegion({ filePath, lineAt }, region) {
   for (const match of region.source.matchAll(/(?:^|})\s*([^{}]+)\{\s*\}/g)) {
     const selector = text(match[1]);
     if (!selector || selector.startsWith("@")) continue;
-    const lineNumber = source.slice(0, region.offset + (match.index || 0)).split(/\r?\n/).length;
+    const lineNumber = lineAt(region.offset + match.index);
     violations.push(
       `${path.relative(repoRoot, filePath)}:${lineNumber}: empty style rule is forbidden`,
     );
   }
 }
 
-function inspectAnimationTokens(filePath, source, regions) {
+function inspectAnimationTokens(file, regions) {
   for (const region of regions) {
-    inspectAnimationRegion(filePath, source, region);
+    inspectAnimationRegion(file, region);
   }
 }
 
-function inspectAnimationRegion(filePath, source, region) {
+function inspectAnimationRegion({ filePath, lineAt }, region) {
   const css = region.source.replace(/\/\*[\s\S]*?\*\//g, (comment) =>
     comment.replace(/[^\r\n]/g, " "),
   );
@@ -224,14 +217,14 @@ function inspectAnimationRegion(filePath, source, region) {
       )
     )
       continue;
-    const lineNumber = source.slice(0, region.offset + match.index).split(/\r?\n/).length;
+    const lineNumber = lineAt(region.offset + match.index);
     violations.push(
       `${path.relative(repoRoot, filePath)}:${lineNumber}: animation duration, delay and easing must use shared design tokens`,
     );
   }
 }
 
-function inspectSpacing(filePath, source, regions) {
+function inspectSpacing({ filePath, lineAt }, regions) {
   for (const region of regions) {
     const css = region.source.replace(/\/\*[\s\S]*?\*\//g, (comment) =>
       comment.replace(/[^\r\n]/g, " "),
@@ -243,7 +236,7 @@ function inspectSpacing(filePath, source, regions) {
         (value) => Number(value[1]) > 1,
       );
       if (!hasLiteralSpacing) continue;
-      const lineNumber = source.slice(0, region.offset + match.index).split(/\r?\n/).length;
+      const lineNumber = lineAt(region.offset + match.index);
       violations.push(
         `${path.relative(repoRoot, filePath)}:${lineNumber}: spacing above 1px must reference a shared design token`,
       );
@@ -251,7 +244,7 @@ function inspectSpacing(filePath, source, regions) {
   }
 }
 
-function inspectTypography(filePath, source) {
+function inspectTypography({ filePath, source, lineAt }) {
   const isTypographySource = typographySources.includes(filePath);
   const fontFaces = [...source.matchAll(/@font-face\s*\{[^{}]*\}/g)];
   for (const match of source.matchAll(typographyDeclaration)) {
@@ -270,19 +263,19 @@ function inspectTypography(filePath, source) {
       .replace(/\s+/g, " ")
       .trim();
     if (allowedTypographyValue.test(value)) continue;
-    const lineNumber = source.slice(0, match.index).split(/\r?\n/).length;
+    const lineNumber = lineAt(match.index);
     violations.push(
       `${path.relative(repoRoot, filePath)}:${lineNumber}: ${property} must reference a typography token from client/shared/styles/tokens/typography.css (got "${value}")`,
     );
   }
 }
 
-function inspectIconOnlyButtons(filePath, source) {
+function inspectIconOnlyButtons({ filePath, source, lineAt }) {
   for (const match of source.matchAll(/<el-button\b((?:[^>"']|"[^"]*"|'[^']*')*)\/>/g)) {
     const attributes = match[1] || "";
     const usesIconProp = /(?:^|\s):?icon\s*=/.test(attributes);
     if (!usesIconProp || attributes.includes("noobot-icon-button")) continue;
-    const lineNumber = source.slice(0, match.index).split(/\r?\n/).length;
+    const lineNumber = lineAt(match.index);
     violations.push(
       `${path.relative(repoRoot, filePath)}:${lineNumber}: icon-only button must use noobot-icon-button`,
     );
@@ -299,22 +292,22 @@ function inspectIconOnlyButtons(filePath, source) {
       .replace(/\s+/g, " ")
       .trim();
     if (visibleText || attributes.includes("noobot-icon-button")) continue;
-    const lineNumber = source.slice(0, match.index).split(/\r?\n/).length;
+    const lineNumber = lineAt(match.index);
     violations.push(
       `${path.relative(repoRoot, filePath)}:${lineNumber}: icon-only button must use noobot-icon-button`,
     );
   }
 }
 
-function inspectResponsiveBreakpoints(filePath, source, regions) {
+function inspectResponsiveBreakpoints(file, regions) {
   for (const region of regions) {
     for (const match of region.source.matchAll(/@media\s+([^{}]+)/g)) {
-      inspectResponsiveMedia(filePath, source, region.offset + match.index, match[1]);
+      inspectResponsiveMedia(file, region.offset + match.index, match[1]);
     }
   }
 }
 
-function inspectResponsiveMedia(filePath, source, offset, query) {
+function inspectResponsiveMedia({ filePath, lineAt }, offset, query) {
   const names = [...query.matchAll(/\(\s*(--noobot-[\w-]+)\s*\)/g)];
   if (
     !/\bwidth\b/.test(query) &&
@@ -322,21 +315,19 @@ function inspectResponsiveMedia(filePath, source, offset, query) {
   ) {
     return;
   }
-  const lineNumber = source.slice(0, offset).split(/\r?\n/).length;
+  const lineNumber = lineAt(offset);
   violations.push(
     `${path.relative(repoRoot, filePath)}:${lineNumber}: viewport width queries must use the shared responsive media (${Object.keys(RESPONSIVE_MEDIA).join(", ")})`,
   );
 }
 
-function inspectFixedLayers(filePath, source) {
+function inspectFixedLayers({ filePath, source, lineAt }) {
   for (const match of source.matchAll(/[^{}]*\{([^{}]*)\}/g)) {
     const body = match[1] || "";
     if (!/\bposition\s*:\s*fixed\b/.test(body)) continue;
     const zIndex = body.match(/\bz-index\s*:\s*([^;}\n]+)/);
     if (!zIndex || /^var\(--noobot-layer-[\w-]+\)$/.test(zIndex[1].trim())) continue;
-    const lineNumber = source
-      .slice(0, match.index + match[0].indexOf(zIndex[0]))
-      .split(/\r?\n/).length;
+    const lineNumber = lineAt(match.index + match[0].indexOf(zIndex[0]));
     violations.push(
       `${path.relative(repoRoot, filePath)}:${lineNumber}: fixed overlay z-index must use a --noobot-layer-* token`,
     );
@@ -344,9 +335,12 @@ function inspectFixedLayers(filePath, source) {
 }
 
 function inspectStyleLine(filePath, line, index) {
-  if (/\bvar\(\s*--el-/.test(line) && !isInside(sharedIntegrationRoot, filePath)) {
+  if (
+    /(?:\bvar\(\s*--el-|(?<![\w-])--el-[\w-]+["']?\s*:)/.test(line) &&
+    !isInside(sharedIntegrationRoot, filePath)
+  ) {
     violations.push(
-      `${path.relative(repoRoot, filePath)}:${index + 1}: use Noobot design tokens outside the Element Plus integration`,
+      `${path.relative(repoRoot, filePath)}:${index + 1}: Element Plus variables may only be declared or consumed in the shared integration`,
     );
   }
   if (/--noobot-side-drawer-width\s*:/.test(line) && filePath !== sharedDrawerStyles) {
@@ -372,75 +366,77 @@ function inspectStyleLine(filePath, line, index) {
 
 function inspectFile(filePath) {
   const source = fs.readFileSync(filePath, "utf8");
+  const locations = new OffsetToLocation(source);
+  const file = { filePath, source, lineAt: (offset) => locations.getLocation(offset).line };
   source.split(/\r?\n/).forEach((line, index) => inspectStyleLine(filePath, line, index));
   const isVue = filePath.endsWith(".vue");
   if (!isVue && !filePath.endsWith(".css")) {
-    if (typographyTemplateFiles.includes(filePath)) inspectTypography(filePath, source);
+    if (typographyTemplateFiles.includes(filePath)) inspectTypography(file);
     return;
   }
   const regions = getStyleRegions(filePath, source);
-  inspectTypography(filePath, source);
-  inspectEmptyStyleRules(filePath, source, regions);
-  inspectAnimationTokens(filePath, source, regions);
-  inspectSpacing(filePath, source, regions);
-  inspectResponsiveBreakpoints(filePath, source, regions);
-  inspectFixedLayers(filePath, source);
-  inspectSharedButtonRules(filePath, source, regions);
-  inspectSharedChromeStyles(filePath, source, regions);
-  if (isVue) inspectVueFile(filePath, source, regions);
+  inspectTypography(file);
+  inspectEmptyStyleRules(file, regions);
+  inspectAnimationTokens(file, regions);
+  inspectSpacing(file, regions);
+  inspectResponsiveBreakpoints(file, regions);
+  inspectFixedLayers(file);
+  inspectSharedControlRules(file, regions);
+  inspectSharedChromeStyles(file, regions);
+  if (isVue) inspectVueFile(file, regions);
 }
 
-function inspectVueFile(filePath, source, regions) {
-  inspectIconOnlyButtons(filePath, source);
-  inspectIconButtonVariants(filePath, source);
-  inspectElementPlusStyleContracts(filePath, source);
-  inspectOverlayContracts(filePath, source);
-  inspectRichContentContract(filePath, source, regions);
+function inspectVueFile(file, regions) {
+  inspectIconOnlyButtons(file);
+  inspectIconButtonVariants(file);
+  inspectElementPlusStyleContracts(file);
+  inspectOverlayContracts(file);
+  inspectRichContentContract(file, regions);
 }
 
-function inspectOverlayContracts(filePath, source) {
+function inspectOverlayContracts(file) {
   for (const contract of overlayContracts) {
-    if (filePath === contract.filePath) continue;
-    inspectOverlayTags(filePath, source, contract);
+    if (file.filePath === contract.filePath) continue;
+    inspectOverlayTags(file, contract);
   }
 }
 
-function inspectOverlayTags(filePath, source, contract) {
+function inspectOverlayTags({ filePath, source, lineAt }, contract) {
   for (const match of source.matchAll(contract.tags)) {
     if (!contract.rawTags.test(match.groups.tag) && !contract.layout.test(match[0])) continue;
-    const lineNumber = source.slice(0, match.index).split(/\r?\n/).length;
+    const lineNumber = lineAt(match.index);
     violations.push(
       `${path.relative(repoRoot, filePath)}:${lineNumber}: use the shared ${contract.component} without overriding its layout`,
     );
   }
 }
 
-function inspectSharedChromeStyles(filePath, source, regions) {
+function inspectSharedChromeStyles(file, regions) {
   for (const contract of sharedChromeContracts) {
-    if (contract.styleFiles.includes(filePath)) continue;
-    inspectSharedChromeRegions(filePath, source, regions, contract);
+    if (contract.styleFiles.includes(file.filePath)) continue;
+    inspectSharedChromeRegions(file, regions, contract);
   }
 }
 
-function inspectSharedChromeRegions(filePath, source, regions, contract) {
+function inspectSharedChromeRegions({ filePath, lineAt }, regions, contract) {
   for (const region of regions) {
     const match = contract.chrome.exec(region.source);
     if (!match) continue;
-    const lineNumber = source.slice(0, region.offset + match.index).split(/\r?\n/).length;
+    const lineNumber = lineAt(region.offset + match.index);
     violations.push(
       `${path.relative(repoRoot, filePath)}:${lineNumber}: ${contract.component} shell styling belongs to the shared styles`,
     );
   }
 }
 
-function inspectRichContentContract(filePath, source, regions) {
+function inspectRichContentContract({ filePath, source, lineAt }, regions) {
   if (!/class="[^"]*\bnoobot-rich-content\b/.test(source)) return;
   for (const region of regions) {
     const css = region.source.replace(/\/\*[\s\S]*?\*\//g, (comment) =>
       comment.replace(/[^\r\n]/g, " "),
     );
     for (const match of css.matchAll(/:deep\(/g)) {
-      const lineNumber = source.slice(0, region.offset + match.index).split(/\r?\n/).length;
+      const lineNumber = lineAt(region.offset + match.index);
       violations.push(
         `${path.relative(repoRoot, filePath)}:${lineNumber}: rendered Markdown styles must be defined in shared/styles/components/rich-content.css`,
       );
@@ -448,7 +444,7 @@ function inspectRichContentContract(filePath, source, regions) {
   }
 }
 
-function inspectIconButtonVariants(filePath, source) {
+function inspectIconButtonVariants({ filePath, source, lineAt }) {
   for (const match of source.matchAll(/<(?:el-button|button)\b[^>]*>/g)) {
     const openingTag = match[0];
     const usesVariant = iconButtonVariantClasses.some((className) =>
@@ -458,14 +454,14 @@ function inspectIconButtonVariants(filePath, source) {
     if ((!usesVariant && !usesElementCircle) || openingTag.includes("noobot-icon-button")) {
       continue;
     }
-    const lineNumber = source.slice(0, match.index).split(/\r?\n/).length;
+    const lineNumber = lineAt(match.index);
     violations.push(
       `${path.relative(repoRoot, filePath)}:${lineNumber}: icon-only button must use noobot-icon-button`,
     );
   }
 }
 
-function inspectElementPlusStyleContracts(filePath, source) {
+function inspectElementPlusStyleContracts(file) {
   const contracts = [
     [
       /<el-select(?=[\s>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/g,
@@ -484,14 +480,17 @@ function inspectElementPlusStyleContracts(filePath, source) {
     ],
   ];
   for (const [pattern, requiredClass, message] of contracts) {
-    inspectElementPlusStyleContract(filePath, source, { pattern, requiredClass, message });
+    inspectElementPlusStyleContract(file, { pattern, requiredClass, message });
   }
 }
 
-function inspectElementPlusStyleContract(filePath, source, { pattern, requiredClass, message }) {
+function inspectElementPlusStyleContract(
+  { filePath, source, lineAt },
+  { pattern, requiredClass, message },
+) {
   for (const match of source.matchAll(pattern)) {
     if (requiredClass.test(match[0])) continue;
-    const lineNumber = source.slice(0, match.index).split(/\r?\n/).length;
+    const lineNumber = lineAt(match.index);
     violations.push(`${path.relative(repoRoot, filePath)}:${lineNumber}: ${message}`);
   }
 }

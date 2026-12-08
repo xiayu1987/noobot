@@ -53,6 +53,7 @@ function commit(value) {
         {{ messages.name }} <strong>{{ position }}</strong>
       </span>
       <el-slider
+        class="quick-setting-track noobot-slider--compact"
         :data-quick-setting="item.key"
         :aria-label="messages.name"
         :model-value="position"
@@ -101,27 +102,12 @@ function commit(value) {
   font-weight: var(--noobot-font-weight-bold);
 }
 
-.quick-setting-slider :deep(.el-slider) {
-  --el-slider-height: 4px;
-  --el-slider-button-size: 13px;
+.quick-setting-track {
   flex: 1 1 auto;
   width: auto;
   min-width: 0;
   height: 28px;
   padding-inline: var(--noobot-space-xs);
-}
-
-.quick-setting-slider :deep(.el-slider__runway) {
-  margin: var(--noobot-space-md) 0;
-}
-
-.quick-setting-slider :deep(.el-slider__stop) {
-  width: 3px;
-  height: 3px;
-}
-
-.quick-setting-slider :deep(.el-slider__button) {
-  box-shadow: none;
 }
 
 @media (--noobot-mobile) {

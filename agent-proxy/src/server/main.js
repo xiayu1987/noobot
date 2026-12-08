@@ -124,14 +124,10 @@ function createHttpRequestHandler(runtime) {
       });
       return;
     }
-    if (config.httpRateLimitEnabled) {
-      const isIdePath = isIdeProxyPath(pathname);
-      const rateLimited =
-        isIdePath && config.ideHttpRateLimitEnabled
-          ? ideHttpRateLimiter.check(clientIp || "unknown-ip")
-          : !isIdePath
-            ? httpRateLimiter.check(clientIp || "unknown-ip")
-            : { ok: true, retryAfterSec: 0 };
+    const isIdePath = config.httpRateLimitEnabled && isIdeProxyPath(pathname);
+    if (config.httpRateLimitEnabled && (!isIdePath || config.ideHttpRateLimitEnabled)) {
+      const limiter = isIdePath ? ideHttpRateLimiter : httpRateLimiter;
+      const rateLimited = limiter.check(clientIp || "unknown-ip");
       if (!rateLimited.ok) {
         rejectHttpAdmission(response, { method: request.method, pathname, isIdePath, rateLimited });
         return;

@@ -62,7 +62,7 @@ defineExpose({ focusTextarea });
         <div class="monotonic-edit-title">{{ t("message.monotonicEditTitle") }}</div>
         <div class="monotonic-edit-subtitle">{{ t("message.monotonicEditSubtitle") }}</div>
       </div>
-      <el-tag type="primary" effect="light" round class="monotonic-mode-tag">
+      <el-tag type="primary" effect="light" round class="monotonic-mode-tag noobot-tag--with-icon">
         <svg
           class="monotonic-mode-icon"
           viewBox="0 0 24 24"
@@ -85,7 +85,7 @@ defineExpose({ focusTextarea });
       <el-input
         ref="textareaRef"
         v-model="draftContent"
-        class="monotonic-edit-textarea"
+        class="noobot-textarea--prose"
         type="textarea"
         :disabled="disabled || operating"
         :placeholder="t('message.monotonicEditPlaceholder')"
@@ -133,8 +133,11 @@ defineExpose({ focusTextarea });
           v-if="!editAttachments.length"
           class="monotonic-attachment-empty noobot-subtle-row"
           :image-size="48"
-          :description="t('message.monotonicAttachmentEmpty')"
-        />
+        >
+          <template #description>
+            <p class="monotonic-empty-description">{{ t("message.monotonicAttachmentEmpty") }}</p>
+          </template>
+        </el-empty>
 
         <el-scrollbar v-else max-height="200px" class="monotonic-attachment-scroll">
           <div class="monotonic-attachment-list">
@@ -349,18 +352,9 @@ defineExpose({ focusTextarea });
   border-color: transparent;
 }
 
-.monotonic-mode-tag :deep(.el-tag__content) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--noobot-space-2xs);
-  line-height: var(--noobot-line-height-none);
-}
-
 .monotonic-mode-icon,
 .monotonic-tip-icon,
-.monotonic-add-attachment-btn svg,
-.monotonic-footer-btn svg {
+.monotonic-add-attachment-btn svg {
   display: block;
   flex-shrink: 0;
 }
@@ -369,12 +363,6 @@ defineExpose({ focusTextarea });
   display: flex;
   flex-direction: column;
   gap: var(--noobot-space-xs);
-}
-
-.monotonic-edit-textarea :deep(.el-textarea__inner) {
-  padding: var(--noobot-space-lg) var(--noobot-space-xl);
-  font-size: var(--noobot-font-size-md);
-  line-height: var(--noobot-line-height-body);
 }
 
 .monotonic-edit-attachments {
@@ -412,7 +400,7 @@ defineExpose({ focusTextarea });
   border-color: var(--noobot-panel-border);
 }
 
-.monotonic-attachment-empty :deep(.el-empty__description p) {
+.monotonic-empty-description {
   color: var(--noobot-text-secondary);
   font-size: var(--noobot-font-size-md);
 }
@@ -612,14 +600,6 @@ button.monotonic-attachment-preview {
   justify-content: center;
   padding: var(--noobot-space-xs) var(--noobot-space-2xl);
   font-weight: var(--noobot-font-weight-medium);
-}
-
-.monotonic-footer-btn :deep(.el-button__content) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--noobot-space-xs);
-  line-height: var(--noobot-line-height-none);
 }
 
 @media (--noobot-narrow) {

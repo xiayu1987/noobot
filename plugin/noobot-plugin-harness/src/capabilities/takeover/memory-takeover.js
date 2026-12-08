@@ -21,64 +21,55 @@ function normalizeStringArray(input) {
   return input.map((item) => text(item)).filter(Boolean);
 }
 
-function applyMemoryTakeoverForStateCommit(ctx = {}, takeover = {}) {
-  if (!isObjectLike(ctx)) return false;
-  if (!isObjectLike(ctx.payload)) return false;
-  const commitType = text(ctx?.commitType);
-  const allowCommitTypes = normalizeStringArray(takeover?.allowCommitTypes);
-  const blockCommitTypes = normalizeStringArray(takeover?.blockCommitTypes);
+function permitsCommit(commitType, takeover) {
+  const allowCommitTypes = normalizeStringArray(takeover.allowCommitTypes);
   if (allowCommitTypes.length && !allowCommitTypes.includes(commitType)) return false;
-  if (blockCommitTypes.length && blockCommitTypes.includes(commitType)) return false;
+  return !normalizeStringArray(takeover.blockCommitTypes).includes(commitType);
+}
+
+function applyMemoryTakeoverForStateCommit(ctx, takeover) {
+  if (!isObjectLike(ctx) || !isObjectLike(ctx.payload)) return false;
+  if (!permitsCommit(text(ctx.commitType), takeover)) return false;
 
   let changed = false;
   const payload = ctx.payload;
 
-  const overridePayload = isPlainObject(takeover?.overridePayload)
-    ? takeover.overridePayload
-    : null;
-  if (overridePayload) {
-    Object.assign(payload, overridePayload);
+  if (isPlainObject(takeover.overridePayload)) {
+    Object.assign(payload, takeover.overridePayload);
     changed = true;
   }
 
-  const stripKeys = normalizeStringArray(takeover?.stripPayloadKeys || takeover?.redactPayloadKeys);
-  if (stripKeys.length) {
-    for (const key of stripKeys) {
-      if (Object.prototype.hasOwnProperty.call(payload, key)) {
-        delete payload[key];
-        changed = true;
-      }
-    }
+  for (const key of normalizeStringArray(takeover.stripPayloadKeys || takeover.redactPayloadKeys)) {
+    if (!Object.hasOwn(payload, key)) continue;
+    delete payload[key];
+    changed = true;
   }
 
-  if (takeover?.clearToolCalls === true && Array.isArray(payload?.tool_calls)) {
+  if (takeover.clearToolCalls === true && Array.isArray(payload.tool_calls)) {
     payload.tool_calls = [];
     changed = true;
   }
 
-  if (takeover?.clearAttachments === true && Array.isArray(payload?.attachments)) {
+  if (takeover.clearAttachments === true && Array.isArray(payload.attachments)) {
     payload.attachments = [];
     changed = true;
   }
 
-  const replaceContent = takeover?.content ?? takeover?.replaceContent;
-  if (replaceContent !== undefined && payload?.content !== undefined) {
-    payload.content = String(replaceContent || "");
-    changed = true;
-  } else if (typeof payload?.content === "string") {
-    const prepend = text(takeover?.prependContent);
-    const append = text(takeover?.appendContent);
-    if (prepend) {
-      payload.content = `${prepend}${payload.content}`;
-      changed = true;
-    }
-    if (append) {
-      payload.content = `${payload.content}${append}`;
-      changed = true;
-    }
-  }
+  return editCommitContent(payload, takeover) || changed;
+}
 
-  return changed;
+function editCommitContent(payload, takeover) {
+  const replaceContent = takeover.content ?? takeover.replaceContent;
+  if (replaceContent !== undefined && payload.content !== undefined) {
+    payload.content = String(replaceContent || "");
+    return true;
+  }
+  if (typeof payload.content !== "string") return false;
+  const prepend = text(takeover.prependContent);
+  const append = text(takeover.appendContent);
+  if (!prepend && !append) return false;
+  payload.content = `${prepend}${payload.content}${append}`;
+  return true;
 }
 
 function applyMemoryTakeoverForModelContext(ctx = {}, takeover = {}) {

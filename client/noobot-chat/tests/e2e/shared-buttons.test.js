@@ -47,7 +47,16 @@ test(
           ['text', {type: 'primary', text: true}],
           ['link', {type: 'primary', link: true}],
           ['icon', {class: 'noobot-icon-button'}],
+          ['pill', {class: 'noobot-pill-option'}],
+          ['pill-selected', {class: 'noobot-pill-option', type: 'primary'}],
+          ['pill-disabled', {class: 'noobot-pill-option', type: 'primary', disabled: true}],
+          ['floating', {class: 'noobot-floating-action-btn noobot-icon-button'}],
+          ['soft', {class: 'noobot-flat-soft-btn'}],
         ].map(([id, props]) => h(ElButton, {id, ...props}, () => id)),
+        h('div', {class: 'noobot-button-row'}, [
+          h(ElButton, {}, () => 'First'),
+          h(ElButton, {id: 'row-second'}, () => 'Second'),
+        ]),
         h('a', { id: 'native-link', href: '#fixture' }, 'Keyboard focus'),
       ]) }).mount('#app');
       </script>`,
@@ -85,6 +94,12 @@ test(
                   "text",
                   "link",
                   "icon",
+                  "pill",
+                  "pill-selected",
+                  "pill-disabled",
+                  "floating",
+                  "soft",
+                  "row-second",
                 ]) {
                   const style = getComputedStyle(document.getElementById(id));
                   result[id] = {
@@ -94,6 +109,7 @@ test(
                     minHeight: style.minHeight,
                     padding: style.padding,
                     aspectRatio: style.aspectRatio,
+                    marginLeft: style.marginLeft,
                   };
                 }
                 return result;
@@ -116,6 +132,11 @@ test(
             assert.equal(styles.icon.radius, "50%");
             assert.equal(styles.icon.padding, "0px");
             assert.equal(styles.icon.aspectRatio, "1 / 1");
+            assert.equal(styles.pill.minHeight, "28px");
+            assert.notEqual(styles.pill.background, styles["pill-selected"].background);
+            assert.notEqual(styles["pill-disabled"].background, styles["pill-selected"].background);
+            assert.equal(styles.floating.aspectRatio, "1 / 1");
+            assert.equal(styles["row-second"].marginLeft, "0px");
             await page.locator("#primary").hover();
             await page.waitForTimeout(250);
             const hover = await page

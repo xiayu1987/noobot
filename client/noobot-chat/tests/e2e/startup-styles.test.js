@@ -146,6 +146,7 @@ test(
             const label = page.locator(".el-form-item__label").first();
             await expect(label).toHaveCSS("overflow-wrap", "anywhere");
             assert.ok(await label.evaluate((el) => el.scrollWidth <= el.clientWidth));
+            await expect(page.getByText("Required", { exact: true })).toBeVisible();
             const states = [await snapshot()];
             await page.locator(".el-select__wrapper").click();
             await page.locator(".el-select-dropdown").waitFor({ state: "visible" });
@@ -156,7 +157,15 @@ test(
             await drawer.waitFor({ state: "visible" });
             if (width === 600) await expect(drawer).toHaveCSS("width", "600px");
             states.push(await snapshot());
-            assert.equal(await page.locator(".model-picker-search .el-input__wrapper").count(), 1);
+            const search = page.getByRole("textbox", { name: "modelSearch", exact: true });
+            const searchControl = drawer.locator(".el-input__wrapper").filter({ has: search });
+            await expect(searchControl.getByRole("textbox")).toBeVisible();
+            const tallControlHeight = await searchControl.evaluate((element) =>
+              getComputedStyle(element).getPropertyValue("--noobot-control-height-xl").trim(),
+            );
+            assert.ok(tallControlHeight);
+            await expect(searchControl).toHaveCSS("min-height", tallControlHeight);
+            assert.ok((await searchControl.boundingBox()).height >= 40);
             for (const filter of await page.locator(".model-picker-filter").all()) {
               assert.equal(
                 await filter.evaluate((element) => getComputedStyle(element).flexWrap),

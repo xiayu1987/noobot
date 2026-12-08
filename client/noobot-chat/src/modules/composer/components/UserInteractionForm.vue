@@ -89,7 +89,7 @@ watch(
     <el-form
       v-if="Array.isArray(request.fields) && request.fields.length"
       label-position="top"
-      class="interaction-form"
+      class="interaction-form noobot-form--muted-labels"
       @keydown.enter.prevent="onConfirm"
     >
       <el-form-item
@@ -98,6 +98,7 @@ watch(
         :label="`${fieldItem.displayName || fieldItem.name}${fieldItem.required ? ' *' : ''}`"
       >
         <el-input
+          class="noobot-input--transparent"
           :ref="index === 0 ? setFirstInputRef : null"
           v-model="formData[fieldItem.name]"
           :placeholder="
@@ -109,10 +110,10 @@ watch(
     </el-form>
 
     <div class="interaction-actions noobot-sticky-actions">
-      <el-button :disabled="submitting" @click="onCancel">
+      <el-button class="interaction-action" :disabled="submitting" @click="onCancel">
         {{ translate("common.cancel") }}
       </el-button>
-      <el-button type="primary" :loading="submitting" @click="onConfirm">
+      <el-button class="interaction-action" type="primary" :loading="submitting" @click="onConfirm">
         {{ translate("infra.confirm") }}
       </el-button>
     </div>
@@ -167,20 +168,11 @@ watch(
   word-break: break-word;
 }
 
-.interaction-form :deep(.el-form-item__label) {
-  color: var(--noobot-text-secondary);
-}
-
 .interaction-form {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   padding-right: var(--noobot-space-3xs);
-}
-
-.interaction-form :deep(.el-input__wrapper) {
-  background: transparent;
-  border-color: var(--noobot-panel-border);
 }
 
 .interaction-actions {
@@ -193,7 +185,7 @@ watch(
   padding-top: var(--noobot-space-sm);
 }
 
-.interaction-actions :deep(.el-button) {
+.interaction-action {
   min-width: 88px;
 }
 
@@ -208,7 +200,7 @@ watch(
     justify-content: stretch;
   }
 
-  .interaction-actions :deep(.el-button) {
+  .interaction-action {
     flex: 1 1 0;
     min-width: 0;
   }

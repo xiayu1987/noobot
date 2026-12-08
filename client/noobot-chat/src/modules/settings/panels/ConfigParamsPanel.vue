@@ -489,12 +489,13 @@ watch(
               <div class="row-header">
                 <span class="user-idx param-index">Param {{ idx + 1 }}</span>
               </div>
-              <el-input v-model="item.key" readonly class="param-key-input" />
+              <el-input v-model="item.key" readonly class="noobot-input--semibold" />
               <el-input
                 v-model="item.value"
                 :placeholder="translate('settings.paramValue')"
+                :aria-label="translate('settings.paramValue')"
                 clearable
-                class="param-value-input"
+                class="noobot-input--mono"
               />
             </div>
             <div v-if="!params.length" class="empty-tip list-empty-tip">
@@ -517,14 +518,5 @@ watch(
   display: inline-flex;
   align-items: center;
   min-height: 22px;
-}
-
-.param-key-input :deep(.el-input__inner) {
-  font-weight: var(--noobot-font-weight-semibold);
-  letter-spacing: var(--noobot-letter-spacing-subtle);
-}
-
-.param-value-input :deep(.el-input__inner) {
-  font-family: var(--noobot-font-mono);
 }
 </style>

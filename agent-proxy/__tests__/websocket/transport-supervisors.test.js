@@ -27,6 +27,21 @@ class FakeWebSocket extends EventEmitter {
   }
 }
 
+test("upstream close handlers receive the wire code and decoded UTF-8 reason", () => {
+  const supervisor = new UpstreamTransportSupervisor(FakeWebSocket);
+  for (const reason of ["", "caf\u00e9"]) {
+    let received;
+    const { socket } = supervisor.connect("ws://upstream", {
+      close: (event) => {
+        received = event;
+      },
+    });
+    socket.emit("close", 1001, Buffer.from(reason));
+    assert.equal(received.code, 1001);
+    assert.equal(received.reason, reason);
+  }
+});
+
 test("upstream supervisor rejects invalid grace periods without constructing a socket", () => {
   for (const closeGraceMs of [-1, NaN, Infinity, "5", null]) {
     assert.throws(

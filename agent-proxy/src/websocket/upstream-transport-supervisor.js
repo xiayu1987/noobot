@@ -77,7 +77,12 @@ export class UpstreamTransportSupervisor {
       this.phase = UPSTREAM_TRANSPORT_PHASE.IDLE;
       this.handlers = null;
       this.purpose = "";
-      this.invokeHandler(handlers, "close", { socket, generation, code, reason });
+      this.invokeHandler(handlers, "close", {
+        socket,
+        generation,
+        code,
+        reason: reason.toString("utf8"),
+      });
     });
     return { socket, generation, previousSocket };
   }

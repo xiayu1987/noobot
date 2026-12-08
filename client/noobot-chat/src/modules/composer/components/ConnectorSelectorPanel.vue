@@ -40,7 +40,7 @@ const selectedConnectorIds = computed(() => props.connectorPanelState.selectedCo
         v-for="connector in connectedConnectors"
         :key="connector.connectorId"
         :value="connector.connectorId"
-        class="connector-option noobot-selectable-row"
+        class="connector-option noobot-selectable-row noobot-checkbox--wrap"
       >
         <span class="connector-name">{{ connector.name }}</span>
         <span class="connector-kind">{{ connector.type }} / {{ connector.subType }}</span>
@@ -69,11 +69,6 @@ const selectedConnectorIds = computed(() => props.connectorPanelState.selectedCo
   height: auto;
   margin: 0;
   padding: var(--noobot-space-xs);
-}
-.connector-option :deep(.el-checkbox__label) {
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 .connector-name {
   color: var(--noobot-text-main);

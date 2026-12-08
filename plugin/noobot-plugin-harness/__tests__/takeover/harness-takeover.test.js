@@ -317,6 +317,55 @@ test("harness ctx message takeover writes through message store views", async ()
   assert.equal(ctx.modelContext.messageBlocks.incrementalIds, undefined);
 });
 
+for (const [target, retainedHistory, retainedIncremental] of [
+  ["ctx_messages", [], []],
+  ["agent_system", ["past user message"], ["current user message"]],
+]) {
+  test(`harness ${target} replace only clears its target blocks`, async () => {
+    const hookManager = createAgentHookManager();
+    const id = "harness-replace-blocks";
+    registerHarnessCore(
+      { hookManager },
+      {
+        resolveModelMessages: createTestResolveModelMessages(),
+        planningGuidanceMode: "inject",
+        trace: false,
+        promptPolicy: false,
+        capabilityHandlers: {
+          acceptance: async () => ({
+            messageTakeover: { id, content: "replacement", mode: "replace", target },
+          }),
+        },
+      },
+    );
+    const ctx = withModelContext(
+      { userId: "replace-user", sessionId: "replace-session", dialogProcessId: "replace-dialog" },
+      {
+        messageBlocks: {
+          system: [{ role: "system", content: "old system message" }],
+          history: [{ role: "user", content: "past user message" }],
+          incremental: [{ role: "user", content: "current user message" }],
+        },
+      },
+    );
+
+    await hookManager.emit("agent.before_tool_calls", ctx);
+
+    const { system, history, incremental } = ctx.modelContext.messageBlocks;
+    assert.equal(system.length, 1);
+    assert.ok(isHarnessPromptMessage(system[0], id));
+    assert.deepEqual(
+      history.map(({ content }) => content),
+      retainedHistory,
+    );
+    assert.deepEqual(
+      incremental.map(({ content }) => content),
+      retainedIncremental,
+    );
+    assert.deepEqual(ctx.modelContext.messages, [...system, ...history, ...incremental]);
+  });
+}
+
 test("harness agent system takeover does not write ctx message store", async () => {
   const hookManager = createAgentHookManager();
   registerHarnessCore(

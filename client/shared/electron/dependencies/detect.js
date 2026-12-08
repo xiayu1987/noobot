@@ -129,19 +129,37 @@ export function createDependencyDetector({
     return false;
   }
 
+  async function hasWindowsInstallation(spec) {
+    if (await hasWindowsRegistryInstallPath(spec)) return true;
+    const roots = [
+      process.env.ProgramFiles,
+      process.env["ProgramFiles(x86)"],
+      process.env.ProgramData,
+      process.env.LOCALAPPDATA,
+      process.env.APPDATA,
+      "C:\\",
+    ].filter(Boolean);
+    for (const root of new Set(roots)) {
+      for (const relative of spec.win32ExecutableCandidates || []) {
+        if (hasExistingFile(joinClientPath(root, relative))) return true;
+      }
+    }
+    return hasWindowsWingetPackage(spec);
+  }
+
   async function isDependencyInstalled(spec) {
     if (spec.managedInstaller === "playwright") return hasPlaywrightChromium();
-    const specKeys = Object.keys(spec || {}).join(",");
-    appendEarlyLog(
-      `[dependency:installed:start] label=${spec?.label || ""}; platform=${process.platform}; managedCommand=${spec?.managedCommand || ""}; checkCommands=${(spec?.checkCommands || []).join(",")}; keys=${specKeys}`,
-    );
-    writeDependencyLog("installed:start", {
-      label: spec?.label || "",
+    const details = {
+      label: spec.label || "",
       platform: process.platform,
-      managedCommand: spec?.managedCommand || "",
-      checkCommands: (spec?.checkCommands || []).join(","),
-      keys: specKeys,
-    });
+      managedCommand: spec.managedCommand || "",
+      checkCommands: (spec.checkCommands || []).join(","),
+      keys: Object.keys(spec).join(","),
+    };
+    appendEarlyLog(
+      `[dependency:installed:start] label=${details.label}; platform=${details.platform}; managedCommand=${details.managedCommand}; checkCommands=${details.checkCommands}; keys=${details.keys}`,
+    );
+    writeDependencyLog("installed:start", details);
     if (process.platform === "darwin" && spec.managedCommand) {
       const managedKey = getDarwinManagedKeyForSpec(spec);
       const managedPath = managedKey
@@ -213,23 +231,7 @@ export function createDependencyDetector({
         return true;
       }
     }
-    if (process.platform === "win32") {
-      if (await hasWindowsRegistryInstallPath(spec)) return true;
-      const roots = [
-        process.env.ProgramFiles,
-        process.env["ProgramFiles(x86)"],
-        process.env.ProgramData,
-        process.env.LOCALAPPDATA,
-        process.env.APPDATA,
-        "C:\\",
-      ].filter(Boolean);
-      for (const root of roots) {
-        for (const relative of spec.win32ExecutableCandidates || []) {
-          if (hasExistingFile(joinClientPath(root, relative))) return true;
-        }
-      }
-      if (await hasWindowsWingetPackage(spec)) return true;
-    }
+    if (process.platform === "win32" && (await hasWindowsInstallation(spec))) return true;
     appendEarlyLog(`[dependency:installed:finish] label=${spec.label}; installed=false`);
     return false;
   }

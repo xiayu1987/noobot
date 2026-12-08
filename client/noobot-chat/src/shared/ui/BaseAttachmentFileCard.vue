@@ -122,9 +122,9 @@ function emitPreview() {
         :title="translate('message.previewFile', { name: resolvedName || '' })"
         @click.stop="emitPreview"
       >
-        <el-icon><component :is="previewIcon" /></el-icon>
+        <el-icon class="file-type-icon"><component :is="previewIcon" /></el-icon>
       </button>
-      <el-icon v-else><Document /></el-icon>
+      <el-icon v-else class="file-type-icon"><Document /></el-icon>
     </div>
 
     <div class="file-meta">

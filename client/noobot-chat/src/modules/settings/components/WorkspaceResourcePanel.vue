@@ -62,12 +62,6 @@ const refreshLoading = computed(
     props.syncingAll,
 );
 
-function sectionClass(name) {
-  return {
-    "resource-collapse-item--active": sectionValue.value === name,
-    "resource-collapse-item--collapsed": !!sectionValue.value && sectionValue.value !== name,
-  };
-}
 async function loadDirectoryNode(node, resolve, reject, source) {
   if (node.level === 0) {
     resolve(source === "all" ? props.allWorkspaceTree : props.tree);
@@ -101,12 +95,11 @@ const loadAllNode = (node, resolve, reject) => loadDirectoryNode(node, resolve, 
       </template>
     </SettingsPanelHeader>
     <div class="panel-body noobot-workspace-body">
-      <el-collapse v-model="sectionValue" accordion class="resource-collapse">
+      <el-collapse v-model="sectionValue" accordion class="noobot-collapse--fill">
         <el-collapse-item
           name="directory"
           :title="translate('settings.directory')"
           class="resource-collapse-item"
-          :class="sectionClass('directory')"
         >
           <div class="dir-inner-actions">
             <el-button
@@ -160,7 +153,6 @@ const loadAllNode = (node, resolve, reject) => loadDirectoryNode(node, resolve, 
           name="all-workspace"
           :title="translate('settings.allWorkspace')"
           class="resource-collapse-item"
-          :class="sectionClass('all-workspace')"
         >
           <div class="dir-inner-actions">
             <el-button
@@ -216,7 +208,6 @@ const loadAllNode = (node, resolve, reject) => loadDirectoryNode(node, resolve, 
         <WorkspaceParamTreeSection
           name="system-params"
           :title="translate('settings.systemParams')"
-          :item-class="sectionClass('system-params')"
           :tree-data="systemParamTreeData"
           :loading="loadingSystemParamCatalog"
           :translate="translate"
@@ -225,7 +216,6 @@ const loadAllNode = (node, resolve, reject) => loadDirectoryNode(node, resolve, 
         <WorkspaceParamTreeSection
           name="user-params"
           :title="translate('settings.userParams')"
-          :item-class="sectionClass('user-params')"
           :tree-data="userParamTreeData"
           :loading="loadingUserParamCatalog"
           :translate="translate"
@@ -241,85 +231,5 @@ const loadAllNode = (node, resolve, reject) => loadDirectoryNode(node, resolve, 
   display: flex;
   gap: var(--noobot-space-xs);
   padding: var(--noobot-space-xs) var(--noobot-space-sm) 0 var(--noobot-space-sm);
-}
-
-.resource-collapse {
-  height: 100%;
-  min-height: 0;
-  border: none;
-  display: flex;
-  flex-direction: column;
-  background: transparent;
-}
-
-.resource-collapse :deep(.el-collapse-item__header) {
-  height: 40px;
-  line-height: var(--noobot-line-height-none);
-  padding: 0 var(--noobot-space-md);
-  background: var(--noobot-panel-head-bg);
-  color: var(--noobot-text-main);
-  border-bottom: 1px solid var(--noobot-divider);
-  font-size: var(--noobot-font-size-md);
-  font-weight: var(--noobot-font-weight-semibold);
-}
-
-.resource-collapse :deep(.el-collapse-item__header:hover) {
-  background: var(--noobot-panel-muted);
-}
-
-.resource-collapse :deep(.el-collapse-item__wrap) {
-  border-bottom: 1px solid var(--noobot-divider);
-  background: color-mix(in srgb, var(--noobot-panel-bg) 92%, var(--noobot-surface-sidebar));
-}
-
-.resource-collapse :deep(.el-collapse-item__content) {
-  padding: 0;
-}
-
-.resource-collapse :deep(.resource-collapse-item) {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  flex: 0 0 auto;
-}
-
-/* The workspace panel owns the border; the accordion has no border to overlap. */
-.resource-collapse > :deep(.resource-collapse-item:last-child) {
-  margin-bottom: 0;
-}
-
-.resource-collapse :deep(.resource-collapse-item--active) {
-  flex: 1;
-}
-
-.resource-collapse :deep(.resource-collapse-item--active .el-collapse-item__wrap) {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.resource-collapse :deep(.resource-collapse-item--active .el-collapse-item__content) {
-  height: 100%;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.resource-collapse :deep(.resource-collapse-item--collapsed) {
-  margin-top: auto;
-}
-
-@media (--noobot-mobile) {
-  .resource-collapse {
-    height: auto;
-    min-height: auto;
-  }
-
-  .resource-collapse :deep(.resource-collapse-item--active .el-collapse-item__wrap),
-  .resource-collapse :deep(.resource-collapse-item--active .el-collapse-item__content) {
-    height: auto;
-    min-height: auto;
-    overflow: visible;
-  }
 }
 </style>

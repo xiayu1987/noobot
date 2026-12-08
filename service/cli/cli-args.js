@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { parseArgs } from "node:util";
+import { isPluginQuickSettingsSelection } from "@noobot/plugin-protocol";
 import { SECURITY_RISK_LEVELS } from "@noobot/security-assessment-protocol";
 import { isPlainObject } from "@noobot/shared/value";
 
@@ -22,6 +23,7 @@ const OPTIONS = Object.freeze({
   "memory-model": { type: "string" },
   plugin: { type: "string", multiple: true },
   "plugin-model": { type: "string", multiple: true },
+  "plugin-quick-settings": { type: "string" },
   connector: { type: "string", multiple: true },
   "confirm-level": { type: "string" },
   "safe-confirm": { type: "boolean", default: true },
@@ -72,6 +74,20 @@ function parsePluginModelConfig(entries = []) {
   return config;
 }
 
+function parsePluginQuickSettings(raw) {
+  if (raw === undefined) return undefined;
+  let selection;
+  try {
+    selection = JSON.parse(raw);
+  } catch {
+    throw new CliUsageError("--plugin-quick-settings must be valid JSON");
+  }
+  if (!isPluginQuickSettingsSelection(selection)) {
+    throw new CliUsageError("--plugin-quick-settings must be a plugin quick settings selection");
+  }
+  return selection;
+}
+
 export const CLI_ACTION = Object.freeze({
   SEND: "send",
   RESUME_TURN: "resume-turn",
@@ -97,6 +113,7 @@ function buildPreferences(values, { interactive }) {
     phaseSummaryLoopTurns: positiveInteger(values["summary-loop"], "summary-loop"),
     taskCheckLoopTurns: positiveInteger(values["task-check-loop"], "task-check-loop"),
   };
+  const pluginQuickSettings = parsePluginQuickSettings(values["plugin-quick-settings"]);
   return {
     allowUserInteraction: values.interaction ?? interactive,
     safeConfirm: values["safe-confirm"],
@@ -110,6 +127,7 @@ function buildPreferences(values, { interactive }) {
     memoryModel: values["memory-model"] || "",
     selectedPlugins: values.plugin || [],
     pluginModelConfig: parsePluginModelConfig(values["plugin-model"]),
+    ...(pluginQuickSettings === undefined ? {} : { pluginQuickSettings }),
     summaryPolicy,
   };
 }
@@ -188,6 +206,7 @@ Options:
       --memory-model <alias>    Memory model alias
       --plugin <key>            Enable plugin (repeatable)
       --plugin-model <k>=<json> Plugin model config (repeatable)
+      --plugin-quick-settings <json> Plugin quick settings keyed by plugin:<id>:<setting>
       --connector <id>          Connector for a new session (repeatable)
       --confirm-level <level>   ${SECURITY_RISK_LEVELS.join(" | ")}
       --no-safe-confirm         Disable safe confirmation

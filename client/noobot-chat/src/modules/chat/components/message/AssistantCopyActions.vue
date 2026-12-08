@@ -38,7 +38,7 @@ function handleRowKeydown(event) {
 <template>
   <div
     v-if="visible"
-    class="assistant-copy-actions noobot-copy-actions"
+    class="assistant-copy-actions noobot-button-row"
     role="button"
     tabindex="0"
     :aria-expanded="contentExpanded"

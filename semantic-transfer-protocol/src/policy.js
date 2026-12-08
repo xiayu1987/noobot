@@ -11,7 +11,7 @@ const TRANSFER_PREFERENCE = Object.freeze({
   DIRECT: "direct",
   ATTACHMENT: "attachment",
 });
-const TRANSFER_DECISION_REASON = Object.freeze({
+export const TRANSFER_DECISION_REASON = Object.freeze({
   FORCED: "forced_attachment",
   REQUESTED: "requested_attachment",
   THRESHOLD: "threshold_exceeded",

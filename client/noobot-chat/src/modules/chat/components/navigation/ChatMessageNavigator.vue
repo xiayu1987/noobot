@@ -78,9 +78,6 @@ watch(
   overflow: auto;
   padding: var(--noobot-space-sm) var(--noobot-space-md);
   color: var(--noobot-text-main);
-  --el-anchor-marker-bg-color: var(--noobot-accent);
-  --el-anchor-bg-color: transparent;
-  --el-anchor-text-color: var(--noobot-text-secondary);
 }
 
 .chat-message-navigator.is-empty {
@@ -95,43 +92,12 @@ watch(
   text-align: center;
 }
 
-.chat-message-navigator.el-anchor > :deep(.el-anchor__list) {
-  padding: 0;
-  margin: 0;
-}
-
-:deep(.el-anchor__item) {
-  position: relative;
-}
-
-:deep(.el-anchor__link) {
-  position: relative;
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 100%;
-  margin: var(--noobot-space-3xs) 0;
-  padding: var(--noobot-space-xs) var(--noobot-space-lg);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--noobot-text-secondary);
-  font-size: var(--noobot-font-size-sm);
-  line-height: var(--noobot-line-height-balanced);
-}
-
 @media (--noobot-mobile) {
   .chat-message-navigator {
     max-height: calc(100dvh - 120px);
     padding: var(--noobot-space-xs) var(--noobot-space-sm);
     border-color: color-mix(in srgb, var(--noobot-panel-border) 58%, transparent);
     background: color-mix(in srgb, var(--noobot-panel-bg) 96%, transparent);
-  }
-
-  :deep(.el-anchor__link) {
-    max-width: none;
-    padding: var(--noobot-space-sm) var(--noobot-space-lg);
-    font-size: var(--noobot-font-size-md);
   }
 }
 </style>

@@ -24,7 +24,10 @@ const itemSource = readFileSync(
   "utf8",
 );
 const sharedStyles = readFileSync(
-  path.resolve(__dirname, "../../../../../../src/shared/styles/components/message.css"),
+  path.resolve(
+    __dirname,
+    "../../../../../../../shared/styles/integrations/element-plus-navigation.css",
+  ),
   "utf8",
 );
 
@@ -37,7 +40,7 @@ describe("ChatMessageNavigator theme colors", () => {
     expect(itemSource).toContain(".chat-message-navigator__item.is-assistant");
     expect(itemSource).toContain("color: var(--noobot-accent);");
     expect(itemSource).toContain(':aria-label="`${roleLabel || role}:');
-    expect(navigatorSource).toContain("padding: var(--noobot-space-xs) var(--noobot-space-lg);");
+    expect(sharedStyles).toContain("padding: var(--noobot-space-xs) var(--noobot-space-lg);");
   });
 
   it("disables hover details on mobile", () => {

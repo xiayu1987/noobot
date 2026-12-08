@@ -49,6 +49,16 @@ test("send maps flags onto run preferences", () => {
   assert.equal(invocation.preferences.frontendThresholdsEnabled, false);
 });
 
+test("plugin quick settings use the run-preferences contract", () => {
+  const selection = { "plugin:harness:analysisTurns": 6 };
+  const invoke = (raw) => parseCliArgs(["--plugin-quick-settings", raw, "hi"]);
+  assert.deepEqual(invoke(JSON.stringify(selection)).preferences.pluginQuickSettings, selection);
+  assert.equal(parseCliArgs(["hi"]).preferences.pluginQuickSettings, undefined);
+  for (const invalid of ["{", "[]", '{"analysisTurns":6}']) {
+    assert.throws(() => invoke(invalid), CliUsageError);
+  }
+});
+
 test("non-TTY disables interaction unless re-enabled", () => {
   assert.equal(parseCliArgs(["x"]).preferences.allowUserInteraction, false);
   assert.equal(parseCliArgs(["--interaction", "x"]).preferences.allowUserInteraction, true);

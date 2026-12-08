@@ -16,7 +16,7 @@
     "check:plugin-frontend-reverse-deps": "node scripts/check-plugin-frontend-reverse-deps.js",
     "check:frontend-structure": "node scripts/check-frontend-structure.js",
     "check:frontend-styles": "node scripts/check-frontend-styles.js",
-    "test:plugin-frontend-boundary-guard": "node --test scripts/check-plugin-frontend-reverse-deps.test.js",
+    "test:frontend-guards": "node --test scripts/check-plugin-frontend-reverse-deps.test.js scripts/shared-control-selectors.test.js",
     "prebuild": "npm run -s generate:frontend-plugin-entries",
     "dev": "vite",
     "build": "vite build",
@@ -34,7 +34,7 @@
     "preview": "vite preview",
     "serve:caddy": "bash ./deploy/run-caddy.sh",
     "serve:caddy:restart": "bash ./deploy/restart-caddy.sh",
-    "pretest": "npm run -s generate:frontend-plugin-entries && npm run -s check:frontend-structure && npm run -s check:frontend-styles && npm run -s check:plugin-frontend-reverse-deps && npm run -s test:plugin-frontend-boundary-guard"
+    "pretest": "npm run -s generate:frontend-plugin-entries && npm run -s check:frontend-structure && npm run -s check:frontend-styles && npm run -s check:plugin-frontend-reverse-deps && npm run -s test:frontend-guards"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.2",

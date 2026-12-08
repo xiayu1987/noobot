@@ -4,7 +4,7 @@
   SPDX-License-Identifier: MIT
 -->
 <template>
-  <el-card class="log-panel" shadow="never">
+  <el-card class="log-panel noobot-card--flush" shadow="never">
     <template #header
       ><div class="log-header">
         <span>{{ messages.hero.logTitle }}</span

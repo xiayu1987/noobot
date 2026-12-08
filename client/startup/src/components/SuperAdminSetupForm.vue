@@ -4,12 +4,16 @@
   SPDX-License-Identifier: MIT
 -->
 <template>
-  <el-form label-position="top" class="setup-form" @submit.prevent="$emit('submit')">
+  <el-form
+    label-position="top"
+    class="setup-form noobot-form--mono-labels"
+    @submit.prevent="$emit('submit')"
+  >
     <p>
       {{ messages.setup.intro }}
     </p>
     <div class="form-grid">
-      <el-form-item :label="messages.setup.language">
+      <el-form-item class="setup-field" :label="messages.setup.language">
         <el-select
           :model-value="form.language"
           class="startup-system-select"
@@ -21,7 +25,7 @@
         </el-select>
         <small>{{ messages.setup.languageHelp }}</small>
       </el-form-item>
-      <el-form-item :label="messages.setup.model">
+      <el-form-item class="setup-field" :label="messages.setup.model">
         <ModelPicker
           v-model:visible="modelPickerVisible"
           :model-value="form.model"
@@ -34,8 +38,9 @@
         />
         <small>{{ messages.setup.modelHelp }}</small>
       </el-form-item>
-      <el-form-item :label="messages.setup.username">
+      <el-form-item class="setup-field" :label="messages.setup.username">
         <el-input
+          class="noobot-input--tall"
           :model-value="form.userId"
           autocomplete="username"
           :placeholder="messages.setup.usernamePlaceholder"
@@ -43,8 +48,9 @@
         />
         <small>{{ messages.setup.usernameHelp }}</small>
       </el-form-item>
-      <el-form-item class="field-full" :label="messages.setup.connectCode">
+      <el-form-item class="setup-field field-full" :label="messages.setup.connectCode">
         <el-input
+          class="noobot-input--tall"
           :model-value="form.connectCode"
           autocomplete="off"
           :placeholder="messages.setup.connectCodePlaceholder"
@@ -53,8 +59,9 @@
         />
         <small>{{ messages.setup.connectCodeHelp }}</small>
       </el-form-item>
-      <el-form-item class="field-full" :label="messages.setup.proxy">
+      <el-form-item class="setup-field field-full" :label="messages.setup.proxy">
         <el-input
+          class="noobot-input--tall"
           :model-value="form.dependencyProxyUrl"
           autocomplete="off"
           :placeholder="messages.setup.proxyPlaceholder"
@@ -72,9 +79,13 @@
       :closable="false"
     />
     <div class="actions">
-      <el-button native-type="submit" type="primary" :loading="saving">{{
-        messages.setup.next
-      }}</el-button>
+      <el-button
+        class="setup-action noobot-button--tall"
+        native-type="submit"
+        type="primary"
+        :loading="saving"
+        >{{ messages.setup.next }}</el-button
+      >
     </div>
   </el-form>
 </template>

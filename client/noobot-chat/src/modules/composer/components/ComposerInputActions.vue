@@ -75,7 +75,7 @@ function onInputKeydown(event) {
       :autosize="{ minRows: 1, maxRows: 8 }"
       resize="none"
       :placeholder="translate('composer.inputPlaceholder')"
-      class="chat-input"
+      class="chat-input noobot-textarea--embedded"
       @update:model-value="emit('update:modelValue', $event)"
       @keydown="onInputKeydown"
     />
@@ -152,15 +152,6 @@ function onInputKeydown(event) {
 
 .chat-input {
   width: 100%;
-}
-
-.chat-input :deep(.el-textarea__inner) {
-  border: none;
-  box-shadow: none;
-  padding: var(--noobot-space-xs) var(--noobot-space-2xs);
-  background: transparent;
-  font-size: var(--noobot-font-size-lg);
-  line-height: var(--noobot-line-height-comfortable);
 }
 
 .composer-icon-btn {
@@ -244,9 +235,6 @@ function onInputKeydown(event) {
   .chat-input {
     grid-column: 1 / -1;
     grid-row: 1;
-  }
-  .composer-row .chat-input :deep(.el-textarea__inner) {
-    font-size: var(--noobot-font-size-md);
   }
   .composer-row .send-btn {
     padding-inline: var(--noobot-space-md);

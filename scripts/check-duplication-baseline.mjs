@@ -89,7 +89,7 @@ export const CHECK = defineCheck({
     },
   },
   exemptions: [],
-  baseline: { clones: 18, duplicatedLines: 208, exemptions: 0 },
+  baseline: { clones: 17, duplicatedLines: 198, exemptions: 0 },
   measure: async () => measureReport(await readDuplicationReport()),
 });
 

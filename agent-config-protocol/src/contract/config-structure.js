@@ -172,6 +172,7 @@ const MODEL_PROVIDER_STRUCTURE_REF = Object.freeze({
 const SANDBOX_MOUNT_STRUCTURE = object({
   source: string({ nonEmpty: true }),
   target: string({ nonEmpty: true }),
+  read_only: boolean(),
 });
 
 const CANONICAL_TO_PERSISTED_KEY_MAP = Object.fromEntries(

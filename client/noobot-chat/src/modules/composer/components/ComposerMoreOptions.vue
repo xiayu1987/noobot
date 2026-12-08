@@ -159,7 +159,6 @@ const composerExtensionBaseProps = computed(() => ({
           inline-prompt
           :active-text="translate('composer.allowInteraction')"
           :inactive-text="translate('composer.disallowInteraction')"
-          class="interaction-switch"
           @update:model-value="emit('update:allowUserInteraction', $event)"
         />
         <el-switch
@@ -167,7 +166,6 @@ const composerExtensionBaseProps = computed(() => ({
           inline-prompt
           :active-text="translate('composer.streaming')"
           :inactive-text="translate('composer.nonStreaming')"
-          class="interaction-switch"
           @update:model-value="emit('update:streamOutput', $event)"
         />
         <el-switch
@@ -175,7 +173,6 @@ const composerExtensionBaseProps = computed(() => ({
           inline-prompt
           :active-text="translate('composer.sanitizeOutput')"
           :inactive-text="translate('composer.unsanitizedOutput')"
-          class="interaction-switch"
           @update:model-value="emit('update:sanitizeOutput', $event)"
         />
         <el-switch
@@ -183,7 +180,6 @@ const composerExtensionBaseProps = computed(() => ({
           inline-prompt
           :active-text="translate('composer.safeConfirm')"
           :inactive-text="translate('composer.notSafeConfirm')"
-          class="interaction-switch"
           @update:model-value="emit('update:safeConfirm', $event)"
         />
         <div v-if="safeConfirm" class="safe-confirm-level">
@@ -191,7 +187,7 @@ const composerExtensionBaseProps = computed(() => ({
             translate("composer.safeConfirmLevelLabel")
           }}</span>
           <el-slider
-            class="safe-confirm-level-slider"
+            class="safe-confirm-level-slider noobot-slider--compact noobot-slider--labeled"
             :model-value="safeConfirmSliderValue"
             :min="0"
             :max="3"
@@ -214,7 +210,7 @@ const composerExtensionBaseProps = computed(() => ({
           :key="scenarioItem.key"
           :data-scenario-key="scenarioItem.key"
           size="small"
-          class="composer-option-button scenario-option-button noobot-pill-option"
+          class="composer-option-button scenario-option-button noobot-pill-option noobot-wrap-button"
           :type="String(botScenario || '').trim() === scenarioItem.key ? 'primary' : 'default'"
           :title="scenarioItem.description || resolveScenarioLabel(scenarioItem)"
           @click="emit('select-scenario', scenarioItem.key)"
@@ -225,7 +221,7 @@ const composerExtensionBaseProps = computed(() => ({
       <el-button
         v-else
         size="small"
-        class="composer-option-button scenario-option-button noobot-pill-option"
+        class="composer-option-button scenario-option-button noobot-pill-option noobot-wrap-button"
         :type="
           String(botScenario || '')
             .trim()
@@ -248,7 +244,7 @@ const composerExtensionBaseProps = computed(() => ({
           v-for="pluginItem in normalizedPluginOptions"
           :key="pluginItem.key"
           size="small"
-          class="composer-option-button plugin-option-button noobot-pill-option"
+          class="composer-option-button plugin-option-button noobot-pill-option noobot-wrap-button"
           :type="selectedPluginKeySet.has(pluginItem.key) ? 'primary' : 'default'"
           :disabled="pluginItem.enabled === false"
           :title="pluginItem.description || pluginItem.key"
@@ -262,7 +258,7 @@ const composerExtensionBaseProps = computed(() => ({
 
     <BaseDrawerSection class="model-config-panel" :title="translate('composer.modelSelection')">
       <template #actions>
-        <el-tag size="small" effect="plain" class="model-status-tag">
+        <el-tag size="small" effect="plain" class="model-status-tag noobot-tag--truncate">
           {{ getSelectedModelLabel() }}
         </el-tag>
       </template>
@@ -314,11 +310,6 @@ const composerExtensionBaseProps = computed(() => ({
   gap: var(--noobot-space-md);
 }
 
-.interaction-switch {
-  --el-switch-on-color: var(--noobot-accent);
-  --el-switch-off-color: var(--noobot-status-idle);
-}
-
 .composer-toggle-panel {
   display: inline-flex;
   flex-direction: row;
@@ -354,35 +345,6 @@ const composerExtensionBaseProps = computed(() => ({
   padding: 0 var(--noobot-space-xs);
 }
 
-.safe-confirm-level-slider :deep(.el-slider__runway) {
-  height: 4px;
-  margin: var(--noobot-space-lg) 0 var(--noobot-space-3xl);
-}
-
-.safe-confirm-level-slider :deep(.el-slider__bar) {
-  height: 4px;
-}
-
-.safe-confirm-level-slider :deep(.el-slider__button-wrapper) {
-  top: -16px;
-}
-
-.safe-confirm-level-slider :deep(.el-slider__button) {
-  width: 14px;
-  height: 14px;
-  border-width: 2px;
-}
-
-.safe-confirm-level-slider :deep(.el-slider__marks-text) {
-  top: 100%;
-  margin-top: var(--noobot-space-xl);
-  color: var(--noobot-text-secondary);
-  font-size: var(--noobot-font-size-xs);
-  font-weight: var(--noobot-font-weight-medium);
-  line-height: var(--noobot-line-height-compact);
-  white-space: nowrap;
-}
-
 @media (--noobot-narrow) {
   .safe-confirm-level {
     grid-template-columns: 1fr;
@@ -402,19 +364,6 @@ const composerExtensionBaseProps = computed(() => ({
   gap: var(--noobot-space-xs);
   min-width: 0;
   max-width: 100%;
-}
-
-.composer-option-button {
-  max-width: 100%;
-  min-width: 0;
-  height: auto;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.composer-option-button :deep(span) {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .plugin-empty-text {
@@ -441,18 +390,9 @@ const composerExtensionBaseProps = computed(() => ({
 
 .model-status-tag {
   max-width: min(220px, 45%);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--noobot-text-accent);
   border-color: color-mix(in srgb, var(--noobot-accent) 42%, var(--noobot-panel-border));
   background: color-mix(in srgb, var(--noobot-accent) 9%, var(--noobot-panel-bg));
-}
-
-.model-status-tag :deep(.el-tag__content) {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .model-select-card {

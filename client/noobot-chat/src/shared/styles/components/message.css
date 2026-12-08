@@ -52,47 +52,6 @@
   background: var(--noobot-panel-bg);
 }
 
-.noobot-subtle-row,
-.noobot-subtle-list .el-anchor__link {
-  box-sizing: border-box;
-  border: 1px solid color-mix(in srgb, var(--noobot-panel-border) 20%, transparent);
-  border-radius: var(--noobot-radius-sm);
-  background: color-mix(in srgb, var(--noobot-panel-bg) 78%, transparent);
-  transition: var(--noobot-transition-colors);
-}
-
-.noobot-subtle-row:hover,
-.noobot-subtle-list .el-anchor__link:hover {
-  background: var(--noobot-panel-muted);
-  border-color: color-mix(in srgb, var(--noobot-panel-border) 28%, transparent);
-}
-
-.noobot-subtle-row.is-active,
-.noobot-subtle-row.active,
-.noobot-subtle-list .el-anchor__item.is-current .el-anchor__link,
-.noobot-subtle-list .el-anchor__link.is-current {
-  background: color-mix(in srgb, var(--noobot-surface-primary-soft) 68%, var(--noobot-panel-bg));
-  border-color: color-mix(in srgb, var(--noobot-panel-border) 35%, transparent);
-}
-
-.noobot-subtle-row:focus-visible,
-.noobot-subtle-list .el-anchor__link:focus-visible {
-  outline: var(--noobot-focus-outline);
-  outline-offset: var(--noobot-focus-outline-inset);
-}
-
-.noobot-navigation-popover.el-popover.el-popper {
-  padding: var(--noobot-space-md) var(--noobot-space-lg);
-  background: var(--noobot-panel-bg);
-  border: 1px solid var(--noobot-panel-border);
-  color: var(--noobot-text-strong);
-}
-
-.noobot-navigation-popover.el-popover.el-popper .el-popper__arrow::before {
-  background: var(--noobot-panel-bg);
-  border: 1px solid var(--noobot-panel-border);
-}
-
 .noobot-navigation-popover__body {
   max-height: min(420px, calc(100dvh - 32px));
   overflow-y: auto;

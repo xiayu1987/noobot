@@ -163,7 +163,7 @@ describe("MonotonicMessageActions", () => {
     await nextTick();
 
     expect(messageItem.__monotonicEditing).toBe(true);
-    expect(wrapper.find(".monotonic-edit-textarea").exists()).toBe(true);
+    expect(wrapper.get("el-input").attributes("type")).toBe("textarea");
     expect(wrapper.vm.$.setupState.draftContent).toBe("old content");
 
     wrapper.vm.$.setupState.draftContent = "edited content";
@@ -192,7 +192,7 @@ describe("MonotonicMessageActions", () => {
     );
     expect(messageItem.__monotonicEditing).toBe(true);
     expect(wrapper.vm.$.setupState.draftContent).toBe("edited content");
-    expect(wrapper.find(".monotonic-edit-textarea").exists()).toBe(true);
+    expect(wrapper.get("el-input").attributes("type")).toBe("textarea");
 
     await wrapper.findAll(".monotonic-footer-btn").at(1).trigger("click");
     await flushPromises();

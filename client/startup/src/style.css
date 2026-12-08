@@ -113,27 +113,14 @@ p {
   border-radius: var(--noobot-radius-md);
   background: var(--noobot-panel-muted);
 }
-.setup-form .el-form-item__label {
-  font-family: var(--noobot-font-mono);
-}
-.setup-form .el-input__wrapper,
-.setup-form .el-textarea__inner {
-  min-height: var(--noobot-control-height-xl);
-}
-.setup-form .el-textarea__inner {
-  resize: none;
-  font-family: var(--noobot-font-mono);
-  font-size: var(--noobot-font-size-sm);
-}
 .setup-form > .actions {
   padding-top: var(--noobot-space-xl);
   border-top: 1px solid var(--noobot-divider);
 }
-.setup-form > .actions .el-button {
-  min-height: var(--noobot-control-height-xl);
+.setup-form > .actions > .setup-action {
   margin-left: 0;
 }
-.setup-form .el-form-item {
+.setup-form .setup-field {
   min-width: 0;
   margin-bottom: 0;
 }
@@ -168,32 +155,8 @@ small {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--noobot-space-lg);
 }
-.dependency-card.el-checkbox {
-  width: 100%;
-  height: auto;
+.dependency-card {
   min-height: 108px;
-  margin: 0;
-  padding: var(--noobot-space-xl);
-  align-items: flex-start;
-  border: 1px solid var(--noobot-panel-border);
-  border-radius: var(--noobot-radius-lg);
-  background: var(--noobot-control-bg);
-  white-space: normal;
-}
-.dependency-card.is-disabled {
-  cursor: not-allowed;
-  opacity: 0.72;
-}
-.dependency-card.is-checked {
-  border-color: var(--noobot-accent-border);
-  background: var(--noobot-surface-primary-soft);
-}
-.dependency-card .el-checkbox__label {
-  display: grid;
-  gap: var(--noobot-space-xs);
-  color: var(--noobot-text-secondary);
-  font-size: var(--noobot-font-size-xs);
-  line-height: var(--noobot-line-height-comfortable);
 }
 .dependency-card strong {
   color: var(--noobot-text-strong);
@@ -208,17 +171,8 @@ small {
 .form-error {
   margin-top: var(--noobot-space-xl);
 }
-.log-panel.el-card {
+.log-panel {
   margin: var(--noobot-space-2xl) 0 0;
-  overflow: hidden;
-  border: 1px solid var(--noobot-divider);
-  border-radius: var(--noobot-radius-lg);
-  background: var(--noobot-control-bg);
-  --el-card-padding: 0;
-}
-.log-panel .el-card__header {
-  padding: 0;
-  border-bottom: 1px solid var(--noobot-divider);
 }
 .log-header {
   display: flex;

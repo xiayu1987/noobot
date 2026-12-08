@@ -325,7 +325,11 @@ watch(
     @keydown.esc="expandedActionSessionId = ''"
   >
     <el-scrollbar ref="sessionListRef" class="session-list">
-      <el-collapse v-model="expandedDateGroups" class="session-date-collapse">
+      <el-collapse
+        v-model="expandedDateGroups"
+        class="noobot-collapse--compact"
+        :class="{ 'noobot-collapse--centered': collapsed }"
+      >
         <el-collapse-item
           v-for="dateGroup in groupedSessions"
           :key="dateGroup.key"
@@ -486,30 +490,6 @@ watch(
   display: flex;
   flex-direction: column;
   gap: var(--noobot-space-sm);
-}
-
-.session-date-collapse {
-  --el-collapse-border-color: transparent;
-  border: 0;
-}
-
-.session-date-collapse :deep(.el-collapse-item__header) {
-  height: var(--noobot-control-height-sm);
-  padding: 0 var(--noobot-space-sm);
-  border: 0;
-  background: transparent;
-  color: var(--noobot-text-secondary);
-  font-size: var(--noobot-font-size-sm);
-  font-weight: var(--noobot-font-weight-semibold);
-}
-
-.session-date-collapse :deep(.el-collapse-item__wrap) {
-  border: 0;
-  background: transparent;
-}
-
-.session-date-collapse :deep(.el-collapse-item__content) {
-  padding: 0;
 }
 
 .session-date-header {
@@ -695,12 +675,6 @@ watch(
 .session-list-panel.collapsed .session-list-inner {
   align-items: center;
   padding-inline: var(--noobot-space-sm);
-}
-
-.session-list-panel.collapsed .session-date-collapse :deep(.el-collapse-item__header) {
-  justify-content: center;
-  padding: 0 var(--noobot-space-sm);
-  font-size: var(--noobot-font-size-xs);
 }
 </style>
 

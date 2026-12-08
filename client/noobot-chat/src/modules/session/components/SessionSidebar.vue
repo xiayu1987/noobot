@@ -194,7 +194,7 @@ const { translate } = useLocale();
               connected ? translate('common.connected') : translate('common.disconnected')
             "
           >
-            <el-icon>
+            <el-icon class="connection-status-icon">
               <CircleCheckFilled v-if="connected" />
               <CircleCloseFilled v-else />
             </el-icon>
@@ -339,7 +339,7 @@ const { translate } = useLocale();
   font-size: var(--noobot-font-size-sm);
 }
 
-.connection-status .el-icon {
+.connection-status-icon {
   flex-shrink: 0;
   font-size: var(--noobot-font-size-lg);
 }
@@ -406,11 +406,6 @@ const { translate } = useLocale();
   height: var(--noobot-control-icon-size-sm);
   flex: 0 0 var(--noobot-control-icon-size-sm);
   font-size: var(--noobot-font-size-lg);
-}
-
-.connection-panel :deep(.el-input__wrapper) {
-  min-height: var(--noobot-control-height-md);
-  box-sizing: border-box;
 }
 
 .connection-panel-actions {

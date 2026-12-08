@@ -4,7 +4,11 @@
   SPDX-License-Identifier: MIT
 -->
 <template>
-  <el-form class="setup-form" label-position="top" @submit.prevent="$emit('submit')">
+  <el-form
+    class="setup-form noobot-form--mono-labels"
+    label-position="top"
+    @submit.prevent="$emit('submit')"
+  >
     <p class="config-intro">
       {{ messages.config.intro }}
     </p>
@@ -86,10 +90,19 @@
       :closable="false"
     />
     <div class="actions">
-      <el-button native-type="submit" type="primary" :loading="saving">{{
-        messages.config.save
-      }}</el-button>
-      <el-button :loading="skipping" @click="$emit('skip')">{{ messages.config.skip }}</el-button>
+      <el-button
+        class="setup-action noobot-button--tall"
+        native-type="submit"
+        type="primary"
+        :loading="saving"
+        >{{ messages.config.save }}</el-button
+      >
+      <el-button
+        class="setup-action noobot-button--tall"
+        :loading="skipping"
+        @click="$emit('skip')"
+        >{{ messages.config.skip }}</el-button
+      >
     </div>
   </el-form>
 </template>

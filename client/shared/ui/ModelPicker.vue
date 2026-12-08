@@ -100,7 +100,7 @@ function select(alias) {
       <div class="model-picker-content">
         <el-input
           v-model="query"
-          class="model-picker-search"
+          class="model-picker-search noobot-input--tall noobot-input--search"
           clearable
           :placeholder="translate('composer.modelSearch')"
           :aria-label="translate('composer.modelSearch')"
@@ -119,12 +119,16 @@ function select(alias) {
             :aria-label="translate('composer.modelSupplier')"
           >
             <span class="model-picker-label">{{ translate("composer.modelSupplier") }}</span>
-            <el-button :aria-pressed="supplier === null" @click="supplier = null">{{
-              translate("composer.modelFilterAll")
-            }}</el-button>
+            <el-button
+              class="noobot-toggle-button noobot-wrap-button model-picker-filter-button"
+              :aria-pressed="supplier === null"
+              @click="supplier = null"
+              >{{ translate("composer.modelFilterAll") }}</el-button
+            >
             <el-button
               v-for="item in suppliers"
               :key="item"
+              class="noobot-toggle-button noobot-wrap-button model-picker-filter-button"
               :aria-pressed="supplier === item"
               @click="supplier = item"
             >
@@ -137,12 +141,16 @@ function select(alias) {
             :aria-label="translate('composer.modelCapability')"
           >
             <span class="model-picker-label">{{ translate("composer.modelCapability") }}</span>
-            <el-button :aria-pressed="!capability" @click="capability = ''">{{
-              translate("composer.modelFilterAll")
-            }}</el-button>
+            <el-button
+              class="noobot-toggle-button noobot-wrap-button model-picker-filter-button"
+              :aria-pressed="!capability"
+              @click="capability = ''"
+              >{{ translate("composer.modelFilterAll") }}</el-button
+            >
             <el-button
               v-for="item in capabilities"
               :key="item"
+              class="noobot-toggle-button noobot-wrap-button model-picker-filter-button"
               :aria-pressed="capability === item"
               @click="capability = capability === item ? '' : item"
               >{{ translate(`composer.modelCapabilityLabels.${item}`) }}</el-button
@@ -151,7 +159,7 @@ function select(alias) {
         </div>
         <el-button
           v-if="allowDefault"
-          class="model-picker-default"
+          class="noobot-toggle-button model-picker-default"
           :aria-pressed="!modelValue"
           @click="select('')"
           >{{ placeholder || translate("composer.useDefaultModel") }}</el-button
@@ -185,11 +193,15 @@ function select(alias) {
             <span v-if="item.description" class="model-picker-description">{{
               item.description
             }}</span>
-            <span v-if="item.outputModalities.length" class="model-picker-badges"
-              ><el-tag v-for="modality in item.outputModalities" :key="modality" size="small">{{
-                translate(`composer.modelCapabilityLabels.generate:${modality}`)
-              }}</el-tag></span
-            >
+            <span v-if="item.outputModalities.length" class="model-picker-badges">
+              <el-tag
+                v-for="modality in item.outputModalities"
+                :key="modality"
+                class="noobot-tag--muted"
+                size="small"
+                >{{ translate(`composer.modelCapabilityLabels.generate:${modality}`) }}</el-tag
+              >
+            </span>
           </button>
           <p v-if="!filteredOptions.length" class="model-picker-empty">
             {{ translate("composer.modelNoMatches") }}
@@ -204,32 +216,6 @@ function select(alias) {
 .model-picker {
   width: 100%;
   min-width: 0;
-}
-.model-picker-content :deep(.el-button) {
-  color: var(--noobot-text-main);
-  border: 1px solid var(--noobot-panel-border);
-  border-radius: var(--noobot-radius-sm);
-  background: var(--noobot-control-bg);
-}
-.model-picker-content :deep(.el-button:hover:not(:disabled):not([aria-pressed="true"])) {
-  border-color: var(--noobot-text-secondary);
-  background: var(--noobot-panel-muted);
-}
-.model-picker-content :deep(.el-button[aria-pressed="true"]) {
-  color: var(--noobot-text-accent);
-  border-color: var(--noobot-accent);
-  background: var(--noobot-surface-primary-soft);
-}
-.model-picker-search :deep(.el-input__wrapper) {
-  min-height: var(--noobot-control-height-xl);
-  padding-inline: var(--noobot-space-md);
-}
-.model-picker-badges :deep(.el-tag) {
-  color: var(--noobot-text-secondary);
-  border-color: var(--noobot-panel-border);
-  background: var(--noobot-panel-muted);
-  border-radius: var(--noobot-radius-xs);
-  font-size: var(--noobot-font-size-xs);
 }
 .model-picker-trigger {
   display: flex;
@@ -302,21 +288,10 @@ function select(alias) {
   flex-wrap: wrap;
   gap: var(--noobot-space-xs);
 }
-.model-picker-filter :deep(.el-button) {
+.model-picker-filter-button {
   margin: 0;
-  height: auto;
-  min-height: var(--noobot-control-height-sm);
   padding: var(--noobot-space-xs) var(--noobot-space-sm);
-  border-radius: var(--noobot-radius-sm);
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
   font-size: var(--noobot-font-size-sm);
-  transition: var(--noobot-transition-colors);
-}
-.model-picker-filter :deep(.el-button:not([aria-pressed="true"]):not(:hover)) {
-  background: var(--noobot-control-bg);
-  border-color: var(--noobot-panel-border);
 }
 .model-picker-label {
   width: 100%;
@@ -425,7 +400,7 @@ function select(alias) {
     padding: var(--noobot-space-sm);
     gap: var(--noobot-space-xs);
   }
-  .model-picker-filter :deep(.el-button) {
+  .model-picker-filter-button {
     min-height: var(--noobot-control-height-md);
     flex-shrink: 0;
   }

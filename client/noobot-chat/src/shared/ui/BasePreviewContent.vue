@@ -195,7 +195,7 @@ defineExpose({ showSourceTab });
         {{ translate("message.fileSourceTab") }}
       </button>
     </div>
-    <div v-if="showCopyActions" class="preview-copy-actions noobot-copy-actions">
+    <div v-if="showCopyActions" class="preview-copy-actions noobot-button-row">
       <el-tooltip :content="translate('message.copyFormat')" placement="top" :show-after="300">
         <el-button
           size="small"

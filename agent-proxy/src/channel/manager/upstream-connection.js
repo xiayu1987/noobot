@@ -182,24 +182,17 @@ class UpstreamConnectionMethods {
           }
         },
 
-        close: ({ code: closeCode, reason: closeReasonBuffer }) => {
+        close: ({ code: closeCode, reason: closeReason }) => {
           channel.upstreamClosed = true;
-          const closeReason =
-            typeof closeReasonBuffer === "string"
-              ? closeReasonBuffer
-              : Buffer.isBuffer(closeReasonBuffer)
-                ? closeReasonBuffer.toString("utf8")
-                : "";
-          const normalizedCloseCode = Number(closeCode || 0) || 0;
           void writeAgentProxyRouteLifecycleEvent({
             event: "agentProxy.route.upstreamConnect.closed",
             channel,
-            data: { closeCode: normalizedCloseCode, reasonLength: closeReason.length },
+            data: { closeCode, reasonLength: closeReason.length },
           });
           this.logChannelEvent(channel, {
             category: "transport",
             event: "agentProxy.upstream.closed",
-            data: { channelKey: channel.key, closeCode: normalizedCloseCode, closeReason },
+            data: { channelKey: channel.key, closeCode, closeReason },
           });
         },
 

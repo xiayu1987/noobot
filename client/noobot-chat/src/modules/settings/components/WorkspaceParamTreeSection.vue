@@ -10,7 +10,6 @@ import BaseLoadingState from "../../../shared/ui/BaseLoadingState.vue";
 defineProps({
   name: { type: String, required: true },
   title: { type: String, required: true },
-  itemClass: { type: [String, Array, Object], default: "" },
   treeData: { type: Array, default: () => [] },
   loading: { type: Boolean, default: false },
   translate: { type: Function, required: true },
@@ -20,7 +19,7 @@ const emit = defineEmits(["insert-param"]);
 </script>
 
 <template>
-  <el-collapse-item :name="name" :title="title" class="resource-collapse-item" :class="itemClass">
+  <el-collapse-item :name="name" :title="title" class="resource-collapse-item">
     <el-scrollbar class="tree-scroll" :aria-busy="loading">
       <BaseLoadingState v-if="loading" />
       <el-tree

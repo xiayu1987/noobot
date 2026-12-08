@@ -205,7 +205,9 @@ watch(() => [props.connected, props.userId], refresh);
     <header v-if="showHeader" class="manager-header">
       <span class="manager-title"
         ><el-icon><Connection /></el-icon>{{ translate("connectors.management") }}
-        <el-tag size="small" type="success">{{ connectedConnectors.length }}</el-tag></span
+        <el-tag class="manager-count" size="small" type="success">{{
+          connectedConnectors.length
+        }}</el-tag></span
       >
       <span class="manager-actions">
         <el-button
@@ -297,20 +299,26 @@ watch(() => [props.connected, props.userId], refresh);
         @submit.prevent="addConnector"
       >
         <BaseLoadingState v-if="loading" overlay />
-        <el-form-item :label="translate('connectors.name')" required
-          ><el-input v-model="form.name"
+        <el-form-item class="connector-field" :label="translate('connectors.name')" required
+          ><el-input v-model="form.name" class="connector-field-control"
         /></el-form-item>
         <div class="type-grid">
-          <el-form-item :label="translate('connectors.type')" required
-            ><el-select v-model="form.type" popper-class="noobot-select-popper"
+          <el-form-item class="connector-field" :label="translate('connectors.type')" required
+            ><el-select
+              v-model="form.type"
+              class="connector-field-control"
+              popper-class="noobot-select-popper"
               ><el-option
                 v-for="type in types"
                 :key="type"
                 :label="type"
                 :value="type" /></el-select
           ></el-form-item>
-          <el-form-item :label="translate('connectors.subType')" required
-            ><el-select v-model="form.subType" popper-class="noobot-select-popper"
+          <el-form-item class="connector-field" :label="translate('connectors.subType')" required
+            ><el-select
+              v-model="form.subType"
+              class="connector-field-control"
+              popper-class="noobot-select-popper"
               ><el-option
                 v-for="subType in subTypes"
                 :key="subType"
@@ -320,6 +328,7 @@ watch(() => [props.connected, props.userId], refresh);
         </div>
         <el-alert
           v-if="definition?.instanceType === 'builtin.terminal.ssh'"
+          class="connector-form-hint"
           :title="translate('connectors.sshAuthenticationHint')"
           type="info"
           :closable="false"
@@ -328,18 +337,21 @@ watch(() => [props.connected, props.userId], refresh);
         <el-form-item
           v-for="field in definition?.fields || []"
           :key="field.name"
+          class="connector-field"
           :label="translate(`connectors.fields.${field.name}`)"
           :required="field.required"
         >
           <el-switch v-if="field.kind === 'boolean'" v-model="form.parameters[field.name]" />
           <el-input-number
             v-else-if="field.kind === 'number'"
+            class="connector-field-control"
             v-model="form.parameters[field.name]"
             :min="1"
             controls-position="right"
           />
           <el-input
             v-else-if="field.kind === 'multiline'"
+            class="connector-field-control"
             v-model="form.parameters[field.name]"
             type="textarea"
             :autosize="{ minRows: 4, maxRows: 10 }"
@@ -348,6 +360,7 @@ watch(() => [props.connected, props.userId], refresh);
           />
           <el-input
             v-else
+            class="connector-field-control"
             v-model="form.parameters[field.name]"
             :type="field.secret ? 'password' : 'text'"
             :show-password="field.secret"
@@ -392,7 +405,7 @@ watch(() => [props.connected, props.userId], refresh);
   gap: var(--noobot-space-2xs);
   font-weight: var(--noobot-font-weight-semibold);
 }
-.manager-title .el-tag {
+.manager-count {
   margin-left: var(--noobot-space-3xs);
 }
 .connector-manager.compact {
@@ -477,21 +490,19 @@ watch(() => [props.connected, props.userId], refresh);
   box-sizing: border-box;
 }
 
-.connector-add-form :deep(.el-form-item) {
+.connector-add-form .connector-field {
   margin-bottom: var(--noobot-space-2xl);
 }
 
-.connector-add-form :deep(.el-form-item:last-child) {
+.connector-add-form .connector-field:last-child {
   margin-bottom: 0;
 }
 
-.connector-add-form :deep(.el-alert) {
+.connector-form-hint {
   margin-bottom: var(--noobot-space-xl);
 }
 
-.connector-add-form :deep(.el-input),
-.connector-add-form :deep(.el-select),
-.connector-add-form :deep(.el-input-number) {
+.connector-field-control {
   width: 100%;
 }
 

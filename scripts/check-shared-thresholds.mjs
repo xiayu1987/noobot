@@ -12,6 +12,7 @@ import {
 } from "./quality/check-protocol.mjs";
 import { readRepositoryText, repositoryRoot } from "./quality/repository-files.mjs";
 import { getFirstPartyFilesUnder, getFirstPartySourceRoots } from "./quality/source-inventory.mjs";
+import { SKIP_SUBTREE, walk } from "./quality/source-ast.mjs";
 import { parse } from "espree";
 import { vueScriptRegions } from "./lib/vue-script-regions.mjs";
 
@@ -84,6 +85,51 @@ function collectCallThreshold(node, add) {
   if (/timeout|delay|sleep/i.test(name)) add("timeoutMs", node.arguments[0], node.arguments[0]);
 }
 
+function collectClockOffset(node, source, add) {
+  if (!["+", "-"].includes(node.operator)) return;
+  if (/^Date\.now\(\)$|^performance\.now\(\)$/.test(source.slice(...node.left.range))) {
+    add("timeoutMs", node.right, node.right);
+  }
+}
+
+function collectEnvironmentDefault(node, parent, source, add) {
+  if (!["||", "??"].includes(node.operator)) return;
+  const expression = source.slice(...node.left.range);
+  if (!/process\.env\b/.test(expression)) return;
+  const envKey = expression.match(/process\.env(?:\.([A-Z][A-Z_0-9]+)|\[["']([^"']+)["']\])/);
+  const name = envKey?.[1] || envKey?.[2] || parent?.id?.name || parent?.key?.name || "";
+  add(name, node.right, node.right, "namePattern");
+}
+
+function collectDeclaration(node, parent, add) {
+  if (node.id.type !== "Identifier") return;
+  const { name } = node.id;
+  if (/_(?:CODES?|STATUS(?:ES)?|STATES?)$/.test(name)) return SKIP_SUBTREE;
+  add(name, node.init, parent, /^[A-Z_$][\w$]*$/.test(name) ? "namePattern" : "propPattern");
+}
+
+function collectThreshold(node, parent, source, add) {
+  switch (node.type) {
+    case "VariableDeclarator":
+      return collectDeclaration(node, parent, add);
+    case "Property":
+      if (!node.computed) add(node.key.name || String(node.key.value), node.value, node);
+      break;
+    case "AssignmentPattern":
+      if (node.left.type === "Identifier") add(node.left.name, node.right, node);
+      break;
+    case "CallExpression":
+      collectCallThreshold(node, add);
+      break;
+    case "BinaryExpression":
+      collectClockOffset(node, source, add);
+      break;
+    case "LogicalExpression":
+      collectEnvironmentDefault(node, parent, source, add);
+      break;
+  }
+}
+
 function scanScript(script) {
   const tree = parse(script, {
     ecmaVersion: "latest",
@@ -108,51 +154,7 @@ function scanScript(script) {
       rule,
     });
   };
-  function visit(node, parent, fixed = false) {
-    if (!node || typeof node !== "object") return;
-    const fixedEnumeration =
-      fixed ||
-      (node.type === "VariableDeclarator" &&
-        /_(?:CODES?|STATUS(?:ES)?|STATES?)$/.test(node.id?.name || ""));
-    if (!fixedEnumeration) {
-      if (node.type === "VariableDeclarator" && node.id.type === "Identifier") {
-        add(
-          node.id.name,
-          node.init,
-          parent,
-          /^[A-Z_$][\w$]*$/.test(node.id.name) ? "namePattern" : "propPattern",
-        );
-      }
-      if (node.type === "Property" && !node.computed)
-        add(node.key.name || String(node.key.value), node.value, node);
-      if (node.type === "AssignmentPattern" && node.left.type === "Identifier")
-        add(node.left.name, node.right, node);
-      if (node.type === "CallExpression") collectCallThreshold(node, add);
-      if (
-        node.type === "BinaryExpression" &&
-        ["+", "-"].includes(node.operator) &&
-        /^Date\.now\(\)$|^performance\.now\(\)$/.test(script.slice(...node.left.range))
-      )
-        add("timeoutMs", node.right, node.right);
-      if (
-        node.type === "LogicalExpression" &&
-        ["||", "??"].includes(node.operator) &&
-        /process\.env\b/.test(script.slice(...node.left.range))
-      ) {
-        const envKey = script
-          .slice(...node.left.range)
-          .match(/process\.env(?:\.([A-Z][A-Z_0-9]+)|\[["']([^"']+)["']\])/);
-        const name = envKey?.[1] || envKey?.[2] || parent?.id?.name || parent?.key?.name || "";
-        add(name, node.right, node.right, "namePattern");
-      }
-    }
-    for (const [key, value] of Object.entries(node)) {
-      if (["loc", "range"].includes(key)) continue;
-      if (Array.isArray(value)) value.forEach((child) => visit(child, node, fixedEnumeration));
-      else if (value && typeof value === "object") visit(value, node, fixedEnumeration);
-    }
-  }
-  visit(tree);
+  walk(tree, null, (node, parent) => collectThreshold(node, parent, script, add));
   return findings;
 }
 

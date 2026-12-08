@@ -5,7 +5,7 @@
  */
 import { shallowMount, flushPromises } from "@vue/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
-import { ElTabs, ElTabPane, ElInput } from "element-plus";
+import { ElButton, ElInput, ElTabPane, ElTabs } from "element-plus";
 import ConfigParamsPanel from "../../../src/modules/settings/panels/ConfigParamsPanel.vue";
 import {
   getWorkspaceFileApi,
@@ -57,9 +57,11 @@ it("publishes a binding change only after successful configuration persistence",
   });
   const wrapper = shallowMount(ConfigParamsPanel, {
     props: { fetcher: vi.fn(), connected: true, userId: "admin", active: false },
-    global: { renderStubDefaultSlot: true, components: { ElTabs, ElTabPane, ElInput } },
+    global: { renderStubDefaultSlot: true, components: { ElButton, ElInput, ElTabPane, ElTabs } },
   });
-  wrapper.findComponent({ name: "ElTabs" }).vm.$emit("tab-change", "config");
+  wrapper.findComponent(ElTabs).vm.$emit("update:modelValue", "config");
+  expect(getWorkspaceFileApi).not.toHaveBeenCalled();
+  await wrapper.setProps({ active: true });
   await flushPromises();
   const form = wrapper.findComponent({ name: "ConfigDocumentForm" });
   form.props("document").tools.bindings.read_file.bindingName = "new_read";
@@ -90,7 +92,6 @@ it("publishes a binding change only after successful configuration persistence",
   form.vm.$emit("save");
   expect(putWorkspaceFileApi.mock.lastCall[0].userId).toBe("admin");
   setToolNameBindings("other", { read_file: { bindingName: "other_read" } });
-  await wrapper.setProps({ userId: "other" });
   getWorkspaceFileApi.mockResolvedValueOnce({
     ok: true,
     json: async () => ({
@@ -98,7 +99,7 @@ it("publishes a binding change only after successful configuration persistence",
       content: '{"tools":{"bindings":{"read_file":{"bindingName":"other_read"}}}}',
     }),
   });
-  wrapper.findComponent({ name: "ElTabs" }).vm.$emit("tab-change", "config");
+  await wrapper.setProps({ userId: "other" });
   await flushPromises();
   finishSave({ ok: true, json: async () => ({ ok: true }) });
   await flushPromises();

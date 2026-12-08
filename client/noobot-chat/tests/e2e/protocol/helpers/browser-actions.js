@@ -110,9 +110,12 @@ export async function setHarnessCapabilityInPanel(panel, label, enabled) {
   const field = panel.locator(".plugin-model-field").filter({
     has: panel.page().locator(".plugin-model-label").getByText(label, { exact: true }),
   });
-  const target = field.locator(".plugin-capability-toggle .el-radio-button").nth(enabled ? 0 : 1);
+  const target = field
+    .getByTestId("harness-capability-toggle")
+    .locator("label")
+    .nth(enabled ? 0 : 1);
   await target.click();
-  await expect(target).toHaveClass(/is-active/);
+  await expect(target.getByRole("radio")).toBeChecked();
 }
 
 export function setHarnessCapability(page, label, enabled) {
@@ -146,7 +149,7 @@ export async function editLatestUserMessage(
   const editButton = page.locator(".monotonic-action-bar button.is-primary").last();
   await editButton.click();
   const card = page.locator(".monotonic-edit-card").last();
-  await card.locator(".monotonic-edit-textarea textarea").fill(content);
+  await card.getByRole("textbox").fill(content);
   if (removeAttachments) {
     while (await card.locator(".monotonic-attachment-remove").count()) {
       await card.locator(".monotonic-attachment-remove").first().click();

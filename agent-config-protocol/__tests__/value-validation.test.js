@@ -55,6 +55,24 @@ test("editor and runtime share collection key, required field and type rules", (
   }
 });
 
+test("sandbox mounts accept a boolean read_only flag in global config", () => {
+  for (const validate of [requireConfigEditDocument, requireConfigStructureValues]) {
+    const document = {
+      security: {
+        execution_isolation: {
+          sandbox: { mounts: [{ source: "/a", target: "/data", read_only: true }] },
+        },
+      },
+    };
+    assert.equal(validate(document, { scope: CONFIG_DOCUMENT_SCOPE.GLOBAL }), document);
+    document.security.execution_isolation.sandbox.mounts[0].read_only = "true";
+    assert.throws(() => validate(document, { scope: CONFIG_DOCUMENT_SCOPE.GLOBAL }), {
+      code: CONFIG_ERROR_CODE.VALIDATION_FAILED,
+      details: { path: "security.execution_isolation.sandbox.mounts.0.read_only" },
+    });
+  }
+});
+
 test("fixed configuration objects reject unknown fields in both editing and runtime validation", () => {
   for (const validate of [requireConfigEditDocument, requireConfigStructureValues]) {
     for (const [document, path] of [

@@ -13,14 +13,19 @@ import { createTestViteServer } from "./helpers/vite-server.js";
 const fixture = `<!doctype html>
 <div id="app"></div>
 <script type="module">
-  import { createApp, h } from 'vue';
+  import { createApp, h, ref } from 'vue';
   import { ElButton, ElForm, ElFormItem, ElIcon, ElInput } from 'element-plus';
   import 'element-plus/dist/index.css';
   import '/src/shared/styles/style.css';
   import ComposerInputActions from '/src/modules/composer/components/ComposerInputActions.vue';
   import UserInteractionForm from '/src/modules/composer/components/UserInteractionForm.vue';
+  const composerText = ref('');
   const app = createApp({ render: () => [
-    h(ComposerInputActions, { sendButtonText: 'Send' }),
+    h(ComposerInputActions, {
+      modelValue: composerText.value,
+      'onUpdate:modelValue': (value) => { composerText.value = value; },
+      sendButtonText: 'Send',
+    }),
     h(UserInteractionForm, { request: { fields: [{ name: 'answer' }] } }),
   ] });
   for (const component of [ElButton, ElForm, ElFormItem, ElIcon, ElInput]) {
@@ -151,6 +156,18 @@ test("composer styles follow theme and width", { timeout: 60000 }, async (t) => 
           const wrapper = document.querySelector(".interaction-form .el-input__wrapper.is-focus");
           return wrapper && getComputedStyle(wrapper).boxShadow !== "none";
         });
+        const textarea = page.locator(".chat-input textarea");
+        const singleLineHeight = await textarea.evaluate((element) => element.clientHeight);
+        await textarea.fill("first\nsecond\nthird");
+        await page.waitForFunction(
+          (height) => document.querySelector(".chat-input textarea").clientHeight > height,
+          singleLineHeight,
+        );
+        await textarea.clear();
+        await page.waitForFunction(
+          (height) => document.querySelector(".chat-input textarea").clientHeight === height,
+          singleLineHeight,
+        );
       }
     }
   } finally {
@@ -169,6 +186,17 @@ test("safe confirmation labels clear the hovered slider thumb", { timeout: 60000
       await page.getByText("非安全确认", { exact: true }).click({ timeout: 5000 });
       const slider = page.getByRole("slider");
       const thumb = slider.locator(".el-slider__button");
+      assert.equal(await thumb.evaluate((element) => getComputedStyle(element).boxShadow), "none");
+      await page.keyboard.press("Tab");
+      await slider.evaluate((element) => {
+        if (document.activeElement !== element || !element.matches(":focus-visible")) {
+          throw new Error("The slider must receive visible keyboard focus");
+        }
+      });
+      assert.notEqual(
+        await thumb.evaluate((element) => getComputedStyle(element).boxShadow),
+        "none",
+      );
       for (const [index, label] of ["低", "中", "高", "最高"].entries()) {
         if (index > 0) await slider.press("ArrowRight");
         assert.equal(await slider.getAttribute("aria-valuenow"), String(index));

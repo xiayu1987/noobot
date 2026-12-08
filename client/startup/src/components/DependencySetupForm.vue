@@ -14,7 +14,7 @@
       <el-checkbox
         v-for="item in missingDependencies"
         :key="item.key"
-        class="dependency-card"
+        class="dependency-card noobot-checkbox--card noobot-checkbox--stacked noobot-checkbox--wrap"
         :value="item.key"
         border
       >
@@ -37,6 +37,7 @@
     />
     <div class="actions">
       <el-button
+        class="setup-action noobot-button--tall"
         type="primary"
         :loading="installing"
         :disabled="selectedDependencies.length === 0"
@@ -44,9 +45,12 @@
       >
         {{ messages.dependencies.install }}
       </el-button>
-      <el-button :loading="skipping" @click="$emit('skip')">{{
-        messages.dependencies.skip
-      }}</el-button>
+      <el-button
+        class="setup-action noobot-button--tall"
+        :loading="skipping"
+        @click="$emit('skip')"
+        >{{ messages.dependencies.skip }}</el-button
+      >
     </div>
   </section>
 </template>

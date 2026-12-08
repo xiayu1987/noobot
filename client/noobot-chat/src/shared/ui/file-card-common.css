@@ -45,8 +45,7 @@
   border: 0;
 }
 
-.base-file-card .file-icon > .el-icon,
-.base-file-card .file-icon-button > .el-icon {
+.base-file-card .file-type-icon {
   width: var(--noobot-msg-file-icon-size);
   height: var(--noobot-msg-file-icon-size);
   font-size: var(--noobot-msg-file-icon-size);

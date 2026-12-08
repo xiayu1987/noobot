@@ -32,6 +32,33 @@ function runtime() {
   };
 }
 
+test("tool call at the registered limit emits no transfer and needs no storage", async () => {
+  const result = await transferSemanticContent({
+    scenario: "tool",
+    strategy: "tool_input",
+    call: {
+      name: "write_file",
+      args: { filePath: "exact.txt", content: "x".repeat(TOOL_INPUT_OVERFLOW_CHARS) },
+    },
+  });
+  assert.deepEqual(result, { transferEnvelopes: [] });
+});
+
+test("explicit short tool input uses the direct envelope without an attachment service", async () => {
+  const result = await transferSemanticContent({
+    scenario: "tool",
+    strategy: "tool_input",
+    text: "short",
+    inlineMaxChars: 5,
+    identity: identity(),
+  });
+  assertTransferProtocolOnly(assert, result);
+  const [envelope] = result.transferEnvelopes;
+  assert.equal(envelope.direction, "input");
+  assert.deepEqual(envelope.payload, { mode: "direct", content: "short" });
+  assert.equal(envelope.meta.previewLength, 5);
+});
+
 test("large tool input is represented by an input attachment envelope", async () => {
   const result = await transferSemanticContent({
     scenario: "tool",
@@ -62,6 +89,8 @@ test("write_file overflow preserves tool policy metadata without path fields in 
   const envelope = result.transferEnvelopes[0];
   assert.equal(envelope.payload.mode, "attachment");
   assert.equal(envelope.meta.attributes.exceeded, true);
+  assert.equal(envelope.meta.attributes.toolInputOverflow.maxChars, TOOL_INPUT_OVERFLOW_CHARS);
+  assert.equal(firstTransferAttachment(result).name, "large.txt.tool-input.txt");
   assert.equal("path" in envelope, false);
   assert.equal("filePath" in envelope, false);
 });
