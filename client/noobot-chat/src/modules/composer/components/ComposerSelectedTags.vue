@@ -61,7 +61,7 @@ function onRemoveUpload(clientAttachmentId) {
       <span class="selected-attachment-text">{{ uploadFile.name }}</span>
       <button
         type="button"
-        class="selected-attachment-remove-btn noobot-icon-button"
+        class="noobot-icon-button noobot-flat-icon-btn danger-text"
         :title="translate('composer.removeAttachment', { name: uploadFile.name || '' })"
         :aria-label="translate('composer.removeAttachment', { name: uploadFile.name || '' })"
         @click.stop="onRemoveUpload(uploadFile.clientAttachmentId)"
@@ -114,23 +114,6 @@ function onRemoveUpload(clientAttachmentId) {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
-}
-
-.selected-attachment-remove-btn {
-  width: 1lh;
-  height: 1lh;
-  border: 0;
-  background: transparent;
-  color: var(--noobot-text-secondary);
-  cursor: pointer;
-  flex: 0 0 auto;
-}
-
-.selected-attachment-remove-btn:hover,
-.selected-attachment-remove-btn:focus-visible {
-  color: var(--noobot-status-error);
-  background: color-mix(in srgb, var(--noobot-status-error) 10%, transparent);
-  outline: none;
 }
 
 @media (--noobot-mobile) {

@@ -272,7 +272,7 @@ defineExpose({
             <div class="chat-message-nav-header">
               <button
                 type="button"
-                class="chat-message-nav-icon chat-message-nav-icon-button noobot-icon-button"
+                class="chat-message-nav-icon chat-message-nav-icon-button noobot-icon-button noobot-focus-inset"
                 data-testid="right-chat-navigator-panel-toggle"
                 :aria-label="
                   chatNavigatorVisible
@@ -318,7 +318,7 @@ defineExpose({
             <div class="connector-overview-header">
               <button
                 type="button"
-                class="chat-message-nav-icon chat-message-nav-icon-button noobot-icon-button"
+                class="chat-message-nav-icon chat-message-nav-icon-button noobot-icon-button noobot-focus-inset"
                 data-testid="right-connector-panel-toggle"
                 :aria-label="translate('connectors.management')"
                 @click="emit('toggle-connectors-visible')"
@@ -356,7 +356,7 @@ defineExpose({
             <div class="connector-overview-header">
               <button
                 type="button"
-                class="chat-message-nav-icon chat-message-nav-icon-button noobot-icon-button"
+                class="chat-message-nav-icon chat-message-nav-icon-button noobot-icon-button noobot-focus-inset"
                 data-testid="right-feature-panel-toggle"
                 :aria-label="featurePanelTitle"
                 :aria-expanded="featurePanelVisible"
@@ -608,6 +608,7 @@ defineExpose({
   align-items: flex-end;
   gap: var(--noobot-space-sm);
   max-height: calc(100% - var(--noobot-side-panel-inset) * 2);
+  padding: 1px;
   overflow-y: auto;
   overflow-x: hidden;
 }
@@ -752,10 +753,8 @@ defineExpose({
   font: inherit;
 }
 
-.chat-message-nav-icon-button:hover,
-.chat-message-nav-icon-button:focus-visible {
+.chat-message-nav-icon-button:hover {
   background: color-mix(in srgb, var(--noobot-accent) 18%, transparent);
-  outline: none;
 }
 
 .chat-message-nav-title {

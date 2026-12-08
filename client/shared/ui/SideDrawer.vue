@@ -13,11 +13,15 @@ defineProps({
 });
 const open = defineModel({ type: Boolean, required: true });
 const emit = defineEmits(["opened", "closed"]);
+function requestClose() {
+  open.value = false;
+}
 </script>
 
 <template>
   <el-drawer
-    v-model="open"
+    :model-value="open"
+    :before-close="requestClose"
     :title="title"
     append-to-body
     :destroy-on-close="destroyOnClose"

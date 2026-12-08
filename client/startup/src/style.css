@@ -196,9 +196,6 @@ small {
   font-size: var(--noobot-font-size-xs);
   line-height: var(--noobot-line-height-body);
 }
-.log-panel__output:focus-visible {
-  outline-offset: var(--noobot-focus-outline-inset);
-}
 @media (--noobot-mobile) {
   .startup-shell {
     padding: var(--noobot-space-sm) var(--noobot-space-md);

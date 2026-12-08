@@ -3,7 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { onBeforeUnmount } from "vue";
+import { onBeforeUnmount, toValue } from "vue";
 import { attachmentService as defaultAttachmentService } from "../../../../infrastructure/api/attachments/attachmentService.js";
 import {
   buildParsedResultPreviewItem,
@@ -90,7 +90,7 @@ function createDownloadController({ userId, attachmentService, translate, notify
     assertOk(response);
     await triggerBlobDownload(await response.blob(), fileName);
   }
-  const options = () => ({ userId: text(userId) });
+  const options = () => ({ userId: text(toValue(userId)) });
   return {
     onDownloadAttachment(item = {}) {
       return runDownload(() =>

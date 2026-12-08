@@ -33,6 +33,7 @@ test("summarizeExecutionLogs only counts tool, error and semantic transfer logs 
   const summary = summarizeExecutionLogs([
     { event: "model_selected", category: "system", type: "system", data: {} },
     { event: "llm_call_start", category: "system", type: "system", data: {} },
+    { event: "constructor", category: "system", type: "system", data: { tool: "not a tool" } },
     toolLog("call", "execute_script", "call-1", { args: { command: "npm test" } }),
     { event: "tool_call_start", category: "tool", type: "tool_call", data: {} },
     { event: "error", category: "error", type: "error", data: {} },
@@ -86,6 +87,7 @@ test("summarizeExecutionLogs de-duplicates replayed tool events by toolCallId", 
     toolLog("result", "read_file", "call-1", { success: false }),
   ]);
 
+  assert.equal(summary.visibleTotal, 4);
   assert.equal(summary.toolCallCount, 1);
   assert.equal(summary.toolResultCount, 1);
   assert.equal(summary.errorCount, 1);

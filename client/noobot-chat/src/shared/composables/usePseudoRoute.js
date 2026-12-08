@@ -5,6 +5,7 @@
  */
 import { ref } from "vue";
 import { text, isObjectLike } from "@noobot/shared/value";
+import { isOverlayRewindEvent, writeOverlayAwareRouteHistory } from "./useOverlayHistory.js";
 
 const PSEUDO_ROUTE_SESSION_KEY = "session";
 const PSEUDO_ROUTE_PANEL_KEY = "panel";
@@ -148,13 +149,6 @@ export function usePseudoRoute({
       historyObject.state && typeof historyObject.state === "object"
         ? historyObject.state.noobotPseudoRoute
         : null;
-    const nextState = {
-      ...(historyObject.state && typeof historyObject.state === "object"
-        ? historyObject.state
-        : {}),
-      noobotPseudoRoute: nextRoute,
-    };
-
     if (
       nextUrl === currentUrl &&
       isObjectLike(currentPseudoRoute) &&
@@ -163,16 +157,11 @@ export function usePseudoRoute({
       return;
     }
 
-    if (mode === "push") {
-      if (nextUrl === currentUrl) {
-        historyObject.replaceState(nextState, "", nextUrl);
-        return;
-      }
-      historyObject.pushState(nextState, "", nextUrl);
-      return;
-    }
-
-    historyObject.replaceState(nextState, "", nextUrl);
+    writeOverlayAwareRouteHistory(
+      mode === "push" && nextUrl !== currentUrl ? "push" : "replace",
+      { noobotPseudoRoute: nextRoute },
+      () => buildUrlForRoute(nextRoute, windowObject.location),
+    );
   }
 
   async function applyPseudoRoute(route = {}) {
@@ -196,6 +185,7 @@ export function usePseudoRoute({
   }
 
   async function handlePseudoRoutePopState(event) {
+    if (isOverlayRewindEvent(event)) return;
     const routeFromState =
       event?.state && typeof event.state === "object" ? event.state.noobotPseudoRoute : null;
     const route =

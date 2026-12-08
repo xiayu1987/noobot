@@ -5,6 +5,12 @@
  */
 import { defineComponent, h } from "vue";
 
+export const controlledDrawerStub = defineComponent({
+  props: { modelValue: Boolean, beforeClose: Function },
+  template:
+    '<section v-show="modelValue"><button class="drawer-close" @click="beforeClose()"></button><div class="el-drawer__body"><slot /></div></section>',
+});
+
 const ELEMENT_PLUS_TAGS = Object.freeze([
   "el-alert",
   "el-button",

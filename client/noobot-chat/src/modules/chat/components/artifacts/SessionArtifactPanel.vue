@@ -7,15 +7,19 @@
 import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
 import { SESSION_DISPLAY_CONTROLLER } from "../../../session/model/list/sessionDisplayController.js";
 import { Box } from "@element-plus/icons-vue";
-import { ElButton } from "element-plus";
+import { ElButton, ElMessage } from "element-plus";
 import { createSessionArtifactPanelContext } from "@noobot/plugin-protocol/frontend";
 import { sessionFileArtifactKey } from "@noobot/event-protocol/session-file-artifact-event";
 import { useSessionArtifactDirectory } from "../../composables/useSessionArtifactDirectory.js";
 import { useSessionArtifactPanels } from "../../composables/useSessionArtifactPanels.js";
+import { useMessagePreview } from "../../composables/message/useMessagePreview.js";
 import { formatAttachmentSize, isImageMime } from "../../model/message-actions/attachmentFormat.js";
 import { useLocale } from "../../../../shared/i18n/useLocale.js";
 import BaseAttachmentFileCard from "../../../../shared/ui/BaseAttachmentFileCard.vue";
 import BaseMessageErrorAlert from "../../../../shared/ui/BaseMessageErrorAlert.vue";
+import BaseFilePreviewDrawer from "../../../../shared/ui/BaseFilePreviewDrawer.vue";
+import BasePreviewContent from "../../../../shared/ui/BasePreviewContent.vue";
+import { renderFileMarkdown } from "../../../../shared/utils/markdown-renderer.js";
 
 const props = defineProps({
   sessionId: { type: String, required: true },
@@ -28,10 +32,11 @@ const committedSize = ref({ width: 0, height: 0 });
 const isResizing = ref(false);
 const resizeRevision = ref(0);
 let resizeSession = null;
-const { artifactPages, loading, error, hasMore, loadPage, restart } = useSessionArtifactDirectory({
-  readSessionId: () => props.sessionId,
-  displayController,
-});
+const { scope, artifactPages, loading, error, hasMore, loadPage, restart } =
+  useSessionArtifactDirectory({
+    readSessionId: () => props.sessionId,
+    displayController,
+  });
 const context = computed(() =>
   createSessionArtifactPanelContext({
     sessionId: props.sessionId,
@@ -49,7 +54,7 @@ const files = computed(() =>
         : [
             {
               key: sessionFileArtifactKey(envelope.payload.attachment),
-              item: { ...file, identity: envelope.payload.attachment },
+              item: { ...file, ...envelope.payload.attachment },
             },
           ],
     ),
@@ -60,7 +65,25 @@ const visible = computed(
 );
 const fileError = ref(null);
 const downloading = ref(null);
-const canPreviewFile = () => false;
+const {
+  attachmentPreviewVisible,
+  attachmentPreviewDescriptor,
+  attachmentPreviewUrl,
+  attachmentPreviewName,
+  attachmentPreviewLoading,
+  attachmentPreviewError,
+  attachmentPreviewTextContent,
+  canPreviewAttachment,
+  openAttachmentPreview,
+  closeAttachmentPreview,
+  onCopyAttachmentMarkdownRich,
+  onCopyAttachmentMarkdownText,
+} = useMessagePreview({
+  userId: () => scope.value.ownerId,
+  renderMarkdown: renderFileMarkdown,
+  notify: ElMessage,
+});
+watch(scope, closeAttachmentPreview, { flush: "sync" });
 
 async function downloadFile({ key, item }) {
   if (downloading.value !== null) return;
@@ -261,10 +284,11 @@ onBeforeUnmount(() => {
         :key="file.key"
         :attachment-item="file.item"
         :is-image-mime="isImageMime"
-        :can-preview-attachment="canPreviewFile"
+        :can-preview-attachment="canPreviewAttachment"
         :format-file-size="formatAttachmentSize"
         :translate="translate"
         :show-download="downloading === null"
+        @preview="openAttachmentPreview"
         @download="downloadFile(file)"
       />
       <ElButton
@@ -310,6 +334,21 @@ onBeforeUnmount(() => {
       @pointerdown="startResize('corner-left', $event)"
     />
   </aside>
+  <BaseFilePreviewDrawer
+    v-model="attachmentPreviewVisible"
+    :title="translate('message.attachmentPreviewTitle', { name: attachmentPreviewName })"
+  >
+    <BasePreviewContent
+      :active="attachmentPreviewVisible"
+      :descriptor="attachmentPreviewDescriptor"
+      :url="attachmentPreviewUrl"
+      :loading="attachmentPreviewLoading"
+      :error="attachmentPreviewError"
+      :text-content="attachmentPreviewTextContent"
+      @copy-markdown-rich="onCopyAttachmentMarkdownRich"
+      @copy-markdown-text="onCopyAttachmentMarkdownText"
+    />
+  </BaseFilePreviewDrawer>
 </template>
 
 <style scoped>

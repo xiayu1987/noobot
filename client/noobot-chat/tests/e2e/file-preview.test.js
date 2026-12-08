@@ -5,10 +5,279 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { clientFilePath as path } from "@noobot/client-shared/path-resolver";
 import { createTestViteServer } from "./helpers/vite-server.js";
 import vue from "@vitejs/plugin-vue";
+import { build, preview } from "vite";
 import { chromium } from "@playwright/test";
+import { Readable } from "node:stream";
+import { sendAttachmentContent } from "../../../../service/routes/attachment-content.js";
+import { createPdfPreviewAssetsPlugin } from "../../scripts/pdf-preview-assets.js";
+
+test("the production preview serves PDF.js assets from their runtime URLs", async (t) => {
+  const root = fileURLToPath(new URL("../..", import.meta.url));
+  const outDir = await mkdtemp(path.join(tmpdir(), "noobot-pdf-build-"));
+  const config = { configFile: false, root, publicDir: false, logLevel: "silent" };
+  const buildOptions = { outDir };
+  t.after(() => rm(outDir, { recursive: true, force: true }));
+  await build({
+    ...config,
+    plugins: [createPdfPreviewAssetsPlugin()],
+    build: {
+      ...buildOptions,
+      lib: { entry: path.join(root, "src/shared/utils/pdf-preview-assets.js"), formats: ["es"] },
+    },
+  });
+  const server = await preview({
+    ...config,
+    build: buildOptions,
+    preview: { host: "127.0.0.1", port: 0 },
+  });
+  t.after(() => server.close());
+  const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  const packageRoot = new URL("../", import.meta.resolve("pdfjs-dist"));
+  for (const resource of [
+    "cmaps/Adobe-Japan1-UCS2.bcmap",
+    "iccs/CGATS001Compat-v2-micro.icc",
+    "standard_fonts/LiberationSans-Regular.ttf",
+    "wasm/openjpeg.wasm",
+    "LICENSE",
+  ]) {
+    const response = await fetch(`${origin}/pdf-preview/${resource}`);
+    assert.equal(response.status, 200, resource);
+    assert.deepEqual(
+      Buffer.from(await response.arrayBuffer()),
+      await readFile(new URL(resource, packageRoot)),
+    );
+  }
+});
+
+function makePdf() {
+  const stream = (color) => {
+    const data = `${color} rg\n0 0 200 200 re f\n`;
+    return `<< /Length ${data.length} >>\nstream\n${data}endstream`;
+  };
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    ...[5, 6].map(
+      (index) =>
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Contents ${index} 0 R >>`,
+    ),
+    stream("1 0 0"),
+    stream("0 0 1"),
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = objects.map((object, index) => {
+    const offset = pdf.length;
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return `${String(offset).padStart(10, "0")} 00000 n \n`;
+  });
+  const xref = pdf.length;
+  const size = objects.length + 1;
+  return Buffer.from(
+    `${pdf}xref\n0 ${size}\n0000000000 65535 f \n${offsets.join("")}trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`,
+  );
+}
+
+test(
+  "session artifacts and workspace files preview through the shared PDF renderer",
+  { timeout: 60000 },
+  async (t) => {
+    const root = fileURLToPath(new URL("../..", import.meta.url));
+    const runtime = fileURLToPath(new URL("../../../../shared/runtime-params.js", import.meta.url));
+    const server = await createTestViteServer(t, {
+      configFile: false,
+      appType: "custom",
+      root,
+      resolve: { alias: { "fixture-runtime-params": runtime } },
+      plugins: [vue(), createPdfPreviewAssetsPlugin()],
+      server: { host: "127.0.0.1", port: 0 },
+    });
+    const pdf = makePdf();
+    let pdfReads = 0;
+    let workspacePdfReads = 0;
+    let ticketRequests = 0;
+    const serveAttachment = (req, res, name, mimeType, data) =>
+      sendAttachmentContent(req, res, {
+        name,
+        mimeType,
+        size: data.length,
+        close: async () => {},
+        createReadStream: () => Readable.from(data),
+      });
+    server.middlewares.use(async (req, res, next) => {
+      const url = new URL(req.url, "http://localhost");
+      if (url.pathname === "/api/internal/resource-access") {
+        ticketRequests++;
+        res.statusCode = 400;
+        return res.end();
+      }
+      if (url.pathname === "/api/internal/attachment/account/report") {
+        pdfReads++;
+        return serveAttachment(req, res, "report.pdf", "application/pdf", pdf);
+      }
+      if (url.pathname === "/api/internal/attachment/account/notes")
+        return serveAttachment(
+          req,
+          res,
+          "notes.txt",
+          "text/plain",
+          Buffer.from("Session preview text"),
+        );
+      if (url.pathname === "/api/internal/workspace/account/tree") {
+        return res.end(
+          JSON.stringify({
+            ok: true,
+            tree: [{ label: "workspace.pdf", path: "workspace.pdf", type: "file" }],
+          }),
+        );
+      }
+      if (url.pathname === "/api/internal/workspace/account/file") {
+        return res.end(
+          JSON.stringify({
+            ok: true,
+            isText: null,
+            content: "",
+            preview: {
+              name: "workspace.pdf",
+              type: "pdf",
+              mimeType: "application/pdf",
+              overLimit: false,
+              maxBytes: pdf.length,
+              language: "plaintext",
+            },
+          }),
+        );
+      }
+      if (url.pathname === "/api/internal/workspace/account/preview") {
+        workspacePdfReads++;
+        return serveAttachment(req, res, "workspace.pdf", "application/pdf", pdf);
+      }
+      if (url.pathname === "/invalid.pdf")
+        return serveAttachment(
+          req,
+          res,
+          "invalid.pdf",
+          "application/pdf",
+          Buffer.from("Not a PDF"),
+        );
+      if (url.pathname !== "/__artifact_preview") return next();
+      res.setHeader("Content-Type", "text/html");
+      res.end(
+        await server.transformIndexHtml(
+          url.pathname,
+          `<!doctype html><div id="app"></div><script type="module">
+      import { createApp, h, ref } from 'vue';
+      import ElementPlus from 'element-plus';
+      import 'element-plus/dist/index.css';
+      import '/src/shared/styles/style.css';
+      import Panel from '/src/modules/chat/components/artifacts/SessionArtifactPanel.vue';
+      import Preview from '/src/shared/ui/BasePreviewContent.vue';
+      import { usePseudoRoute } from '/src/shared/composables/usePseudoRoute.js';
+      import Workspace from '/src/modules/settings/panels/WorkspacePanel.vue';
+      import { SESSION_DISPLAY_CONTROLLER } from '/src/modules/session/model/list/sessionDisplayController.js';
+      import { configureAuthenticatedFetcher } from '/src/infrastructure/http/authenticatedHttpService.js';
+      import { activateRuntimeParams, createDefaultRuntimeParamsDocument } from 'fixture-runtime-params';
+      activateRuntimeParams(createDefaultRuntimeParamsDocument());
+      const fetcher = (url, options) => fetch(url, { ...options, headers: { 'x-api-key': 'test-auth' } });
+      configureAuthenticatedFetcher(fetcher);
+      const scope = ref('session-one');
+      const view = ref('artifacts');
+      const route = usePseudoRoute({
+        resolveCurrentSessionId: () => scope.value,
+        applyRoute: ({ sessionId }) => { scope.value = sessionId; },
+      });
+      route.replacePseudoRoute({ sessionId: scope.value });
+      route.addPseudoRoutePopStateListener();
+      window.switchSession = () => {
+        scope.value = 'session-two';
+        route.pushPseudoRoute({ sessionId: scope.value });
+      };
+      window.showWorkspace = () => { view.value = 'workspace'; };
+      window.showInvalid = () => { view.value = 'invalid'; };
+      const events = [['report', 'report.pdf', 'application/pdf', ${pdf.length}], ['notes', 'notes.txt', 'text/plain', 20]].map(([attachmentId, name, mimeType, size]) => ({
+        envelope: { payload: { attachment: { attachmentId, sessionId: 'session-one', attachmentSource: 'session-artifact' } } },
+        file: { name, mimeType, size },
+      }));
+      createApp({ render: () => {
+        if (view.value === 'workspace') return h(Workspace, { userId: 'account', connected: true, active: true, fetcher });
+        if (view.value === 'invalid') return h(Preview, { descriptor: { name: 'invalid.pdf', type: 'pdf' }, url: '/invalid.pdf' });
+        return h(Panel, { sessionId: scope.value });
+      } })
+        .provide(SESSION_DISPLAY_CONTROLLER, {
+          getArtifactDirectoryScope: sessionId => ({ sessionId, ownerId: 'account', generation: 1 }),
+          createArtifactReader: sessionId => ({ next: async () => ({ events: sessionId === 'session-one' ? events : [], nextCursor: null }), dispose: async () => {} }),
+        })
+        .use(ElementPlus).mount('#app');
+    </script>`,
+        ),
+      );
+    });
+    await server.listen();
+    const browser = await chromium.launch({ headless: true });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const { expect } = await import("@playwright/test");
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__artifact_preview`);
+    const panel = page.getByTestId("session-artifact-panel");
+    await panel.getByText("notes.txt", { exact: true }).click();
+    await expect(page.getByText("Session preview text", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(/\?session=session-one$/u);
+    const response = page.waitForResponse((res) =>
+      res.url().includes("/attachment/account/report?"),
+    );
+    await panel.getByText("report.pdf", { exact: true }).evaluate((node) => node.click());
+    const pdfResponse = await response;
+    const requestUrl = new URL(pdfResponse.url());
+    assert.deepEqual(Object.fromEntries(requestUrl.searchParams), {
+      sessionId: "session-one",
+      attachmentSource: "session-artifact",
+    });
+    assert.equal(pdfResponse.request().headers()["x-api-key"], "test-auth");
+    assert.equal(pdfResponse.headers()["content-security-policy"], "sandbox; default-src 'none'");
+    const canvas = page.locator(".pdf-preview__page");
+    const pixel = () =>
+      canvas.evaluate((node) => [...node.getContext("2d").getImageData(100, 100, 1, 1).data]);
+    await expect(canvas).toBeVisible();
+    assert.deepEqual(await pixel(), [255, 0, 0, 255]);
+    await page.locator(".pdf-preview__navigation button").last().click();
+    await expect(canvas).toHaveAttribute("data-page-number", "2");
+    assert.deepEqual(await pixel(), [0, 0, 255, 255]);
+    assert.equal(pdfReads, 1);
+    await page.evaluate(() => window.switchSession());
+    await expect(canvas).toHaveCount(0);
+    await expect(page).toHaveURL(/\?session=session-two$/u);
+    await page.goBack();
+    await expect(page).toHaveURL(/\?session=session-one$/u);
+    await expect(panel.getByText("report.pdf", { exact: true })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.goForward();
+    await expect(page).toHaveURL(/\?session=session-two$/u);
+    await expect(panel).toHaveCount(0);
+    await page.evaluate(() => window.showWorkspace());
+    const workspaceResponse = page.waitForResponse((res) =>
+      res.url().includes("/workspace/account/preview?"),
+    );
+    await page.getByRole("treeitem", { name: "workspace.pdf" }).click();
+    const workspaceRequest = (await workspaceResponse).request();
+    assert.equal(workspaceRequest.headers()["x-api-key"], "test-auth");
+    assert.deepEqual(Object.fromEntries(new URL(workspaceRequest.url()).searchParams), {
+      path: "workspace.pdf",
+    });
+    await expect(canvas).toHaveAttribute("data-page-number", "1");
+    await expect(canvas).toBeVisible();
+    assert.deepEqual(await pixel(), [255, 0, 0, 255]);
+    assert.equal(workspacePdfReads, 1);
+    assert.equal(ticketRequests, 0);
+    await page.evaluate(() => window.showInvalid());
+    await expect(page.locator('.pdf-preview [role="alert"]')).toBeVisible();
+  },
+);
 
 test(
   "HTML preview renders resources in an opaque sandbox and keeps source readable",

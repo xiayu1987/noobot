@@ -10,6 +10,7 @@ import { init, parse } from "es-module-lexer";
 import { clientFilePath as path } from "@noobot/client-shared/path-resolver";
 import { vueScriptRegions } from "../../../scripts/lib/vue-script-regions.mjs";
 import { discoverPluginFrontendDirectories } from "./plugin-frontend-directories.js";
+import clientPackage from "../package.json" with { type: "json" };
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(scriptDir, "..");
@@ -18,14 +19,7 @@ const clientSourceRoot = path.resolve(projectRoot, "src");
 const pluginRoot = path.resolve(repoRoot, "plugin");
 const targetExtensions = new Set([".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".vue"]);
 const ignoredDirectories = new Set(["build", "coverage", "dist", "node_modules"]);
-export const allowedPluginApiSpecifiers = new Set([
-  "noobot-chat/plugin-api",
-  "noobot-chat/plugin-api/ui",
-  "noobot-chat/plugin-api/chat-ui",
-  "noobot-chat/plugin-api/locale",
-  "noobot-chat/plugin-api/attachment-domain",
-  "noobot-chat/plugin-api/session-domain",
-]);
+const clientPackagePrefix = `${clientPackage.name}/`;
 
 function isInside(parent, candidate) {
   const relative = path.relative(parent, candidate);
@@ -46,12 +40,10 @@ function classifyFrontendImport(importer, specifier) {
     }
     return null;
   }
-  if (specifier === "noobot-chat" || specifier.startsWith("noobot-chat/")) {
-    if (!allowedPluginApiSpecifiers.has(specifier)) {
-      return "plugin frontend must use an exported noobot-chat/plugin-api subpath";
-    }
-  }
-  return null;
+  if (specifier !== clientPackage.name && !specifier.startsWith(clientPackagePrefix)) return null;
+  const exportKey = `.${specifier.slice(clientPackage.name.length)}`;
+  if (Object.hasOwn(clientPackage.exports, exportKey)) return null;
+  return "plugin frontend must use an exported noobot-chat/plugin-api subpath";
 }
 
 export async function inspectFrontendSource(filePath, content) {
@@ -80,34 +72,33 @@ export async function inspectFrontendSource(filePath, content) {
   return violations;
 }
 
-async function walkFiles(rootDir) {
-  const output = [];
+async function visitFrontendFiles(rootDir, visit) {
   const entries = await fs.readdir(rootDir, { withFileTypes: true });
   for (const entry of entries) {
     if (entry.isDirectory() && ignoredDirectories.has(entry.name)) continue;
     const absolute = path.resolve(rootDir, entry.name);
-    if (entry.isDirectory()) output.push(...(await walkFiles(absolute)));
+    if (entry.isDirectory()) await visitFrontendFiles(absolute, visit);
     else if (entry.isFile() && targetExtensions.has(path.extname(entry.name).toLowerCase()))
-      output.push(absolute);
+      await visit(absolute);
   }
-  return output;
 }
 
-async function checkPluginFrontendBoundaries() {
+export async function checkPluginFrontendBoundaries(pluginDirectory) {
   const violations = [];
-  for (const frontendDir of discoverPluginFrontendDirectories(pluginRoot)) {
-    for (const filePath of await walkFiles(frontendDir)) {
-      const content = await fs.readFile(filePath, "utf8");
-      for (const violation of await inspectFrontendSource(filePath, content)) {
-        violations.push({ filePath, ...violation });
-      }
+  const inspectFile = async (filePath) => {
+    const content = await fs.readFile(filePath, "utf8");
+    for (const violation of await inspectFrontendSource(filePath, content)) {
+      violations.push({ filePath, ...violation });
     }
+  };
+  for (const frontendDir of discoverPluginFrontendDirectories(pluginDirectory)) {
+    await visitFrontendFiles(frontendDir, inspectFile);
   }
   return violations;
 }
 
 async function main() {
-  const violations = await checkPluginFrontendBoundaries();
+  const violations = await checkPluginFrontendBoundaries(pluginRoot);
   if (!violations.length) {
     console.log("[plugin-frontend-boundary] ok: package exports are the only client API boundary");
     return;

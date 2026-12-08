@@ -4,11 +4,32 @@
  * SPDX-License-Identifier: MIT
  */
 import { computed, ref } from "vue";
-import { FILE_PREVIEW_URL_TYPES } from "@noobot/attachment-protocol/preview";
+import {
+  FILE_PREVIEW_STREAMED_TYPES,
+  FILE_PREVIEW_URL_TYPES,
+} from "@noobot/attachment-protocol/preview";
+
+export function remoteFilePreviewResource(descriptor, { fetchResource, authorizeResource }) {
+  if (!FILE_PREVIEW_URL_TYPES.has(descriptor.type)) return {};
+  if (FILE_PREVIEW_STREAMED_TYPES.has(descriptor.type)) return { authorizeResource };
+  return {
+    readBlob: async (signal) => {
+      const response = await fetchResource(signal);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return readFilePreviewBlob(response, descriptor.maxBytes);
+    },
+  };
+}
 
 export function createFilePreviewState() {
+  const visible = ref(false);
   const state = {
-    visible: ref(false),
+    visible: computed({
+      get: () => visible.value,
+      set: (open) => {
+        if (!open) reset();
+      },
+    }),
     descriptor: ref({ name: "", type: "", language: "plaintext" }),
     url: ref(""),
     editable: ref(false),
@@ -21,7 +42,7 @@ export function createFilePreviewState() {
   let request = null;
   let renewal = null;
   let objectUrl = null;
-  function reset() {
+  function clearResource() {
     generation += 1;
     clearTimeout(renewal);
     renewal = null;
@@ -32,8 +53,11 @@ export function createFilePreviewState() {
     for (const key of ["url", "error", "textContent"]) state[key].value = "";
     state.descriptor.value = { name: "", type: "", language: "plaintext" };
     state.editable.value = false;
-    state.visible.value = false;
     state.loading.value = false;
+  }
+  function reset() {
+    clearResource();
+    visible.value = false;
   }
   function publishText(content, editable, current) {
     if (current !== generation) return;
@@ -58,10 +82,10 @@ export function createFilePreviewState() {
     );
   }
   async function load(source) {
-    reset();
+    clearResource();
     const current = generation;
     request = new AbortController();
-    state.visible.value = true;
+    visible.value = true;
     state.loading.value = true;
     try {
       const result = await source(request.signal);
@@ -84,7 +108,8 @@ export function createFilePreviewState() {
   async function loadResource({ descriptor, readBlob, authorizeResource }, current, signal) {
     if (readBlob && authorizeResource) throw new Error("FILE_PREVIEW_RESOURCE_SOURCE_AMBIGUOUS");
     if (!readBlob) {
-      if (!authorizeResource) throw new Error("FILE_PREVIEW_RESOURCE_UNAVAILABLE");
+      if (!authorizeResource || !FILE_PREVIEW_STREAMED_TYPES.has(descriptor.type))
+        throw new Error("FILE_PREVIEW_RESOURCE_UNAVAILABLE");
       await authorize(authorizeResource, current, signal);
       return;
     }
@@ -99,62 +124,61 @@ export function createFilePreviewState() {
 
 export async function readFilePreviewText(response, descriptor) {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const steps = readPreviewBlobSteps(response, descriptor.maxBytes);
-  let step = await steps.next();
-  while (!step.done) step = await steps.next();
-  const blob = step.value;
+  const blob = await readFilePreviewBlob(response, descriptor.maxBytes);
   return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
     await blob.arrayBuffer(),
   );
 }
 
-export async function readFilePreviewBlob(response, maxBytes, onBytes) {
-  const steps = readPreviewBlobSteps(response, maxBytes);
-  try {
-    let step = await steps.next();
-    while (!step.done) {
-      onBytes(step.value);
-      step = await steps.next();
-    }
-    return step.value;
-  } finally {
-    await steps.return();
-  }
-}
-
-async function* readPreviewBlobSteps(response, maxBytes) {
-  const declaredSize = response.headers?.get("content-length");
-  if (declaredSize !== null && Number(declaredSize) > maxBytes) {
-    await response.body?.cancel();
-    throw new Error("FILE_PREVIEW_TOO_LARGE");
-  }
-  const reader = response.body?.getReader();
-  if (!reader) {
-    const blob = await response.blob();
-    yield blob.size;
-    if (blob.size > maxBytes) throw new Error("FILE_PREVIEW_TOO_LARGE");
-    return blob;
-  }
-  try {
-    const blob = yield* readPreviewChunks(reader, maxBytes);
-    return new Blob([blob], { type: response.headers?.get("content-type") || "" });
-  } finally {
-    reader.releaseLock();
-  }
-}
-
-async function* readPreviewChunks(reader, maxBytes) {
+async function readPreviewChunks(reader, checkBytes) {
   const chunks = [];
   let bytes = 0;
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) return new Blob(chunks);
+    if (done) return chunks;
     bytes += value.byteLength;
-    yield bytes;
-    if (bytes > maxBytes) {
-      await reader.cancel();
-      throw new Error("FILE_PREVIEW_TOO_LARGE");
-    }
+    checkBytes(bytes);
     chunks.push(value);
+  }
+}
+
+function assertPreviewSize(bytes, maxBytes) {
+  if (bytes > maxBytes) throw new Error("FILE_PREVIEW_TOO_LARGE");
+}
+
+function createPreviewByteCheck(maxBytes, onBytes) {
+  if (onBytes === undefined) return (bytes) => assertPreviewSize(bytes, maxBytes);
+  return (bytes) => {
+    onBytes(bytes);
+    assertPreviewSize(bytes, maxBytes);
+  };
+}
+
+async function cancelFailedPreviewRead(reader, readFailure) {
+  try {
+    await reader.cancel(readFailure);
+  } catch (cancelFailure) {
+    if (cancelFailure === readFailure) return;
+    throw new AggregateError([readFailure, cancelFailure], readFailure.message);
+  }
+}
+
+export async function readFilePreviewBlob(response, maxBytes, onBytes) {
+  const declaredSize = Number(response.headers.get("content-length"));
+  const type = response.headers.get("content-type") ?? "";
+  if (!response.body) {
+    assertPreviewSize(declaredSize, maxBytes);
+    return new Blob([], { type });
+  }
+  const reader = response.body.getReader();
+  try {
+    assertPreviewSize(declaredSize, maxBytes);
+    const checkBytes = createPreviewByteCheck(maxBytes, onBytes);
+    return new Blob(await readPreviewChunks(reader, checkBytes), { type });
+  } catch (cause) {
+    await cancelFailedPreviewRead(reader, cause);
+    throw cause;
+  } finally {
+    reader.releaseLock();
   }
 }

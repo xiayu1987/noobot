@@ -144,6 +144,7 @@ it("charges the entire oversized stream chunk and rejects subsequent reads", asy
     budget((maxBytes, onBytes) =>
       readFilePreviewBlob(
         {
+          headers: new Headers(),
           body: { getReader: () => ({ read, cancel, releaseLock }) },
         },
         maxBytes,

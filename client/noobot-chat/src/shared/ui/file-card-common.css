@@ -101,11 +101,6 @@
   overflow-wrap: anywhere;
 }
 
-.base-file-card .attachment-download-btn {
-  border-radius: var(--noobot-radius-circle);
-  color: var(--noobot-msg-file-name);
-}
-
 .base-file-card > .file-icon,
 .base-file-card > .attachment-preview-btn,
 .base-file-card > .attachment-download-btn {

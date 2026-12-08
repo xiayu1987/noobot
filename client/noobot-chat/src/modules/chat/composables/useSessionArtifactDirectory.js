@@ -114,5 +114,5 @@ export function useSessionArtifactDirectory({ readSessionId, displayController }
     revision++;
     retireReader();
   });
-  return { artifactPages, loading, error, hasMore, loadPage, restart };
+  return { scope, artifactPages, loading, error, hasMore, loadPage, restart };
 }

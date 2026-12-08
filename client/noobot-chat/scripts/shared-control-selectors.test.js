@@ -50,6 +50,21 @@ test("checks Vue global and double-colon selectors as well as escaped class name
   );
 });
 
+test("rejects style rules targeting shared icon button variants even in local selectors", () => {
+  const selectors = [
+    ".toolbar .noobot-tail-btn",
+    ".local.noobot-flat-icon-btn:hover",
+    ":is(.local, .noobot-flat-inline-icon-btn)",
+    ":deep(.noobot-copy-button)",
+    ".local.noobot-icon-button--large",
+  ];
+  const css = selectors.map((selector) => `${selector} { width: 100%; }`).join("\n");
+  assert.deepEqual(
+    findSharedControlOverrides(css),
+    selectors.map((selector) => css.indexOf(selector)),
+  );
+});
+
 test("allows business layout, shared classes as modifiers and literal selector text", () => {
   const css = `.connector-field { min-width: 0; }
 .workspace-btn:not(.noobot-icon-button) { flex: none; }

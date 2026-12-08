@@ -10,7 +10,6 @@ defineProps({
   ariaLabel: { type: String, default: "" },
   loading: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
-  text: { type: Boolean, default: true },
   className: { type: [String, Array, Object], default: "" },
 });
 
@@ -21,7 +20,6 @@ const emit = defineEmits(["click"]);
   <div class="tree-actions">
     <el-button
       size="small"
-      :text="text"
       :title="title"
       :aria-label="ariaLabel || title"
       :loading="loading"

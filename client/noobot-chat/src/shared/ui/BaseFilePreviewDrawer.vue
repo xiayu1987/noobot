@@ -9,7 +9,6 @@ import { OVERLAY_ROUTE, useOverlayHistory } from "../composables/useOverlayHisto
 
 defineProps({ title: { type: String, required: true } });
 const visible = defineModel({ type: Boolean, required: true });
-const emit = defineEmits(["closed"]);
 useOverlayHistory(visible, () => (visible.value = false), {
   route: OVERLAY_ROUTE.FILE_PREVIEW,
 });
@@ -22,7 +21,6 @@ useOverlayHistory(visible, () => (visible.value = false), {
     content-scroll
     class="noobot-file-preview-drawer"
     destroy-on-close
-    @closed="emit('closed')"
   >
     <slot />
   </SideDrawer>

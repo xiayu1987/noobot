@@ -99,7 +99,7 @@ defineExpose({
             <span class="attachment-name" :title="uploadFile.name">{{ uploadFile.name }}</span>
             <button
               type="button"
-              class="attachment-remove-btn noobot-icon-button noobot-flat-icon-btn"
+              class="noobot-icon-button noobot-flat-icon-btn danger-text"
               :title="translate('composer.removeAttachment', { name: uploadFile.name || '' })"
               :aria-label="translate('composer.removeAttachment', { name: uploadFile.name || '' })"
               @click.stop="onRemoveUpload(uploadFile.clientAttachmentId)"
@@ -204,26 +204,6 @@ defineExpose({
   min-width: 0;
 }
 
-.attachment-remove-btn {
-  width: 20px;
-  height: 20px;
-  min-width: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--noobot-radius-pill);
-  color: var(--noobot-text-secondary);
-  background: transparent;
-  cursor: pointer;
-  flex: 0 0 auto;
-}
-
-.attachment-remove-btn:hover,
-.attachment-remove-btn:focus-visible {
-  color: var(--noobot-status-error);
-  background: color-mix(in srgb, var(--noobot-status-error) 10%, transparent);
-  outline: none;
-}
-
 .clear-files-btn {
   color: var(--noobot-text-secondary);
   flex-shrink: 0;
@@ -232,12 +212,6 @@ defineExpose({
 @media (--noobot-mobile) {
   .attachment-pill {
     max-width: 140px;
-  }
-
-  .attachment-remove-btn {
-    width: 24px;
-    height: 24px;
-    min-width: 24px;
   }
 }
 </style>

@@ -5,41 +5,32 @@
  */
 import { isPlainObject } from "@noobot/shared/value";
 import {
-  attachmentIdentityKey,
+  getTransferAttachmentReferences,
   normalizeTransferEnvelopes,
 } from "@noobot/semantic-transfer-protocol";
 
-function validated(value) {
-  const source =
-    isPlainObject(value) && Array.isArray(value.transferEnvelopes)
-      ? value.transferEnvelopes
-      : value;
-  return normalizeTransferEnvelopes(source);
+function transferEnvelopeInput(value) {
+  return isPlainObject(value) && Array.isArray(value.transferEnvelopes)
+    ? value.transferEnvelopes
+    : value;
 }
 
 export function getTransferEnvelopes(value = null) {
-  return validated(value);
+  return normalizeTransferEnvelopes(transferEnvelopeInput(value));
+}
+
+function readAttachmentReferences(value) {
+  return getTransferAttachmentReferences(transferEnvelopeInput(value));
 }
 
 export function getTransferAttachments(value = null) {
-  const seen = new Set();
-  const attachments = [];
-  for (const envelope of validated(value)) {
-    if (envelope.payload.mode !== "attachment") continue;
-    for (const attachment of envelope.payload.attachments) {
-      const key = attachmentIdentityKey(attachment.identity);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      attachments.push(attachment);
-    }
-  }
-  return attachments;
+  return [...readAttachmentReferences(value)];
 }
 
 export function getPrimaryTransferAttachment(value = null) {
-  return getTransferAttachments(value)[0] || null;
+  return readAttachmentReferences(value)[0] ?? null;
 }
 
 export function getTransferAttachmentIdentities(value = null) {
-  return getTransferAttachments(value).map(({ identity }) => identity);
+  return readAttachmentReferences(value).map(({ identity }) => identity);
 }

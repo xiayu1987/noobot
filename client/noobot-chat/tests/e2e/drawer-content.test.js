@@ -73,13 +73,17 @@ test(
         document.documentElement.dataset.theme = theme;
         selectedPlugins.value = [];
         pluginModelConfig.value = {};
+        const drawerVisible = ref(true);
+        const updateDrawerVisible = (visible) => { drawerVisible.value = visible; };
         window.drawerApp = createApp({ render: () => h('div', [
           h('div', { id: 'settings-baseline', style: 'display: none' }, [
             h(SettingsWorkspacePanel, {}, { default: () => h(SettingsPanelHeader, { title: 'Settings' }) }),
           ]), kind === 'report'
-          ? h(Report, { visible: true, messageItem: { sessionId: 's', dialogProcessId: 'd' },
+          ? h(Report, { visible: drawerVisible.value, 'onUpdate:visible': updateDrawerVisible,
+              messageItem: { sessionId: 's', dialogProcessId: 'd' },
               translate, fetchExecutionReport: async () => report })
-          : h(Composer, { morePanelVisible: true, connectorPanelState: {
+          : h(Composer, { morePanelVisible: drawerVisible.value,
+            'onUpdate:morePanelVisible': updateDrawerVisible, connectorPanelState: {
               connectors: [{ connectorId: 'c', name: longName, status: 'connected', type: 'test', subType: longName }],
               selectedConnectorIds: ['c'],
             }, selectedModel: longName,

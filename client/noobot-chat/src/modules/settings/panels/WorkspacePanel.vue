@@ -8,6 +8,7 @@ import { computed, nextTick, ref, watch, onBeforeUnmount } from "vue";
 import {
   createFilePreviewState,
   readFilePreviewBlob,
+  remoteFilePreviewResource,
 } from "../../../shared/composables/useFilePreview.js";
 import { assertPreviewResourceReference } from "@noobot/attachment-protocol/preview";
 import { authenticatedResourceAccess } from "../../../infrastructure/http/authenticatedHttpService.js";
@@ -253,15 +254,20 @@ async function openFile(node, source = "user") {
     if (!res.ok || !data.ok) throw new Error(data.error || translate("settings.readFileFailed"));
     assertWorkspaceFileResponse(data);
     const descriptor = data.preview;
+    const resourceUrl = buildWorkspacePreviewUrl({
+      userId,
+      path: nodePath,
+      source: normalizedSource,
+    });
     return {
       descriptor,
       readText: async () => data.content,
       editable: data.isText === true,
-      authorizeResource: (resourceSignal) =>
-        authenticatedResourceAccess(
-          buildWorkspacePreviewUrl({ userId, path: nodePath, source: normalizedSource }),
-          resourceSignal,
-        ),
+      ...remoteFilePreviewResource(descriptor, {
+        fetchResource: (resourceSignal) => props.fetcher(resourceUrl, { signal: resourceSignal }),
+        authorizeResource: (resourceSignal) =>
+          authenticatedResourceAccess(resourceUrl, resourceSignal),
+      }),
     };
   });
 }

@@ -54,6 +54,25 @@ test(
           ['soft', {class: 'noobot-flat-soft-btn'}],
         ].map(([id, props]) => h(ElButton, {id, ...props}, () => id)),
         h('div', {class: 'noobot-button-row'}, [
+          ...[
+            ['flat', 'noobot-flat-icon-btn', {}],
+            ['inline', 'noobot-flat-inline-icon-btn', {text: true}],
+            ['copy', 'noobot-copy-button', {}],
+            ['toolbar', 'noobot-tail-btn noobot-action-btn', {}],
+            ['large', 'noobot-tail-btn noobot-icon-button--large', {}],
+          ].map(([id, variant, props]) => h(ElButton, {
+            id, class: 'noobot-icon-button ' + variant, 'aria-label': id, ...props,
+          })),
+          ...[
+            ['accent-icon', 'is-primary', false],
+            ['danger-icon', 'danger-text', false],
+            ['disabled-icon', 'danger-text', true],
+          ].map(([id, tone, disabled]) => h('button', {
+            id, type: 'button', 'aria-label': id, disabled,
+            class: 'noobot-icon-button noobot-flat-icon-btn ' + tone,
+          })),
+        ]),
+        h('div', {class: 'noobot-button-row'}, [
           h(ElButton, {}, () => 'First'),
           h(ElButton, {id: 'row-second'}, () => 'Second'),
         ]),
@@ -74,6 +93,7 @@ test(
         for (const theme of ["dark", "light"]) {
           const clients = [];
           const baseStyles = [];
+          const iconHoverStyles = [];
           for (const client of ["startup", "chat"]) {
             await page.goto(`${server.resolvedUrls.local[0]}__buttons?${client}`);
             await page.waitForSelector("#primary.el-button");
@@ -137,6 +157,39 @@ test(
             assert.notEqual(styles["pill-disabled"].background, styles["pill-selected"].background);
             assert.equal(styles.floating.aspectRatio, "1 / 1");
             assert.equal(styles["row-second"].marginLeft, "0px");
+            const iconSizes = { flat: 30, inline: 34, copy: 28, toolbar: 32, large: 36 };
+            for (const [id, size] of Object.entries(iconSizes)) {
+              const box = await page.locator(`#${id}`).boundingBox();
+              assert.deepEqual([box.width, box.height], [size, size], `${client} ${id}`);
+            }
+            const hoverIcons = {};
+            for (const id of ["inline", "copy", "accent-icon", "danger-icon", "disabled-icon"]) {
+              const control = page.locator(`#${id}`);
+              const initial = await control.evaluate((el) => getComputedStyle(el).backgroundColor);
+              await control.hover();
+              const hovered = await control.evaluate(async (el) => {
+                await Promise.all(el.getAnimations().map((animation) => animation.finished));
+                const style = getComputedStyle(el);
+                return {
+                  background: style.backgroundColor,
+                  color: style.color,
+                  opacity: style.opacity,
+                };
+              });
+              if (id === "disabled-icon") {
+                assert.equal(hovered.background, initial);
+                assert.ok(Number(hovered.opacity) < 1);
+              } else {
+                assert.notEqual(hovered.background, initial, `${client} ${id}`);
+              }
+              hoverIcons[id] = hovered;
+            }
+            assert.equal(
+              new Set(Object.values(hoverIcons).map(({ background }) => background)).size,
+              4,
+            );
+            assert.deepEqual(hoverIcons.copy, hoverIcons.inline, `${client} flat copy hover`);
+            iconHoverStyles.push(hoverIcons);
             await page.locator("#primary").hover();
             await page.waitForTimeout(250);
             const hover = await page
@@ -166,7 +219,7 @@ test(
             assert.equal(baseStyle.outlineStyle, "solid");
             assert.equal(baseStyle.outlineWidth, "2px");
             assert.equal(baseStyle.outlineOffset, "2px");
-            for (const id of ["primary", "text", "icon"]) {
+            for (const id of ["primary", "text", "icon", "copy", "danger-icon"]) {
               const control = page.locator(`#${id}`);
               await control.focus();
               const focus = await control.evaluate((element) => {
@@ -191,6 +244,11 @@ test(
           }
           assert.deepEqual(clients[0], clients[1], `${theme} ${width}px shared contract`);
           assert.deepEqual(baseStyles[0], baseStyles[1], `${theme} ${width}px shared base`);
+          assert.deepEqual(
+            iconHoverStyles[0],
+            iconHoverStyles[1],
+            `${theme} ${width}px icon states`,
+          );
         }
       }
     } finally {

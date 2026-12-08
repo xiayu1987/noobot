@@ -18,6 +18,7 @@ import {
 } from "../utils/file-preview-format.js";
 import { useLocale } from "../i18n/useLocale.js";
 import BaseLoadingState from "./BaseLoadingState.vue";
+import PdfPreview from "./PdfPreview.vue";
 
 const props = defineProps({
   active: { type: Boolean, default: true },
@@ -199,7 +200,7 @@ defineExpose({ showSourceTab });
       <el-tooltip :content="translate('message.copyFormat')" placement="top" :show-after="300">
         <el-button
           size="small"
-          class="noobot-icon-button noobot-flat-inline-icon-btn noobot-copy-button"
+          class="noobot-icon-button noobot-copy-button"
           :aria-label="translate('message.copyFormat')"
           @click="emit('copy-markdown-rich')"
           ><el-icon><CopyDocument /></el-icon
@@ -208,7 +209,7 @@ defineExpose({ showSourceTab });
       <el-tooltip :content="translate('message.copyText')" placement="top" :show-after="300">
         <el-button
           size="small"
-          class="noobot-icon-button noobot-flat-inline-icon-btn noobot-copy-button"
+          class="noobot-icon-button noobot-copy-button"
           :aria-label="translate('message.copyText')"
           @click="emit('copy-markdown-text')"
           ><el-icon><Memo /></el-icon
@@ -217,7 +218,7 @@ defineExpose({ showSourceTab });
     </div>
     <div
       class="preview-page"
-      :class="{ 'is-embedded': (!showSource && mode === 'html') || mode === 'pdf' }"
+      :class="{ 'is-embedded': !showSource && mode === 'html' }"
       :role="hasTabs ? 'tabpanel' : undefined"
     >
       <div
@@ -255,7 +256,9 @@ defineExpose({ showSourceTab });
           preload="metadata"
           @error="renderError = translate('message.previewFailed')"
         />
-        <iframe v-else-if="mode === 'pdf' && url" class="preview-frame" :src="url" :title="name" />
+        <template v-else-if="mode === 'pdf'">
+          <PdfPreview v-if="active" :key="url" :url="url" :name="name" />
+        </template>
         <div v-else-if="['unsupported', 'office'].includes(mode)" class="preview-error">
           {{ translate("settings.binaryNoPreview") }}
         </div>

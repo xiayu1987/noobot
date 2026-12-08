@@ -94,7 +94,6 @@ const {
   openAttachmentPreview,
   openParsedResultPreview,
   openResolvedAttachmentPreview,
-  closeAttachmentPreview,
   onDownloadAttachment,
   onDownloadParsedResult,
   onCopyAttachmentMarkdownRich,
@@ -711,7 +710,6 @@ function toggleAssistantContent() {
   <BaseFilePreviewDrawer
     v-model="attachmentPreviewVisible"
     :title="translate('message.attachmentPreviewTitle', { name: attachmentPreviewName || '' })"
-    @closed="closeAttachmentPreview"
   >
     <BasePreviewContent
       :active="attachmentPreviewVisible"
@@ -777,11 +775,6 @@ function toggleAssistantContent() {
   color: var(--noobot-text-strong);
   font-weight: var(--noobot-font-weight-semibold);
   border-bottom-color: var(--noobot-accent);
-}
-.message-artifact-tabs__tab:focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 1px var(--noobot-accent-border);
-  border-radius: var(--noobot-radius-xs);
 }
 .message-artifact-tabs__panel {
   padding: var(--noobot-space-xs);

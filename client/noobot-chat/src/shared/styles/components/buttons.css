@@ -41,64 +41,6 @@
   background: color-mix(in srgb, var(--noobot-accent) 12%, transparent);
 }
 
-.noobot-flat-icon-btn,
-.noobot-flat-inline-icon-btn {
-  transition:
-    background-color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    border-color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    box-shadow var(--noobot-duration-normal) var(--noobot-ease-standard);
-}
-
-.noobot-icon-button.noobot-flat-icon-btn,
-.noobot-icon-button.noobot-flat-inline-icon-btn {
-  width: var(--noobot-icon-button-size);
-  height: var(--noobot-icon-button-size);
-  min-width: var(--noobot-icon-button-size);
-  min-height: var(--noobot-icon-button-size);
-}
-
-.noobot-flat-icon-btn,
-.noobot-flat-inline-icon-btn {
-  border: 0;
-  background: transparent;
-  color: var(--noobot-text-main);
-  cursor: pointer;
-}
-
-.noobot-flat-icon-btn {
-  --noobot-icon-button-size: var(--noobot-msg-icon-btn-size);
-}
-
-.noobot-flat-inline-icon-btn {
-  --noobot-icon-button-size: var(--noobot-msg-inline-icon-btn-size);
-}
-
-.noobot-copy-button {
-  --noobot-icon-button-size: var(--noobot-control-icon-size-sm);
-}
-
-.noobot-flat-icon-btn:hover:not(:disabled),
-.noobot-flat-inline-icon-btn:hover:not(:disabled) {
-  background: var(--noobot-panel-muted);
-  color: var(--noobot-text-main);
-}
-
-:is(.noobot-flat-icon-btn, .noobot-flat-inline-icon-btn).is-primary:hover:not(:disabled) {
-  color: var(--noobot-text-accent);
-  background: var(--noobot-accent-soft);
-}
-
-:is(.noobot-flat-icon-btn, .noobot-flat-inline-icon-btn).danger-text:hover:not(:disabled) {
-  color: var(--noobot-status-error);
-  background: var(--noobot-danger-soft);
-}
-
-:is(.noobot-flat-icon-btn, .noobot-flat-inline-icon-btn):disabled {
-  cursor: not-allowed;
-  opacity: var(--noobot-btn-muted-disabled-opacity);
-}
-
 .noobot-flat-soft-btn.settings-btn,
 .noobot-flat-soft-btn.mobile-menu-btn,
 .noobot-flat-soft-btn.collapse-btn {
@@ -117,36 +59,8 @@
   color: var(--noobot-text-strong);
 }
 
-.attachment-download-btn.noobot-flat-icon-btn,
-.attachment-preview-btn.noobot-flat-icon-btn {
-  border: 0;
-  background: transparent;
-}
-
-.attachment-download-btn.noobot-flat-icon-btn:hover,
-.attachment-preview-btn.noobot-flat-icon-btn:hover {
-  border-color: transparent;
-  background: transparent;
-  color: var(--noobot-text-main);
-}
-
 .workspace-btn.noobot-flat-soft-btn:hover,
 .dark-btn.noobot-flat-soft-btn:hover,
 .collapse-btn.noobot-flat-soft-btn:hover {
   border-color: color-mix(in srgb, var(--noobot-panel-border) 18%, transparent);
-}
-
-.noobot-tail-btn {
-  flex: 0 0 32px;
-  width: var(--noobot-control-icon-size);
-  height: var(--noobot-control-icon-size);
-  background: transparent;
-  border: 0;
-  color: var(--noobot-btn-soft-text);
-  font-size: var(--noobot-font-size-lg);
-}
-
-.noobot-tail-btn:hover:not(:disabled) {
-  background: var(--noobot-panel-muted);
-  border-color: transparent;
 }

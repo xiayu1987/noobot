@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { TRANSFER_REASON } from "@noobot/semantic-transfer-protocol";
+import { getPrimaryTransferAttachment } from "noobot-agent/semantic-transfer";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -105,5 +106,36 @@ test("consumer returns only validated V2 envelopes and canonical attachment refe
   assert.throws(
     () => getTransferAttachments({ attachmentMetas: [{ attachmentId: "legacy" }] }),
     /invalid_transfer_envelope:unknown_envelope_field:attachmentMetas/,
+  );
+});
+
+test("public Agent attachment consumers use protocol identity conflict semantics", () => {
+  function envelope(transferId, reference) {
+    const transferIdentity = identity({ transferId });
+    return attachmentTransfer({
+      ...transferIdentity,
+      identity: transferIdentity,
+      direction: "output",
+      attachments: [reference],
+      intent: {
+        source: "tool",
+        reason: TRANSFER_REASON.SEMANTIC_TRANSFER_TOOL_RESULT,
+        scenario: "tool",
+        strategy: "tool_output",
+      },
+    });
+  }
+  const first = envelope("t-1", attachment("shared"));
+  const same = envelope("t-2", attachment("shared"));
+  const conflicting = envelope("t-3", attachment("shared", "different.txt"));
+  assert.deepEqual(
+    getTransferAttachments({ transferEnvelopes: [first, same] }),
+    first.payload.attachments,
+  );
+  const expected = { code: "transfer_attachment_identity_conflict" };
+  assert.throws(() => getTransferAttachments([first, conflicting]), expected);
+  assert.throws(
+    () => getPrimaryTransferAttachment({ transferEnvelopes: [first, conflicting] }),
+    expected,
   );
 });

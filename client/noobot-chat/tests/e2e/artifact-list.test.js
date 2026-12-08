@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import vue from "@vitejs/plugin-vue";
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 import { createTestViteServer } from "./helpers/vite-server.js";
 
 test(
@@ -37,6 +37,7 @@ test(
       <meta name="viewport" content="width=device-width, initial-scale=1">
       <div id="app"></div><script type="module">
       import { createApp, h } from 'vue';
+      import { createPinia } from 'pinia';
       import ElementPlus from 'element-plus';
       import 'element-plus/dist/index.css';
       import '/src/shared/styles/style.css';
@@ -44,6 +45,7 @@ test(
       import Card from '/src/shared/ui/BaseAttachmentFileCard.vue';
       import Cards from '/src/shared/ui/BaseFileCardList.vue';
       import Mutations from '/src/modules/chat/components/thinking/FileMutationPreview.vue';
+      import Message from '/src/modules/chat/components/message/SharedChatMessageItem.vue';
       import { activateRuntimeParams, createDefaultRuntimeParamsDocument } from 'fixture-runtime-params';
       activateRuntimeParams(createDefaultRuntimeParamsDocument());
       const name = 'very_long_file_name_'.repeat(12) + '.md';
@@ -69,6 +71,24 @@ test(
               previewKind: kind === 'write-files' ? 'file' : 'diff', onPreview, onDownload})});
         window.artifactApp.use(ElementPlus).mount('#app');
       };
+      window.mountMessage = (theme) => {
+        window.artifactApp?.unmount();
+        document.documentElement.dataset.theme = theme;
+        const toolTimeline = ['write_file', 'patch_file'].map((tool, index) => ({
+          key: 'call:' + tool, toolCallId: tool, tool, status: 'completed', success: true,
+          resultEvent: { eventId: 'result-' + tool, summary: tool, mutationRefs: [items[index]] },
+        }));
+        const messageItem = {
+          presentationMessageId: 'message', sessionId: 'session', role: 'assistant',
+          content: 'Files ready', toolTimeline,
+        };
+        window.artifactApp = createApp({render: () => h(Message, {
+          messageItem, allMessages: [messageItem], renderMarkdown: (value) => value,
+          formatTime: () => '', formatFileSize: () => '100 B', isImageMime: () => false,
+          stopExecution: () => {}, fetchExecutionReport: () => {},
+        })}).use(createPinia()).use(ElementPlus);
+        window.artifactApp.mount('#app');
+      };
       </script>`,
         ),
       );
@@ -88,6 +108,15 @@ test(
     for (const width of [1440, 390, 320]) {
       await page.setViewportSize({ width, height: 640 });
       for (const theme of ["light", "dark"]) {
+        await page.evaluate((theme) => window.mountMessage(theme), theme);
+        const tabs = page.locator(".message-artifact-tabs").getByRole("tab");
+        await expect(tabs).toHaveCount(2);
+        await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
+        await tabs.first().press("ArrowRight");
+        await expect(tabs.last()).toBeFocused();
+        await expect(tabs.last()).toHaveAttribute("aria-selected", "true");
+        await expect(tabs.last()).toHaveCSS("outline-style", "solid");
+        await expect(tabs.last()).toHaveCSS("outline-offset", "-2px");
         const styles = [];
         for (const kind of ["attachments", "write-files", "patch-files"]) {
           await page.evaluate(([kind, theme]) => window.mountList(kind, 100, theme), [kind, theme]);

@@ -12,7 +12,7 @@
     ></template>
     <pre
       ref="logRef"
-      class="log-panel__output"
+      class="log-panel__output noobot-focus-inset"
       tabindex="0"
       role="region"
       :aria-label="messages.hero.logTitle"

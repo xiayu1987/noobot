@@ -8,10 +8,14 @@ import {
   resolveAttachmentAccessMeta,
   resolveParsedResultRelation,
 } from "../../../../../infrastructure/api/attachments/attachmentAccess.js";
-import { describeFilePreview, FILE_PREVIEW_URL_TYPES } from "@noobot/attachment-protocol/preview";
+import { describeFilePreview } from "@noobot/attachment-protocol/preview";
 import { text } from "@noobot/shared/value";
+import { toValue } from "vue";
 import { authenticatedResourceAccess } from "../../../../../infrastructure/http/authenticatedHttpService.js";
-import { readFilePreviewText } from "../../../../../shared/composables/useFilePreview.js";
+import {
+  readFilePreviewText,
+  remoteFilePreviewResource,
+} from "../../../../../shared/composables/useFilePreview.js";
 
 export function createAttachmentPreviewController({
   userId,
@@ -20,7 +24,7 @@ export function createAttachmentPreviewController({
   notify,
   attachmentPreview,
 }) {
-  const options = () => ({ userId: text(userId) });
+  const options = () => ({ userId: text(toValue(userId)) });
   function descriptor(item) {
     return describeFilePreview({
       name: text(item.name),
@@ -35,16 +39,19 @@ export function createAttachmentPreviewController({
       notify({ type: "warning", message: translate("message.previewFileTooLarge") });
       return;
     }
-    const { url } = resolveAttachmentAccessMeta(item, options());
-    await attachmentPreview.load(async () => ({
-      descriptor: file,
-      readText: async (signal) =>
-        readFilePreviewText(await attachmentService.fetchUrl(url, { signal }), file),
-      editable: false,
-      authorizeResource: FILE_PREVIEW_URL_TYPES.has(file.type)
-        ? (signal) => authenticatedResourceAccess(url, signal)
-        : undefined,
-    }));
+    await attachmentPreview.load(async () => {
+      const { url } = resolveAttachmentAccessMeta(item, options());
+      const fetchResource = (signal) => attachmentService.fetchUrl(url, { signal });
+      return {
+        descriptor: file,
+        readText: async (signal) => readFilePreviewText(await fetchResource(signal), file),
+        editable: false,
+        ...remoteFilePreviewResource(file, {
+          fetchResource,
+          authorizeResource: (signal) => authenticatedResourceAccess(url, signal),
+        }),
+      };
+    });
   }
   async function openParsedResultPreview(item = {}) {
     const parsed = buildParsedResultPreviewItem(item);

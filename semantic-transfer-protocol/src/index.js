@@ -437,12 +437,15 @@ export function sealTransferEnvelopes(...values) {
   );
 }
 
+function* iterateAttachmentReferences(envelopes) {
+  for (const { payload } of envelopes) {
+    if (payload.mode === TRANSFER_MODE.ATTACHMENT) yield* payload.attachments;
+  }
+}
+
 export function getTransferAttachmentReferences(value = null) {
-  const references = normalizeTransferEnvelopes(value)
-    .filter((envelope) => envelope.payload.mode === TRANSFER_MODE.ATTACHMENT)
-    .flatMap((envelope) => envelope.payload.attachments);
   return dedupeByIdentity(
-    references,
+    iterateAttachmentReferences(normalizeTransferEnvelopes(value)),
     (reference) => attachmentIdentityKey(reference.identity),
     TRANSFER_ERROR_CODE.ATTACHMENT_IDENTITY_CONFLICT,
   );

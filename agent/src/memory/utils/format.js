@@ -5,14 +5,18 @@
  */
 import { dedupeTextList } from "@noobot/memory-protocol/text";
 
-export function renderSectionLines(item = {}, { sections = [], emptyValueText } = {}) {
+export function renderSectionLines(
+  item = {},
+  { sections = [], emptyValueText } = {},
+  { blankLineAfterSection = false } = {},
+) {
   const lines = [];
   for (const { heading, field } of sections) {
     const values = dedupeTextList(item?.[field]);
-    lines.push(
-      heading,
-      ...(values.length ? values.map((value) => `- ${value}`) : [`- ${emptyValueText}`]),
-    );
+    lines.push(heading);
+    for (const value of values) lines.push(`- ${value}`);
+    if (!values.length) lines.push(`- ${emptyValueText}`);
+    if (blankLineAfterSection) lines.push("");
   }
   return lines;
 }

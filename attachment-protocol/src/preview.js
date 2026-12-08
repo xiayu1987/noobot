@@ -77,7 +77,8 @@ const CODE_LANGUAGES = Object.freeze({
   makefile: "makefile",
 });
 export const FILE_PREVIEW_TABS = new Set(["markdown", "html", "json", "xml", "csv", "tsv", "code"]);
-export const FILE_PREVIEW_URL_TYPES = new Set(["image", "video", "audio", "pdf"]);
+export const FILE_PREVIEW_STREAMED_TYPES = new Set(["image", "video", "audio"]);
+export const FILE_PREVIEW_URL_TYPES = new Set([...FILE_PREVIEW_STREAMED_TYPES, "pdf"]);
 
 export const FILE_PREVIEW_RESOURCE_REJECTED = "rejected";
 

@@ -13,29 +13,29 @@ import {
 import { summarizeExecutionMetrics } from "./execution-report-metrics.js";
 import { text } from "@noobot/shared/value";
 
-const TOOL_PHASE_BY_EVENT = Object.freeze({
-  [TOOL_CALL_START_EVENT]: "call",
-  [TOOL_CALL_END_EVENT]: "result",
-});
+const TOOL_PHASE_BY_EVENT = new Map([
+  [TOOL_CALL_START_EVENT, "call"],
+  [TOOL_CALL_END_EVENT, "result"],
+]);
 
 const VISIBLE_CATEGORIES = new Set(["error", "semantic_transfer"]);
 const TOOL_ERROR_TYPE = "tool_error";
 
-function isVisibleExecutionLog(log) {
-  if (TOOL_PHASE_BY_EVENT[log.event]) return Boolean(resolveToolName(log));
+function isVisibleExecutionLog(log, phase) {
+  if (phase) return Boolean(resolveToolName(log));
   return VISIBLE_CATEGORIES.has(log.category);
 }
 
-function countVisibleActivity(visibleLogs) {
+function countVisibleActivity(logs) {
   const seen = { call: new Set(), result: new Set() };
-  const counts = { toolCallCount: 0, toolResultCount: 0, errorCount: 0 };
-  for (const log of visibleLogs) {
-    const phase = TOOL_PHASE_BY_EVENT[log.event];
-    const toolCallId = text(resolveData(log).toolCallId);
-    if (phase && toolCallId) {
-      if (seen[phase].has(toolCallId)) continue;
-      seen[phase].add(toolCallId);
-    }
+  const counts = { visibleTotal: 0, toolCallCount: 0, toolResultCount: 0, errorCount: 0 };
+  for (const log of logs) {
+    const phase = TOOL_PHASE_BY_EVENT.get(log.event);
+    if (!isVisibleExecutionLog(log, phase)) continue;
+    counts.visibleTotal += 1;
+    const toolCallId = phase && text(resolveData(log).toolCallId);
+    if (toolCallId && seen[phase].has(toolCallId)) continue;
+    if (toolCallId) seen[phase].add(toolCallId);
     if (phase === "call") counts.toolCallCount += 1;
     if (phase === "result") counts.toolResultCount += 1;
     const isNonToolError = log.category === "error" && log.type !== TOOL_ERROR_TYPE;
@@ -45,10 +45,8 @@ function countVisibleActivity(visibleLogs) {
 }
 
 export function summarizeExecutionLogs(logs) {
-  const visibleLogs = logs.filter(isVisibleExecutionLog);
   return {
-    visibleTotal: visibleLogs.length,
-    ...countVisibleActivity(visibleLogs),
+    ...countVisibleActivity(logs),
     metrics: summarizeExecutionMetrics(logs),
   };
 }

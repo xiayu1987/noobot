@@ -71,7 +71,7 @@ const { translate } = useLocale();
         <span class="brand-text">Noobot Console</span>
       </div>
       <button
-        class="collapse-btn sidebar-icon-btn noobot-action-btn noobot-icon-button noobot-flat-soft-btn"
+        class="collapse-btn sidebar-icon-btn noobot-action-btn noobot-icon-button noobot-icon-button--large noobot-flat-soft-btn"
         type="button"
         @click="emit('toggle-sidebar')"
         :title="
@@ -100,7 +100,7 @@ const { translate } = useLocale();
           {{ translate("common.newSession") }}
         </el-button>
         <el-button
-          class="refresh-btn sidebar-icon-btn noobot-action-btn noobot-icon-button noobot-tail-btn"
+          class="refresh-btn sidebar-icon-btn noobot-icon-button noobot-tail-btn noobot-icon-button--large"
           :icon="Refresh"
           :loading="loadingSessions"
           @click="emit('refresh-sessions')"
@@ -291,11 +291,7 @@ const { translate } = useLocale();
 }
 
 .sidebar-icon-btn {
-  width: var(--noobot-control-icon-size-lg);
-  height: var(--noobot-control-icon-size-lg);
-  min-width: var(--noobot-control-icon-size-lg);
-  min-height: var(--noobot-control-icon-size-lg);
-  flex: 0 0 var(--noobot-control-icon-size-lg);
+  flex-shrink: 0;
   margin-left: 0;
 }
 

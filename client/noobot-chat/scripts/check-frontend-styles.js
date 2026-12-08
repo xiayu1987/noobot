@@ -10,7 +10,11 @@ import { clientFilePath as path } from "@noobot/client-shared/path-resolver";
 import { RESPONSIVE_MEDIA } from "@noobot/client-shared/styles/responsive-breakpoints";
 import { text } from "@noobot/shared/value";
 import { discoverPluginFrontendDirectories } from "./plugin-frontend-directories.js";
-import { findSharedControlOverrides } from "./shared-control-selectors.js";
+import {
+  findSharedControlOverrides,
+  flatIconVariants,
+  largeIconModifier,
+} from "./shared-control-selectors.js";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(projectRoot, "../..");
@@ -124,14 +128,10 @@ const iconButtonContract = {
     },
   ],
 };
-const iconButtonVariantClasses = [
-  "noobot-flat-icon-btn",
-  "noobot-flat-inline-icon-btn",
-  "noobot-copy-button",
-  "noobot-tail-btn",
-];
+const iconButtonVariantClasses = [...flatIconVariants, largeIconModifier];
 const violations = [];
 const checks = [
+  ["do not suppress the shared focus outline", /(?<![-\w])outline\s*:\s*(?:none|0)(?=\s|[;}]|$)/i],
   ["transition: all is forbidden", /\btransition(?:-property)?\s*:\s*all\b/i],
   [
     "literal border radius must use a design token",
@@ -445,19 +445,29 @@ function inspectRichContentContract({ filePath, source, lineAt }, regions) {
 }
 
 function inspectIconButtonVariants({ filePath, source, lineAt }) {
-  for (const match of source.matchAll(/<(?:el-button|button)\b[^>]*>/g)) {
+  for (const match of source.matchAll(
+    /<(?:el-button|button)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/g,
+  )) {
     const openingTag = match[0];
+    const location = `${path.relative(repoRoot, filePath)}:${lineAt(match.index)}`;
+    const staticClass = openingTag.match(/\sclass\s*=\s*(?<quote>["'])(?<value>.*?)\k<quote>/s);
+    const flatCount = staticClass?.groups.value
+      .split(/\s+/)
+      .filter((name) => flatIconVariants.has(name)).length;
+    if (flatCount > 1) {
+      violations.push(`${location}: choose at most one shared flat icon button variant`);
+    }
     const usesVariant = iconButtonVariantClasses.some((className) =>
       openingTag.includes(className),
     );
     const usesElementCircle = /(?:^|\s)circle(?:\s|=|>|\/)/.test(openingTag);
-    if ((!usesVariant && !usesElementCircle) || openingTag.includes("noobot-icon-button")) {
+    if (
+      (!usesVariant && !usesElementCircle) ||
+      /(?<![\w-])noobot-icon-button(?![\w-])/.test(openingTag)
+    ) {
       continue;
     }
-    const lineNumber = lineAt(match.index);
-    violations.push(
-      `${path.relative(repoRoot, filePath)}:${lineNumber}: icon-only button must use noobot-icon-button`,
-    );
+    violations.push(`${location}: icon-only button must use noobot-icon-button`);
   }
 }
 

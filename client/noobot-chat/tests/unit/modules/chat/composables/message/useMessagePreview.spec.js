@@ -34,11 +34,7 @@ function createBlobResponse() {
 }
 
 function createTextResponse(text = "content") {
-  return {
-    ok: true,
-    status: 200,
-    blob: vi.fn(async () => new NodeBlob([text])),
-  };
+  return new Response(text);
 }
 
 describe("useMessagePreview attachment downloads", () => {

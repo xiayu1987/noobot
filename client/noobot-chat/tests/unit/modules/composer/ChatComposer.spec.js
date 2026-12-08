@@ -208,7 +208,7 @@ describe("ChatComposer interactions", () => {
     Object.defineProperty(input.element, "files", { configurable: true, value: [file] });
     await input.trigger("change");
     expect(wrapper.emitted("append-uploads")).toEqual([[[file]]]);
-    await toolbar.get(".attachment-remove-btn").trigger("click");
+    await toolbar.get('button[aria-label="composer.removeAttachment"]').trigger("click");
     expect(wrapper.emitted("remove-upload")).toEqual([["brief"]]);
     await toolbar.get(".clear-files-btn").trigger("click");
     expect(wrapper.emitted("clear-uploads")).toHaveLength(1);

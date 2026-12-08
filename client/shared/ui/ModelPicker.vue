@@ -230,9 +230,6 @@ function select(alias) {
   text-align: left;
   cursor: pointer;
 }
-.model-picker-trigger:focus-visible {
-  outline: none;
-}
 .model-picker-trigger-label {
   min-width: 0;
   overflow: hidden;

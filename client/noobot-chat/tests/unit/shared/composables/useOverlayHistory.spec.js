@@ -21,9 +21,9 @@ function currentDepth() {
   return window.history.state?.[OVERLAY_DEPTH_STATE_KEY] || 0;
 }
 
-function bindOverlay(visible) {
+function bindOverlay(visible, options) {
   const scope = effectScope();
-  scope.run(() => useOverlayHistory(visible, () => (visible.value = false)));
+  scope.run(() => useOverlayHistory(visible, () => (visible.value = false), options));
   return scope;
 }
 
@@ -85,6 +85,124 @@ describe("useOverlayHistory", () => {
     await popped;
     expect(currentDepth()).toBe(0);
     scope.stop();
+  });
+
+  it.each(["back", "close"])("skips an inactive parent on %s", async (exit) => {
+    const outer = ref(true);
+    const parent = ref(true);
+    const child = ref(true);
+    const scopes = [bindOverlay(outer), bindOverlay(parent), bindOverlay(child)];
+    try {
+      parent.value = false;
+      expect(currentDepth()).toBe(3);
+      const popped = waitForPopState();
+      if (exit === "back") history.back();
+      else child.value = false;
+      await popped;
+      expect(child.value).toBe(false);
+      await vi.waitFor(() => expect(currentDepth()).toBe(1));
+      expect(outer.value).toBe(true);
+    } finally {
+      const popped = waitForPopState();
+      if (currentDepth() === 1) outer.value = false;
+      else history.go(-currentDepth());
+      await popped;
+      scopes.forEach((scope) => scope.stop());
+    }
+  });
+
+  it("projects each queued overlay entry using the most recent routed overlay", async () => {
+    const preview = ref(true);
+    const dialog = ref(false);
+    const help = ref(false);
+    const scopes = [
+      bindOverlay(preview, { route: OVERLAY_ROUTE.FILE_PREVIEW }),
+      bindOverlay(dialog),
+      bindOverlay(help),
+    ];
+    try {
+      const rewound = waitForPopState();
+      preview.value = false;
+      dialog.value = true;
+      preview.value = true;
+      help.value = true;
+      await rewound;
+
+      for (const depth of [3, 2, 1]) {
+        expect(currentDepth()).toBe(depth);
+        expect(new URLSearchParams(location.search).get(OVERLAY_ROUTE_QUERY_KEY)).toBe(
+          depth === 1 ? null : OVERLAY_ROUTE.FILE_PREVIEW,
+        );
+        const popped = waitForPopState();
+        history.back();
+        await popped;
+      }
+      expect(currentDepth()).toBe(0);
+      expect([dialog.value, preview.value, help.value]).toEqual([false, false, false]);
+    } finally {
+      if (currentDepth() > 0) {
+        const popped = waitForPopState();
+        history.go(-currentDepth());
+        await popped;
+      }
+      scopes.forEach((scope) => scope.stop());
+    }
+  });
+
+  it("pushes a reopened overlay on the parent reached by the pending rewind", async () => {
+    const visible = ref(true);
+    const scope = bindOverlay(visible);
+    const rewound = waitForPopState();
+    visible.value = false;
+    visible.value = true;
+    await rewound;
+    expect(visible.value).toBe(true);
+    expect(currentDepth()).toBe(1);
+
+    const popped = waitForPopState();
+    history.back();
+    await popped;
+    expect(visible.value).toBe(false);
+    expect(currentDepth()).toBe(0);
+    scope.stop();
+  });
+
+  it("removes a closed lower preview from the URL without dismissing the upper overlay", async () => {
+    const base = "/?session=session-2&panel=workspace";
+    history.replaceState({}, "", base);
+    const preview = ref(true);
+    const dialog = ref(true);
+    const previewScope = bindOverlay(preview, { route: OVERLAY_ROUTE.FILE_PREVIEW });
+    const dialogScope = bindOverlay(dialog);
+    expect(new URLSearchParams(location.search).get(OVERLAY_ROUTE_QUERY_KEY)).toBe(
+      OVERLAY_ROUTE.FILE_PREVIEW,
+    );
+
+    preview.value = false;
+    expect(dialog.value).toBe(true);
+    expect(currentDepth()).toBe(2);
+    expect(location.search).toBe(base.slice(1));
+
+    const back = waitForPopState();
+    history.back();
+    await back;
+    await vi.waitFor(() => expect(currentDepth()).toBe(0));
+    expect(dialog.value).toBe(false);
+    for (const depth of [1, 2]) {
+      const forward = waitForPopState();
+      history.forward();
+      await forward;
+      expect(currentDepth()).toBe(depth);
+      expect(location.search).toBe(base.slice(1));
+      expect(preview.value).toBe(false);
+      expect(dialog.value).toBe(false);
+    }
+    const returned = waitForPopState();
+    history.go(-2);
+    await returned;
+    previewScope.stop();
+    dialogScope.stop();
+    history.replaceState({}, "", "/");
   });
 
   it("does not push again while the overlay stays open", async () => {

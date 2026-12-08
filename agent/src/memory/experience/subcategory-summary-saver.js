@@ -13,16 +13,13 @@ import { renderSectionLines } from "../utils/format.js";
 
 function createSummaryRenderer({ schema, createdAt, sourceKeys }) {
   const sourceLine = `${schema.sourceLabel}：${(Array.isArray(sourceKeys) ? sourceKeys : []).join(", ")}`;
-  const sectionSchemas = schema.sections.map((section) => ({ ...schema, sections: [section] }));
+  const sectionLayout = { blankLineAfterSection: true };
   return (subcategory) =>
     [
       `${schema.timeLabel}：${createdAt || new Date().toISOString()}`,
       sourceLine,
       "",
-      ...sectionSchemas.flatMap((sectionSchema) => [
-        ...renderSectionLines(subcategory, sectionSchema),
-        "",
-      ]),
+      ...renderSectionLines(subcategory, schema, sectionLayout),
     ].join("\n");
 }
 

@@ -444,11 +444,10 @@ watch(
           <SettingsPanelHeader :title="translate('settings.defaultUserDir')">
             <template #right>
               <SettingsTreeActionButton
-                class-name="refresh-btn noobot-action-btn tail-btn noobot-tail-btn"
+                class-name="refresh-btn"
                 :icon="Refresh"
                 :loading="templateLoadingTree"
                 :title="translate('settings.refreshDir')"
-                :text="false"
                 @click="loadTemplateTree"
               />
             </template>

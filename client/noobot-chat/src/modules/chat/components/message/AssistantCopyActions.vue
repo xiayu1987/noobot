@@ -57,7 +57,7 @@ function handleRowKeydown(event) {
     <el-tooltip :content="translate('message.copyFormat')" placement="top" :show-after="300">
       <el-button
         size="small"
-        class="noobot-icon-button noobot-flat-inline-icon-btn noobot-copy-button"
+        class="noobot-icon-button noobot-copy-button"
         :aria-label="translate('message.copyFormat')"
         :disabled="onCopyRich === null"
         @click.stop="handleCopyRich"
@@ -68,7 +68,7 @@ function handleRowKeydown(event) {
     <el-tooltip :content="translate('message.copyText')" placement="top" :show-after="300">
       <el-button
         size="small"
-        class="noobot-icon-button noobot-flat-inline-icon-btn noobot-copy-button"
+        class="noobot-icon-button noobot-copy-button"
         :aria-label="translate('message.copyText')"
         @click.stop="handleCopyText"
       >

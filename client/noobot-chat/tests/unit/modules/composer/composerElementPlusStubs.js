@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { defineComponent } from "vue";
-import { elementPlusStubs } from "../../fixtures/elementPlusStubs.js";
+import { controlledDrawerStub, elementPlusStubs } from "../../fixtures/elementPlusStubs.js";
 
 const ElButtonStub = defineComponent({
   name: "ElButton",
@@ -79,14 +79,6 @@ const ElOptionStub = defineComponent({
 
 const ElIconStub = defineComponent({ name: "ElIcon", template: "<span><slot /></span>" });
 
-const ElDrawerStub = defineComponent({
-  name: "ElDrawer",
-  props: { modelValue: { type: Boolean, default: false } },
-  emits: ["update:modelValue"],
-  template:
-    '<section v-show="modelValue"><button class="drawer-close" @click="$emit(\'update:modelValue\', false)"></button><div class="el-drawer__body"><slot /></div></section>',
-});
-
 const ElPopoverStub = defineComponent({
   name: "ElPopover",
   template: '<div><slot name="reference" /><slot /></div>',
@@ -94,8 +86,8 @@ const ElPopoverStub = defineComponent({
 
 export const composerElementPlusStubs = Object.freeze({
   ...elementPlusStubs,
-  ElDrawer: ElDrawerStub,
-  "el-drawer": ElDrawerStub,
+  ElDrawer: controlledDrawerStub,
+  "el-drawer": controlledDrawerStub,
   ElPopover: ElPopoverStub,
   "el-popover": ElPopoverStub,
   ElButton: ElButtonStub,

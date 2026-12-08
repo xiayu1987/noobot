@@ -3,12 +3,12 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { Blob as NodeBlob } from "node:buffer";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   createFilePreviewState,
   readFilePreviewBlob,
   readFilePreviewText,
+  remoteFilePreviewResource,
 } from "../../../src/shared/composables/useFilePreview.js";
 import { describeFilePreview } from "@noobot/attachment-protocol/preview";
 
@@ -19,7 +19,11 @@ const source = (name, fetchResponse, resourceUrl) => async () => ({
   editable: false,
   authorizeResource: async () => ({ url: resourceUrl, expiresAt: Date.now() + 3600000 }),
 });
-const response = (content) => ({ ok: true, blob: async () => new NodeBlob([content]) });
+const response = (content) => new Response(content);
+const streamResponse = (reader, headers) => ({
+  headers: new Headers(headers),
+  body: { getReader: () => reader },
+});
 afterEach(() => vi.restoreAllMocks());
 
 it("aborts the previous request and never publishes its late result", async () => {
@@ -57,6 +61,54 @@ it("hands media to the browser without fetching or buffering it and clears the U
   expect(preview.state.visible.value).toBe(false);
 });
 
+it("reads a PDF once without obtaining a ticket and revokes its URL when closed", async () => {
+  vi.useFakeTimers();
+  const preview = createFilePreviewState();
+  const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:pdf");
+  const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const file = descriptor("report.pdf");
+  const fetchResource = vi.fn(
+    async () =>
+      new Response("%PDF", {
+        headers: { "content-type": "application/pdf" },
+      }),
+  );
+  const authorizeResource = vi.fn();
+  try {
+    await preview.load(async () => ({
+      descriptor: file,
+      ...remoteFilePreviewResource(file, { fetchResource, authorizeResource }),
+    }));
+    await vi.advanceTimersByTimeAsync(3600000);
+    expect(preview.state.error.value).toBe("");
+    expect(preview.state.url.value).toBe("blob:pdf");
+    expect(create).toHaveBeenCalledOnce();
+    expect(fetchResource).toHaveBeenCalledOnce();
+    expect(authorizeResource).not.toHaveBeenCalled();
+    preview.state.visible.value = false;
+    expect(preview.state.url.value).toBe("");
+    expect(fetchResource.mock.calls[0][0].aborted).toBe(true);
+    expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:pdf");
+  } finally {
+    preview.reset();
+    vi.useRealTimers();
+  }
+});
+
+it.each([
+  [() => new Response(null, { status: 403 }), "HTTP 403"],
+  [() => new Response("12345"), "FILE_PREVIEW_TOO_LARGE"],
+])("fails a PDF read without publishing an object URL", async (fetchResource, message) => {
+  const preview = createFilePreviewState();
+  const file = { ...descriptor("report.pdf"), maxBytes: 4 };
+  await preview.load(async () => ({
+    descriptor: file,
+    ...remoteFilePreviewResource(file, { fetchResource, authorizeResource: vi.fn() }),
+  }));
+  expect(preview.state.error.value).toBe(message);
+  expect(preview.state.url.value).toBe("");
+});
+
 it("rejects malformed UTF-8 without replacing source bytes", async () => {
   const preview = createFilePreviewState();
   await preview.load(source("bad.txt", async () => response(new Uint8Array([255]))));
@@ -70,7 +122,7 @@ it("cancels an oversized response even with no content length", async () => {
   const read = vi.fn().mockResolvedValue({ done: false, value: new Uint8Array(5) });
   const onBytes = vi.fn();
   await expect(
-    readFilePreviewBlob({ body: { getReader: () => ({ read, cancel, releaseLock }) } }, 4, onBytes),
+    readFilePreviewBlob(streamResponse({ read, cancel, releaseLock }), 4, onBytes),
   ).rejects.toThrow("FILE_PREVIEW_TOO_LARGE");
   expect(read).toHaveBeenCalledTimes(1);
   expect(cancel).toHaveBeenCalledOnce();
@@ -78,19 +130,63 @@ it("cancels an oversized response even with no content length", async () => {
   expect(onBytes).toHaveBeenCalledWith(5);
 });
 
-it("checks announced and actual media sizes against the same descriptor", async () => {
+it("cancels the body when the aggregate preview budget rejects a chunk", async () => {
   const cancel = vi.fn();
+  const releaseLock = vi.fn();
+  const read = vi.fn().mockResolvedValue({ done: false, value: new Uint8Array(2) });
+  const budgetExceeded = new Error("FILE_PREVIEW_RESOURCE_BUDGET_EXCEEDED");
   await expect(
-    readFilePreviewBlob(
-      { headers: new Headers({ "content-length": "5" }), body: { cancel } },
-      4,
-      vi.fn(),
-    ),
-  ).rejects.toThrow("FILE_PREVIEW_TOO_LARGE");
-  expect(cancel).toHaveBeenCalledOnce();
-  await expect(readFilePreviewBlob(response("12345"), 4, vi.fn())).rejects.toThrow(
-    "FILE_PREVIEW_TOO_LARGE",
+    readFilePreviewBlob(streamResponse({ read, cancel, releaseLock }), 4, () => {
+      throw budgetExceeded;
+    }),
+  ).rejects.toBe(budgetExceeded);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(cancel).toHaveBeenCalledExactlyOnceWith(budgetExceeded);
+  expect(releaseLock).toHaveBeenCalledOnce();
+});
+
+it.each([true, false])(
+  "preserves the primary failure when cancellation fails (announced: %s)",
+  async (announced) => {
+    const cancelError = new Error("transport cancellation failed");
+    const budgetError = new Error("FILE_PREVIEW_RESOURCE_BUDGET_EXCEEDED");
+    const cancel = vi.fn().mockRejectedValue(cancelError);
+    const releaseLock = vi.fn();
+    const read = vi.fn().mockResolvedValue({ done: false, value: new Uint8Array(2) });
+    const headers = announced ? { "content-length": "5" } : {};
+    const onBytes = vi.fn(() => {
+      throw budgetError;
+    });
+    await expect(
+      readFilePreviewBlob(streamResponse({ read, cancel, releaseLock }, headers), 4, onBytes),
+    ).rejects.toMatchObject({
+      name: "AggregateError",
+      message: announced ? "FILE_PREVIEW_TOO_LARGE" : budgetError.message,
+      errors: [announced ? expect.any(Error) : budgetError, cancelError],
+    });
+    expect(read).toHaveBeenCalledTimes(announced ? 0 : 1);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(releaseLock).toHaveBeenCalledOnce();
+  },
+);
+
+it("propagates a stream failure once when cancellation rejects with the same error", async () => {
+  const failure = new Error("transport read failed");
+  const read = vi.fn().mockRejectedValue(failure);
+  const cancel = vi.fn().mockRejectedValue(failure);
+  const releaseLock = vi.fn();
+  await expect(readFilePreviewBlob(streamResponse({ read, cancel, releaseLock }), 4)).rejects.toBe(
+    failure,
   );
+  expect(cancel).toHaveBeenCalledExactlyOnceWith(failure);
+  expect(releaseLock).toHaveBeenCalledOnce();
+});
+
+it("reads a bodyless response as empty bytes", async () => {
+  const empty = new Response(null, { headers: { "content-type": "text/plain" } });
+  const blob = await readFilePreviewBlob(empty, 4);
+  expect(blob.size).toBe(0);
+  expect(blob.type).toBe("text/plain");
 });
 
 it("renews resource access before expiry and cancels renewal when the document closes", async () => {

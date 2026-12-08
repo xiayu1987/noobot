@@ -130,7 +130,6 @@
 
 .el-input__wrapper.is-focus,
 .el-select__wrapper.is-focused,
-.noobot-choice-control:focus-visible,
 .noobot-choice-control[aria-expanded="true"],
 .el-textarea__inner:focus,
 .el-input-number.is-controls-right .el-input__wrapper.is-focus {

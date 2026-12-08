@@ -54,6 +54,7 @@ export const zhCNMessages = {
     newSession: "新建会话",
     refresh: "刷新",
     nextPage: "下一页",
+    previousPage: "上一页",
     refreshSessionList: "刷新会话列表",
     expandSidebar: "展开侧栏",
     collapseSidebar: "收起侧栏",

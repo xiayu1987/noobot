@@ -2,19 +2,6 @@
   font-size: var(--noobot-font-size-lg);
 }
 
-.noobot-workspace-layout .refresh-btn:not(:disabled):hover {
-  background: var(--noobot-btn-soft-bg-hover);
-  color: var(--noobot-text-strong);
-}
-
-.noobot-workspace-layout .dark-btn {
-  color: var(--noobot-text-main);
-}
-
-.noobot-workspace-layout .dark-btn:hover:not(:disabled) {
-  color: var(--noobot-text-strong);
-}
-
 .noobot-workspace-layout .primary-btn {
   background: var(--noobot-btn-primary-bg);
   border: none;

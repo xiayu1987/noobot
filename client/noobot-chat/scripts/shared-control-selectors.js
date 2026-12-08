@@ -6,6 +6,13 @@
 import { fork, ident } from "css-tree";
 
 const sharedButton = /^(?:noobot-action-btn|noobot-icon-button)$/;
+export const flatIconVariants = new Set([
+  "noobot-flat-icon-btn",
+  "noobot-flat-inline-icon-btn",
+  "noobot-copy-button",
+  "noobot-tail-btn",
+]);
+export const largeIconModifier = "noobot-icon-button--large";
 const globalBoundary = new Set(["global", "v-global"]);
 const vueBoundaries = ["deep", "v-deep", "slotted", "v-slotted", ...globalBoundary];
 const selectorList = {
@@ -17,8 +24,10 @@ const { parse, walk } = fork({
   pseudo: Object.fromEntries(vueBoundaries.map((name) => [name, selectorList])),
 });
 
-function isElementPlusClass(node) {
-  return node.type === "ClassSelector" && ident.decode(node.name).startsWith("el-");
+function isIntegrationClass(node) {
+  if (node.type !== "ClassSelector") return false;
+  const name = ident.decode(node.name);
+  return name.startsWith("el-") || flatIconVariants.has(name) || name === largeIconModifier;
 }
 
 function isGlobalButton({ children }) {
@@ -41,7 +50,7 @@ function targetsSharedControl(prelude) {
   if (prelude.type !== "SelectorList") return false;
   return (
     prelude.children.some(isGlobalButton) ||
-    walk.find(prelude, (node) => isElementPlusClass(node) || isGlobalBoundaryButton(node)) !== null
+    walk.find(prelude, (node) => isIntegrationClass(node) || isGlobalBoundaryButton(node)) !== null
   );
 }
 

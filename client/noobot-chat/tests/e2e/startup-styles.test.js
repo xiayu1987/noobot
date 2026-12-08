@@ -152,7 +152,12 @@ test(
             await page.locator(".el-select-dropdown").waitFor({ state: "visible" });
             states.push(await snapshot());
             await page.getByRole("option", { name: "Chinese", exact: true }).click();
-            await page.locator(".model-picker-trigger").click();
+            await page.keyboard.press("Tab");
+            const modelTrigger = page.locator(".model-picker-trigger");
+            await modelTrigger.focus();
+            await expect(modelTrigger).toHaveCSS("outline-style", "solid");
+            await expect(modelTrigger).toHaveCSS("outline-offset", "2px");
+            await modelTrigger.press("Enter");
             const drawer = page.locator(".model-picker-drawer");
             await drawer.waitFor({ state: "visible" });
             if (width === 600) await expect(drawer).toHaveCSS("width", "600px");
@@ -390,7 +395,8 @@ test(
           await modelTab.press("ArrowRight");
           await expect(otherTab).toBeFocused();
           await expect(otherTab).toHaveAttribute("aria-selected", "true");
-          await expect(otherTab).not.toHaveCSS("box-shadow", "none");
+          await expect(otherTab).toHaveCSS("outline-style", "solid");
+          await expect(otherTab).toHaveCSS("outline-offset", "-2px");
           assert.equal(await page.locator(".supplier-options").isVisible(), false);
           await page.getByRole("tab", { name: messages.customParams, exact: true }).click();
           assert.equal(

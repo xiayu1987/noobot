@@ -363,11 +363,6 @@ input[type="file"] {
   gap: var(--noobot-space-sm);
   padding-right: var(--noobot-space-3xs);
 }
-
-.is-right-panel .character-animation-assets__previews {
-  max-height: none;
-  overflow: visible;
-}
 .character-animation-assets__preview-title {
   margin: var(--noobot-space-2xs) 0;
   color: var(--noobot-text-secondary);

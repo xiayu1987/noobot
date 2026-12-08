@@ -168,3 +168,78 @@ button,
   align-items: center;
   justify-content: center;
 }
+
+.noobot-flat-icon-btn {
+  --noobot-icon-button-size: var(--noobot-control-height-sm);
+}
+
+.noobot-flat-inline-icon-btn {
+  --noobot-icon-button-size: var(--noobot-control-height-md);
+}
+
+.noobot-copy-button {
+  --noobot-icon-button-size: var(--noobot-control-icon-size-sm);
+}
+
+.noobot-tail-btn {
+  --noobot-icon-button-size: var(--noobot-control-icon-size);
+  font-size: var(--noobot-font-size-lg);
+}
+
+.noobot-icon-button--large {
+  --noobot-icon-button-size: var(--noobot-control-icon-size-lg);
+}
+
+.noobot-icon-button:is(
+  .noobot-flat-icon-btn,
+  .noobot-flat-inline-icon-btn,
+  .noobot-copy-button,
+  .noobot-tail-btn,
+  .noobot-icon-button--large
+) {
+  width: var(--noobot-icon-button-size);
+  height: var(--noobot-icon-button-size);
+  min-width: var(--noobot-icon-button-size);
+  min-height: var(--noobot-icon-button-size);
+}
+
+.noobot-icon-button:is(
+  .noobot-flat-icon-btn,
+  .noobot-flat-inline-icon-btn,
+  .noobot-copy-button,
+  .noobot-tail-btn
+) {
+  --noobot-icon-hover-bg: var(--noobot-panel-muted);
+  --noobot-icon-hover-color: var(--noobot-text-main);
+  border: 0;
+  background: transparent;
+  color: var(--noobot-icon-color);
+  cursor: pointer;
+  transition: var(--noobot-transition-colors);
+  --noobot-icon-color: var(--noobot-text-main);
+
+  &.noobot-tail-btn {
+    --noobot-icon-color: var(--noobot-btn-soft-text);
+    --noobot-icon-hover-color: var(--noobot-btn-soft-text);
+  }
+
+  &.is-primary {
+    --noobot-icon-hover-bg: var(--noobot-accent-soft);
+    --noobot-icon-hover-color: var(--noobot-text-accent);
+  }
+
+  &.danger-text {
+    --noobot-icon-hover-bg: var(--noobot-danger-soft);
+    --noobot-icon-hover-color: var(--noobot-status-error);
+  }
+
+  &:hover:not(:disabled, .is-loading) {
+    background: var(--noobot-icon-hover-bg);
+    color: var(--noobot-icon-hover-color);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: var(--noobot-btn-muted-disabled-opacity);
+  }
+}

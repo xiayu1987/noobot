@@ -8,7 +8,10 @@ import { describe, expect, it } from "vitest";
 import { defineComponent, h, nextTick, ref } from "vue";
 import BaseFilePreviewDrawer from "../../../src/shared/ui/BaseFilePreviewDrawer.vue";
 import MonotonicEditCard from "../../../src/modules/chat/components/message/actions/MonotonicEditCard.vue";
-import { createElementPlusMountOptions } from "../fixtures/elementPlusStubs.js";
+import {
+  controlledDrawerStub,
+  createElementPlusMountOptions,
+} from "../fixtures/elementPlusStubs.js";
 import { OVERLAY_DEPTH_STATE_KEY } from "../../../src/shared/composables/useOverlayHistory.js";
 
 function waitForPopState() {
@@ -33,13 +36,18 @@ function mountDrawer() {
         );
     },
   });
-  return { visible, wrapper: mount(Host, { global: { stubs: { "el-drawer": true } } }) };
+  return {
+    visible,
+    wrapper: mount(Host, {
+      global: createElementPlusMountOptions({ "el-drawer": controlledDrawerStub }),
+    }),
+  };
 }
 
 describe("BaseFilePreviewDrawer", () => {
   it("uses the shared right-side drawer contract", () => {
     const { wrapper } = mountDrawer();
-    const drawer = wrapper.get("el-drawer-stub");
+    const drawer = wrapper.get("section.noobot-file-preview-drawer");
     expect(drawer.classes()).toContain("noobot-side-drawer");
     expect(drawer.attributes("direction")).toBe("rtl");
     wrapper.unmount();
@@ -66,9 +74,9 @@ describe("BaseFilePreviewDrawer", () => {
     visible.value = true;
     await nextTick();
     const popped = waitForPopState();
-    wrapper.findComponent({ name: "ElDrawer" }).vm.$emit("update:modelValue", false);
-    await popped;
+    await wrapper.get(".drawer-close").trigger("click");
     expect(visible.value).toBe(false);
+    await popped;
     expect(new URLSearchParams(location.search).has("overlay")).toBe(false);
     wrapper.unmount();
   });

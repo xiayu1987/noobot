@@ -57,6 +57,7 @@ export const enUSMessages = {
     newSession: "New Session",
     refresh: "Refresh",
     nextPage: "Next page",
+    previousPage: "Previous page",
     refreshSessionList: "Refresh session list",
     expandSidebar: "Expand sidebar",
     collapseSidebar: "Collapse sidebar",
