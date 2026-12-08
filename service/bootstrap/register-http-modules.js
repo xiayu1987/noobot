@@ -13,7 +13,6 @@ import { readRegisteredPluginQuickSettings } from "@noobot/plugin-runtime";
 import { createPluginServicePorts } from "../services/plugin-service-ports.js";
 import { rateLimit } from "express-rate-limit";
 import { createHttpAdmissionOptions } from "../security/http-admission.js";
-import { text } from "@noobot/shared/value";
 import { registerRuntimeParamsRoutes } from "../routes/runtime-params-routes.js";
 import { RUNTIME_PARAMS_SNAPSHOT_API } from "@noobot/shared/runtime-params";
 
@@ -44,7 +43,7 @@ export async function registerHttpModules(
     collectConfigTemplateKeys,
     collectUserConfigTemplateKeys,
     buildConfigParamCatalog,
-    rebuildRuntimeConfig,
+    readSystemConfigParamsActivation,
     templateRootPath,
     buildWorkspaceTree,
     connectorRuntime,
@@ -64,19 +63,11 @@ export async function registerHttpModules(
     locateSessionScope: (...args) => bot.session.locateSessionScope(...args),
   };
 
-  const loadUserConfigForUser = async (userId = "") => {
-    const normalizedUserId = text(userId);
-    if (!normalizedUserId) return {};
-    if (typeof bot?.getWorkspacePath !== "function") return {};
-    if (typeof bot?.loadUserConfig !== "function") return {};
-    const workspacePath = bot.getWorkspacePath(normalizedUserId);
-    return (await bot.loadUserConfig(workspacePath)) || {};
-  };
-
   registerAuthRoutes(app, {
     pluginQuickSettingsCatalog: readRegisteredPluginQuickSettings(pluginRootDir),
     workspaceService,
-    loadUserConfigForUser,
+    runBotOperation,
+    loadUserConfigForUser: (userId) => bot.loadUserConfig(bot.getWorkspacePath(userId)),
     globalConfigProvider,
     issueApiKey,
     issueResourceAccess,
@@ -125,7 +116,7 @@ export async function registerHttpModules(
     collectConfigTemplateKeys,
     collectUserConfigTemplateKeys,
     buildConfigParamCatalog,
-    rebuildRuntimeConfig,
+    readSystemConfigParamsActivation,
     templateRootPath,
     buildWorkspaceTree,
     translateText,

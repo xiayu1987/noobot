@@ -159,6 +159,7 @@ export const DEFAULT_TIME_THRESHOLDS = deepFreeze({
   },
 
   client: {
+    systemConfigActivationPollIntervalMs: TIME_TIERS.flushMs,
     sessionLongPressDelayMs: TIME_TIERS.fastProbeMs,
     micDurationRefreshIntervalMs: 1000,
     thinkingElapsedRefreshIntervalMs: 1000,

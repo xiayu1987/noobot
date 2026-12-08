@@ -5,20 +5,17 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  buildConfigParamCatalog,
-  normalizeConfigParamsDocument,
-} from "@noobot/agent-config-protocol";
+import { buildConfigParamCatalog } from "@noobot/agent-config-protocol";
 import { createConfigScopeService } from "../services/config-scope-service.js";
 
 function createService({ existingPayload = { values: {}, descriptions: {} } } = {}) {
   const writes = [];
   const service = createConfigScopeService({
-    readWorkspaceConfigParams: async () => existingPayload,
+    readSystemConfigParams: () => ({ payload: existingPayload, revision: "before" }),
     readUserConfigParams: async () => existingPayload,
-    writeWorkspaceConfigParams: async (payload) => {
-      writes.push(payload);
-      return payload;
+    saveSystemConfigParams: async (update) => {
+      writes.push(update);
+      return { payload: { values: update.values }, revision: "after" };
     },
     writeUserConfigParams: async ({ input }) => {
       writes.push(input);
@@ -26,10 +23,7 @@ function createService({ existingPayload = { values: {}, descriptions: {} } } = 
     },
     collectConfigTemplateKeys: async () => ["API_KEY"],
     collectUserConfigTemplateKeys: async () => ["API_KEY"],
-    buildConfigParamCatalog: (options) => {
-      normalizeConfigParamsDocument({ values: options.values, descriptions: options.descriptions });
-      return buildConfigParamCatalog(options);
-    },
+    buildConfigParamCatalog,
     translateText: (key) => key,
   });
   return { service, writes };
@@ -40,9 +34,13 @@ test("config scope persists valid user-defined params outside the current templa
   const result = await service.writeScopedConfigParams({
     req: { query: { scope: "system" } },
     values: { UNUSED_KEY: "value" },
+    revision: "before",
   });
   assert.deepEqual(result.payload.values, { UNUSED_KEY: "value" });
-  assert.deepEqual(writes, [{ values: { UNUSED_KEY: "value" }, descriptions: {} }]);
+  assert.equal(result.revision, "after");
+  assert.deepEqual(writes, [
+    { values: { UNUSED_KEY: "value" }, descriptions: undefined, revision: "before" },
+  ]);
 });
 
 test("config scope persists params from the authoritative template catalog", async () => {
@@ -52,7 +50,7 @@ test("config scope persists params from the authoritative template catalog", asy
     values: { API_KEY: "value" },
   });
   assert.deepEqual(result.payload.values, { API_KEY: "value" });
-  assert.deepEqual(writes, [{ values: { API_KEY: "value" }, descriptions: {} }]);
+  assert.deepEqual(writes, [{ values: { API_KEY: "value" }, descriptions: { API_KEY: "" } }]);
 });
 
 test("config scope rejects an unauthenticated user scope as a caller error", async () => {
@@ -75,12 +73,12 @@ test("config scope marks invalid caller params as a caller error without writing
   assert.deepEqual(writes, []);
 });
 
-test("config scope rejects explicitly invalid fields and entries for both scopes", async () => {
-  for (const scope of ["system", "user"]) {
+test("config scope rejects explicitly invalid user fields and entries", async () => {
+  {
     for (const field of ["values", "descriptions"]) {
       const existingPayload = { values: { API_KEY: "kept" }, descriptions: { API_KEY: "label" } };
       const { service, writes } = createService({ existingPayload });
-      const req = { query: { scope }, auth: { userId: "admin" } };
+      const req = { query: { scope: "user" }, auth: { userId: "admin" } };
       for (const value of [false, null, 0, "", [], { API_KEY: {} }, { API_KEY: null }]) {
         await assert.rejects(service.writeScopedConfigParams({ req, [field]: value }), {
           code: "INVALID_CONFIG_PARAM_DOCUMENT",

@@ -21,9 +21,12 @@ function invalidInput(message, code = "INVALID_GLOBAL_CONFIG") {
   return Object.assign(new Error(message), { statusCode: 400, code });
 }
 
-export function createGlobalConfigDocumentService({ source, builder, readWorkspaceConfigParams }) {
-  let pending = Promise.resolve();
-
+export function createGlobalConfigDocumentService({
+  source,
+  builder,
+  readSystemConfigParams,
+  runConfigWrite,
+}) {
   async function read() {
     const document = requireConfigDocument(await source.loadRawConfig());
     return {
@@ -51,13 +54,13 @@ export function createGlobalConfigDocumentService({ source, builder, readWorkspa
         code: "GLOBAL_CONFIG_CONFLICT",
       });
     }
-    const { values } = await readWorkspaceConfigParams({ createIfMissing: false });
+    const { payload } = readSystemConfigParams();
     try {
       const { toolBindings } = current.declarations;
       requireConfigSaveDocument(document, { scope: CONFIG_DOCUMENT_SCOPE.GLOBAL, toolBindings });
       const { resolvedConfig } = await builder.build({
         document,
-        configParams: values,
+        configParams: payload.values,
         requirePartitionStorage: true,
       });
       resolveToolBindingSettings(toolBindings, resolvedConfig.tools?.bindings);
@@ -77,12 +80,7 @@ export function createGlobalConfigDocumentService({ source, builder, readWorkspa
   }
 
   function save(input) {
-    const result = pending.then(() => saveDocument(input));
-    pending = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
+    return runConfigWrite(() => saveDocument(input));
   }
 
   return { read, save };

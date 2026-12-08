@@ -9,7 +9,7 @@ import { isFunction } from "@noobot/shared/value";
 export function createServiceBotAccess({ getBot }) {
   if (!isFunction(getBot)) throw new TypeError("Service Bot access requires getBot");
   const context = new AsyncLocalStorage();
-  const waiters = new Set();
+  let onIdle;
   let active = 0;
   let state = "active";
   const unavailable = () =>
@@ -42,22 +42,31 @@ export function createServiceBotAccess({ getBot }) {
     } finally {
       lease.active = false;
       active -= 1;
-      if (active === 0) {
-        for (const resolve of waiters) resolve();
-        waiters.clear();
-      }
+      if (active === 0) onIdle?.();
     }
   };
-  const withRetirement = async (operation) => {
+  const withRetirement = async (operation, { idleSignal } = {}) => {
     if (!isFunction(operation)) throw new TypeError("Runtime retirement requires a callback");
-    if (context.getStore() || state === "retiring")
+    if (context.getStore() || state === "retiring" || onIdle)
       throw new Error("Runtime retirement must run outside a service operation");
-    state = "retiring";
+    idleSignal?.throwIfAborted();
+    if (!idleSignal || active === 0) state = "retiring";
+    if (active) {
+      await new Promise((resolve, reject) => {
+        const cancel = () => {
+          onIdle = undefined;
+          reject(idleSignal.reason);
+        };
+        onIdle = () => {
+          state = "retiring";
+          onIdle = undefined;
+          idleSignal?.removeEventListener("abort", cancel);
+          resolve();
+        };
+        idleSignal?.addEventListener("abort", cancel, { once: true });
+      });
+    }
     try {
-      if (active)
-        await new Promise((resolve) => {
-          waiters.add(resolve);
-        });
       const result = await operation();
       state = "active";
       return result;
@@ -74,6 +83,7 @@ export function createServiceBotAccess({ getBot }) {
       return resolveBot();
     },
     withRetirement,
+    isRetirementFailed: () => state === "failed",
     get session() {
       return resolveBot().session;
     },

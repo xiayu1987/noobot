@@ -4,17 +4,23 @@
   SPDX-License-Identifier: MIT
 -->
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, onWatcherCleanup, ref, shallowRef, watch } from "vue";
 import { ElMessage } from "element-plus";
 import {
   getConfigParamsApi,
+  getSystemConfigParamsActivationApi,
   putConfigParamsApi,
   getWorkspaceConfigDeclarationsApi,
   getWorkspaceFileApi,
   putWorkspaceFileApi,
 } from "../../../infrastructure/api/chat/chatApi.js";
 import { useLocale } from "../../../shared/i18n/useLocale.js";
-import { resolveToolBindingSettings } from "@noobot/agent-config-protocol";
+import {
+  requireSystemConfigParamsRevision,
+  resolveToolBindingSettings,
+  SYSTEM_CONFIG_PARAMS_ACTIVATION,
+  SYSTEM_CONFIG_PARAMS_REVISION_CONFLICT,
+} from "@noobot/agent-config-protocol";
 import { updateToolNameBindings } from "../../../shared/state/toolNameBindings.js";
 import { ConfigDocumentForm, SettingsJsonListEditorLayout } from "../public-api.js";
 import {
@@ -31,6 +37,7 @@ import {
 } from "../state/configDocumentState.js";
 import { buildConfigNavTree, firstConfigNavPath } from "../state/configNavigation.js";
 import { text } from "@noobot/shared/value";
+import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import RuntimeParamsPanel from "./RuntimeParamsPanel.vue";
 import SystemConfigPanel from "./SystemConfigPanel.vue";
 
@@ -46,7 +53,16 @@ const CONFIG_SCOPE = "config";
 
 const activeScope = ref("user");
 const loading = ref(false);
-const saving = ref(false);
+const paramsReady = ref(false);
+const paramsRefresh = ref(0);
+const paramsRevision = ref();
+const revisionChanged = ref(false);
+let paramsSignal;
+const paramsWrite = shallowRef();
+const saving = computed(() => Boolean(paramsWrite.value));
+const activation = ref(null);
+const activationReadFailed = ref(false);
+const activationRefresh = ref(0);
 const params = ref([]);
 const catalog = ref([]);
 const paramsJsonDraft = ref("");
@@ -58,6 +74,49 @@ const activeConfigPath = ref(firstConfigNavPath(buildConfigNavTree({})));
 const configLoading = ref(false);
 const configSaving = ref(false);
 const { translate } = useLocale();
+const observeActivation = computed(
+  () =>
+    props.active &&
+    props.connected &&
+    props.isSuperAdmin &&
+    activeScope.value === "system" &&
+    paramsReady.value &&
+    !saving.value,
+);
+
+watch([observeActivation, paramsRevision, activationRefresh], ([observe, revision]) => {
+  activation.value = null;
+  activationReadFailed.value = false;
+  if (!observe || revisionChanged.value) return;
+  const controller = new AbortController();
+  const { signal } = controller;
+  let timer;
+  onWatcherCleanup(() => {
+    controller.abort();
+    clearTimeout(timer);
+  });
+
+  async function refreshActivation() {
+    try {
+      const status = await getSystemConfigParamsActivationApi({ fetcher: props.fetcher, signal });
+      if (signal.aborted) return;
+      if (status.revision !== revision) {
+        revisionChanged.value = true;
+        return;
+      }
+      activation.value = status.state;
+      if (status.state === SYSTEM_CONFIG_PARAMS_ACTIVATION.PENDING) {
+        timer = setTimeout(
+          refreshActivation,
+          TIME_THRESHOLDS.client.systemConfigActivationPollIntervalMs,
+        );
+      }
+    } catch {
+      if (!signal.aborted) activationReadFailed.value = true;
+    }
+  }
+  void refreshActivation();
+});
 const activeScopeLabel = computed(() =>
   activeScope.value === "system"
     ? translate("settings.systemParams")
@@ -86,6 +145,7 @@ const editorActions = computed(() => [
     type: "primary",
     className: "primary-btn",
     loading: saving.value,
+    disabled: !paramsReady.value || !props.connected || revisionChanged.value,
   },
 ]);
 
@@ -140,57 +200,68 @@ const paramsJsonText = computed({
   },
 });
 
-async function loadParams(scope = activeScope.value) {
-  if (!props.connected) return;
+async function loadParams(scope, signal) {
   loading.value = true;
   try {
-    const res = await getConfigParamsApi({ scope, fetcher: props.fetcher });
+    const write = paramsWrite.value;
+    if (write?.scope === scope) await write.finished;
+    if (signal.aborted) return;
+    const res = await getConfigParamsApi({ scope, fetcher: props.fetcher, signal });
     const data = await res.json();
+    if (signal.aborted) return;
     if (!res.ok || !data.ok) throw new Error(data.error || translate("settings.loadParamsFailed"));
-    catalog.value = Array.isArray(data.catalog) ? data.catalog : [];
-    params.value = configParamsFromCatalog({
-      catalog: catalog.value,
-      values: data.values || {},
-    });
-    paramsJsonDraft.value = buildParamsJsonText(params.value);
-    jsonParseError.value = "";
+    applyParamsSnapshot(scope, data, data.catalog);
+    paramsReady.value = true;
   } catch (error) {
-    ElMessage.error(error.message || translate("settings.loadParamsFailed"));
+    if (!signal.aborted) ElMessage.error(error.message || translate("settings.loadParamsFailed"));
   } finally {
-    loading.value = false;
+    if (!signal.aborted) loading.value = false;
   }
 }
 
+function applyParamsSnapshot(scope, { values, revision }, nextCatalog) {
+  if (!Array.isArray(nextCatalog) || !values) throw new TypeError("Invalid parameter response");
+  const next = configParamsFromCatalog({ catalog: nextCatalog, values });
+  paramsRevision.value =
+    scope === "system" ? requireSystemConfigParamsRevision(revision) : undefined;
+  revisionChanged.value = false;
+  catalog.value = nextCatalog;
+  params.value = next;
+  paramsJsonDraft.value = buildParamsJsonText(next);
+  jsonParseError.value = "";
+}
+
 async function saveParams() {
-  if (!props.connected) return;
-  if (activeScope.value === "system" && !props.isSuperAdmin) {
+  if (!props.connected || !paramsReady.value || saving.value || revisionChanged.value) return;
+  const scope = activeScope.value;
+  const signal = paramsSignal;
+  if (scope === "system" && !props.isSuperAdmin) {
     ElMessage.warning(translate("settings.normalCannotSaveSystem"));
     return;
   }
-  saving.value = true;
+  const { promise: finished, resolve } = Promise.withResolvers();
+  paramsWrite.value = { scope, finished };
   try {
     if (!syncParamsFromJsonDraft()) {
       throw new Error(translate("settings.fixJsonError"));
     }
     const values = toValuesObject(params.value);
-    const res = await putConfigParamsApi(
-      { scope: activeScope.value, values },
-      { fetcher: props.fetcher },
-    );
+    const revision = paramsRevision.value;
+    const res = await putConfigParamsApi({ scope, values, revision }, { fetcher: props.fetcher });
     const data = await res.json();
+    const conflict = data.errorCode === SYSTEM_CONFIG_PARAMS_REVISION_CONFLICT;
+    if (conflict && !signal.aborted) revisionChanged.value = true;
+    if (conflict) {
+      throw new Error(translate("settings.systemParamsRevisionChanged"));
+    }
     if (!res.ok || !data.ok) throw new Error(data.error || translate("settings.saveParamsFailed"));
-    catalog.value = Array.isArray(data.catalog) ? data.catalog : catalog.value;
-    params.value = configParamsFromCatalog({
-      catalog: catalog.value,
-      values: data.values || values,
-    });
-    paramsJsonDraft.value = buildParamsJsonText(params.value);
-    jsonParseError.value = "";
+    if (!signal.aborted) applyParamsSnapshot(scope, data, catalog.value);
     ElMessage.success(translate("settings.paramsSaved"));
   } catch (error) {
     ElMessage.error(error.message || translate("settings.saveParamsFailed"));
   } finally {
-    saving.value = false;
+    paramsWrite.value = undefined;
+    resolve();
   }
 }
 
@@ -283,23 +354,6 @@ function selectConfigPath(navPath = "") {
   activeConfigPath.value = String(navPath || "");
 }
 
-function loadActiveScope(scope = activeScope.value) {
-  if (["runtime", "global-config"].includes(scope)) return;
-  if (scope === CONFIG_SCOPE) {
-    loadConfigDocument();
-    return;
-  }
-  loadParams(scope);
-}
-
-function onScopeChanged(scope = "user") {
-  const nextScope = String(scope || "user");
-  activeScope.value = visibleScopes.value.some((item) => item.name === nextScope)
-    ? nextScope
-    : "user";
-  loadActiveScope(activeScope.value);
-}
-
 function handleEditorAction(command = "") {
   if (command !== "save") return;
   if (activeScope.value === CONFIG_SCOPE) saveConfigDocument();
@@ -307,25 +361,43 @@ function handleEditorAction(command = "") {
 }
 
 watch(
-  () => props.active,
-  (visible) => {
-    if (visible) loadActiveScope(activeScope.value);
+  () => ({
+    visible: props.active,
+    connected: props.connected,
+    scope: activeScope.value,
+    userId: props.userId,
+    fetcher: props.fetcher,
+    isSuperAdmin: props.isSuperAdmin,
+    refresh: paramsRefresh.value,
+  }),
+  ({ visible, connected, scope, isSuperAdmin }) => {
+    paramsReady.value = false;
+    paramsRevision.value = undefined;
+    revisionChanged.value = false;
+    loading.value = false;
+    catalog.value = [];
+    params.value = [];
+    paramsJsonDraft.value = "";
+    jsonParseError.value = "";
+    if (!visible || !connected) return;
+    if (scope === CONFIG_SCOPE) {
+      void loadConfigDocument();
+      return;
+    }
+    if (scope !== "user" && !(scope === "system" && isSuperAdmin)) return;
+    const controller = new AbortController();
+    onWatcherCleanup(() => controller.abort());
+    paramsSignal = controller.signal;
+    void loadParams(scope, paramsSignal);
   },
-  { immediate: true },
-);
-
-watch(
-  () => props.connected,
-  (isConnected) => {
-    if (isConnected && props.active) loadActiveScope(activeScope.value);
-  },
+  { immediate: true, flush: "sync" },
 );
 
 watch(
   () => props.isSuperAdmin,
   (isSuperAdmin) => {
     if (!isSuperAdmin && ["system", "runtime", "global-config"].includes(activeScope.value)) {
-      onScopeChanged("user");
+      activeScope.value = "user";
     }
   },
 );
@@ -342,11 +414,7 @@ watch(
 </script>
 
 <template>
-  <el-tabs
-    v-model="activeScope"
-    class="settings-tabs noobot-tabs noobot-tabs--contained"
-    @tab-change="onScopeChanged"
-  >
+  <el-tabs v-model="activeScope" class="settings-tabs noobot-tabs noobot-tabs--contained">
     <el-tab-pane
       v-for="scopeItem in visibleScopes"
       :key="scopeItem.name"
@@ -377,9 +445,9 @@ watch(
         @save="saveConfigDocument()"
       />
       <SettingsJsonListEditorLayout
-        v-else
+        v-else-if="scopeItem.name === activeScope"
         v-model="paramsJsonText"
-        :loading="loading"
+        :loading="loading || saving"
         :left-title="translate('settings.paramsList', { label: activeScopeLabel })"
         :editor-file-path="activeScopeFilePath"
         :editor-actions="editorActions"
@@ -388,6 +456,30 @@ watch(
         @editor-command="handleEditorAction"
       >
         <template #list>
+          <div v-if="observeActivation" class="empty-tip" role="status">
+            <template v-if="revisionChanged">
+              <p>{{ translate("settings.systemParamsRevisionChanged") }}</p>
+              <el-button text @click="paramsRefresh++">
+                {{ translate("settings.reloadSystemParams") }}
+              </el-button>
+            </template>
+            <p v-else-if="activationReadFailed">
+              {{ translate("settings.systemParamsActivationReadFailed") }}
+            </p>
+            <p v-else-if="activation">
+              {{ translate(`settings.systemParamsActivation.${activation}`) }}
+            </p>
+            <el-button
+              v-if="
+                !revisionChanged &&
+                (activationReadFailed ||
+                  (activation && activation !== SYSTEM_CONFIG_PARAMS_ACTIVATION.PENDING))
+              "
+              text
+              @click="activationRefresh++"
+              >{{ translate("common.refresh") }}</el-button
+            >
+          </div>
           <div class="users-list">
             <div
               v-for="(item, idx) in params"

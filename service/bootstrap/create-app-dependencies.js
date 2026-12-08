@@ -19,6 +19,7 @@ import { createAuthService, USER_SCOPE_POLICY } from "../services/auth-service.j
 import { createChatRunService } from "../services/chat-run-service.js";
 import { createConfigParamsService } from "../services/config-params-service.js";
 import { createConfigScopeService } from "../services/config-scope-service.js";
+import { createConfigWriteQueue } from "../services/config-write-queue.js";
 import { createGlobalConfigDocumentService } from "../services/global-config-document-service.js";
 import { createRequestContextService } from "../services/request-context-service.js";
 import { createRuntimeConfigService } from "../services/runtime-config-service.js";
@@ -88,11 +89,7 @@ export async function createAppDependencies({
     buildConfigParamCatalog,
   } = configParamsService;
 
-  const globalConfigDocumentService = createGlobalConfigDocumentService({
-    source: globalConfigSource,
-    builder: configBuilder,
-    readWorkspaceConfigParams,
-  });
+  const runConfigWrite = createConfigWriteQueue();
 
   const workspaceUsersService = createWorkspaceUsersService({
     workspaceRootPath,
@@ -123,36 +120,19 @@ export async function createAppDependencies({
     defaultLocale: DEFAULT_LOCALE,
   });
 
-  const configScopeService = createConfigScopeService({
-    readWorkspaceConfigParams,
-    readUserConfigParams,
-    writeWorkspaceConfigParams,
-    writeUserConfigParams,
-    collectConfigTemplateKeys,
-    collectUserConfigTemplateKeys,
-    buildConfigParamCatalog,
-    translateText,
-  });
-  const {
-    resolveConfigParamScope,
-    readScopedConfigParams,
-    writeScopedConfigParams,
-    buildScopedConfigParamsResponse,
-  } = configScopeService;
-
+  const serviceBotAccess = createServiceBotAccess({ getBot: () => bot });
   const openVSCodeService = createOpenVSCodeService({
     getGlobalConfig: () => globalConfig,
     workspaceRootPath,
-    ensureUserWorkspace: async (userId = "") => {
-      if (!bot || typeof bot.ensureUserWorkspace !== "function") return "";
-      return bot.ensureUserWorkspace(userId);
-    },
+    ensureUserWorkspace: (userId) =>
+      serviceBotAccess.runOperation(() => serviceBotAccess.ensureUserWorkspace(userId)),
   });
 
-  const serviceBotAccess = createServiceBotAccess({ getBot: () => bot });
   const runtimeConfigService = createRuntimeConfigService({
     startupContext,
     readWorkspaceConfigParams,
+    writeWorkspaceConfigParams,
+    runConfigWrite,
     globalConfigBuilder: configBuilder,
     BotManager,
     createSessionRuntime(config, dependencies) {
@@ -179,14 +159,44 @@ export async function createAppDependencies({
     },
     getBot: () => bot,
     withBotRetirement: serviceBotAccess.withRetirement,
+    isBotRetirementFailed: serviceBotAccess.isRetirementFailed,
     setBot: (nextBot) => {
       bot = nextBot;
     },
     connectorAccessPort,
   });
-  const { rebuildRuntimeConfig, closeRuntime } = runtimeConfigService;
+  const {
+    rebuildRuntimeConfig,
+    closeRuntime,
+    readSystemConfigParams,
+    saveSystemConfigParams,
+    readSystemConfigParamsActivation,
+  } = runtimeConfigService;
 
   await rebuildRuntimeConfig();
+
+  const globalConfigDocumentService = createGlobalConfigDocumentService({
+    source: globalConfigSource,
+    builder: configBuilder,
+    readSystemConfigParams,
+    runConfigWrite,
+  });
+
+  const {
+    resolveConfigParamScope,
+    readScopedConfigParams,
+    writeScopedConfigParams,
+    buildScopedConfigParamsResponse,
+  } = createConfigScopeService({
+    readSystemConfigParams,
+    readUserConfigParams,
+    saveSystemConfigParams,
+    writeUserConfigParams,
+    collectConfigTemplateKeys,
+    collectUserConfigTemplateKeys,
+    buildConfigParamCatalog,
+    translateText,
+  });
 
   async function readSessionUserIds() {
     const workspaceUsers = await readWorkspaceUsers();
@@ -241,7 +251,7 @@ export async function createAppDependencies({
       collectConfigTemplateKeys,
       collectUserConfigTemplateKeys,
       buildConfigParamCatalog,
-      rebuildRuntimeConfig,
+      readSystemConfigParamsActivation,
       templateRootPath,
       buildWorkspaceTree,
       workspaceRootPath,

@@ -14,11 +14,17 @@ import vue from "@vitejs/plugin-vue";
 import { chromium, expect } from "@playwright/test";
 import { createTestViteServer } from "./helpers/vite-server.js";
 import { createGlobalConfigDocumentService } from "../../../../service/services/global-config-document-service.js";
+import { createConfigWriteQueue } from "../../../../service/services/config-write-queue.js";
 import { createServiceGlobalConfigSource } from "../../../../service/services/global-config-source.js";
 import { createGlobalConfigBuilder } from "../../../../agent/src/config/core/global-config-builder.js";
 import { createTestPartitionStorageBudget } from "../../../../agent/__tests__/helpers/partition-journal-cases.js";
 import { createAuthService } from "../../../../service/services/auth-service.js";
 import { registerConfigAndTemplateRoutes } from "../../../../service/routes/config-template-routes.js";
+import {
+  CONFIG_PARAMS_API,
+  SYSTEM_CONFIG_PARAMS_ACTIVATION as ACTIVATION,
+  SYSTEM_CONFIG_PARAMS_ACTIVATION_API,
+} from "@noobot/agent-config-protocol";
 
 test(
   "system config edits persist through the real API in both languages",
@@ -48,9 +54,10 @@ test(
     );
     const source = createServiceGlobalConfigSource({ filePath });
     const service = createGlobalConfigDocumentService({
+      runConfigWrite: createConfigWriteQueue(),
       source,
       builder: createGlobalConfigBuilder({ source }),
-      readWorkspaceConfigParams: async () => ({ values: {} }),
+      readSystemConfigParams: () => ({ payload: { values: {} } }),
     });
     const auth = createAuthService({ translateText: (key) => key });
     const apiKey = auth.issueApiKey({ userId: "browser-test", role: "super_admin" });
@@ -219,6 +226,154 @@ test(
       }
       assert.deepEqual(errors, []);
     } finally {
+      await browser.close();
+    }
+  },
+);
+
+test(
+  "parameter panel ignores obsolete reads and waits for its save when switching back",
+  { timeout: 30000 },
+  async (t) => {
+    const server = await createTestViteServer(t, {
+      configFile: false,
+      appType: "custom",
+      root: fileURLToPath(new URL("../..", import.meta.url)),
+      plugins: [vue()],
+      server: { host: "127.0.0.1", port: 0 },
+    });
+    server.middlewares.use("/__params", async (_req, res) => {
+      const html = await server.transformIndexHtml(
+        "/__params",
+        `<!doctype html>
+      <div id="app"></div><script type="module">
+      import { createApp, h } from 'vue';
+      import ElementPlus from 'element-plus';
+      import 'element-plus/dist/index.css';
+      import Panel from '/src/modules/settings/panels/ConfigParamsPanel.vue';
+      import { useLocale } from '/src/shared/i18n/useLocale.js';
+      import { activateRuntimeParams, createDefaultRuntimeParamsDocument } from '@noobot/shared/runtime-params';
+      activateRuntimeParams(createDefaultRuntimeParamsDocument());
+      useLocale().setLocale('en-US');
+      // Deliberately let obsolete reads finish even after the panel aborts its watcher.
+      const fetcher = (url, { method, headers, body } = {}) => fetch(url, { method, headers, body });
+      createApp({ render: () => h(Panel, { fetcher, active: true, connected: true, isSuperAdmin: true, userId: 'admin' }) })
+        .use(ElementPlus).mount('#app');
+      </script>`,
+      );
+      res.setHeader("Content-Type", "text/html");
+      res.end(html);
+    });
+    await server.listen();
+    const browser = await chromium.launch({ headless: true });
+    const staleRead = Promise.withResolvers();
+    const releaseSave = Promise.withResolvers();
+    try {
+      const page = await browser.newPage();
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      let userReads = 0;
+      let systemReads = 0;
+      let systemValue = "system-before";
+      let revision = "before";
+      let activation = ACTIVATION.PENDING;
+      const path = `/api${CONFIG_PARAMS_API}`;
+      const response = (scope, value) => ({
+        ok: true,
+        scope,
+        ...(scope === "system" ? { revision } : {}),
+        catalog: [{ key: "MODEL" }],
+        values: { MODEL: value },
+      });
+      const activationPath = `/api${SYSTEM_CONFIG_PARAMS_ACTIVATION_API}`;
+      await page.route(
+        (url) => [path, activationPath].includes(url.pathname),
+        async (route) => {
+          const request = route.request();
+          const url = new URL(request.url());
+          if (url.pathname === activationPath) {
+            await route.fulfill({
+              json: { ok: true, activation: { revision, state: activation } },
+            });
+          } else if (request.method() === "PUT") {
+            await releaseSave.promise;
+            const update = request.postDataJSON();
+            assert.equal(update.revision, "before");
+            systemValue = update.values.MODEL;
+            revision = "after";
+            activation = ACTIVATION.RETIREMENT_FAILED;
+            await route.fulfill({
+              json: { ok: true, scope: "system", revision, values: { MODEL: systemValue } },
+            });
+          } else if (url.searchParams.get("scope") === "system") {
+            systemReads += 1;
+            await route.fulfill({ json: response("system", systemValue) });
+          } else {
+            const first = ++userReads === 1;
+            if (first) await staleRead.promise;
+            await route.fulfill({ json: response("user", first ? "obsolete" : "user-current") });
+          }
+        },
+      );
+      await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__params`);
+      await expect.poll(() => userReads).toBe(1);
+      const user = page.getByRole("tab", { name: "User Params", exact: true });
+      const system = page.getByRole("tab", { name: "System Params", exact: true });
+      const value = page.locator(".param-value-input input:visible");
+      await system.click();
+      await expect(value).toHaveValue("system-before");
+      await expect(page.getByRole("status")).toContainText("waiting to take effect");
+      activation = ACTIVATION.APPLIED;
+      await expect(page.getByRole("status")).toContainText("was confirmed active");
+      await user.click();
+      await expect(value).toHaveValue("user-current");
+      await value.fill("user-draft");
+      const obsolete = page.waitForResponse((result) =>
+        result.url().endsWith(`${path}?scope=user`),
+      );
+      staleRead.resolve();
+      await (await obsolete).finished();
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
+      await expect(value).toHaveValue("user-draft");
+      await system.click();
+      await expect(value).toHaveValue("system-before");
+      await value.fill("system-after");
+      const save = page
+        .getByRole("tabpanel", { name: "System Params" })
+        .getByRole("button", { name: "Save", exact: true })
+        .filter({ hasText: /^Save$/ });
+      await Promise.all([
+        page.waitForRequest((request) => request.method() === "PUT", { timeout: 5000 }),
+        save.click({ timeout: 5000 }),
+      ]);
+      await user.click();
+      await expect(value).toHaveValue("user-current");
+      await system.click();
+      assert.equal(systemReads, 2);
+      releaseSave.resolve();
+      await expect(value).toHaveValue("system-after");
+      assert.equal(systemReads, 3);
+      await expect(page.getByRole("status")).toContainText("could not release its resources");
+      activation = ACTIVATION.PENDING;
+      await page.getByRole("status").getByRole("button", { name: "Refresh" }).click();
+      await expect(page.getByRole("status")).toContainText("waiting to take effect");
+      await value.fill("local-draft");
+      revision = "other-admin";
+      systemValue = "other-admin-settings";
+      activation = ACTIVATION.APPLIED;
+      await expect(page.getByRole("status")).toContainText("revision changed");
+      await expect(save).toBeDisabled();
+      await expect(value).toHaveValue("local-draft");
+      await page.getByRole("button", { name: "Reload saved parameters (discard draft)" }).click();
+      await expect(value).toHaveValue("other-admin-settings");
+      await expect(page.getByRole("status")).toContainText("was confirmed active");
+      await expect(save).toBeEnabled();
+      assert.deepEqual(errors, []);
+    } finally {
+      staleRead.resolve();
+      releaseSave.resolve();
       await browser.close();
     }
   },

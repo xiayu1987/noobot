@@ -15,6 +15,7 @@ for (const userId of ["admin", "user"]) {
       const app = express();
       app.use(express.json());
       registerAuthRoutes(app, {
+        runBotOperation: (operation) => operation(),
         workspaceService: { ensureUserWorkspace: async () => {} },
         connectorRuntime: { unlockUser: async () => {} },
         loadUserConfigForUser: async () => ({

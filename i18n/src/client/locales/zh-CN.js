@@ -170,6 +170,17 @@ export const zhCNMessages = {
     loadParamsFailed: "加载参数失败",
     saveParamsFailed: "保存参数失败",
     paramsSaved: "参数已保存",
+    systemParamsActivation: {
+      pending: "本次读取到的已保存版本正在等待生效。",
+      applied: "本次读取到的已保存版本已确认生效。",
+      failed: "参数已保存，但未能生效。请检查服务日志，处理问题后重新保存。",
+      retirement_failed:
+        "参数已保存，但旧运行时未能释放资源，当前不可用。请检查服务日志，处理问题后重新保存；若无法重连，请在排除故障后重启服务。",
+    },
+    systemParamsActivationReadFailed: "无法读取系统参数的生效状态。",
+    systemParamsRevisionChanged:
+      "服务端保存的系统参数版本已变更。当前打开版本的状态不再跟踪，请重新加载再保存。",
+    reloadSystemParams: "重新加载已保存参数（丢弃草稿）",
     resources: "资源",
     refreshDirsAndParams: "刷新目录和参数",
     directory: "目录",

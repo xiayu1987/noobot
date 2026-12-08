@@ -419,6 +419,11 @@ export default {
       name: "Client monotonic action stop poll interval",
       description: "Execution interval for client monotonic action stop poll interval.",
     },
+    systemConfigActivationPollIntervalMs: {
+      name: "System parameter activation polling interval",
+      description:
+        "Time between status checks while saved system parameters are pending activation.",
+    },
     micMaxDurationSeconds: {
       name: "Client mic max duration seconds",
       description: "Duration used by client mic max duration seconds.",

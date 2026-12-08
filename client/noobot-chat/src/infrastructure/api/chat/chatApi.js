@@ -4,7 +4,13 @@
  * SPDX-License-Identifier: MIT
  */
 import { createSessionCommand, SESSION_COMMAND } from "@noobot/session-protocol";
-import { GLOBAL_CONFIG_DOCUMENT_API } from "@noobot/agent-config-protocol";
+import {
+  CONFIG_PARAMS_API,
+  CONFIG_PARAMS_CATALOG_API,
+  GLOBAL_CONFIG_DOCUMENT_API,
+  SYSTEM_CONFIG_PARAMS_ACTIVATION_API,
+  requireSystemConfigParamsActivation,
+} from "@noobot/agent-config-protocol";
 import {
   SESSION_DISPLAY_PAGE_OWNERSHIP,
   requireSessionDisplayResourceRequest,
@@ -683,14 +689,22 @@ export async function putRegularUsersApi({ users = [] }, { fetcher }) {
   });
 }
 
-export async function getConfigParamsApi({ scope, fetcher }) {
+export async function getConfigParamsApi({ scope, fetcher, signal }) {
   const runFetch = requireFetcher(fetcher);
-  return runFetch(`/api/internal/config-params?scope=${encodeURIComponent(scope)}`);
+  return runFetch(`/api${CONFIG_PARAMS_API}?scope=${encodeURIComponent(scope)}`, { signal });
 }
 
 export async function getConfigParamCatalogApi({ scope, fetcher }) {
   const runFetch = requireFetcher(fetcher);
-  return runFetch(`/api/internal/config-params/catalog?scope=${encodeURIComponent(scope)}`);
+  return runFetch(`/api${CONFIG_PARAMS_CATALOG_API}?scope=${encodeURIComponent(scope)}`);
+}
+
+export async function getSystemConfigParamsActivationApi({ fetcher, signal }) {
+  const response = await requireFetcher(fetcher)(`/api${SYSTEM_CONFIG_PARAMS_ACTIVATION_API}`, {
+    signal,
+  });
+  const data = await readApiResponseEnvelope(response);
+  return requireSystemConfigParamsActivation(data.activation);
 }
 
 export async function getGlobalConfigDocumentApi({ fetcher }) {
@@ -705,14 +719,11 @@ export async function putGlobalConfigDocumentApi({ document, version }, { fetche
   });
 }
 
-export async function putConfigParamsApi(
-  { scope = "user", values = {}, descriptions = {} },
-  { fetcher },
-) {
+export async function putConfigParamsApi({ scope, values, descriptions, revision }, { fetcher }) {
   const runFetch = requireFetcher(fetcher);
-  return runFetch("/api/internal/config-params", {
+  return runFetch(`/api${CONFIG_PARAMS_API}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ scope, values, descriptions }),
+    body: JSON.stringify({ scope, values, descriptions, revision }),
   });
 }

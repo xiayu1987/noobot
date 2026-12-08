@@ -13,6 +13,7 @@ test("connect exposes custom providers without requiring credentials or validati
   const app = express();
   app.use(express.json());
   registerAuthRoutes(app, {
+    runBotOperation: (operation) => operation(),
     workspaceService: { ensureUserWorkspace: async () => {} },
     loadUserConfigForUser: async () => ({
       providers: {

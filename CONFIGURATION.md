@@ -364,6 +364,8 @@ Resolution uses the first non-empty value in the order above, then the built-in 
 
 Built-in parameter metadata, default addresses and Chinese/English descriptions are maintained in `agent-config-protocol/src/normalization/builtin-config-params.json`; defaults are resolved at read time and are not copied into parameter values. Custom parameter descriptions remain in `config-params.json`.
 
+While the service is running, edit system parameters through Settings. Save confirms the disk write; the saved revision takes effect once the runtime can switch safely. If another save wins, reload before editing the new revision. Activation status covers only the latest saved revision in the current service process. To edit `workspace/config-params.json` directly, stop the service first and start it after editing.
+
 The desktop setup form separates **System parameters** and **Custom parameters**. System parameters are divided into model parameters, filtered by supplier, and other built-in parameters. If the default model's API key is empty, setup opens the system tab with that model's supplier selected. Parameter help follows the selected interface language; empty address inputs show their default address as a placeholder.
 
 Example:

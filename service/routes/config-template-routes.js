@@ -7,7 +7,13 @@ import { registerFileCrudRoutes } from "./file-crud-routes.js";
 import { withJsonError } from "./route-wrapper.js";
 import { HTTP_STATUS } from "#agent/constants";
 import { isSuperAdminRole } from "#agent/utils";
-import { GLOBAL_CONFIG_DOCUMENT_API } from "@noobot/agent-config-protocol";
+import {
+  CONFIG_PARAMS_API,
+  CONFIG_PARAMS_CATALOG_API,
+  createConfigParamsSnapshot,
+  GLOBAL_CONFIG_DOCUMENT_API,
+  SYSTEM_CONFIG_PARAMS_ACTIVATION_API,
+} from "@noobot/agent-config-protocol";
 
 export function registerConfigAndTemplateRoutes(
   app,
@@ -22,7 +28,7 @@ export function registerConfigAndTemplateRoutes(
     collectConfigTemplateKeys,
     collectUserConfigTemplateKeys,
     buildConfigParamCatalog,
-    rebuildRuntimeConfig,
+    readSystemConfigParamsActivation,
     templateRootPath,
     buildWorkspaceTree,
     translateText,
@@ -54,46 +60,48 @@ export function registerConfigAndTemplateRoutes(
     return false;
   }
 
+  function respondWithScopedParams(res, result) {
+    if (result.scope === "system") res.set("Cache-Control", "no-store");
+    res.json({ ok: true, ...result });
+  }
+
   app.get(
-    "/internal/config-params",
+    CONFIG_PARAMS_API,
     withJsonError(
       async (req, res) => {
         const scope = resolveConfigParamScope(req);
         if (!authorizeConfigParamScope(req, res, scope)) return;
-        const { payload, userId } = await readScopedConfigParams({
-          req,
-          createIfMissing: true,
-        });
-        res.json(await buildScopedConfigParamsResponse({ req, payload, userId }));
+        const selection = await readScopedConfigParams({ req });
+        respondWithScopedParams(res, await buildScopedConfigParamsResponse(selection));
       },
       { fallbackErrorKey: "common.readConfigParamsFailed", translateText },
     ),
   );
 
   app.put(
-    "/internal/config-params",
+    CONFIG_PARAMS_API,
     withJsonError(
       async (req, res) => {
         const scope = resolveConfigParamScope(req);
         if (!authorizeConfigParamScope(req, res, scope)) return;
-        const incomingBody = req.body || {};
-        const { payload, userId } = await writeScopedConfigParams({
+        const saved = await writeScopedConfigParams({
           req,
-          values: incomingBody?.values,
-          descriptions: incomingBody?.descriptions,
+          values: req.body?.values,
+          descriptions: req.body?.descriptions,
+          revision: req.body?.revision,
         });
-        if (scope === "system") await rebuildRuntimeConfig();
-        res.json(await buildScopedConfigParamsResponse({ req, payload, userId }));
+        respondWithScopedParams(res, createConfigParamsSnapshot(saved));
       },
       { fallbackErrorKey: "common.saveConfigParamsFailed", translateText },
     ),
   );
 
   app.get(
-    "/internal/config-params/catalog",
+    CONFIG_PARAMS_CATALOG_API,
     withJsonError(
       async (req, res) => {
         const scope = resolveConfigParamScope(req);
+        if (!authorizeConfigParamScope(req, res, scope)) return;
         const { payload, userId } = await readScopedConfigParams({ req, createIfMissing: true });
         const keys =
           scope === "system"
@@ -113,39 +121,10 @@ export function registerConfigAndTemplateRoutes(
     ),
   );
 
-  app.get(
-    "/internal/admin/config-params",
-    requireApiKey,
-    requireSuperAdmin,
-    withJsonError(
-      async (req, res) => {
-        const scopedReq = { ...req, query: { ...req.query, scope: "system" } };
-        const { payload } = await readScopedConfigParams({ req: scopedReq, createIfMissing: true });
-        res.json(await buildScopedConfigParamsResponse({ req: scopedReq, payload }));
-      },
-      { fallbackErrorKey: "common.readConfigParamsFailed", translateText },
-    ),
-  );
-
-  app.put(
-    "/internal/admin/config-params",
-    requireApiKey,
-    requireSuperAdmin,
-    withJsonError(
-      async (req, res) => {
-        const scopedReq = { ...req, query: { ...req.query, scope: "system" } };
-        const incomingBody = req.body || {};
-        const { payload } = await writeScopedConfigParams({
-          req: scopedReq,
-          values: incomingBody?.values,
-          descriptions: incomingBody?.descriptions,
-        });
-        await rebuildRuntimeConfig();
-        res.json(await buildScopedConfigParamsResponse({ req: scopedReq, payload }));
-      },
-      { fallbackErrorKey: "common.saveConfigParamsFailed", translateText },
-    ),
-  );
+  app.get(SYSTEM_CONFIG_PARAMS_ACTIVATION_API, requireApiKey, requireSuperAdmin, (...[, res]) => {
+    res.set("Cache-Control", "no-store");
+    res.json({ ok: true, activation: readSystemConfigParamsActivation() });
+  });
 
   registerFileCrudRoutes(app, {
     routePrefix: "/internal/admin/template",

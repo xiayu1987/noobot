@@ -176,6 +176,18 @@ export const enUSMessages = {
     loadParamsFailed: "Failed to load params",
     saveParamsFailed: "Failed to save params",
     paramsSaved: "Parameters saved",
+    systemParamsActivation: {
+      pending: "This saved revision is waiting to take effect.",
+      applied: "This saved revision was confirmed active.",
+      failed:
+        "Parameters were saved but could not be applied. Check the service logs, then save again after resolving the issue.",
+      retirement_failed:
+        "Parameters were saved, but the previous runtime could not release its resources and is unavailable. Check the service logs and save again to retry. If you cannot reconnect, restart the service after resolving the issue.",
+    },
+    systemParamsActivationReadFailed: "Could not read system parameter activation status.",
+    systemParamsRevisionChanged:
+      "The saved system parameter revision changed. Reload before saving; the status of the revision open here is no longer tracked.",
+    reloadSystemParams: "Reload saved parameters (discard draft)",
     resources: "Resources",
     refreshDirsAndParams: "Refresh dirs and params",
     directory: "Directory",

@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import express from "express";
 import { createGlobalConfigDocumentService } from "../services/global-config-document-service.js";
+import { createConfigWriteQueue } from "../services/config-write-queue.js";
 import { createServiceGlobalConfigSource } from "../services/global-config-source.js";
 import { createGlobalConfigBuilder } from "../../agent/src/config/core/global-config-builder.js";
 import { createTestPartitionStorageBudget } from "../../agent/__tests__/helpers/partition-journal-cases.js";
@@ -31,9 +32,10 @@ async function fixture(t) {
   await writeFile(filePath, JSON.stringify(document));
   const source = createServiceGlobalConfigSource({ filePath });
   const service = createGlobalConfigDocumentService({
+    runConfigWrite: createConfigWriteQueue(),
     source,
     builder: createGlobalConfigBuilder({ source }),
-    readWorkspaceConfigParams: async () => ({ values: {} }),
+    readSystemConfigParams: () => ({ payload: { values: {} } }),
   });
   return { service, filePath, document, source };
 }
@@ -163,6 +165,7 @@ test("global config editor rejects external changes made during build validation
   const external = { ...document, preferences: { language: "en-US" } };
   const builder = createGlobalConfigBuilder({ source });
   const service = createGlobalConfigDocumentService({
+    runConfigWrite: createConfigWriteQueue(),
     source,
     builder: {
       async build(input) {
@@ -171,7 +174,7 @@ test("global config editor rejects external changes made during build validation
         return result;
       },
     },
-    readWorkspaceConfigParams: async () => ({ values: {} }),
+    readSystemConfigParams: () => ({ payload: { values: {} } }),
   });
   const { version } = await service.read();
   await assert.rejects(service.save({ document, version }), { code: "GLOBAL_CONFIG_CONFLICT" });
@@ -182,6 +185,7 @@ test("global config editor reports persistence failures and allows a corrected r
   const { source, document } = await fixture(t);
   let fail = true;
   const service = createGlobalConfigDocumentService({
+    runConfigWrite: createConfigWriteQueue(),
     source: {
       ...source,
       saveRawConfig: async (value) => {
@@ -190,7 +194,7 @@ test("global config editor reports persistence failures and allows a corrected r
       },
     },
     builder: createGlobalConfigBuilder({ source }),
-    readWorkspaceConfigParams: async () => ({ values: {} }),
+    readSystemConfigParams: () => ({ payload: { values: {} } }),
   });
   const { version } = await service.read();
   await assert.rejects(service.save({ document, version }), /disk unavailable/);
@@ -202,9 +206,10 @@ test("global config save validates resolved templates but persists the original 
   const { source, document, filePath } = await fixture(t);
   const builder = createGlobalConfigBuilder({ source });
   const service = createGlobalConfigDocumentService({
+    runConfigWrite: createConfigWriteQueue(),
     source,
     builder,
-    readWorkspaceConfigParams: async () => ({ values: { LANGUAGE: "en-US" } }),
+    readSystemConfigParams: () => ({ payload: { values: { LANGUAGE: "en-US" } } }),
   });
   const { version } = await service.read();
   const next = { ...document, preferences: { language: "${LANGUAGE}" } };

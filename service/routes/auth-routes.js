@@ -72,6 +72,7 @@ export function registerAuthRoutes(
   app,
   {
     workspaceService,
+    runBotOperation,
     loadUserConfigForUser,
     globalConfigProvider,
     issueApiKey,
@@ -96,10 +97,11 @@ export function registerAuthRoutes(
       res.json({ ok: true, ...access });
     }),
   );
+  const withConnectionLease = (handler) => (req, res) => runBotOperation(() => handler(req, res));
   app.post(
     "/internal/connect",
     withJsonError(
-      async (req, res) => {
+      withConnectionLease(async (req, res) => {
         const userId = text(req.body?.userId);
         const connectCode = text(req.body?.connectCode);
         if (!userId || !connectCode) {
@@ -218,7 +220,7 @@ export function registerAuthRoutes(
           ),
           ...modelCatalog,
         });
-      },
+      }),
       { fallbackErrorKey: "connect.failed", translateText },
     ),
   );

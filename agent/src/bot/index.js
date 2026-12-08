@@ -22,6 +22,7 @@ export class BotManager {
     globalConfig,
     {
       globalConfigRaw = null,
+      systemConfigParams,
       startupContext,
       pluginRuntimeBundle,
       connectorAccessPort = null,
@@ -31,6 +32,7 @@ export class BotManager {
   ) {
     if (!isFunction(createSessionRuntime))
       throw new TypeError("BotManager requires createSessionRuntime");
+    this.configService = new ConfigService({ systemConfigParams });
     this.globalConfig = globalConfig;
 
     this.globalConfigRaw = globalConfigRaw;
@@ -70,7 +72,6 @@ export class BotManager {
       storageService: this.sessionRuntime.storageService,
       workspaceAdmission,
     });
-    this.configService = new ConfigService();
     this.errorLogger = new SystemErrorLogger({
       globalConfig,
       workspaceService: this.workspaceService,

@@ -5,6 +5,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { filePath as path } from "@noobot/path-resolver";
+import { isPlainObject } from "@noobot/shared/value";
 import { recoverableToolError } from "../../shared/errors/index.js";
 import {
   AgentConfigProtocolError,
@@ -40,14 +41,19 @@ function parseParamsDocument(rawText, documentName) {
 }
 
 export class ConfigService {
-  constructor({ env = process.env } = {}) {
+  #systemConfigParams;
+
+  constructor({ env = process.env, systemConfigParams } = {}) {
+    if (!isPlainObject(systemConfigParams)) {
+      throw new TypeError("ConfigService requires the active system configuration parameters");
+    }
+    this.#systemConfigParams = systemConfigParams;
     this.env = env;
   }
 
   async loadUserConfig(basePath) {
-    const [rawText, workspaceConfigParamsRawText, userConfigParamsRawText] = await Promise.all([
+    const [rawText, userConfigParamsRawText] = await Promise.all([
       readFile(path.join(basePath, "config.json"), "utf8"),
-      readOptionalText(path.join(basePath, "..", "config-params.json")),
       readOptionalText(path.join(basePath, "config-params.json")),
     ]);
     let raw = {};
@@ -60,16 +66,12 @@ export class ConfigService {
       });
     }
 
-    const workspaceConfigParams = parseParamsDocument(
-      workspaceConfigParamsRawText,
-      "workspace config-params.json",
-    ).values;
     const userConfigParams = parseParamsDocument(
       userConfigParamsRawText,
       "user config-params.json",
     );
     const mergedConfigParams = mergeConfigParamLayers(
-      workspaceConfigParams,
+      this.#systemConfigParams,
       userConfigParams.values,
     );
     const resolvedRaw = resolveConfigTemplates(raw, {

@@ -104,6 +104,13 @@ export function normalizeConfigParamsDocument(document = {}) {
   return { values, descriptions };
 }
 
+export function applyConfigParamsUpdate(current, { values, descriptions }) {
+  return normalizeConfigParamsDocument({
+    values: values === undefined ? current.values : values,
+    descriptions: descriptions === undefined ? current.descriptions : descriptions,
+  });
+}
+
 export function parseConfigParamsDocumentText(source) {
   return normalizeConfigParamsDocument(parseConfigDocumentText(source));
 }

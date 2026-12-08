@@ -80,7 +80,7 @@ test("ConfigService.loadUserConfig: 应读取用户配置并合并 config-params
       "utf8",
     );
 
-    const service = new ConfigService();
+    const service = new ConfigService({ systemConfigParams: {} });
 
     const loaded = await service.loadUserConfig(tempDir);
     assert.equal(loaded.defaultProvider, "openai");
@@ -106,7 +106,7 @@ test("ConfigService.loadUserConfig: 缺少独立 config-params 文档时不读�
       "utf8",
     );
 
-    const service = new ConfigService({ env: {} });
+    const service = new ConfigService({ env: {}, systemConfigParams: {} });
     const loaded = await service.loadUserConfig(tempDir);
     assert.equal(loaded.providers.openai.api_key, "");
   } finally {
@@ -114,7 +114,7 @@ test("ConfigService.loadUserConfig: 缺少独立 config-params 文档时不读�
   }
 });
 
-test("ConfigService.loadUserConfig: user 为空时应回退读取 workspace/config-params.json", async () => {
+test("ConfigService loads the active system snapshot, not the latest saved workspace file", async () => {
   const workspaceRoot = await createTempDir();
   const userDir = path.join(workspaceRoot, "primary-user");
   try {
@@ -133,16 +133,16 @@ test("ConfigService.loadUserConfig: user 为空时应回退读取 workspace/conf
       path.join(workspaceRoot, "config-params.json"),
       JSON.stringify({
         values: {
-          API_KEY: "workspace-new-key",
+          API_KEY: "not-yet-active",
         },
       }),
       "utf8",
     );
 
-    const service = new ConfigService();
+    const service = new ConfigService({ systemConfigParams: { API_KEY: "active-key" } });
 
     const loaded = await service.loadUserConfig(userDir);
-    assert.equal(loaded.providers?.openai?.api_key, "workspace-new-key");
+    assert.equal(loaded.providers?.openai?.api_key, "active-key");
     assert.equal(loaded.configParams, undefined);
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
@@ -172,16 +172,6 @@ test("ConfigService.loadUserConfig: 应按 user、workspace、env 顺序解析�
       "utf8",
     );
     await writeFile(
-      path.join(workspaceRoot, "config-params.json"),
-      JSON.stringify({
-        values: {
-          API_KEY: "workspace-key",
-          BASE_URL: "https://workspace.example.com",
-        },
-      }),
-      "utf8",
-    );
-    await writeFile(
       path.join(userDir, "config-params.json"),
       JSON.stringify({
         values: {
@@ -193,6 +183,7 @@ test("ConfigService.loadUserConfig: 应按 user、workspace、env 顺序解析�
     );
 
     const service = new ConfigService({
+      systemConfigParams: { API_KEY: "workspace-key", BASE_URL: "https://workspace.example.com" },
       env: {
         API_KEY: "environment-key",
         BASE_URL: "https://environment.example.com",
@@ -218,7 +209,7 @@ test("ConfigService.loadUserConfig: config.json 非法 JSON 时应抛出可恢�
   const tempDir = await createTempDir();
   try {
     await writeFile(path.join(tempDir, "config.json"), "{invalid json", "utf8");
-    const service = new ConfigService();
+    const service = new ConfigService({ systemConfigParams: {} });
 
     await assert.rejects(
       () => service.loadUserConfig(tempDir),
@@ -242,26 +233,24 @@ test("ConfigService.loadUserConfig preserves invalid params without exposing con
         providers: { openai: { model: "gpt-4o", api_key: "${API_KEY}" } },
       }),
     );
-    const service = new ConfigService({ env: {} });
-    for (const directory of [workspaceRoot, userDir]) {
-      const paramsPath = path.join(directory, "config-params.json");
-      for (const source of [
-        '{"values":{"API_KEY":"never-log-secret"} trailing',
-        "null",
-        "[]",
-        '{"values":false}',
-      ]) {
-        await writeFile(paramsPath, source);
-        await assert.rejects(service.loadUserConfig(userDir), (error) => {
-          assert.equal(error.code, "RECOVERABLE_INVALID_USER_CONFIG");
-          assert.equal(error.message.includes("never-log-secret"), false);
-          return true;
-        });
-        assert.equal(await readFile(paramsPath, "utf8"), source);
-      }
-      await writeFile(paramsPath, JSON.stringify({ values: { API_KEY: "corrected" } }));
-      assert.equal((await service.loadUserConfig(userDir)).providers.openai.api_key, "corrected");
+    const service = new ConfigService({ env: {}, systemConfigParams: {} });
+    const paramsPath = path.join(userDir, "config-params.json");
+    for (const source of [
+      '{"values":{"API_KEY":"never-log-secret"} trailing',
+      "null",
+      "[]",
+      '{"values":false}',
+    ]) {
+      await writeFile(paramsPath, source);
+      await assert.rejects(service.loadUserConfig(userDir), (error) => {
+        assert.equal(error.code, "RECOVERABLE_INVALID_USER_CONFIG");
+        assert.equal(error.message.includes("never-log-secret"), false);
+        return true;
+      });
+      assert.equal(await readFile(paramsPath, "utf8"), source);
     }
+    await writeFile(paramsPath, JSON.stringify({ values: { API_KEY: "corrected" } }));
+    assert.equal((await service.loadUserConfig(userDir)).providers.openai.api_key, "corrected");
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -282,7 +271,7 @@ test("ConfigService.loadUserConfig: config-params.json 非法时应抛出可恢�
     );
     await writeFile(path.join(tempDir, "config-params.json"), "{broken json", "utf8");
 
-    const service = new ConfigService();
+    const service = new ConfigService({ systemConfigParams: {} });
 
     await assert.rejects(
       () => service.loadUserConfig(tempDir),

@@ -22,6 +22,7 @@ for (const role of ["super_admin", "user"]) {
       next();
     });
     registerAuthRoutes(app, {
+      runBotOperation: (operation) => operation(),
       workspaceService: { ensureUserWorkspace: async () => {} },
       loadUserConfigForUser: async () => ({
         scenarios: {

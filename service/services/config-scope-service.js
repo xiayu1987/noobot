@@ -5,11 +5,12 @@
  */
 
 import { text } from "@noobot/shared/value";
+import { applyConfigParamsUpdate, createConfigParamsSnapshot } from "@noobot/agent-config-protocol";
 
 export function createConfigScopeService({
-  readWorkspaceConfigParams,
+  readSystemConfigParams,
   readUserConfigParams,
-  writeWorkspaceConfigParams,
+  saveSystemConfigParams,
   writeUserConfigParams,
   collectConfigTemplateKeys,
   collectUserConfigTemplateKeys,
@@ -26,8 +27,7 @@ export function createConfigScopeService({
   async function readScopedConfigParams({ req, createIfMissing = true } = {}) {
     const scope = resolveConfigParamScope(req);
     if (scope === "system") {
-      const payload = await readWorkspaceConfigParams({ createIfMissing });
-      return { scope, userId: "", payload };
+      return { scope, userId: "", ...readSystemConfigParams() };
     }
     const userId = text(req?.auth?.userId);
     if (!userId) {
@@ -39,11 +39,12 @@ export function createConfigScopeService({
     return { scope, userId, payload };
   }
 
-  async function writeScopedConfigParams({
-    req,
-    values = undefined,
-    descriptions = undefined,
-  } = {}) {
+  async function writeScopedConfigParams({ req, values, descriptions, revision }) {
+    const update = { values, descriptions };
+    if (resolveConfigParamScope(req) === "system") {
+      const saved = await saveSystemConfigParams({ ...update, revision });
+      return { scope: "system", userId: "", ...saved };
+    }
     const {
       scope,
       userId,
@@ -52,49 +53,31 @@ export function createConfigScopeService({
       req,
       createIfMissing: false,
     });
-    const nextPayload = {
-      values: values === undefined ? existingPayload.values : values,
-      descriptions: descriptions === undefined ? existingPayload.descriptions : descriptions,
-    };
-    const keys =
-      scope === "system"
-        ? await collectConfigTemplateKeys()
-        : await collectUserConfigTemplateKeys(userId);
+    let nextPayload;
     try {
-      buildConfigParamCatalog({
-        keys,
-        descriptions: nextPayload.descriptions,
-        values: nextPayload.values,
-      });
+      nextPayload = applyConfigParamsUpdate(existingPayload, update);
     } catch (error) {
       error.statusCode = 400;
       throw error;
-    }
-    if (scope === "system") {
-      const payload = await writeWorkspaceConfigParams(nextPayload);
-      return { scope, userId: "", payload };
     }
     const payload = await writeUserConfigParams({ userId, input: nextPayload });
     return { scope, userId, payload };
   }
 
-  async function buildScopedConfigParamsResponse({ req, payload = {}, userId = "" } = {}) {
-    const scope = resolveConfigParamScope(req);
+  async function buildScopedConfigParamsResponse(selection) {
+    const snapshot = createConfigParamsSnapshot(selection);
+    const { scope, userId, descriptions, values } = snapshot;
     const keys =
       scope === "system"
         ? await collectConfigTemplateKeys()
         : await collectUserConfigTemplateKeys(userId);
     const catalog = buildConfigParamCatalog({
       keys,
-      descriptions: payload?.descriptions || {},
-      values: payload?.values || {},
+      descriptions,
+      values,
     });
     return {
-      ok: true,
-      scope,
-      userId: text(userId),
-      values: payload.values || {},
-      descriptions: payload.descriptions || {},
+      ...snapshot,
       keys,
       catalog,
     };

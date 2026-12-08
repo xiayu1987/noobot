@@ -417,6 +417,10 @@ export default {
       name: "客户端单调动作停止轮询间隔",
       description: "客户端单调动作停止轮询间隔使用的执行间隔。",
     },
+    systemConfigActivationPollIntervalMs: {
+      name: "系统参数生效状态轮询间隔",
+      description: "系统参数已保存但尚未生效时，两次状态查询之间的等待时间。",
+    },
     micMaxDurationSeconds: {
       name: "客户端麦克风最大持续时间秒",
       description: "客户端麦克风最大持续时间秒使用的持续时长。",

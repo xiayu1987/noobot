@@ -15,6 +15,11 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { decodeMessageContentPage } from "@noobot/session-protocol/message-read-budget";
 import {
+  CONFIG_PARAMS_API,
+  SYSTEM_CONFIG_PARAMS_ACTIVATION,
+  SYSTEM_CONFIG_PARAMS_ACTIVATION_API,
+} from "@noobot/agent-config-protocol";
+import {
   WORKSPACE_LAYOUT,
   WORKSPACE_LAYOUT_VERSION,
   WORKSPACE_ROOT_LAYOUT,
@@ -148,13 +153,31 @@ test("startup with a relative workspace root permits a healthy user's login", as
       assert.equal((await json(blocked)).errorCode, "WORKSPACE_MAINTENANCE");
     };
     await assertWorkspaceBlocked();
-    const rebuilt = await requestHttp(`${origin}/internal/admin/config-params`, {
+    const paramsUrl = `${origin}${CONFIG_PARAMS_API}?scope=system`;
+    const current = await requestHttp(paramsUrl, { headers, signal });
+    assert.equal(current.statusCode, 200);
+    const { revision } = await json(current);
+    const saved = await requestHttp(paramsUrl, {
       method: "PUT",
       headers: { ...headers, "content-type": "application/json" },
-      body: JSON.stringify({ values: {}, descriptions: {} }),
+      body: JSON.stringify({ values: {}, descriptions: {}, revision }),
       signal,
     });
-    assert.equal(rebuilt.statusCode, 200, JSON.stringify(await json(rebuilt)));
+    const savedParams = await json(saved);
+    assert.equal(saved.statusCode, 200, JSON.stringify(savedParams));
+    assert.notEqual(savedParams.revision, revision);
+    for (;;) {
+      const status = await requestHttp(`${origin}${SYSTEM_CONFIG_PARAMS_ACTIVATION_API}`, {
+        headers,
+        signal,
+      });
+      assert.equal(status.statusCode, 200);
+      const { activation } = await json(status);
+      assert.equal(activation.revision, savedParams.revision);
+      if (activation.state === SYSTEM_CONFIG_PARAMS_ACTIVATION.APPLIED) break;
+      assert.equal(activation.state, SYSTEM_CONFIG_PARAMS_ACTIVATION.PENDING);
+      await delay(20, undefined, { signal });
+    }
     await assertWorkspaceBlocked();
   } finally {
     child?.kill("SIGTERM");

@@ -148,11 +148,6 @@ export function createConfigParamsService({ workspaceRootPath, getGlobalConfigRa
     return scanConfigTemplateKeys(globalConfigJson, userConfigJson);
   }
 
-  async function collectConfigTemplateParamCatalog() {
-    const payload = await readWorkspaceConfigParams({ createIfMissing: true });
-    return buildProtocolConfigParamCatalog(payload);
-  }
-
   function buildConfigParamCatalog({
     keys = undefined,
     descriptions = {},
@@ -175,7 +170,6 @@ export function createConfigParamsService({ workspaceRootPath, getGlobalConfigRa
     writeUserConfigParams,
     collectConfigTemplateKeys,
     collectUserConfigTemplateKeys,
-    collectConfigTemplateParamCatalog,
     buildConfigParamCatalog,
   };
 }

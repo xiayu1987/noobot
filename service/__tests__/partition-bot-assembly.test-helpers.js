@@ -13,6 +13,7 @@ import { createGlobalConfigBuilder } from "#agent/config";
 import { createConfiguredSessionRuntime } from "../bootstrap/create-app-dependencies.js";
 import { TURN_EVENT, TURN_PHASE } from "@noobot/session-protocol";
 import { SESSION_CALLER } from "@noobot/shared/session-caller";
+import { createConfigWriteQueue } from "../services/config-write-queue.js";
 import { createRuntimeConfigService } from "../services/runtime-config-service.js";
 import { createServiceBotAccess } from "../services/service-bot-access.js";
 import { initializeUserWorkspace } from "../../agent/__tests__/helpers/user-workspace.js";
@@ -85,6 +86,7 @@ export function createPartitionBotRuntime(
   const service = createRuntimeConfigService({
     startupContext: { paths: { pluginRootDir } },
     readWorkspaceConfigParams: async () => ({ values: {} }),
+    runConfigWrite: createConfigWriteQueue(),
     globalConfigBuilder: createGlobalConfigBuilder({
       source: {
         name: "partition-bot-assembly",
@@ -112,6 +114,7 @@ export function createPartitionBotRuntime(
       bots.push(bot);
     },
     withBotRetirement: access.withRetirement,
+    isBotRetirementFailed: access.isRetirementFailed,
     setGlobalConfigRaw() {},
     setGlobalConfig() {},
   });
