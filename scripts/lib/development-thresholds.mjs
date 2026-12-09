@@ -5,7 +5,7 @@
  */
 
 export const DEVELOPMENT_THRESHOLDS = Object.freeze({
-  testing: Object.freeze({ httpServerBindAttempts: 16 }),
+  testing: Object.freeze({ httpServerBindAttempts: 16, httpUpgradeTimeoutMs: 5000 }),
   performance: Object.freeze({
     growthWindowRounds: 2,
     relativeTolerance: 0.3,

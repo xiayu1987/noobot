@@ -15,6 +15,7 @@ import {
   writeRuntimeEvent,
 } from "@noobot/runtime-events";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
+import { writeHttpUpgradeResponse } from "@noobot/shared/http-upgrade";
 import { text } from "@noobot/shared/value";
 
 export function isIdeProxyPath(pathname = "") {
@@ -101,16 +102,7 @@ export function proxyUpgradeToHttpUpstream(request, socket, head) {
     bridgeDuplexStreams({
       upstream: upstreamSocket,
       downstream: socket,
-      beforePipe: () => {
-        socket.write(
-          `HTTP/1.1 ${upstreamResponse.statusCode || 101} ${upstreamResponse.statusMessage || "Switching Protocols"}\r\n` +
-            Object.entries(upstreamResponse.headers || {})
-              .map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(", ") : value}`)
-              .join("\r\n") +
-            "\r\n\r\n",
-        );
-        if (upstreamHead?.length) socket.write(upstreamHead);
-      },
+      beforePipe: () => writeHttpUpgradeResponse(socket, upstreamResponse, upstreamHead),
       onError: ({ reason, error }) => {
         agentProxyLogDiagnostic("proxy upgrade stream error", {
           pathname: upstreamUrl?.pathname || "",

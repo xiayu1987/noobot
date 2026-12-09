@@ -144,7 +144,7 @@ const {
     :selected-action-node-states="selectedActionNodeStates"
     :selected-graph-dialog-process-id="selectedGraphDialogProcessId"
     :display-node-messages="displayNodeMessages"
-    :selected-node-session-docs="selectedNodeSessionDocs"
+    :session-docs="selectedNodeSessionDocs"
     :user-id="userId"
     :render-markdown="renderMarkdown"
     :format-time="formatTime"

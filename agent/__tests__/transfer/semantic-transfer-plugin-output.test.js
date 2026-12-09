@@ -76,16 +76,31 @@ test("subagent messages carry identity only through id and nodeName", async () =
   );
 });
 
-test("agent plugin stage stores detail as an attachment reference and final message stays direct", async () => {
-  const staged = await transferSemanticContent({
+test("agent plugin stage validates the summary business point before ingesting detail", async (t) => {
+  const runtime = attachmentRuntime();
+  const ingest = t.mock.method(runtime.attachmentService, "ingestGeneratedArtifacts");
+  const request = {
     scenario: "harness",
     strategy: "harness_summary",
+    category: "summary",
     identity: identity(),
-    runtime: attachmentRuntime(),
+    runtime,
     summary: "done",
     detail: "long detail",
+  };
+  await assert.rejects(
+    transferSemanticContent({ ...request, businessPoint: "summary" }),
+    /semantic_transfer_business_point_not_registered:harness:summary:summary$/,
+  );
+  assert.equal(ingest.mock.callCount(), 0);
+
+  const staged = await transferSemanticContent({
+    ...request,
+    businessPoint: "summary_detail",
   });
+  assert.equal(ingest.mock.callCount(), 1);
   assertTransferProtocolOnly(assert, staged);
+  assert.equal(staged.transferEnvelopes[0].intent.businessPoint, "summary_detail");
   assert.equal(staged.transferEnvelopes[0].payload.mode, "attachment");
   assert.equal(
     staged.transferEnvelopes[0].payload.attachments[0].identity.attachmentId,

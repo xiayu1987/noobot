@@ -7,8 +7,8 @@
   --noobot-msg-assistant-bg: var(--noobot-panel-bg);
   --noobot-msg-assistant-border: var(--noobot-panel-border);
   --noobot-msg-assistant-text: var(--noobot-text-main);
-  --noobot-msg-user-bg: var(--noobot-surface-primary-soft);
-  --noobot-msg-user-border: var(--noobot-border-primary);
+  --noobot-msg-user-bg: var(--noobot-base-blue-950);
+  --noobot-msg-user-border: var(--noobot-msg-user-bg);
   --noobot-msg-user-text: var(--noobot-text-strong);
   --noobot-msg-tag-bg: var(--noobot-surface-soft);
   --noobot-msg-tag-text: var(--noobot-text-secondary);
@@ -47,9 +47,4 @@
     --noobot-msg-list-row-gap: var(--noobot-space-lg);
     --noobot-msg-bubble-pad-x: var(--noobot-space-md);
   }
-}
-
-:root:not([data-theme="light"]) {
-  --noobot-msg-user-bg: #1e3058;
-  --noobot-msg-user-border: var(--noobot-msg-user-bg);
 }

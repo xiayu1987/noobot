@@ -28,11 +28,11 @@ function setLocale(nextLocale = "") {
   writeStoredLocale(resolved);
 }
 
-export function useLocale() {
+export function useLocale(pluginMessages) {
   const isZh = computed(() => locale.value === "zh-CN");
 
   function translate(key = "", params = {}) {
-    return translateMessageKey(locale.value, key, params);
+    return translateMessageKey(locale.value, key, params, pluginMessages);
   }
 
   return {

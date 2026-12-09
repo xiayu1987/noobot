@@ -221,6 +221,8 @@ test("independent summary persists and injects the same complete Harness summary
                         reason: payload.reason,
                         scenario: payload.scenario,
                         strategy: payload.strategy,
+                        category: payload.category,
+                        businessPoint: payload.businessPoint,
                       },
                       meta: { persisted: true },
                     }),

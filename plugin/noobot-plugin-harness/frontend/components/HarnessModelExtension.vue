@@ -11,13 +11,10 @@ import {
   ComposerQuickSettingSlider,
 } from "noobot-chat/plugin-api/ui";
 import { useHarnessLocale } from "../i18n/index.js";
+import { COMPOSER_MODEL_EXTENSION_PROPS } from "@noobot/plugin-protocol/frontend";
 import { text } from "@noobot/shared/value";
 
-const props = defineProps({
-  modelOptions: { type: Array, default: () => [] },
-  hasModelOptions: { type: Boolean, default: false },
-  pluginContext: { type: Object, required: true },
-});
+const props = defineProps(COMPOSER_MODEL_EXTENSION_PROPS);
 
 const pluginConfig = computed(() => props.pluginContext.config.get());
 function patchPluginConfig(value = {}) {

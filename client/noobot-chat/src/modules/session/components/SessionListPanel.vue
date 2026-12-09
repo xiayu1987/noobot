@@ -600,9 +600,7 @@ watch(
   transform: none;
   transition:
     opacity var(--noobot-duration-normal) var(--noobot-ease-standard),
-    color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    background-color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    border-color var(--noobot-duration-normal) var(--noobot-ease-standard);
+    var(--noobot-transition-colors);
 }
 
 .session-group-delete-btn {

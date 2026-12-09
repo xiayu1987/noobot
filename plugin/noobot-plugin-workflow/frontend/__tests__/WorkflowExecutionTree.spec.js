@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
+import { ChatMessageItem } from "noobot-chat/plugin-api/chat-ui";
 import WorkflowNodeSessionDrawer from "../components/workflow-message-card/WorkflowNodeSessionDrawer.vue";
 
 vi.mock("noobot-chat/plugin-api/ui", async (importOriginal) => ({
@@ -12,10 +13,11 @@ vi.mock("noobot-chat/plugin-api/ui", async (importOriginal) => ({
   BaseEmptyHint: { template: "<div />" },
   BaseMessageErrorAlert: { template: "<div />" },
 }));
-vi.mock("noobot-chat/plugin-api/chat-ui", () => ({
+vi.mock("noobot-chat/plugin-api/chat-ui", async (importOriginal) => ({
+  messagePresentationProps: (await importOriginal()).messagePresentationProps,
   AgentExecutionView: { template: "<div />" },
   ChatMessageItem: {
-    props: ["messageItem"],
+    props: ["messageItem", "sessionDocs"],
     emits: ["open-thinking-details"],
     template:
       '<button class="test-message" @click="$emit(\'open-thinking-details\', messageItem)">{{ messageItem.content }}</button>',
@@ -104,13 +106,16 @@ describe("workflow drawer execution tree", () => {
       role: "assistant",
       content: "session content",
     };
+    const sessionDocs = [{ id: "doc-1" }];
     await wrapper.setProps({
       selectedRuntimeStep: { nodeExecutionId: "node-1" },
       selectedNodeSessionId: "session-1",
       displayNodeMessages: [message],
       viewerState: "ready",
+      sessionDocs,
     });
     expect(wrapper.find(".test-message").text()).toBe("session content");
+    expect(wrapper.findComponent(ChatMessageItem).props("sessionDocs")).toEqual(sessionDocs);
     await wrapper.find(".test-message").trigger("click");
     expect(wrapper.emitted("open-thinking-details")).toEqual([[message]]);
     expect(wrapper.findComponent({ name: "AgentExecutionView" }).exists()).toBe(false);

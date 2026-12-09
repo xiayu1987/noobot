@@ -11,10 +11,11 @@ import { RESPONSIVE_MEDIA } from "@noobot/client-shared/styles/responsive-breakp
 import { text } from "@noobot/shared/value";
 import { discoverPluginFrontendDirectories } from "./plugin-frontend-directories.js";
 import {
-  findSharedControlOverrides,
   flatIconVariants,
+  getStyleRegions,
+  inspectStyleSelectors,
   largeIconModifier,
-} from "./shared-control-selectors.js";
+} from "./style-selectors.js";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(projectRoot, "../..");
@@ -63,14 +64,14 @@ const sourceRoots = [
   ...discoverPluginFrontendDirectories(path.join(repoRoot, "plugin")),
 ];
 const inspectedExtensions = new Set([".css", ".js", ".jsx", ".ts", ".tsx", ".vue"]);
-const tokenLocations = [
+const tokenRoots = [
   path.join(projectRoot, "src/shared/styles/tokens"),
   path.join(repoRoot, "client/shared/styles/tokens"),
-  path.join(projectRoot, "src/shared/utils/markdown-copy.js"),
 ];
-
+const themeTokenRoots = tokenRoots.map((root) => path.join(root, "theme"));
 const typographySources = [path.join(repoRoot, "client/shared/styles/tokens/typography.css")];
 const typographyTemplateFiles = [path.join(projectRoot, "src/shared/utils/markdown-copy.js")];
+const tokenLocations = [...tokenRoots, ...typographyTemplateFiles];
 const typographyDeclaration =
   /(?<![-\w])["']?(?<property>--[\w-]*(?:font|line-height|letter-spacing)[\w-]*|font|font-family|font-size|font-weight|line-height|letter-spacing)["']?\s*:\s*(?:"(?<quotedValue>[^"]*)"|(?<plainValue>[^;{}]+))/g;
 const allowedTypographyValue = /^(?:var\(--[\w-]+\)|inherit|initial|unset|0)$/;
@@ -155,34 +156,33 @@ function isTokenDeclaration(filePath, line) {
   return /^\s*--[\w-]+\s*:/.test(line) || filePath.endsWith("markdown-copy.js");
 }
 
-function getStyleRegions(filePath, source) {
-  return filePath.endsWith(".vue")
-    ? Array.from(source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi), (match) => ({
-        source: match[1],
-        offset: (match.index || 0) + match[0].indexOf(match[1]),
-      }))
-    : [{ source, offset: 0 }];
-}
-
 function inspectEmptyStyleRules(file, regions) {
   for (const region of regions) {
     inspectEmptyStyleRegion(file, region);
   }
 }
 
-function inspectSharedControlRules(file, regions) {
-  if (isInside(sharedIntegrationRoot, file.filePath)) return;
-  for (const region of regions) {
-    inspectSharedControlRegion(file, region);
-  }
-}
+const selectorViolationMessages = {
+  sharedControl:
+    "rules targeting Element Plus classes or global shared buttons belong to client/shared/styles/integrations; use a component-owned class for local layout",
+  inverseTheme:
+    "inverse data-theme selectors are forbidden; define defaults on :root and override in theme token directories",
+  themeLocation: "data-theme selectors must only be declared in theme token stylesheets",
+};
 
-function inspectSharedControlRegion({ filePath, lineAt }, region) {
-  for (const offset of findSharedControlOverrides(region.source)) {
-    const lineNumber = lineAt(region.offset + offset);
-    violations.push(
-      `${path.relative(repoRoot, filePath)}:${lineNumber}: rules targeting Element Plus classes or global shared buttons belong to client/shared/styles/integrations; use a component-owned class for local layout`,
-    );
+function inspectSelectorRules({ filePath, lineAt }, regions) {
+  const options = {
+    allowSharedControls: isInside(sharedIntegrationRoot, filePath),
+    allowThemeSelectors:
+      filePath.endsWith(".css") && themeTokenRoots.some((root) => isInside(root, filePath)),
+  };
+  for (const region of regions) {
+    for (const { rule, offset } of inspectStyleSelectors(region.source, options)) {
+      const lineNumber = lineAt(region.offset + offset);
+      violations.push(
+        `${path.relative(repoRoot, filePath)}:${lineNumber}: ${selectorViolationMessages[rule]}`,
+      );
+    }
   }
 }
 
@@ -381,7 +381,7 @@ function inspectFile(filePath) {
   inspectSpacing(file, regions);
   inspectResponsiveBreakpoints(file, regions);
   inspectFixedLayers(file);
-  inspectSharedControlRules(file, regions);
+  inspectSelectorRules(file, regions);
   inspectSharedChromeStyles(file, regions);
   if (isVue) inspectVueFile(file, regions);
 }

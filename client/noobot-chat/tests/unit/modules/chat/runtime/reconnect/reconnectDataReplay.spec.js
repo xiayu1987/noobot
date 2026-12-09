@@ -186,6 +186,34 @@ describe("applyReconnectDataReplay", () => {
     expect(f.applyTurnLifecycleSnapshot).not.toHaveBeenCalled();
   });
 
+  it("reconciles invalid sessions before applying valid snapshots in their original order", async () => {
+    const order = [];
+    const f = fixture({
+      reconcileSessionState: async ({ sessionId, reason }) => {
+        order.push([reason, sessionId]);
+      },
+      applyTurnLifecycleSnapshot: ({ sessionId }) => {
+        order.push(["snapshot", sessionId]);
+        return { applied: true };
+      },
+    });
+    await applyReconnectDataReplay({
+      reconnectData: reconnectData([
+        { sessionId: "s-2", replayBatch: batch({ sessionId: "s-2" }) },
+        { sessionId: "invalid-2", replayBatch: {} },
+        { sessionId: "s-1", replayBatch: batch() },
+        { sessionId: "invalid-1", replayBatch: {} },
+      ]),
+      ...f,
+    });
+    expect(order).toEqual([
+      ["invalid_replay_batch", "invalid-2"],
+      ["invalid_replay_batch", "invalid-1"],
+      ["snapshot", "s-2"],
+      ["snapshot", "s-1"],
+    ]);
+  });
+
   it("applies the Authority snapshot before the ordered event tail", async () => {
     const baseline = snapshot({ sequence: 4 });
     const event = lifecycleEvent(5);

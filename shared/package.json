@@ -17,6 +17,7 @@
     "./file-identity": "./file-identity.js",
     "./file-system": "./file-system.js",
     "./file-mutation-coordinator": "./file-mutation-coordinator.js",
+    "./http-upgrade": "./http-upgrade.js",
     "./read-file-prefix": "./read-file-prefix.js",
     "./debug-projection": "./debug-projection.js",
     "./length-thresholds": "./length-thresholds.js",

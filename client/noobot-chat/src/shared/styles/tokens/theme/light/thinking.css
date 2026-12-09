@@ -1,0 +1,6 @@
+:root[data-theme="light"] {
+  --noobot-thinking-panel-tint: color-mix(in srgb, var(--noobot-accent) 3%, transparent);
+  --noobot-thinking-text-sweep-steel: var(--noobot-base-slate-600);
+  --noobot-thinking-text-sweep-silver: var(--noobot-base-slate-400);
+  --noobot-thinking-text-sweep-shine: var(--noobot-base-slate-200);
+}

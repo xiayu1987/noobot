@@ -5,6 +5,16 @@
  */
 
 import { text } from "@noobot/shared/value";
+import { createExperiencePromptRenderer } from "../../experience-prompt.js";
+
+const renderExperiencePrompt = createExperiencePromptRenderer({
+  system: "System Instruction:",
+  fields: "Output fields (key | name | description):",
+  requirements: "Task Requirements:",
+  protocol: "Protocol: ",
+  example: "Example:",
+  input: "Input:",
+});
 
 const EXPERIENCE_PATCH_LABELS = Object.freeze({
   id: "integer",
@@ -100,121 +110,59 @@ export const SYSTEM_PROMPT_FORMATTER_I18N = {
         `Validation error: ${text(params.error)}`,
         "The previous output failed patch protocol validation. Output the complete patch again strictly following the patch protocol; when no change is needed output exactly one line NOOP.",
       ].join("\n\n"),
-    dailyExperiencePrompt: (params = {}) => {
-      const knownDomainText = text(params.knownDomainText);
-      const shortMemoryItems = JSON.stringify(params.shortMemoryItems ?? [], null, 2);
-      const patchProtocol = text(params.patchProtocol);
-      const fieldGuide = text(params.fieldGuide);
-      const patchExample = text(params.patchExample);
-      return [
-        "System Instruction:",
-        "Analyze the following short-term memories, classify them into known domains, or create new domains.",
-        `Known domains: ${knownDomainText || "None"}`,
-        "",
-        "Output fields (key | name | description):",
-        fieldGuide,
-        "",
-        "Task Requirements:",
-        "1. Extract the output fields for each involved domain (1-3 each, prioritize quality; leave empty if none).",
-        "2. Abstraction level: experiences and lessons must not be overly detailed; prefer reusable methods, preferences, judgment criteria, collaboration style, risk signals, and decision patterns over specific bugs, files, implementation steps, one-off UI details, or temporary project facts.",
-        "3. Selection rule: keep a detail only when it can be abstracted into a reusable experience/lesson for future work; otherwise ignore it.",
-        "4. Use high-level domains only; avoid over-fragmented domain names (e.g., Programming, ProjectMgmt, Testing, Product).",
-        "5. Keep domain concise (prefer <= 4 Chinese characters when using Chinese domains), and reuse known domains whenever possible.",
-        "6. Output ID+PATCH only. No markdown or explanations.",
-        `7. Protocol: ${patchProtocol}`,
-        "8. Example:",
-        patchExample,
-        "",
-        "Input:",
-        shortMemoryItems,
-      ].join("\n");
-    },
-    weeklySummaryPrompt: (params = {}) => {
-      const domainName = text(params.domainName);
-      const knownCategoryText = text(params.knownCategoryText);
-      const mergedText = String(params.mergedText || "");
-      const patchProtocol = text(params.patchProtocol);
-      const fieldGuide = text(params.fieldGuide);
-      const patchExample = text(params.patchExample);
-      return [
-        "System Instruction:",
-        `Create a structured weekly synthesis for the past 7 days of records in domain [${domainName}].`,
-        `Known categories: ${knownCategoryText || "None"}`,
-        "",
-        "Output fields (key | name | description):",
-        fieldGuide,
-        "",
-        "Task Requirements:",
-        "1. Prefer known categories first; create a new category only when no match exists.",
-        "2. Group by semantic relevance and merge near-duplicates to avoid fragmentation.",
-        "3. Synthesize: merge duplicates and extract the most essential output-field items for each category (1-3 each).",
-        "4. Abstraction level: experiences and lessons should be high-level, transferable, and reusable; do not list specific tasks, bugs, files, implementation steps, one-off UI details, or temporary project facts.",
-        "5. Selection rule: prioritize lessons that recur or reveal stable work style/decision patterns; isolated details should be merged, abstracted, or discarded.",
-        "6. Output ID+PATCH only. No markdown or explanations.",
-        `7. Protocol: ${patchProtocol}`,
-        "8. Example:",
-        patchExample,
-        "",
-        "Input:",
-        mergedText,
-      ].join("\n");
-    },
-    monthlySummaryPrompt: (params = {}) => {
-      const domainName = text(params.domainName);
-      const knownTreeText = text(params.knownTreeText);
-      const mergedText = String(params.mergedText || "");
-      const patchProtocol = text(params.patchProtocol);
-      const fieldGuide = text(params.fieldGuide);
-      const patchExample = text(params.patchExample);
-      return [
-        "System Instruction:",
-        `Analyze monthly summaries for domain [${domainName}] and focus on pattern recognition.`,
-        `Known category/subcategory tree: ${knownTreeText || "None"}`,
-        "",
-        "Output fields (key | name | description):",
-        fieldGuide,
-        "",
-        "Task Requirements:",
-        "1. Map findings to known categories/subcategories first; add new subcategories only when needed.",
-        "2. For each subcategory, extract the core output-field items.",
-        "3. Abstraction level: patterns and methodologies must rise above details into reusable modes; do not store specific tasks, bugs, files, implementation steps, one-off UI details, or temporary project facts.",
-        "4. Selection rule: keep only patterns that hold across multiple records and can guide future action; ignore isolated details.",
-        "5. Output ID+PATCH only. No markdown or explanations.",
-        `6. Protocol: ${patchProtocol}`,
-        "7. Example:",
-        patchExample,
-        "",
-        "Input:",
-        mergedText,
-      ].join("\n");
-    },
-    yearlySummaryPrompt: (params = {}) => {
-      const domainName = text(params.domainName);
-      const knownTreeText = text(params.knownTreeText);
-      const mergedText = String(params.mergedText || "");
-      const patchProtocol = text(params.patchProtocol);
-      const fieldGuide = text(params.fieldGuide);
-      const patchExample = text(params.patchExample);
-      return [
-        "System Instruction:",
-        `Review one year of retrospectives for domain [${domainName}] at a high strategic level.`,
-        `Known taxonomy tree: ${knownTreeText || "None"}`,
-        "",
-        "Output fields (key | name | description):",
-        fieldGuide,
-        "",
-        "Task Requirements:",
-        "1. Ignore short-term noise and extract enduring high-level conclusions for the output fields.",
-        "2. Abstraction level: yearly lessons must be high-level principles, long-term tendencies, and strategic reflections; do not store specific tasks, bugs, files, implementation steps, one-off UI details, or temporary project facts.",
-        "3. Anchor outputs to specific categories and subcategories.",
-        "4. Output ID+PATCH only. No markdown or explanations.",
-        `5. Protocol: ${patchProtocol}`,
-        "6. Example:",
-        patchExample,
-        "",
-        "Input:",
-        mergedText,
-      ].join("\n");
-    },
+    dailyExperiencePrompt: (params = {}) =>
+      renderExperiencePrompt(params, {
+        instruction:
+          "Analyze the following short-term memories, classify them into known domains, or create new domains.",
+        known: `Known domains: ${text(params.knownDomainText) || "None"}`,
+        requirements: [
+          "Extract the output fields for each involved domain (1-3 each, prioritize quality; leave empty if none).",
+          "Abstraction level: experiences and lessons must not be overly detailed; prefer reusable methods, preferences, judgment criteria, collaboration style, risk signals, and decision patterns over specific bugs, files, implementation steps, one-off UI details, or temporary project facts.",
+          "Selection rule: keep a detail only when it can be abstracted into a reusable experience/lesson for future work; otherwise ignore it.",
+          "Use high-level domains only; avoid over-fragmented domain names (e.g., Programming, ProjectMgmt, Testing, Product).",
+          "Keep domain concise (prefer <= 4 Chinese characters when using Chinese domains), and reuse known domains whenever possible.",
+          "Output ID+PATCH only. No markdown or explanations.",
+        ],
+        input: JSON.stringify(params.shortMemoryItems ?? [], null, 2),
+      }),
+    weeklySummaryPrompt: (params = {}) =>
+      renderExperiencePrompt(params, {
+        instruction: `Create a structured weekly synthesis for the past 7 days of records in domain [${text(params.domainName)}].`,
+        known: `Known categories: ${text(params.knownCategoryText) || "None"}`,
+        requirements: [
+          "Prefer known categories first; create a new category only when no match exists.",
+          "Group by semantic relevance and merge near-duplicates to avoid fragmentation.",
+          "Synthesize: merge duplicates and extract the most essential output-field items for each category (1-3 each).",
+          "Abstraction level: experiences and lessons should be high-level, transferable, and reusable; do not list specific tasks, bugs, files, implementation steps, one-off UI details, or temporary project facts.",
+          "Selection rule: prioritize lessons that recur or reveal stable work style/decision patterns; isolated details should be merged, abstracted, or discarded.",
+          "Output ID+PATCH only. No markdown or explanations.",
+        ],
+        input: String(params.mergedText || ""),
+      }),
+    monthlySummaryPrompt: (params = {}) =>
+      renderExperiencePrompt(params, {
+        instruction: `Analyze monthly summaries for domain [${text(params.domainName)}] and focus on pattern recognition.`,
+        known: `Known category/subcategory tree: ${text(params.knownTreeText) || "None"}`,
+        requirements: [
+          "Map findings to known categories/subcategories first; add new subcategories only when needed.",
+          "For each subcategory, extract the core output-field items.",
+          "Abstraction level: patterns and methodologies must rise above details into reusable modes; do not store specific tasks, bugs, files, implementation steps, one-off UI details, or temporary project facts.",
+          "Selection rule: keep only patterns that hold across multiple records and can guide future action; ignore isolated details.",
+          "Output ID+PATCH only. No markdown or explanations.",
+        ],
+        input: String(params.mergedText || ""),
+      }),
+    yearlySummaryPrompt: (params = {}) =>
+      renderExperiencePrompt(params, {
+        instruction: `Review one year of retrospectives for domain [${text(params.domainName)}] at a high strategic level.`,
+        known: `Known taxonomy tree: ${text(params.knownTreeText) || "None"}`,
+        requirements: [
+          "Ignore short-term noise and extract enduring high-level conclusions for the output fields.",
+          "Abstraction level: yearly lessons must be high-level principles, long-term tendencies, and strategic reflections; do not store specific tasks, bugs, files, implementation steps, one-off UI details, or temporary project facts.",
+          "Anchor outputs to specific categories and subcategories.",
+          "Output ID+PATCH only. No markdown or explanations.",
+        ],
+        input: String(params.mergedText || ""),
+      }),
   },
 };

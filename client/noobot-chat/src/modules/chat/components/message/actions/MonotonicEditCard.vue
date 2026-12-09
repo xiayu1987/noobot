@@ -417,10 +417,7 @@ defineExpose({ focusTextarea });
   align-items: center;
   gap: var(--noobot-space-xs);
   padding: var(--noobot-space-sm) var(--noobot-space-md);
-  transition:
-    color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    background-color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    border-color var(--noobot-duration-normal) var(--noobot-ease-standard);
+  transition: var(--noobot-transition-colors);
   position: relative;
   background: var(--noobot-control-bg);
   border-color: var(--noobot-panel-border);
@@ -554,10 +551,7 @@ button.monotonic-attachment-preview {
   font-size: var(--noobot-font-size-md);
   font-weight: var(--noobot-font-weight-medium);
   cursor: pointer;
-  transition:
-    color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    background-color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    border-color var(--noobot-duration-normal) var(--noobot-ease-standard);
+  transition: var(--noobot-transition-colors);
 }
 
 .monotonic-add-attachment-btn:hover:not(:disabled) {

@@ -29,6 +29,17 @@ function slerpQuaternion(left, right, amount) {
   return normalizeQuaternion(a.map((value, index) => value * leftWeight + b[index] * rightWeight));
 }
 
+function findRightRootMotionFrame(frames, time) {
+  let low = 1;
+  let high = frames.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (frames[middle].time < time) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
 function interpolateRootMotion(character, time) {
   const segment = character.segments.find(
     (item) => item.rootMotion && time >= item.start && time <= item.start + item.duration,
@@ -42,15 +53,9 @@ function interpolateRootMotion(character, time) {
   }
   const frames = segment.rootMotion.keyframes;
   const localTime = Math.min(segment.duration, Math.max(0, time - segment.start));
-  let left = frames[0];
-  let right = frames.at(-1);
-  for (let index = 1; index < frames.length; index += 1) {
-    if (localTime <= frames[index].time) {
-      left = frames[index - 1];
-      right = frames[index];
-      break;
-    }
-  }
+  const rightIndex = findRightRootMotionFrame(frames, localTime);
+  const left = frames[rightIndex < frames.length ? rightIndex - 1 : 0];
+  const right = frames[Math.min(rightIndex, frames.length - 1)];
   const amount = Math.min(
     1,
     Math.max(0, (localTime - left.time) / Math.max(0.000001, right.time - left.time)),
@@ -80,11 +85,11 @@ function colliderRadius(shape, scale = [1, 1, 1]) {
 }
 
 function colliderWorldTransform(collider, character, time, options = {}) {
-  const transform = characterTransformAt(character, time);
   const nodeTransform = options.resolveColliderNode?.(collider, character, time);
   if (nodeTransform?.position && nodeTransform?.rotation && nodeTransform?.scale) {
     return nodeTransform;
   }
+  const transform = characterTransformAt(character, time);
   const localCenter = transform.scale.map((value, index) => value * collider.shape.center[index]);
   const rotatedCenter = rotateVector(transform.rotation, localCenter);
   return {
@@ -110,44 +115,6 @@ function distanceSquaredToSegment(point, start, end) {
   return point.reduce(
     (sum, value, index) => sum + (value - (start[index] + direction[index] * amount)) ** 2,
     0,
-  );
-}
-
-function sweptClearance(source, target, characters, startTime, endTime, options = {}) {
-  const sourceStartTransform = colliderWorldTransform(
-    source,
-    characters.get(source.characterId),
-    startTime,
-    options,
-  );
-  const sourceEndTransform = colliderWorldTransform(
-    source,
-    characters.get(source.characterId),
-    endTime,
-    options,
-  );
-  const targetStartTransform = colliderWorldTransform(
-    target,
-    characters.get(target.characterId),
-    startTime,
-    options,
-  );
-  const targetEndTransform = colliderWorldTransform(
-    target,
-    characters.get(target.characterId),
-    endTime,
-    options,
-  );
-  const sourceStart = sourceStartTransform.position;
-  const sourceEnd = sourceEndTransform.position;
-  const targetStart = targetStartTransform.position;
-  const targetEnd = targetEndTransform.position;
-  const relativeStart = sourceStart.map((value, index) => value - targetStart[index]);
-  const relativeEnd = sourceEnd.map((value, index) => value - targetEnd[index]);
-  return (
-    Math.sqrt(distanceSquaredToSegment([0, 0, 0], relativeStart, relativeEnd)) -
-    colliderRadius(source.shape, sourceEndTransform.scale) -
-    colliderRadius(target.shape, targetEndTransform.scale)
   );
 }
 
@@ -235,91 +202,89 @@ function analyzeCharacterMotion(character, { duration, samples, dt }) {
   };
 }
 
-function colliderClearance(source, target, characters, { time, options }) {
-  const sourceTransform = colliderWorldTransform(
-    source,
-    characters.get(source.characterId),
-    time,
-    options,
-  );
-  const targetTransform = colliderWorldTransform(
-    target,
-    characters.get(target.characterId),
-    time,
-    options,
-  );
-  return (
-    Math.hypot(
-      ...sourceTransform.position.map((value, axis) => value - targetTransform.position[axis]),
-    ) -
-    colliderRadius(source.shape, sourceTransform.scale) -
-    colliderRadius(target.shape, targetTransform.scale)
-  );
-}
-
-function analyzeColliderPair(source, target, sampling) {
-  const { duration, samples, dt, characters, options } = sampling;
-  const penetrationIntervals = [];
-  let start = null;
-  let minClearance = Infinity;
-  for (let sampleIndex = 0; sampleIndex < samples; sampleIndex += 1) {
-    const time = sampleIndex * dt;
-    const clearance = colliderClearance(source, target, characters, { time, options });
-    const swept =
-      sampleIndex > 0
-        ? sweptClearance(source, target, characters, time - dt, time, options)
-        : Infinity;
-    minClearance = Math.min(minClearance, clearance, swept);
-    if (swept < 0 && start == null) start = time - dt;
-    if (clearance < 0 && start == null) start = time;
-    if (clearance >= 0 && start != null) {
-      penetrationIntervals.push({
-        sourceColliderId: source.colliderId,
-        targetColliderId: target.colliderId,
-        start,
-        end: time,
-      });
-      start = null;
-    }
-  }
-  if (start != null)
-    penetrationIntervals.push({
-      sourceColliderId: source.colliderId,
-      targetColliderId: target.colliderId,
-      start,
-      end: duration,
+function appendColliderPairs(pairs, colliders, index) {
+  const source = colliders[index];
+  for (let otherIndex = index + 1; otherIndex < colliders.length; otherIndex += 1) {
+    const target = colliders[otherIndex];
+    if (source.collider.characterId === target.collider.characterId) continue;
+    pairs.push({
+      source,
+      target,
+      minClearance: Infinity,
+      previousPosition: null,
+      start: null,
+      intervals: [],
     });
-  return { minClearance, penetrationIntervals };
+  }
 }
 
-function* colliderPairs(colliders) {
+function createColliderPairs(colliders) {
+  const pairs = [];
   for (let index = 0; index < colliders.length; index += 1) {
-    for (let otherIndex = index + 1; otherIndex < colliders.length; otherIndex += 1) {
-      yield [colliders[index], colliders[otherIndex]];
+    appendColliderPairs(pairs, colliders, index);
+  }
+  return pairs;
+}
+
+function closePenetrationInterval(pair, end) {
+  pair.intervals.push({
+    sourceColliderId: pair.source.collider.colliderId,
+    targetColliderId: pair.target.collider.colliderId,
+    start: pair.start,
+    end,
+  });
+  pair.start = null;
+}
+
+function sampleColliderPair(pair, time, previousTime) {
+  const { source, target, previousPosition } = pair;
+  const position = source.position.map((value, axis) => value - target.position[axis]);
+  const clearance = Math.hypot(...position) - source.radius - target.radius;
+  const swept =
+    previousPosition === null
+      ? Infinity
+      : Math.sqrt(distanceSquaredToSegment([0, 0, 0], previousPosition, position)) -
+        source.radius -
+        target.radius;
+  pair.previousPosition = position;
+  pair.minClearance = Math.min(pair.minClearance, clearance, swept);
+  if (swept < 0 && pair.start === null) pair.start = previousTime;
+  if (clearance < 0 && pair.start === null) pair.start = time;
+  if (clearance >= 0 && pair.start !== null) closePenetrationInterval(pair, time);
+}
+
+function sampleColliders(colliders, pairs, { samples, dt, options }) {
+  for (let index = 0; index < samples; index += 1) {
+    const time = index * dt;
+    const previousTime = (index - 1) * dt;
+    for (const entry of colliders) {
+      const { collider, character } = entry;
+      const { position, scale } = colliderWorldTransform(collider, character, time, options);
+      entry.position = [...position];
+      entry.radius = colliderRadius(collider.shape, scale);
     }
+    for (const pair of pairs) sampleColliderPair(pair, time, previousTime);
   }
 }
 
 function analyzeColliderPairs(colliders, diagnostics, sampling) {
-  const penetrationIntervals = [];
-  for (const [source, target] of colliderPairs(colliders)) {
-    if (source.characterId === target.characterId) continue;
-    const { minClearance, penetrationIntervals: intervals } = analyzeColliderPair(
-      source,
-      target,
-      sampling,
-    );
-    for (const interval of intervals) penetrationIntervals.push(interval);
-    diagnostics.get(source.characterId).minClearance = Math.min(
-      diagnostics.get(source.characterId).minClearance,
-      minClearance,
-    );
-    diagnostics.get(target.characterId).minClearance = Math.min(
-      diagnostics.get(target.characterId).minClearance,
-      minClearance,
-    );
-  }
-  return penetrationIntervals;
+  const entries = colliders.map((collider) => ({
+    collider,
+    character: sampling.characters.get(collider.characterId),
+    diagnostics: diagnostics.get(collider.characterId),
+    position: null,
+    radius: null,
+  }));
+  const pairs = createColliderPairs(entries);
+  if (pairs.length === 0) return [];
+  sampleColliders(entries, pairs, sampling);
+  return pairs.flatMap((pair) => {
+    if (pair.start !== null) closePenetrationInterval(pair, sampling.duration);
+    const { source, target, minClearance, intervals } = pair;
+    source.diagnostics.minClearance = Math.min(source.diagnostics.minClearance, minClearance);
+    target.diagnostics.minClearance = Math.min(target.diagnostics.minClearance, minClearance);
+    return intervals;
+  });
 }
 
 export function analyzeAnimationSpatial(protocol, options = {}) {

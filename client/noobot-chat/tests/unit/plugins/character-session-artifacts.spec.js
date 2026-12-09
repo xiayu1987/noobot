@@ -22,6 +22,7 @@ import { notifySessionArtifactChange } from "../../../src/modules/session/model/
 import { createSessionArtifactReader } from "../../../src/modules/session/model/list/sessionArtifactReader.js";
 import { SESSION_DISPLAY_CONTROLLER } from "../../../src/modules/session/model/list/sessionDisplayController.js";
 import SessionArtifactPanel from "../../../src/modules/chat/components/artifacts/SessionArtifactPanel.vue";
+import { installElementPlusComponents } from "../../../src/app/entrypoints.js";
 import {
   clearExtensionRegistry,
   contributeExtension,
@@ -102,6 +103,7 @@ async function mountArtifacts(readerFactory = createArtifactReader, downloadArti
       sessionId: "session-one",
     },
     global: {
+      plugins: [installElementPlusComponents],
       provide: {
         [SESSION_DISPLAY_CONTROLLER]: {
           getArtifactDirectoryScope: (sessionId) =>

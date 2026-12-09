@@ -4,13 +4,17 @@
  * SPDX-License-Identifier: MIT
  */
 
-export const sharedMessageRenderProps = {
+export const messagePresentationProps = {
   sessionDocs: { type: Array, default: () => [] },
   userId: { type: String, default: "" },
   renderMarkdown: { type: Function, required: true },
   formatTime: { type: Function, required: true },
   formatFileSize: { type: Function, required: true },
   isImageMime: { type: Function, required: true },
+};
+
+export const sharedMessageRenderProps = {
+  ...messagePresentationProps,
   sending: { type: Boolean, default: false },
   currentTurn: { type: Boolean, default: false },
   deleteMonotonicMessage: { type: Function, default: null },

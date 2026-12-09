@@ -11,7 +11,11 @@ import {
   BaseMessageErrorAlert,
   SideDrawer,
 } from "noobot-chat/plugin-api/ui";
-import { AgentExecutionView, ChatMessageItem } from "noobot-chat/plugin-api/chat-ui";
+import {
+  AgentExecutionView,
+  ChatMessageItem,
+  messagePresentationProps,
+} from "noobot-chat/plugin-api/chat-ui";
 import { resolveMessageViewKey } from "@noobot/event-protocol/message-event";
 import { resolveWorkflowDialogProcessId } from "../../utils/workflowDialogProcessId.js";
 import { buildExecutionForest } from "@noobot/session-protocol/execution-lifecycle";
@@ -38,12 +42,7 @@ const props = defineProps({
   selectedGraphDialogProcessId: { type: String, default: "" },
   displayNodeMessages: { type: Array, default: () => [] },
   logWorkflowDiagnostics: { type: Function, required: true },
-  selectedNodeSessionDocs: { type: Array, default: () => [] },
-  userId: { type: String, default: "" },
-  renderMarkdown: { type: Function, required: true },
-  formatTime: { type: Function, required: true },
-  formatFileSize: { type: Function, required: true },
-  isImageMime: { type: Function, required: true },
+  ...messagePresentationProps,
   resolveStateBoxLabel: { type: Function, required: true },
   resolveStepLabel: { type: Function, required: true },
   resolveStatusClass: { type: Function, required: true },
@@ -341,7 +340,7 @@ defineEmits(["runtime-step-click", "execution-select", "open-thinking-details"])
             :execution-id="selectedExecutionId"
             channel-context="workflow-node"
             :messages="displayNodeMessages"
-            :session-docs="selectedNodeSessionDocs"
+            :session-docs="sessionDocs"
             :user-id="userId"
             :render-markdown="renderMarkdown"
             :format-time="formatTime"
@@ -369,7 +368,7 @@ defineEmits(["runtime-step-click", "execution-select", "open-thinking-details"])
               :key="resolveMessageViewKey(message)"
               :message-item="message"
               :all-messages="displayNodeMessages"
-              :session-docs="selectedNodeSessionDocs"
+              :session-docs="sessionDocs"
               :user-id="userId"
               :render-markdown="renderMarkdown"
               :format-time="formatTime"

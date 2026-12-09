@@ -59,6 +59,12 @@ export const EXTENSION_POINT_DEFINITIONS = Object.freeze(
   ),
 );
 
+export const COMPOSER_MODEL_EXTENSION_PROPS = Object.freeze({
+  modelOptions: Object.freeze({ type: Array, default: () => [] }),
+  hasModelOptions: Object.freeze({ type: Boolean, default: false }),
+  pluginContext: Object.freeze({ type: Object, required: true }),
+});
+
 export const MESSAGE_CARD_HOST_CAPABILITY = Object.freeze({
   SELECT_EXECUTION_DETAIL: "selectExecutionDetail",
   STOP_EXECUTION: "stopExecution",

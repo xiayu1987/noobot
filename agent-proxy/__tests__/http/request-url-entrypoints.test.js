@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs/promises";
+import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -15,6 +16,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { withoutRuntimeInstancePaths } from "@noobot/runtime-topology-protocol/instance-paths";
 import { DEFAULT_QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
+import {
+  assertUpgradeEcho,
+  installUpgradeEcho,
+  listenHttpTestServer,
+} from "@noobot/shared/testing/http-test-server";
 
 async function availablePort() {
   const server = net.createServer();
@@ -54,7 +60,7 @@ async function waitForServer(child, port, errors) {
   assert.fail(`proxy did not start: ${errors()}`);
 }
 
-async function startProxy(t) {
+async function startProxy(t, upstreamHttpBase) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "proxy-url-contract-"));
   let child = null;
   t.after(async () => {
@@ -78,6 +84,7 @@ async function startProxy(t) {
         AGENT_PROXY_PORT: String(port),
         AGENT_PROXY_FRONTEND_ROOT: root,
         AGENT_PROXY_HTTP_RATE_LIMIT_ENABLED: "true",
+        ...(upstreamHttpBase ? { AGENT_PROXY_UPSTREAM_HTTP_BASE: upstreamHttpBase } : {}),
       },
       stdio: ["ignore", "ignore", "pipe"],
     },
@@ -109,6 +116,15 @@ test("proxy entrypoints reject invalid URLs before frontend serving or WebSocket
   );
   assert.equal(upgrade, "");
   assert.equal(child.exitCode, null);
+});
+
+test("the IDE upgrade entrypoint preserves the response and forwards tunnel bytes", async (t) => {
+  const upstream = http.createServer();
+  installUpgradeEcho(upstream);
+  await listenHttpTestServer(upstream);
+  t.after(() => new Promise((resolve) => upstream.close(resolve)));
+  const { port } = await startProxy(t, `http://127.0.0.1:${upstream.address().port}`);
+  await assertUpgradeEcho(`http://127.0.0.1:${port}/ide/example/ws`);
 });
 
 test("proxy logs its first HTTP admission rejection without saving request secrets", async (t) => {

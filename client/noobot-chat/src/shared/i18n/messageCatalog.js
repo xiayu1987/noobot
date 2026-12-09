@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { messages } from "noobot-i18n/client/messages";
-import { text } from "@noobot/shared/value";
+import { isObjectLike, text } from "@noobot/shared/value";
 
 const LOCALE_STORAGE_KEY = "noobot_locale";
 export const FALLBACK_LOCALE = "zh-CN";
@@ -29,11 +29,16 @@ export function writeStoredLocale(value = "") {
   globalThis?.localStorage?.setItem?.(LOCALE_STORAGE_KEY, normalizeLocale(value));
 }
 
-function lookupKey(source = {}, key = "") {
-  return String(key || "")
-    .split(".")
-    .filter(Boolean)
-    .reduce((acc, part) => (acc && typeof acc === "object" ? acc[part] : undefined), source);
+function lookupKey(source, parts) {
+  for (const part of parts) {
+    if (!isObjectLike(source)) return undefined;
+    source = source[part];
+  }
+  return source;
+}
+
+function lookupCatalog(catalog, locale, parts) {
+  return lookupKey(catalog[locale], parts) ?? lookupKey(catalog[FALLBACK_LOCALE], parts);
 }
 
 function applyParams(inputText = "", params = {}) {
@@ -44,10 +49,13 @@ function applyParams(inputText = "", params = {}) {
   return output;
 }
 
-export function translateMessageKey(locale = "", key = "", params = {}) {
-  const table = messages[normalizeLocale(locale)] || messages[FALLBACK_LOCALE] || {};
-  const fallbackTable = messages[FALLBACK_LOCALE] || {};
-  const raw = lookupKey(table, key) ?? lookupKey(fallbackTable, key) ?? key;
+export function translateMessageKey(locale = "", key = "", params = {}, pluginMessages) {
+  const normalizedLocale = normalizeLocale(locale);
+  const parts = String(key || "")
+    .split(".")
+    .filter(Boolean);
+  const pluginMessage = pluginMessages && lookupCatalog(pluginMessages, normalizedLocale, parts);
+  const raw = pluginMessage ?? lookupCatalog(messages, normalizedLocale, parts) ?? key;
   return applyParams(raw, params);
 }
 

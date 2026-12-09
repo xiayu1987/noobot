@@ -12,6 +12,7 @@ import { createModelContext } from "@noobot/context-protocol";
 import {
   hasSpatiallyReachableEvents,
   analyzeAnimationSpatial,
+  characterTransformAt,
   parseAnimationProtocol,
   safeParseAnimationProtocol,
 } from "../src/animation-protocol.js";
@@ -61,6 +62,34 @@ test("native clips can carry synchronized absolute root motion", () => {
   assert.equal(safeParseAnimationProtocol(moving).success, true);
   moving.characters[0].segments[0].rootMotion.keyframes[1].time = 0.9;
   assert.equal(safeParseAnimationProtocol(moving).success, false);
+});
+
+test("root motion sampling preserves keyframes and selects the first segment at a shared boundary", () => {
+  const value = structuredClone(protocol);
+  const segments = value.characters[0].segments;
+  const frame = (time, x, rotation = [0, 0, 0, 1]) => ({
+    time,
+    position: [x, 0, 0],
+    rotation,
+    scale: [1, 1, 1],
+  });
+  segments[0].rootMotion = {
+    space: "normalized_world",
+    keyframes: [frame(0, 0), frame(0.5, 1, [0, 1, 0, 0]), frame(1, 2)],
+  };
+  segments[1].rootMotion = {
+    space: "normalized_world",
+    keyframes: [frame(0, 4), frame(segments[1].duration, 4)],
+  };
+  const [character] = parseAnimationProtocol(value).characters;
+  assert.deepEqual(characterTransformAt(character, 0).position, [0, 0, 0]);
+  assert.deepEqual(characterTransformAt(character, 0.5).rotation, [0, 1, 0, 0]);
+  const midpoint = characterTransformAt(character, 0.25);
+  assert.deepEqual(midpoint.position, [0.5, 0, 0]);
+  assert.ok(Math.abs(midpoint.rotation[1] - Math.SQRT1_2) < 1e-12);
+  assert.ok(Math.abs(midpoint.rotation[3] - Math.SQRT1_2) < 1e-12);
+  assert.deepEqual(characterTransformAt(character, 1).position, [2, 0, 0]);
+  assert.deepEqual(characterTransformAt(character, 1.25).position, [4, 0, 0]);
 });
 
 test("face_motion derives canonical -Z orientation from travel direction", () => {
@@ -297,7 +326,7 @@ test("spatial diagnostics keep root colliders in canonical units", () => {
 
 test("node resolver supplies animated world-space collider transforms", () => {
   const value = structuredClone(protocol);
-  value.characters = [value.characters[0]];
+  value.duration = 1;
   value.characters[0].segments = [
     {
       type: "native_clip",
@@ -313,24 +342,34 @@ test("node resolver supplies animated world-space collider transforms", () => {
       },
     },
   ];
-  value.scene.collisionSpace.colliders = [
-    {
-      colliderId: "node-a",
-      characterId: "character-1",
-      node: "Hand",
-      role: "solid",
-      shape: { type: "sphere", center: [0, 0, 0], radius: 0.1 },
-    },
-  ];
+  value.scene.collisionSpace.colliders = value.characters.map(({ characterId }, index) => ({
+    colliderId: `node-${index}`,
+    characterId,
+    node: "Hand",
+    role: "solid",
+    shape: { type: "sphere", center: [0, 0, 0], radius: 0.1 },
+  }));
+  value.scene.collisionSpace.colliders.push({
+    ...value.scene.collisionSpace.colliders[1],
+    colliderId: "node-2",
+    node: "OtherHand",
+  });
   const diagnostics = analyzeAnimationSpatial(value, {
-    resolveColliderNode: () => ({
-      position: [2, 0, 0],
-      rotation: [0, 0, 0, 1],
-      scale: [1, 1, 1],
-    }),
+    resolveColliderNode: ({ colliderId }, _character, time) => {
+      const x = time <= 2 / 60 ? -1 : 1;
+      return {
+        position: [colliderId === "node-0" ? x : 0, 0, 0],
+        rotation: [0, 0, 0, 1],
+        scale: [1, 1, 1],
+      };
+    },
   });
   assert.equal(diagnostics.characters["character-1"].distance, 0);
-  assert.equal(diagnostics.characters["character-1"].minClearance, null);
+  assert.equal(diagnostics.characters["character-1"].minClearance, -0.2);
+  assert.deepEqual(diagnostics.penetrationIntervals, [
+    { sourceColliderId: "node-0", targetColliderId: "node-1", start: 2 / 60, end: 3 / 60 },
+    { sourceColliderId: "node-0", targetColliderId: "node-2", start: 2 / 60, end: 3 / 60 },
+  ]);
 });
 
 test("swept diagnostics catch a collision between sampled frames", () => {

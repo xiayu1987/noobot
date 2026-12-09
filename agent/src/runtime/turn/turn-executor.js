@@ -13,10 +13,7 @@ import {
   buildDualLaneModelContext,
   MODEL_CONTEXT_LANE,
 } from "@noobot/context-protocol/assembly/dual-lane";
-import { requireCurrentTurnMessagesStore } from "./current-turn-ledger.js";
 import { emitEvent } from "../../events/index.js";
-import { createStateCommitter } from "../tool-execution/state-committer.js";
-import { persistModelGeneratedArtifacts } from "../../artifacts/runtime/artifact-service.js";
 import { createStreamingCallbacks } from "../../models/runtime/model-manager.js";
 import { resolveCurrentModelInfo } from "../../models/runtime/current-model-info.js";
 import { runAgentRuntimeHook } from "../../extensions/hooks/index.js";
@@ -25,23 +22,16 @@ import { buildHookContext } from "../hooks/hook-context-builder.js";
 import { resolveAuthoritativeModelContext } from "@noobot/context-protocol/assembly/hook-context";
 import { getSystemRuntimeFromRuntime } from "../../context/agent-context-accessor.js";
 import { resolveNonThinkingCallOverrides } from "./tool-choice-strategy.js";
-import {
-  buildAssistantModelMessageForToolCalls,
-  formatToolCallsForStorage,
-} from "./tool-call-message.js";
 import { prepareToolBinding } from "./tool-binding-preparer.js";
 import { createBoundLlmToolChoiceInvoker } from "./tool-invoke-strategy.js";
-import { commitNoToolsTurnState } from "./no-tools-commit-stage.js";
+import { commitAssistantResponse } from "./assistant-response-commit.js";
 import { applyRequiredToolChoiceUnsupportedRetryDecision } from "./tool-choice-retry-stage.js";
 import { handleRequiredToolChoiceNotFollowed } from "./tool-choice-required-stage.js";
 import {
   isRecoverableNoFinalResponse,
   MAIN_FLOW_NO_FINAL_RESPONSE_RETRY,
 } from "./no-final-response-recovery.js";
-import {
-  appendContextMessage as appendMessage,
-  replaceContextProjection as replaceMessageProjection,
-} from "@noobot/context-protocol/mutation/context";
+import { replaceContextProjection } from "@noobot/context-protocol/mutation/context";
 import { requireActiveModelContext } from "../active-model-context.js";
 import { emitModelContextTrace } from "../../observability/model-context-trace-emitter.js";
 import { TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
@@ -49,7 +39,6 @@ import {
   summarizeDiagnosticBlockSequences,
   summarizeDiagnosticMessageSequence,
 } from "@noobot/context-protocol/assembly/diagnostics";
-import { createMessageUid } from "@noobot/session-protocol/message-identity";
 import { consumeSummaryCheckpointCommand } from "../summary-checkpoint-command.js";
 import { maybeRequestPhaseSummary } from "../loop-control.js";
 import { consumePhaseSummaryCommand } from "../summary/phase-summary.js";
@@ -88,18 +77,37 @@ function syncMessagesFromBlocks(runtime) {
   if (!isObjectLike(blocks) || !Array.isArray(modelContext.messages)) {
     throw new Error("modelContext requires canonical messages and messageBlocks");
   }
-  const resolved = buildDualLaneModelContext({
+  const { messages } = buildDualLaneModelContext({
     lane: MODEL_CONTEXT_LANE.PRIMARY,
     modelContext,
     primaryHistoryLimit: TURN_THRESHOLDS.session.mainModelHistoryRoundLimit,
   });
-  const composed = Array.isArray(resolved?.messages) ? resolved.messages : [];
-  replaceMessageProjection(modelContext, composed);
-  return modelContext.messages;
+  replaceContextProjection(modelContext, messages);
 }
 
 function requestedStreaming(modelState) {
   return modelState.runtime.runConfig.streaming;
+}
+
+async function reportModelCallError({ modelState, loopState, llmStartedAtMs, error, ...call }) {
+  const { runtime } = modelState;
+  if (isRecoverableNoFinalResponse(error, runtime)) return;
+  const endedAtMs = Date.now();
+  const point = HOOK_POINT.AGENT.LLM_CALL_ERROR;
+  await runAgentRuntimeHook({
+    runtime,
+    point,
+    context: buildHookContext(point, runtime, {
+      ...call,
+      phase: "llm_call",
+      status: HOOK_PHASE_STATUS.ERROR,
+      endedAt: new Date(endedAtMs).toISOString(),
+      durationMs: endedAtMs - llmStartedAtMs,
+      error,
+      maxTurns: Number(loopState?.maxTurns || 0),
+      agentContext: modelState.agentContext,
+    }),
+  });
 }
 
 async function invokeNoToolsModel({
@@ -141,22 +149,60 @@ async function invokeNoToolsModel({
     });
     return projectBoundModelOutput(protocolResponse);
   } catch (error) {
-    if (isRecoverableNoFinalResponse(error, runtime)) throw error;
-    await runAgentRuntimeHook({
-      runtime,
-      point: HOOK_POINT.AGENT.LLM_CALL_ERROR,
-      context: buildHookContext(HOOK_POINT.AGENT.LLM_CALL_ERROR, runtime, {
-        phase: "llm_call",
-        turn,
-        mode: "no_tools",
-        status: HOOK_PHASE_STATUS.ERROR,
-        startedAt: llmStartedAt,
-        endedAt: new Date(Date.now()).toISOString(),
-        durationMs: Date.now() - llmStartedAtMs,
+    await reportModelCallError({
+      modelState,
+      loopState,
+      llmStartedAtMs,
+      error,
+      turn,
+      mode: "no_tools",
+      startedAt: llmStartedAt,
+    });
+    throw error;
+  }
+}
+
+async function invokeToolModel({
+  invokeBoundLlmWithToolChoice,
+  modelState,
+  loopState,
+  configuredToolChoice,
+  turn,
+  modelLoopRound,
+  llmStartedAtMs,
+  llmStartedAt,
+}) {
+  const { runtime } = modelState;
+  let mode = "with_tools";
+  let toolChoice = configuredToolChoice;
+  try {
+    try {
+      return await invokeBoundLlmWithToolChoice();
+    } catch (error) {
+      const shouldRetry = applyRequiredToolChoiceUnsupportedRetryDecision({
         error,
-        maxTurns: Number(loopState?.maxTurns || 0),
-        agentContext: modelState.agentContext,
-      }),
+        configuredToolChoice,
+        runtime,
+        eventListener: runtime.eventListener,
+        turn,
+        modelState,
+      });
+      if (!shouldRetry) throw error;
+    }
+    mode = "with_tools_required_retry";
+    toolChoice = "auto";
+    return await invokeBoundLlmWithToolChoice(toolChoice, mode);
+  } catch (error) {
+    await reportModelCallError({
+      modelState,
+      loopState,
+      llmStartedAtMs,
+      error,
+      turn,
+      modelLoopRound,
+      mode,
+      toolChoice,
+      startedAt: llmStartedAt,
     });
     throw error;
   }
@@ -196,7 +242,6 @@ export async function invokeNoToolsTurn({
   forceToolChoiceNone = false,
 }) {
   const modelContext = requireActiveModelContext(modelState.runtime);
-  const { traces } = loopState;
   const { runtime } = modelState;
   const { eventListener } = runtime;
 
@@ -257,32 +302,18 @@ export async function invokeNoToolsTurn({
     }),
   });
   await consumeSummaryCheckpointCommand({ runtime, eventListener, turn });
-  const responseContentText = String(modelResponse?.text || "");
-  const assistantMessageUid = createMessageUid();
-  appendMessage(
-    modelContext,
-    buildAssistantModelMessageForToolCalls({
-      ai: modelResponse,
-      contentText: responseContentText,
-      toolCalls: [],
-      messageUid: assistantMessageUid,
-      modelMessageId,
-    }),
-    { block: "incremental" },
-  );
-  const { turnMessageStore } = await commitNoToolsTurnState({
+  const { turnMessageStore } = await commitAssistantResponse({
     modelState,
+    modelContext,
     loopState,
-    traces,
     modelResponse,
-    responseContentText,
-    turn,
+    calls: [],
     modelMessageId,
-    messageUid: assistantMessageUid,
     presentationMessageId,
   });
+  emitEvent(eventListener, "llm_call_end", { turn, mode: "no_tools", toolCallCount: 0 });
   return {
-    output: responseContentText,
+    output: modelResponse.text,
     modelMessageId,
     turnMessageStore,
     modelMessages: modelContext.messages,
@@ -292,8 +323,7 @@ export async function invokeNoToolsTurn({
 export async function invokeWithToolsTurn({ modelState, loopState, turn }) {
   const modelContext = requireActiveModelContext(modelState.runtime);
   const messages = modelContext.messages;
-  const { traces, tools, currentTurnMessages } = loopState;
-  const { dialogProcessId } = modelContext.activeTurnIdentity;
+  const { traces, tools } = loopState;
   const { runtime } = modelState;
   const { eventListener } = runtime;
   const systemRuntime = getSystemRuntimeFromRuntime(runtime);
@@ -348,70 +378,21 @@ export async function invokeWithToolsTurn({ modelState, loopState, turn }) {
   emitEvent(eventListener, "main_model_loop_started", { turn, modelLoopRound });
   emitEvent(eventListener, "llm_call_start", { turn, modelLoopRound, mode: "with_tools" });
 
-  let ai = null;
   const modelMessageId = beginAssistantMessageEventStream(runtime, {
     turn,
     ...resolveCurrentModelInfo(modelState),
   });
   const presentationMessageId = currentAssistantPresentationMessageId(runtime);
-  try {
-    ai = await invokeBoundLlmWithToolChoice();
-  } catch (error) {
-    const retryRequiredToolChoice = applyRequiredToolChoiceUnsupportedRetryDecision({
-      error,
-      configuredToolChoice,
-      runtime,
-      eventListener,
-      turn,
-      modelState,
-    });
-    if (!retryRequiredToolChoice) {
-      if (isRecoverableNoFinalResponse(error, runtime)) throw error;
-      await runAgentRuntimeHook({
-        runtime,
-        point: HOOK_POINT.AGENT.LLM_CALL_ERROR,
-        context: buildHookContext(HOOK_POINT.AGENT.LLM_CALL_ERROR, runtime, {
-          phase: "llm_call",
-          turn,
-          modelLoopRound,
-          mode: "with_tools",
-          status: HOOK_PHASE_STATUS.ERROR,
-          startedAt: llmStartedAt,
-          endedAt: new Date(Date.now()).toISOString(),
-          durationMs: Date.now() - llmStartedAtMs,
-          toolChoice: configuredToolChoice || "",
-          error,
-          maxTurns: Number(loopState?.maxTurns || 0),
-          agentContext: modelState.agentContext,
-        }),
-      });
-      throw error;
-    }
-    try {
-      ai = await invokeBoundLlmWithToolChoice("auto", "with_tools_required_retry");
-    } catch (retryError) {
-      if (isRecoverableNoFinalResponse(retryError, runtime)) throw retryError;
-      await runAgentRuntimeHook({
-        runtime,
-        point: HOOK_POINT.AGENT.LLM_CALL_ERROR,
-        context: buildHookContext(HOOK_POINT.AGENT.LLM_CALL_ERROR, runtime, {
-          phase: "llm_call",
-          turn,
-          modelLoopRound,
-          mode: "with_tools_required_retry",
-          status: HOOK_PHASE_STATUS.ERROR,
-          startedAt: llmStartedAt,
-          endedAt: new Date(Date.now()).toISOString(),
-          durationMs: Date.now() - llmStartedAtMs,
-          toolChoice: "auto",
-          error: retryError,
-          maxTurns: Number(loopState?.maxTurns || 0),
-          agentContext: modelState.agentContext,
-        }),
-      });
-      throw retryError;
-    }
-  }
+  const ai = await invokeToolModel({
+    invokeBoundLlmWithToolChoice,
+    modelState,
+    loopState,
+    configuredToolChoice,
+    turn,
+    modelLoopRound,
+    llmStartedAtMs,
+    llmStartedAt,
+  });
 
   const calls = ai.toolCalls.map((call) =>
     projectToolDefinitionContextPolicy(call, toolMap.get(call.name)),
@@ -455,57 +436,14 @@ export async function invokeWithToolsTurn({ modelState, loopState, turn }) {
       agentContext: modelState.agentContext,
     }),
   });
-  const finalAiContentText = ai.text;
-  const assistantMessageUid = createMessageUid();
-  appendMessage(
+  const { stateCommitter, turnMessageStore, currentModelInfo } = await commitAssistantResponse({
+    modelState,
     modelContext,
-    buildAssistantModelMessageForToolCalls({
-      ai,
-      contentText: finalAiContentText,
-      toolCalls: calls,
-      messageUid: assistantMessageUid,
-      modelMessageId,
-    }),
-    { block: "incremental" },
-  );
-
-  const turnMessageStore = requireCurrentTurnMessagesStore(currentTurnMessages);
-  const currentModelInfo = resolveCurrentModelInfo(modelState);
-
-  const stateCommitter = createStateCommitter({
-    modelContext,
-    traces,
-    turnMessageStore,
-    dialogProcessId,
-    runtime,
-    agentContext: modelState.agentContext,
-  });
-
-  await stateCommitter.pushAssistantMessage({
-    content: finalAiContentText,
-    rawModelContent: ai?.content ?? ai?.text ?? null,
-    modelAdditionalKwargs: ai?.responseReasoning ? { reasoning: ai.responseReasoning } : null,
-    modelResponseMetadata: {
-      ...(ai?.responseOutput ? { output: ai.responseOutput } : {}),
-      ...(ai?.finishReason ? { finishReason: ai.finishReason } : {}),
-      ...(ai?.usage ? { usage: ai.usage } : {}),
-    },
-    type: calls.length ? "tool_call" : "message",
-    ...(calls.length ? { toolCalls: formatToolCallsForStorage(calls) } : {}),
-    modelAlias: currentModelInfo.modelAlias,
-    modelName: currentModelInfo.modelName,
+    loopState,
+    modelResponse: ai,
+    calls,
     modelMessageId,
-    messageUid: assistantMessageUid,
     presentationMessageId,
-    chatPresentation: calls.length === 0,
-    attachments: await persistModelGeneratedArtifacts({
-      aiContent: ai?.text,
-      runtime,
-      eventListener,
-      dialogProcessId,
-      modelMessageId,
-      turnMessageStore,
-    }),
   });
 
   emitEvent(eventListener, "llm_call_end", {
@@ -526,7 +464,7 @@ export async function invokeWithToolsTurn({ modelState, loopState, turn }) {
   return {
     ai,
     modelMessageId,
-    aiContentText: finalAiContentText,
+    aiContentText: ai.text,
     calls,
     toolMap,
     stateCommitter,

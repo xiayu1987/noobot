@@ -4,10 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
-import {
-  getSystemRuntimeFromRuntime,
-  resolveRuntimeTurnScopeId,
-} from "../../context/agent-context-accessor.js";
+import { resolveRuntimeTurnScopeId } from "../../context/agent-context-accessor.js";
 import { runAgentRuntimeHook } from "../../extensions/hooks/index.js";
 import { HOOK_PHASE_STATUS, HOOK_POINT } from "@noobot/hook-protocol";
 import { buildHookContext } from "../hooks/hook-context-builder.js";
@@ -27,12 +24,16 @@ import {
 } from "@noobot/session-protocol";
 import { isPlainObject, text, isFunction } from "@noobot/shared/value";
 
-function resolveTurnOwnership(runtime = {}, dialogProcessId = "") {
-  const systemRuntime = getSystemRuntimeFromRuntime(runtime);
-  const turnScopeId = resolveRuntimeTurnScopeId(runtime);
-  const resolvedDialogProcessId = text(dialogProcessId || systemRuntime?.dialogProcessId);
-  const sessionId = text(systemRuntime?.sessionId);
-  return { turnScopeId, dialogProcessId: resolvedDialogProcessId, sessionId };
+function validateAssistantCommit({ messageUid, type, toolCalls }) {
+  if (!messageUid) throw new TypeError("assistant message commit requires messageUid");
+  if (type !== MESSAGE_TYPE && type !== TOOL_CALL_MESSAGE_TYPE) {
+    throw new TypeError("assistant message commit requires type message or tool_call");
+  }
+  if ((type === TOOL_CALL_MESSAGE_TYPE) !== (Array.isArray(toolCalls) && toolCalls.length > 0)) {
+    throw new TypeError(
+      "assistant tool_call commit requires non-empty toolCalls, and only tool_call",
+    );
+  }
 }
 
 export function createStateCommitter({
@@ -49,7 +50,8 @@ export function createStateCommitter({
   if (!isFunction(runtime?.persistCurrentTurnMessages)) {
     throw new TypeError("state committer requires runtime.persistCurrentTurnMessages");
   }
-  const ownership = resolveTurnOwnership(runtime, dialogProcessId);
+  const turnScopeId = resolveRuntimeTurnScopeId(runtime);
+  const turnOwnership = turnScopeId ? { turnScopeId } : {};
 
   return {
     async pushAssistantMessage({
@@ -68,27 +70,14 @@ export function createStateCommitter({
       transferEnvelopes = [],
       attachments = [],
     } = {}) {
+      const canonicalMessageUid = text(messageUid);
+      validateAssistantCommit({ messageUid: canonicalMessageUid, type, toolCalls });
       if (!isFunction(runtime?.materializePendingCurrentTurnMessageEvents)) {
         throw new Error("Turn message event materializer is required");
       }
       const pendingProjection = runtime.materializePendingCurrentTurnMessageEvents({
         modelMessageId,
       });
-      const canonicalMessageUid = text(messageUid);
-      if (!canonicalMessageUid) {
-        throw new TypeError("assistant message commit requires messageUid");
-      }
-      if (type !== MESSAGE_TYPE && type !== TOOL_CALL_MESSAGE_TYPE) {
-        throw new TypeError("assistant message commit requires type message or tool_call");
-      }
-      if (
-        (type === TOOL_CALL_MESSAGE_TYPE) !==
-        (Array.isArray(toolCalls) && toolCalls.length > 0)
-      ) {
-        throw new TypeError(
-          "assistant tool_call commit requires non-empty toolCalls, and only tool_call",
-        );
-      }
       const assistantMessage = {
         messageUid: canonicalMessageUid,
         modelMessageId: text(modelMessageId),
@@ -96,7 +85,7 @@ export function createStateCommitter({
         content: String(content || ""),
         type,
         dialogProcessId,
-        ...(ownership.turnScopeId ? { turnScopeId: ownership.turnScopeId } : {}),
+        ...turnOwnership,
         ...(type === TOOL_CALL_MESSAGE_TYPE ? { tool_calls: toolCalls } : {}),
         modelAlias: text(modelAlias),
         modelName: text(modelName),
@@ -183,7 +172,7 @@ export function createStateCommitter({
         content: toolResultText,
         type: TOOL_RESULT_MESSAGE_TYPE,
         dialogProcessId,
-        ...(ownership.turnScopeId ? { turnScopeId: ownership.turnScopeId } : {}),
+        ...turnOwnership,
         tool_call_id: resolvedCallId,
         toolName: resolvedCallName,
         ...(contextPolicy ? { contextPolicy } : {}),

@@ -161,9 +161,10 @@ function commitPromptMessages(
     nextBlocks[isContextSystemMessage(message) ? "system" : "incremental"].push(message);
   }
   writeMessageBlocks(ctx, nextBlocks);
+  const committedBlocks = resolveModelMessageBlocks(ctx);
   const committedByKey = new Map();
   for (const blockName of ["system", "incremental"]) {
-    for (const message of resolveModelMessageBlocks(ctx)[blockName]) {
+    for (const message of committedBlocks[blockName]) {
       committedByKey.set(resolveContextMessageKey(message), message);
     }
   }

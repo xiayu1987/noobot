@@ -14,14 +14,35 @@ import {
   writeContextMessageMetadata,
 } from "@noobot/context-protocol/message/codec";
 import {
+  HARNESS_SUMMARY_BUSINESS_POINT,
   mergeTransferEnvelopes,
   normalizeTransferEnvelopes,
+  SEMANTIC_TRANSFER_REGISTRATION,
   TRANSFER_REASON,
   TRANSFER_SOURCE,
 } from "@noobot/semantic-transfer-protocol";
 import { ATTACHMENT_SOURCE } from "@noobot/attachment-protocol";
 
 const SHARED_EVENTS = WORKFLOW_PARAMS.logging.events.shared;
+const { HARNESS_STRATEGIES, SCENARIOS } = SEMANTIC_TRANSFER_REGISTRATION;
+const TRANSFER_BY_DOMAIN = Object.freeze({
+  [CAPABILITY_DOMAIN.ACCEPTANCE]: {
+    strategy: HARNESS_STRATEGIES.ACCEPTANCE,
+    category: "acceptance",
+    reason: TRANSFER_REASON.HARNESS_ACCEPTANCE_OUTPUT,
+  },
+  [CAPABILITY_DOMAIN.PLANNING]: {
+    strategy: HARNESS_STRATEGIES.PLANNING,
+    category: "planning",
+    reason: TRANSFER_REASON.HARNESS_PLANNING_OUTPUT,
+  },
+  [CAPABILITY_DOMAIN.GUIDANCE]: {
+    strategy: HARNESS_STRATEGIES.SUMMARY,
+    category: "summary",
+    reason: TRANSFER_REASON.HARNESS_SUMMARY,
+  },
+});
+
 export function normalizeTransferPayload(payload = {}) {
   const source = isPlainObject(payload) ? payload : {};
   const transferEnvelopes = normalizeTransferEnvelopes(source.transferEnvelopes);
@@ -176,38 +197,20 @@ export async function saveCapabilityOutputAsTransferArtifacts(
   const runtime = ctx?.agentContext?.bindings?.runtime || null;
   const transferSemanticContent = runtime?.sharedTools?.semanticTransfer?.transferSemanticContent;
   const normalizedText = text(content);
-  if (!normalizedText) return [];
+  if (!normalizedText) return { transferEnvelopes: [] };
   const producerId = text(purpose);
   if (!producerId) throw new Error("harness_semantic_transfer_producer_required");
   const transferOperationId = randomUUID();
   try {
-    const strategy =
-      domain === CAPABILITY_DOMAIN.ACCEPTANCE
-        ? "harness_acceptance"
-        : domain === CAPABILITY_DOMAIN.PLANNING
-          ? "harness_planning"
-          : purpose === "summary"
-            ? "harness_summary"
-            : "";
-    const category =
-      domain === CAPABILITY_DOMAIN.ACCEPTANCE
-        ? "acceptance"
-        : domain === CAPABILITY_DOMAIN.PLANNING
-          ? "planning"
-          : "summary";
-    const reason =
-      domain === CAPABILITY_DOMAIN.ACCEPTANCE
-        ? TRANSFER_REASON.HARNESS_ACCEPTANCE_OUTPUT
-        : domain === CAPABILITY_DOMAIN.PLANNING
-          ? TRANSFER_REASON.HARNESS_PLANNING_OUTPUT
-          : TRANSFER_REASON.HARNESS_SUMMARY;
-    if (!strategy) return { transferEnvelopes: [] };
+    const transfer = TRANSFER_BY_DOMAIN[domain];
+    if (!transfer) throw new Error(`harness_semantic_transfer_domain_unregistered:${domain}`);
+    const businessPoint =
+      transfer.strategy === HARNESS_STRATEGIES.SUMMARY ? HARNESS_SUMMARY_BUSINESS_POINT : purpose;
     if (typeof transferSemanticContent === "function") {
       const staged = await transferSemanticContent({
-        scenario: "harness",
-        strategy,
-        category,
-        businessPoint: purpose,
+        scenario: SCENARIOS.HARNESS,
+        ...transfer,
+        businessPoint,
         summary: "",
         detail: normalizedText,
         name: text(name) || buildCapabilityArtifactName({ purpose }),
@@ -215,7 +218,6 @@ export async function saveCapabilityOutputAsTransferArtifacts(
         attachmentSource: ATTACHMENT_SOURCE.MODEL,
         generationSource: String(generationSource || purpose || "harness_capability_output").trim(),
         source: TRANSFER_SOURCE.PLUGIN,
-        reason,
         producer: { type: "plugin", id: `harness:${producerId}` },
         transferKey: transferOperationId,
         direction: "output",

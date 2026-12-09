@@ -126,6 +126,8 @@ export async function transferSemanticContent({
   assertSemanticTransferRegistration({
     scenario: normalizedScenario,
     strategy: normalizedStrategy,
+    category: options.category,
+    businessPoint: options.businessPoint,
   });
 
   if (normalizedScenario === SEMANTIC_TRANSFER_SCENARIO.TOOL) {

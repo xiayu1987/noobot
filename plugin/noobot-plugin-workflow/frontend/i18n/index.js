@@ -6,8 +6,6 @@
 
 import { useLocale } from "noobot-chat/plugin-api/locale";
 
-const FALLBACK_LOCALE = "zh-CN";
-
 const WORKFLOW_FRONTEND_MESSAGES = Object.freeze({
   "zh-CN": Object.freeze({
     workflow: Object.freeze({
@@ -105,37 +103,6 @@ const WORKFLOW_FRONTEND_MESSAGES = Object.freeze({
   }),
 });
 
-function resolvePath(source = {}, key = "") {
-  return String(key || "")
-    .split(".")
-    .filter(Boolean)
-    .reduce((acc, part) => (acc && typeof acc === "object" ? acc[part] : undefined), source);
-}
-
-function applyParams(text = "", params = {}) {
-  let output = String(text || "");
-  for (const [key, value] of Object.entries(params || {})) {
-    output = output.replaceAll(`{${key}}`, String(value ?? ""));
-  }
-  return output;
-}
-
 export function useWorkflowLocale() {
-  const { locale, translate: translateGlobal } = useLocale();
-
-  function translate(key = "", params = {}) {
-    const localTable =
-      WORKFLOW_FRONTEND_MESSAGES[locale.value] || WORKFLOW_FRONTEND_MESSAGES[FALLBACK_LOCALE] || {};
-    const fallbackTable = WORKFLOW_FRONTEND_MESSAGES[FALLBACK_LOCALE] || {};
-    const localHit = resolvePath(localTable, key);
-    const fallbackHit = resolvePath(fallbackTable, key);
-    const raw = localHit ?? fallbackHit;
-    if (raw === undefined || raw === null) return translateGlobal(key, params);
-    return applyParams(raw, params);
-  }
-
-  return {
-    locale,
-    translate,
-  };
+  return useLocale(WORKFLOW_FRONTEND_MESSAGES);
 }

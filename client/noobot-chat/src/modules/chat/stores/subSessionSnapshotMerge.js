@@ -19,15 +19,6 @@ export function summarizeSubSessionMessage(message = {}) {
   };
 }
 
-function subSessionMessageIdentity(message = {}) {
-  return resolveMessageViewKey(message);
-}
-
-function subSessionMessageIdentityCandidates(message = {}) {
-  const identity = subSessionMessageIdentity(message);
-  return identity ? [identity] : [];
-}
-
 function pickRealtimeFinalContentFacet(realtime = {}) {
   if (!(realtime.messageEventState.finalContentSequence > 0)) return {};
   return {
@@ -51,7 +42,7 @@ function mergePersistedSubSessionMessage(realtime = {}, snapshot = {}) {
   };
   logWorkflowDiagnostics("frontend.workflowSubSession.messageMergeEvaluated", () => ({
     turnScopeId: merged.turnScopeId,
-    viewKey: subSessionMessageIdentity(merged),
+    viewKey: resolveMessageViewKey(merged),
     snapshotPending: snapshot?.pending,
     realtimePending: realtime?.pending,
     mergedPending: merged?.pending,
@@ -65,11 +56,12 @@ function mergePersistedSubSessionMessage(realtime = {}, snapshot = {}) {
   return merged;
 }
 
-function buildRealtimeIndexByIdentity(realtimeMessages = []) {
+function buildRealtimeIndexByIdentity(realtimeMessages) {
   const realtimeIndexByIdentity = new Map();
-  realtimeMessages.forEach((message = {}, index) => {
-    for (const identity of subSessionMessageIdentityCandidates(message)) {
-      if (!realtimeIndexByIdentity.has(identity)) realtimeIndexByIdentity.set(identity, index);
+  realtimeMessages.forEach((message, index) => {
+    const identity = resolveMessageViewKey(message);
+    if (identity && !realtimeIndexByIdentity.has(identity)) {
+      realtimeIndexByIdentity.set(identity, index);
     }
   });
   return realtimeIndexByIdentity;
@@ -79,13 +71,12 @@ export function mergeSnapshotWithRealtimeMessages({ snapshotMessages, realtimeMe
   const realtimeIndexByIdentity = buildRealtimeIndexByIdentity(realtimeMessages);
   const claimedRealtimeIndexes = new Set();
   const messages = snapshotMessages.map((snapshot) => {
-    const realtimeIndex = subSessionMessageIdentityCandidates(snapshot)
-      .map((identity) => realtimeIndexByIdentity.get(identity))
-      .find((index) => Number.isInteger(index));
-    const realtime = Number.isInteger(realtimeIndex) ? realtimeMessages[realtimeIndex] : null;
-    if (Number.isInteger(realtimeIndex)) claimedRealtimeIndexes.add(realtimeIndex);
-    if (!realtime) return { ...snapshot, messageEventState: createMessageEventState() };
-    return mergePersistedSubSessionMessage(realtime, snapshot);
+    const realtimeIndex = realtimeIndexByIdentity.get(resolveMessageViewKey(snapshot));
+    if (realtimeIndex === undefined) {
+      return { ...snapshot, messageEventState: createMessageEventState() };
+    }
+    claimedRealtimeIndexes.add(realtimeIndex);
+    return mergePersistedSubSessionMessage(realtimeMessages[realtimeIndex], snapshot);
   });
   realtimeMessages.forEach((realtime, index) => {
     if (!claimedRealtimeIndexes.has(index)) messages.push(realtime);
@@ -97,13 +88,13 @@ export function dedupeSubSessionMessagesByIdentity(messages = []) {
   const deduplicatedMessages = [];
   const deduplicatedIndexByIdentity = new Map();
   for (const message of messages) {
-    const identity = subSessionMessageIdentity(message);
-    if (!identity || !deduplicatedIndexByIdentity.has(identity)) {
+    const identity = resolveMessageViewKey(message);
+    const index = deduplicatedIndexByIdentity.get(identity);
+    if (index === undefined) {
       if (identity) deduplicatedIndexByIdentity.set(identity, deduplicatedMessages.length);
       deduplicatedMessages.push(message);
       continue;
     }
-    const index = deduplicatedIndexByIdentity.get(identity);
     const previous = deduplicatedMessages[index];
     deduplicatedMessages[index] = mergePersistedSubSessionMessage(previous, message);
   }

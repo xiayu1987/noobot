@@ -11,6 +11,8 @@ import { registerToolOutputPolicies } from "./policies/tool-output-policies.js";
 import { text } from "@noobot/shared/value";
 import { TransferEnvelopeInputError } from "./errors.js";
 
+export { HARNESS_SUMMARY_BUSINESS_POINT } from "./strategies/harness-strategies.js";
+
 export const SEMANTIC_TRANSFER_REGISTRATION = Object.freeze({
   SCENARIOS: Object.freeze({
     TOOL: "tool",

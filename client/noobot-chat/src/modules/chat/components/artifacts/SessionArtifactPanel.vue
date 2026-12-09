@@ -467,13 +467,10 @@ onBeforeUnmount(() => {
   }
 
   .session-artifact-panel.is-collapsed {
-    width: var(--noobot-side-panel-collapsed-width);
     min-width: var(--noobot-side-panel-collapsed-width);
     max-width: var(--noobot-side-panel-collapsed-width);
-    height: var(--noobot-side-panel-collapsed-width);
     min-height: var(--noobot-side-panel-collapsed-width);
     max-height: var(--noobot-side-panel-collapsed-width);
-    padding: 0;
   }
 }
 </style>

@@ -12,11 +12,6 @@ import {
   normalizePluginMode,
   projectToolBindingSettings,
 } from "@noobot/agent-config-protocol";
-import {
-  RUNTIME_EVENT_CATEGORIES,
-  RUNTIME_EVENT_CHANNELS,
-  writeRuntimeEvent,
-} from "@noobot/runtime-events";
 import { isPlainObject, text } from "@noobot/shared/value";
 import { RESOURCE_ACCESS_ROUTE } from "@noobot/shared/resource-access";
 
@@ -52,11 +47,10 @@ function buildClientModelCatalog(globalConfig = {}, userConfig = {}) {
   });
 }
 
-function buildClientPermissions(role = "user", { canUseIDE = false } = {}) {
-  const normalizedRole = text(role) || "user";
-  const isSuperAdmin = isSuperAdminRole(normalizedRole);
+function buildClientPermissions({ role, allowIDE }) {
+  const isSuperAdmin = isSuperAdminRole(role);
   return {
-    role: normalizedRole,
+    role,
     canChat: true,
     canUseAgentProxy: true,
     canAccessWorkspace: true,
@@ -64,8 +58,28 @@ function buildClientPermissions(role = "user", { canUseIDE = false } = {}) {
     canManageUsers: isSuperAdmin,
     canManageTemplate: isSuperAdmin,
     canManageSystemConfigParams: isSuperAdmin,
-    canUseIDE: isSuperAdmin || canUseIDE === true,
+    canUseIDE: isSuperAdmin || allowIDE === true,
   };
+}
+
+async function resolveConnectionUser({ globalConfig, userId, connectCode, readWorkspaceUsers }) {
+  if (userId === resolveConfiguredSuperUserId(globalConfig)) {
+    if (connectCode !== text(globalConfig.superAdmin?.connectCode)) return null;
+    return { role: "super_admin" };
+  }
+  const users = await readWorkspaceUsers();
+  const user = users.find((item) => item.userId === userId && item.connectCode === connectCode);
+  if (!user) return null;
+  return { role: "user", allowIDE: user.allowIDE };
+}
+
+function findDuplicateUserId(users) {
+  const seen = new Set();
+  for (const { userId } of users) {
+    if (seen.has(userId)) return userId;
+    seen.add(userId);
+  }
+  return undefined;
 }
 
 export function registerAuthRoutes(
@@ -110,114 +124,42 @@ export function registerAuthRoutes(
           );
         }
 
-        const globalConfig =
-          typeof globalConfigProvider === "function" ? globalConfigProvider() : {};
-        const loadUserConfigSafe = async (targetUserId = "") => {
-          try {
-            return typeof loadUserConfigForUser === "function"
-              ? (await loadUserConfigForUser(targetUserId)) || {}
-              : {};
-          } catch (error) {
-            void writeRuntimeEvent({
-              scope: "system",
-              source: "service",
-              channel: RUNTIME_EVENT_CHANNELS.DIRECT,
-              category: RUNTIME_EVENT_CATEGORIES.CONFIG,
-              level: "warn",
-              event: "service.authRoutes.userConfig.load.failed",
-              data: { userIdLength: text(targetUserId).length },
-              error,
-            });
-            return {};
-          }
-        };
-        const superAdmin = globalConfig?.superAdmin || {};
-        const superAdminUserId = resolveConfiguredSuperUserId(globalConfig);
-        const superAdminCode = text(superAdmin?.connectCode);
-        if (
-          superAdminUserId &&
-          superAdminCode &&
-          userId === superAdminUserId &&
-          connectCode === superAdminCode
-        ) {
-          await workspaceService.ensureUserWorkspace(userId);
-          await connectorRuntime.unlockUser({ userId, connectCode });
-          const loadedSuperAdminConfig = await loadUserConfigSafe(userId);
-          const superAdminScenarios = resolveLocalizedBuiltinScenarios(
-            globalConfig?.scenarios,
-            loadedSuperAdminConfig?.scenarios || {},
-            { locale: req.locale },
-          );
-          const superAdminPlugins = resolveMergedPlugins(
-            globalConfig?.plugins,
-            loadedSuperAdminConfig?.plugins,
-          );
-          const superAdminModelCatalog = buildClientModelCatalog(
-            globalConfig,
-            loadedSuperAdminConfig,
-          );
-          const apiKey = issueApiKey({ userId, role: "super_admin" });
-          res.json({
-            ok: true,
-            role: "super_admin",
-            userId,
-            apiKey,
-            permissions: buildClientPermissions("super_admin", { canUseIDE: true }),
-            scenarios: superAdminScenarios,
-            plugins: superAdminPlugins,
-            pluginQuickSettingsCatalog,
-            toolNameBindings: projectToolBindingSettings(
-              { bindings: globalConfig?.tools?.bindings },
-              loadedSuperAdminConfig?.tools?.bindings,
-            ),
-            ...superAdminModelCatalog,
-          });
-          return;
-        }
-        if (superAdminUserId && userId === superAdminUserId) {
+        const globalConfig = globalConfigProvider();
+        const connectionUser = await resolveConnectionUser({
+          globalConfig,
+          userId,
+          connectCode,
+          readWorkspaceUsers,
+        });
+        if (!connectionUser) {
           throw createBadRequestError(translateText("connect.codeVerifyFailed", req.locale));
         }
-
-        const users = await readWorkspaceUsers();
-        const matchedUser = users.find(
-          (userItem) => userItem.userId === userId && userItem.connectCode === connectCode,
-        );
-        if (!matchedUser)
-          throw createBadRequestError(translateText("connect.codeVerifyFailed", req.locale));
-
+        const { role } = connectionUser;
         await workspaceService.ensureUserWorkspace(userId);
-        await connectorRuntime.unlockUser({ userId, connectCode });
-        const loadedUserConfig = await loadUserConfigSafe(userId);
-        const userScenarios =
-          loadedUserConfig && typeof loadedUserConfig === "object"
-            ? loadedUserConfig.scenarios || {}
-            : {};
-        const mergedScenarios = resolveLocalizedBuiltinScenarios(
-          globalConfig?.scenarios,
-          userScenarios,
+        const userConfig = await loadUserConfigForUser(userId);
+        const scenarios = resolveLocalizedBuiltinScenarios(
+          globalConfig.scenarios,
+          userConfig.scenarios,
           { locale: req.locale },
         );
-        const mergedPlugins = resolveMergedPlugins(
-          globalConfig?.plugins,
-          loadedUserConfig?.plugins,
+        const plugins = resolveMergedPlugins(globalConfig.plugins, userConfig.plugins);
+        const modelCatalog = buildClientModelCatalog(globalConfig, userConfig);
+        const toolNameBindings = projectToolBindingSettings(
+          { bindings: globalConfig.tools?.bindings },
+          userConfig.tools?.bindings,
         );
-        const modelCatalog = buildClientModelCatalog(globalConfig, loadedUserConfig);
-        const apiKey = issueApiKey({ userId, role: "user" });
+        await connectorRuntime.unlockUser({ userId, connectCode });
+        const apiKey = issueApiKey({ userId, role });
         res.json({
           ok: true,
-          role: "user",
+          role,
           userId,
           apiKey,
-          permissions: buildClientPermissions("user", {
-            canUseIDE: matchedUser?.allowIDE === true,
-          }),
-          scenarios: mergedScenarios,
-          plugins: mergedPlugins,
+          permissions: buildClientPermissions(connectionUser),
+          scenarios,
+          plugins,
           pluginQuickSettingsCatalog,
-          toolNameBindings: projectToolBindingSettings(
-            { bindings: globalConfig?.tools?.bindings },
-            loadedUserConfig?.tools?.bindings,
-          ),
+          toolNameBindings,
           ...modelCatalog,
         });
       }),
@@ -248,16 +190,11 @@ export function registerAuthRoutes(
         if (!normalized.users.length) {
           throw createBadRequestError(translateText("common.atLeastOneUserRequired", req.locale));
         }
-        const duplicateUserId = normalized.users.find(
-          (userItem, index) =>
-            normalized.users.findIndex(
-              (otherUserItem) => otherUserItem.userId === userItem.userId,
-            ) !== index,
-        );
+        const duplicateUserId = findDuplicateUserId(normalized.users);
         if (duplicateUserId) {
           throw createBadRequestError(
             translateText("common.duplicateUserId", req.locale, {
-              userId: duplicateUserId.userId,
+              userId: duplicateUserId,
             }),
           );
         }

@@ -541,21 +541,6 @@ async function prepareSummaryRelay(ctx, meta, responseText) {
   return { relayText, relayAttachments: summaryTransferPayload };
 }
 
-async function prepareGuidanceRelay(ctx, meta, request, responseText) {
-  const { purpose, workflowPurpose } = request;
-  if (purpose === "summary") return prepareSummaryRelay(ctx, meta, responseText);
-  const relayAttachments =
-    workflowPurpose !== "analysis"
-      ? await saveCapabilityOutputAsTransferArtifacts(ctx, {
-          purpose,
-          content: responseText,
-          generationSource: `harness_${text(purpose) || "guidance"}`,
-          domain: CAPABILITY_DOMAIN.GUIDANCE,
-        })
-      : [];
-  return { relayText: responseText, relayAttachments };
-}
-
 function commitGuidanceSummary(ctx, state) {
   setPendingStateWithMeta(state, "summary", false);
   state.pending.summaryCheckpointMessageKeys = null;
@@ -634,12 +619,10 @@ export async function runGuidanceBySeparateModel(ctx = {}, meta = {}, { action =
   });
   if (!invocation.ok) return invocation.transferred === true;
   const responseText = text(invocation.response?.output?.text);
-  const { relayText, relayAttachments } = await prepareGuidanceRelay(
-    ctx,
-    meta,
-    request,
-    responseText,
-  );
+  const { relayText, relayAttachments } =
+    purpose === "summary"
+      ? await prepareSummaryRelay(ctx, meta, responseText)
+      : { relayText: responseText, relayAttachments: { transferEnvelopes: [] } };
   if (summarySnapshot) {
     assertPhaseSummaryTargetsUnchanged(summarySnapshot, resolveModelMessageBlocks(ctx));
   }

@@ -5,6 +5,16 @@
  */
 
 import { text } from "@noobot/shared/value";
+import { createExperiencePromptRenderer } from "../../experience-prompt.js";
+
+const renderExperiencePrompt = createExperiencePromptRenderer({
+  system: "系统指令：",
+  fields: "输出字段（key | 名称 | 说明）：",
+  requirements: "任务要求：",
+  protocol: "协议：",
+  example: "示例：",
+  input: "输入：",
+});
 
 const EXPERIENCE_PATCH_LABELS = Object.freeze({
   id: "整数ID",
@@ -98,121 +108,58 @@ export const SYSTEM_PROMPT_FORMATTER_I18N = {
         `【校验错误】${text(params.error)}`,
         "上次输出未通过补丁协议校验。请严格按补丁协议重新输出完整补丁；无变更时只输出一行 NOOP。",
       ].join("\n\n"),
-    dailyExperiencePrompt: (params = {}) => {
-      const knownDomainText = text(params.knownDomainText);
-      const shortMemoryItems = JSON.stringify(params.shortMemoryItems ?? [], null, 2);
-      const patchProtocol = text(params.patchProtocol);
-      const fieldGuide = text(params.fieldGuide);
-      const patchExample = text(params.patchExample);
-      return [
-        "系统指令：",
-        "请分析以下短期记忆，归类到已知领域，或在必要时创建新领域。",
-        `已知领域：${knownDomainText || "无"}`,
-        "",
-        "输出字段（key | 名称 | 说明）：",
-        fieldGuide,
-        "",
-        "任务要求：",
-        "1. 为每个涉及领域提炼输出字段（各 1-3 条，优先质量；无则留空）。",
-        "2. 抽象层级：经验教训不要细节化；优先提炼可复用的方法、偏好、判断标准、协作方式、风险信号和决策模式，不要记录具体 bug、具体文件、具体实现步骤、一次性 UI 细节或临时项目事实。",
-        "3. 取舍规则：只有当细节能抽象成后续可复用的经验/教训时才保留；否则忽略。",
-        "4. 领域应保持高层抽象，避免过细碎（如：编程、项目管理、测试、产品）。",
-        "5. domain 保持简洁，尽量复用已知领域。",
-        "6. 仅输出 ID+PATCH，不要输出 markdown 或解释。",
-        `7. 协议：${patchProtocol}`,
-        "8. 示例：",
-        patchExample,
-        "",
-        "输入：",
-        shortMemoryItems,
-      ].join("\n");
-    },
-    weeklySummaryPrompt: (params = {}) => {
-      const domainName = text(params.domainName);
-      const knownCategoryText = text(params.knownCategoryText);
-      const mergedText = String(params.mergedText || "");
-      const patchProtocol = text(params.patchProtocol);
-      const fieldGuide = text(params.fieldGuide);
-      const patchExample = text(params.patchExample);
-      return [
-        "系统指令：",
-        `请对领域 [${domainName}] 最近 7 天的记录进行结构化周总结。`,
-        `已知大类列表：${knownCategoryText || "无"}`,
-        "",
-        "输出字段（key | 名称 | 说明）：",
-        fieldGuide,
-        "",
-        "任务要求：",
-        "1. 优先归入已知大类；若完全不匹配可新增大类。",
-        "2. 分类归组：按语义相关性拆分，并尽量合并近义项，避免碎片化。",
-        "3. 归纳提炼：去重合并后，提炼每类最关键的输出字段内容（各 1-3 条）。",
-        "4. 抽象层级：经验教训应是高层、可迁移、可复用的总结；不要堆砌具体任务、具体 bug、具体文件、具体实现步骤、一次性 UI 细节或临时项目事实。",
-        "5. 取舍规则：优先保留反复出现或能反映稳定工作方式/决策模式的经验教训；孤立细节应合并、抽象或丢弃。",
-        "6. 仅输出 ID+PATCH，不要输出 markdown 或解释。",
-        `7. 协议：${patchProtocol}`,
-        "8. 示例：",
-        patchExample,
-        "",
-        "输入：",
-        mergedText,
-      ].join("\n");
-    },
-    monthlySummaryPrompt: (params = {}) => {
-      const domainName = text(params.domainName);
-      const knownTreeText = text(params.knownTreeText);
-      const mergedText = String(params.mergedText || "");
-      const patchProtocol = text(params.patchProtocol);
-      const fieldGuide = text(params.fieldGuide);
-      const patchExample = text(params.patchExample);
-      return [
-        "系统指令：",
-        `分析以下【${domainName}】领域过去一个月的总结，目标是模式识别。`,
-        `已知大类与小类结构：${knownTreeText || "无"}`,
-        "",
-        "输出字段（key | 名称 | 说明）：",
-        fieldGuide,
-        "",
-        "任务要求：",
-        "1. 将规律归入已知大类和小类；若有全新发现，可输出新的小类名称。",
-        "2. 为每个小类按输出字段提炼本月核心内容。",
-        "3. 抽象层级：规律和方法论必须从细节上升到可复用模式；不要记录具体任务、具体 bug、具体文件、具体实现步骤、一次性 UI 细节或临时项目事实。",
-        "4. 取舍规则：只保留跨多条记录成立、能指导后续行动的模式；孤立细节应忽略。",
-        "5. 仅输出 ID+PATCH，不要输出 markdown 或解释。",
-        `6. 协议：${patchProtocol}`,
-        "7. 示例：",
-        patchExample,
-        "",
-        "输入：",
-        mergedText,
-      ].join("\n");
-    },
-    yearlySummaryPrompt: (params = {}) => {
-      const domainName = text(params.domainName);
-      const knownTreeText = text(params.knownTreeText);
-      const mergedText = String(params.mergedText || "");
-      const patchProtocol = text(params.patchProtocol);
-      const fieldGuide = text(params.fieldGuide);
-      const patchExample = text(params.patchExample);
-      return [
-        "系统指令：",
-        `站在高维视角审视【${domainName}】领域过去一年的全部复盘。`,
-        `已知分类树：${knownTreeText || "无"}`,
-        "",
-        "输出字段（key | 名称 | 说明）：",
-        fieldGuide,
-        "",
-        "任务要求：",
-        "1. 忽略短期波动，按输出字段提炼跨时间的高层结论。",
-        "2. 抽象层级：年度经验教训必须是高层原则、长期倾向和战略反思；不要记录具体任务、具体 bug、具体文件、具体实现步骤、一次性 UI 细节或临时项目事实。",
-        "3. 必须将输出落实到具体的大类和小类。",
-        "4. 仅输出 ID+PATCH，不要输出 markdown 或解释。",
-        `5. 协议：${patchProtocol}`,
-        "6. 示例：",
-        patchExample,
-        "",
-        "输入：",
-        mergedText,
-      ].join("\n");
-    },
+    dailyExperiencePrompt: (params = {}) =>
+      renderExperiencePrompt(params, {
+        instruction: "请分析以下短期记忆，归类到已知领域，或在必要时创建新领域。",
+        known: `已知领域：${text(params.knownDomainText) || "无"}`,
+        requirements: [
+          "为每个涉及领域提炼输出字段（各 1-3 条，优先质量；无则留空）。",
+          "抽象层级：经验教训不要细节化；优先提炼可复用的方法、偏好、判断标准、协作方式、风险信号和决策模式，不要记录具体 bug、具体文件、具体实现步骤、一次性 UI 细节或临时项目事实。",
+          "取舍规则：只有当细节能抽象成后续可复用的经验/教训时才保留；否则忽略。",
+          "领域应保持高层抽象，避免过细碎（如：编程、项目管理、测试、产品）。",
+          "domain 保持简洁，尽量复用已知领域。",
+          "仅输出 ID+PATCH，不要输出 markdown 或解释。",
+        ],
+        input: JSON.stringify(params.shortMemoryItems ?? [], null, 2),
+      }),
+    weeklySummaryPrompt: (params = {}) =>
+      renderExperiencePrompt(params, {
+        instruction: `请对领域 [${text(params.domainName)}] 最近 7 天的记录进行结构化周总结。`,
+        known: `已知大类列表：${text(params.knownCategoryText) || "无"}`,
+        requirements: [
+          "优先归入已知大类；若完全不匹配可新增大类。",
+          "分类归组：按语义相关性拆分，并尽量合并近义项，避免碎片化。",
+          "归纳提炼：去重合并后，提炼每类最关键的输出字段内容（各 1-3 条）。",
+          "抽象层级：经验教训应是高层、可迁移、可复用的总结；不要堆砌具体任务、具体 bug、具体文件、具体实现步骤、一次性 UI 细节或临时项目事实。",
+          "取舍规则：优先保留反复出现或能反映稳定工作方式/决策模式的经验教训；孤立细节应合并、抽象或丢弃。",
+          "仅输出 ID+PATCH，不要输出 markdown 或解释。",
+        ],
+        input: String(params.mergedText || ""),
+      }),
+    monthlySummaryPrompt: (params = {}) =>
+      renderExperiencePrompt(params, {
+        instruction: `分析以下【${text(params.domainName)}】领域过去一个月的总结，目标是模式识别。`,
+        known: `已知大类与小类结构：${text(params.knownTreeText) || "无"}`,
+        requirements: [
+          "将规律归入已知大类和小类；若有全新发现，可输出新的小类名称。",
+          "为每个小类按输出字段提炼本月核心内容。",
+          "抽象层级：规律和方法论必须从细节上升到可复用模式；不要记录具体任务、具体 bug、具体文件、具体实现步骤、一次性 UI 细节或临时项目事实。",
+          "取舍规则：只保留跨多条记录成立、能指导后续行动的模式；孤立细节应忽略。",
+          "仅输出 ID+PATCH，不要输出 markdown 或解释。",
+        ],
+        input: String(params.mergedText || ""),
+      }),
+    yearlySummaryPrompt: (params = {}) =>
+      renderExperiencePrompt(params, {
+        instruction: `站在高维视角审视【${text(params.domainName)}】领域过去一年的全部复盘。`,
+        known: `已知分类树：${text(params.knownTreeText) || "无"}`,
+        requirements: [
+          "忽略短期波动，按输出字段提炼跨时间的高层结论。",
+          "抽象层级：年度经验教训必须是高层原则、长期倾向和战略反思；不要记录具体任务、具体 bug、具体文件、具体实现步骤、一次性 UI 细节或临时项目事实。",
+          "必须将输出落实到具体的大类和小类。",
+          "仅输出 ID+PATCH，不要输出 markdown 或解释。",
+        ],
+        input: String(params.mergedText || ""),
+      }),
   },
 };

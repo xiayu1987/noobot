@@ -16,7 +16,7 @@
     "check:plugin-frontend-reverse-deps": "node scripts/check-plugin-frontend-reverse-deps.js",
     "check:frontend-structure": "node scripts/check-frontend-structure.js",
     "check:frontend-styles": "node scripts/check-frontend-styles.js",
-    "test:frontend-guards": "node --test scripts/check-plugin-frontend-reverse-deps.test.js scripts/shared-control-selectors.test.js",
+    "test:frontend-guards": "node --test scripts/check-plugin-frontend-reverse-deps.test.js scripts/style-selectors.test.js",
     "prebuild": "npm run -s generate:frontend-plugin-entries",
     "dev": "vite",
     "build": "vite build",

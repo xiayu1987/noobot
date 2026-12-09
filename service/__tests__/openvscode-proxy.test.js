@@ -6,7 +6,11 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { after, before, test } from "node:test";
-import { listenHttpTestServer } from "@noobot/shared/testing/http-test-server";
+import {
+  assertUpgradeEcho,
+  installUpgradeEcho,
+  listenHttpTestServer,
+} from "@noobot/shared/testing/http-test-server";
 import { createOpenVSCodeProxy } from "../services/openvscode/proxy.js";
 
 const TOKEN = "secret-token";
@@ -23,6 +27,7 @@ before(async () => {
     res.writeHead(200, { "content-type": "text/plain" });
     res.end("upstream-ok");
   });
+  installUpgradeEcho(upstream);
   await listenHttpTestServer(upstream);
   const instance = {
     basePath: BASE_PATH,
@@ -48,6 +53,9 @@ before(async () => {
     };
     proxy.proxyHttp(req, res);
   });
+  front.on("upgrade", (req, socket, head) => {
+    proxy.proxyUpgrade(req, socket, head).catch((error) => socket.destroy(error));
+  });
   await listenHttpTestServer(front);
   frontBase = `http://127.0.0.1:${front.address().port}`;
 });
@@ -55,6 +63,10 @@ before(async () => {
 after(async () => {
   await new Promise((resolve) => front.close(resolve));
   await new Promise((resolve) => upstream.close(resolve));
+});
+
+test("the OpenVSCode upgrade preserves the response and forwards tunnel bytes", async () => {
+  await assertUpgradeEcho(`${frontBase}/ide/${BASE_PATH}/ws`, { "x-ide-token": TOKEN });
 });
 
 const request = (path, headers = {}) =>

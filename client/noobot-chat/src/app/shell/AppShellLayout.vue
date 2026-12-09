@@ -584,18 +584,22 @@ defineExpose({
   box-sizing: border-box;
 }
 
-.chat-message-nav-panel {
+.chat-message-nav-panel,
+.connector-overview-panel {
   box-sizing: border-box;
   width: var(--noobot-side-panel-width);
   max-width: var(--noobot-side-panel-width);
-  min-height: 0;
-  overflow: visible;
   padding: var(--noobot-space-md);
   background: var(--noobot-panel-bg);
   transition:
     width var(--noobot-duration-normal) var(--noobot-ease-standard),
     padding var(--noobot-duration-normal) var(--noobot-ease-standard),
     max-width var(--noobot-duration-normal) var(--noobot-ease-standard);
+}
+
+.chat-message-nav-panel {
+  min-height: 0;
+  overflow: visible;
 }
 
 .right-tool-panels {
@@ -621,7 +625,8 @@ defineExpose({
   min-height: var(--noobot-side-panel-collapsed-width);
 }
 
-.chat-message-nav-panel.is-collapsed {
+.chat-message-nav-panel.is-collapsed,
+.connector-overview-panel.is-collapsed {
   width: var(--noobot-side-panel-collapsed-width);
   max-width: var(--noobot-side-panel-collapsed-width);
   padding: var(--noobot-space-xs);
@@ -637,24 +642,6 @@ defineExpose({
 .chat-message-nav-scroll :deep(.chat-message-navigator) {
   max-height: none;
   overflow: visible;
-}
-
-.connector-overview-panel {
-  box-sizing: border-box;
-  width: var(--noobot-side-panel-width);
-  max-width: var(--noobot-side-panel-width);
-  padding: var(--noobot-space-md);
-  background: var(--noobot-panel-bg);
-  transition:
-    width var(--noobot-duration-normal) var(--noobot-ease-standard),
-    padding var(--noobot-duration-normal) var(--noobot-ease-standard),
-    max-width var(--noobot-duration-normal) var(--noobot-ease-standard);
-}
-
-.connector-overview-panel.is-collapsed {
-  width: var(--noobot-side-panel-collapsed-width);
-  max-width: var(--noobot-side-panel-collapsed-width);
-  padding: var(--noobot-space-xs);
 }
 
 /* A collapsed feature host is a toolbar affordance, not a shrunken panel. */

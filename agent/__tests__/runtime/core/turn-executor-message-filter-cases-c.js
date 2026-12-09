@@ -131,6 +131,56 @@ test("invokeNoToolsTurn consumes only the final ModelPort result", async () => {
   assert.equal(providerRetryPrompt, undefined);
 });
 
+test("both turn modes persist generated media from the model content blocks", async () => {
+  const content = [
+    { type: "text", text: "generated image" },
+    { type: "image_url", image_url: { url: "data:image/png;base64,aW1hZ2U=" } },
+  ];
+  for (const invokeTurn of [invokeWithToolsTurn, invokeNoToolsTurn]) {
+    const ingestions = [];
+    const attachments = [{ attachmentId: "generated-1" }];
+    const modelPort = {
+      async invoke() {
+        return {
+          toolNameBindings: {},
+          output: { content, text: "generated image", toolCalls: [], finishReason: "stop" },
+        };
+      },
+    };
+    const runtime = createTestRuntimeContext({
+      sessionManager: createCanonicalMessageEventSessionManager(),
+    });
+    runtime.attachmentService = {
+      async ingestGeneratedArtifacts(input) {
+        ingestions.push(input);
+        return attachments;
+      },
+    };
+    const modelState = {
+      modelPort,
+      runtime,
+      activeModelSpec: TEST_MODEL_SPEC,
+    };
+    const loopState = {
+      messageBlocks: { system: [], history: [], incremental: [] },
+      traces: [],
+      tools: [{ name: "execute_script" }],
+      maxTurns: 1,
+    };
+
+    const result = await invokeTurn({ modelState, loopState, turn: 1 });
+    const message = result.turnMessageStore.toArray().at(-1);
+
+    assert.equal(ingestions.length, 1);
+    assert.equal(ingestions[0].artifacts[0].contentBase64, "aW1hZ2U=");
+    assert.deepEqual(ingestions[0].owner, { type: "model", id: result.modelMessageId });
+    assert.equal(message.content, "generated image");
+    assert.deepEqual(message.rawModelContent, content);
+    assert.deepEqual(message.modelResponseMetadata, { finishReason: "stop" });
+    assert.deepEqual(message.attachments, attachments);
+  }
+});
+
 test("invokeWithToolsTurn does not project provider retry attempts into context", async () => {
   const modelState = {
     modelPort: {

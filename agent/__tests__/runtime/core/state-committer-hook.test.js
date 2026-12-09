@@ -124,6 +124,32 @@ test("state-committer emits before/after hooks for assistant message commit", as
   assert.equal(turnMessageStore.items[0].content, "[hooked]hello");
 });
 
+test("invalid assistant commit leaves pending events for a valid commit", async () => {
+  const runtime = createTestRuntime();
+  const turnMessageStore = createInMemoryTurnStore();
+  const toolTimeline = [{ toolCallId: "pending-call" }];
+  let drainCount = 0;
+  runtime.materializePendingCurrentTurnMessageEvents = () => ({
+    toolTimeline: ++drainCount === 1 ? toolTimeline : [],
+    activityTimeline: [],
+  });
+  const committer = createStateCommitter({ turnMessageStore, runtime });
+  const modelMessageId = "pending-message";
+
+  await assert.rejects(
+    committer.pushAssistantMessage({ modelMessageId, type: "message" }),
+    /messageUid/,
+  );
+  await committer.pushAssistantMessage({
+    modelMessageId,
+    type: "message",
+    messageUid: createMessageUid(),
+  });
+
+  assert.equal(drainCount, 1);
+  assert.deepEqual(turnMessageStore.items[0].toolTimeline, toolTimeline);
+});
+
 test("state-committer keeps one canonical assistant presentation per Turn", async () => {
   const turnMessageStore = createUpdatableTurnStore();
   const runtime = installEmptyMessageEventMaterializer(

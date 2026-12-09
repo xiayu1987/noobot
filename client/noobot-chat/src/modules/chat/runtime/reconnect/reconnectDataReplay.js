@@ -26,16 +26,16 @@ function readRunningActiveTurn(sessionEntry) {
   return activeTurn;
 }
 
-function isInvalidReplaySession(sessionEntry) {
-  return validateReplayBatch(sessionEntry.replayBatch).valid !== true;
-}
-
 function partitionReconnectSessions(reconnectData) {
   const receivedSessions = reconnectData.sessions;
-  const invalidSessions = receivedSessions.filter(isInvalidReplaySession);
-  const reconnectSessions = receivedSessions.filter(
-    (sessionEntry) => !invalidSessions.includes(sessionEntry),
-  );
+  const invalidSessions = [];
+  const reconnectSessions = [];
+  for (const sessionEntry of receivedSessions) {
+    const target = validateReplayBatch(sessionEntry.replayBatch).valid
+      ? reconnectSessions
+      : invalidSessions;
+    target.push(sessionEntry);
+  }
   return { receivedSessions, invalidSessions, reconnectSessions };
 }
 

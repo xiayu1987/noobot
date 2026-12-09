@@ -10,11 +10,13 @@ export const HARNESS_STRATEGIES = Object.freeze({
   ACCEPTANCE: "harness_acceptance",
 });
 
+export const HARNESS_SUMMARY_BUSINESS_POINT = "summary_detail";
+
 export const HARNESS_SCENARIO = Object.freeze({
   name: "harness",
   strategies: Object.freeze(Object.values(HARNESS_STRATEGIES)),
   categories: Object.freeze({
-    summary: Object.freeze(["summary_detail"]),
+    summary: Object.freeze([HARNESS_SUMMARY_BUSINESS_POINT]),
     planning: Object.freeze([
       "planning",
       "planning_followup",

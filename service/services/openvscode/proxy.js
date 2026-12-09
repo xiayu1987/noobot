@@ -5,6 +5,7 @@
  */
 import http from "node:http";
 import { DEFAULT_HOST, IDE_PATH_PREFIX, IDE_TOKEN_QUERY_KEY } from "./config.js";
+import { writeHttpUpgradeResponse } from "@noobot/shared/http-upgrade";
 import { text } from "@noobot/shared/value";
 
 const IDE_TOKEN_HEADER_KEY = "x-ide-token";
@@ -202,14 +203,7 @@ export function createOpenVSCodeProxy({ resolveInstanceFromUrl, touchInstance } 
       },
     });
     upstreamRequest.on("upgrade", (upstreamResponse, upstreamSocket, upstreamHead) => {
-      socket.write(
-        `HTTP/1.1 ${upstreamResponse.statusCode || 101} ${upstreamResponse.statusMessage || "Switching Protocols"}\r\n` +
-          Object.entries(upstreamResponse.headers || {})
-            .map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(", ") : value}`)
-            .join("\r\n") +
-          "\r\n\r\n",
-      );
-      if (upstreamHead?.length) socket.write(upstreamHead);
+      writeHttpUpgradeResponse(socket, upstreamResponse, upstreamHead);
       const touchOnData = () => touchInstance(instance);
       socket.on("data", touchOnData);
       upstreamSocket.on("data", touchOnData);

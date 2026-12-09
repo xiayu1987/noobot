@@ -345,8 +345,11 @@ describe("AppShell chat message navigator", () => {
     expect(appShellLayoutSource).not.toContain(".main-content {\n    padding-right: 268px;");
     expect(appShellLayoutSource).toContain("top: var(--noobot-side-panel-inset);");
     expect(appShellLayoutSource).toContain(":class=\"{ 'is-collapsed': !chatNavigatorVisible }\"");
-    expect(appShellLayoutSource).toContain(".chat-message-nav-panel.is-collapsed {");
-    expect(appShellLayoutSource).toContain("width: var(--noobot-side-panel-collapsed-width);");
+    const collapsedPanelRule = appShellLayoutSource.match(
+      /\.chat-message-nav-panel\.is-collapsed,\s*\.connector-overview-panel\.is-collapsed\s*\{([^}]*)\}/,
+    )?.[1];
+    expect(collapsedPanelRule).toContain("width: var(--noobot-side-panel-collapsed-width);");
+    expect(collapsedPanelRule).toContain("max-width: var(--noobot-side-panel-collapsed-width);");
     expect(appShellLayoutSource).toContain(".chat-message-nav-scroll {");
     expect(appShellLayoutSource).toContain(
       ".chat-message-nav-scroll :deep(.chat-message-navigator) {",

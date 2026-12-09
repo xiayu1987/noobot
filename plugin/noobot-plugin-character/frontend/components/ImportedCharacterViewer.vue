@@ -9,6 +9,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { CCDIKSolver } from "three/addons/animation/CCDIKSolver.js";
+import { characterTransformAt } from "../../src/spatial-analysis.js";
 import { loadImportedAsset } from "../runtime/importedAssetStore.js";
 import { makeNativeClipInPlace } from "../runtime/nativeClipNormalization.js";
 import { createCharacterPhysicsRuntime } from "../runtime/characterPhysicsRuntime.js";
@@ -299,41 +300,11 @@ function updateRootMotion(protocol, time) {
   const timelineTime = protocol?.loop
     ? time % Math.max(duration, 0.000001)
     : Math.min(Math.max(0, time), duration);
-  for (const player of players.values()) {
-    const character = protocol?.characters?.find((item) => item.assetId === player.assetId);
-    const segment = character?.segments?.find(
-      (item) =>
-        item.rootMotion && timelineTime >= item.start && timelineTime <= item.start + item.duration,
-    );
-    if (!segment) {
-      const root = character?.rootTransform;
-      if (root) {
-        applyAuthoredRootTransform(player, root.position, root.rotation, root.scale);
-      }
-      continue;
-    }
-    const frames = segment.rootMotion.keyframes;
-    const localTime = Math.min(segment.duration, Math.max(0, timelineTime - segment.start));
-    let left = frames[0];
-    let right = frames[frames.length - 1];
-    for (let index = 1; index < frames.length; index += 1) {
-      if (localTime <= frames[index].time) {
-        right = frames[index];
-        left = frames[index - 1];
-        break;
-      }
-    }
-    const span = Math.max(0.000001, right.time - left.time);
-    const amount = Math.min(1, Math.max(0, (localTime - left.time) / span));
-    applyAuthoredRootTransform(
-      player,
-      left.position.map((value, index) => value + (right.position[index] - value) * amount),
-      new THREE.Quaternion()
-        .fromArray(left.rotation)
-        .slerp(new THREE.Quaternion().fromArray(right.rotation), amount)
-        .toArray(),
-      left.scale.map((value, index) => value + (right.scale[index] - value) * amount),
-    );
+  for (const character of protocol.characters) {
+    const player = players.get(character.assetId);
+    if (!player) continue;
+    const { position, rotation, scale } = characterTransformAt(character, timelineTime);
+    applyAuthoredRootTransform(player, position, rotation, scale);
   }
 }
 
