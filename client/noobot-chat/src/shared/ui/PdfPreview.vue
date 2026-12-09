@@ -6,6 +6,7 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { ArrowLeft, ArrowRight } from "@element-plus/icons-vue";
+import { ElButton } from "element-plus";
 import { useLocale } from "../i18n/useLocale.js";
 import {
   PDF_PREVIEW_ASSET_DIRECTORY,
@@ -101,25 +102,27 @@ onBeforeUnmount(() => {
       {{ translate("message.previewFailed") }}: {{ error }}
     </div>
     <div v-if="pageCount > 1" class="pdf-preview__navigation noobot-button-row">
-      <button
-        type="button"
-        class="noobot-icon-button"
+      <ElButton
+        class="noobot-icon-button noobot-flat-icon-btn"
+        size="small"
+        :icon="ArrowLeft"
+        :title="translate('common.previousPage')"
         :aria-label="translate('common.previousPage')"
         :disabled="busy || pageNumber === 1"
         @click="showPage(pageNumber - 1)"
-      >
-        <el-icon><ArrowLeft /></el-icon>
-      </button>
-      <span aria-live="polite">{{ pageNumber }} / {{ pageCount }}</span>
-      <button
-        type="button"
-        class="noobot-icon-button"
+      />
+      <span class="pdf-preview__page-indicator" aria-live="polite">
+        {{ pageNumber }} / {{ pageCount }}
+      </span>
+      <ElButton
+        class="noobot-icon-button noobot-flat-icon-btn"
+        size="small"
+        :icon="ArrowRight"
+        :title="translate('common.nextPage')"
         :aria-label="translate('common.nextPage')"
         :disabled="busy || pageNumber === pageCount"
         @click="showPage(pageNumber + 1)"
-      >
-        <el-icon><ArrowRight /></el-icon>
-      </button>
+      />
     </div>
     <BaseLoadingState v-if="busy" overlay />
     <canvas
@@ -135,19 +138,40 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .pdf-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--noobot-space-lg);
   min-height: 100%;
+  padding: var(--noobot-space-md);
 }
 .pdf-preview__navigation {
-  display: flex;
-  justify-content: center;
-  align-items: center;
+  position: sticky;
+  top: var(--noobot-space-xs);
+  z-index: 1;
+  align-self: center;
   gap: var(--noobot-space-sm);
-  padding: var(--noobot-space-sm);
+  padding: var(--noobot-space-2xs) var(--noobot-space-xs);
+  border: 1px solid var(--noobot-preview-border);
+  border-radius: var(--noobot-radius-pill);
+  background: var(--noobot-preview-bg);
+  box-shadow: var(--noobot-shadow-raised);
+}
+.pdf-preview__page-indicator {
+  min-inline-size: 6ch;
+  color: var(--noobot-text-secondary);
+  font-size: var(--noobot-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
 }
 .pdf-preview__page {
   display: block;
+  align-self: center;
   max-width: 100%;
   height: auto;
-  margin-inline: auto;
+  border: 1px solid var(--noobot-preview-border);
+  border-radius: var(--noobot-radius-sm);
+  background: var(--noobot-base-white);
+  box-shadow: var(--noobot-shadow-raised);
 }
 </style>

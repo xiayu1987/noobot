@@ -245,9 +245,22 @@ test(
       canvas.evaluate((node) => [...node.getContext("2d").getImageData(100, 100, 1, 1).data]);
     await expect(canvas).toBeVisible();
     assert.deepEqual(await pixel(), [255, 0, 0, 255]);
-    await page.locator(".pdf-preview__navigation button").last().click();
+    const navigation = page.locator(".pdf-preview__navigation");
+    const previous = navigation.getByRole("button").first();
+    const next = navigation.getByRole("button").last();
+    for (const button of [previous, next]) {
+      await expect(button).toHaveCSS("border-radius", "50%");
+      await expect(button).toHaveCSS("border-top-width", "0px");
+      await expect(button).not.toHaveAccessibleName("");
+    }
+    await expect(previous).toBeDisabled();
+    await next.click();
     await expect(canvas).toHaveAttribute("data-page-number", "2");
     assert.deepEqual(await pixel(), [0, 0, 255, 255]);
+    await expect(next).toBeDisabled();
+    await previous.click();
+    await expect(canvas).toHaveAttribute("data-page-number", "1");
+    assert.deepEqual(await pixel(), [255, 0, 0, 255]);
     assert.equal(pdfReads, 1);
     await page.evaluate(() => window.switchSession());
     await expect(canvas).toHaveCount(0);
