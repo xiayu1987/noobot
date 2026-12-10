@@ -5,6 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { filePath as path } from "@noobot/path-resolver";
 import { ExperienceManager } from "../../src/memory/experience/index.js";
 import { saveWeeklyDomainSummary } from "../../src/memory/experience/weekly/saver.js";
 import { saveMonthlyDomainSummary } from "../../src/memory/experience/monthly/saver.js";
@@ -129,8 +130,8 @@ test("subcategory summaries preserve complete document formatting across categor
   );
   assert.equal(storage.documents.length, 3);
   assert.deepEqual(preparedDirectories, [
-    "/memory/monthly/2026-11/engineering/quality",
-    "/memory/monthly/2026-11/engineering/design",
+    path.join(storage.monthlySummaryDir(), "2026-11", "engineering", "quality"),
+    path.join(storage.monthlySummaryDir(), "2026-11", "engineering", "design"),
   ]);
   assert.deepEqual(
     storage.documents.map(({ body }) => body),
