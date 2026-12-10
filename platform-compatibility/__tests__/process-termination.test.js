@@ -8,6 +8,7 @@ import { execFile, spawn } from "node:child_process";
 import { EventEmitter, once } from "node:events";
 import test from "node:test";
 import { promisify } from "node:util";
+import { DEFAULT_TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { createProcessTreeTerminator, terminateProcessTree } from "../src/process.js";
 
 test("Windows termination propagates process snapshot failures", async () => {
@@ -258,11 +259,12 @@ for (const outcome of ["gone", "reused", "alive"]) {
       { skip: process.platform !== "win32" },
       async () => {
         const entry = { pid: 530, parentPid: 1, started: "20261126000000.000000+000" };
+        const controlTimeoutMs = DEFAULT_TIME_THRESHOLDS.tools.processControlTimeoutMs;
         let script;
         await terminateProcessTree(entry.pid, {
           graceMs: 0,
           settleMs: 5000,
-          controlTimeoutMs: 30000,
+          controlTimeoutMs,
           platform: "win32",
           execFileImpl: (command, args, options, done) => {
             if (args.at(-1).includes("SELECT ProcessId")) {
@@ -287,7 +289,7 @@ for (const outcome of ["gone", "reused", "alive"]) {
         const operation = promisify(execFile)(
           "powershell.exe",
           ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", preparation + script],
-          { windowsHide: true, timeout: 5000 },
+          { windowsHide: true, timeout: controlTimeoutMs },
         );
         if (outcome === "alive") {
           await assert.rejects(operation, /termination failed/);
