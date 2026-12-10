@@ -6,6 +6,7 @@
 import { expect } from "@playwright/test";
 import { assertFileMutationResult } from "@noobot/file-mutation-protocol";
 import { text } from "@noobot/shared/value";
+import { playwrightRequestWithHttpAdmission } from "./http-admission.js";
 
 export function assertUniqueAttachmentIds(attachments = []) {
   const ids = attachments.map((item) => item.attachmentId);
@@ -58,9 +59,11 @@ export async function assertAttachmentHttpAccess(
   const url =
     `/api/internal/attachment/${encodeURIComponent(userId)}/${encodeURIComponent(attachmentId)}` +
     `?sessionId=${encodeURIComponent(sessionId)}&attachmentSource=${encodeURIComponent(attachmentSource)}`;
-  const response = await page.request.get(new URL(url, page.url()).href, {
-    headers: { "x-api-key": authenticatedApiKey },
-  });
+  const response = await playwrightRequestWithHttpAdmission(() =>
+    page.request.get(new URL(url, page.url()).href, {
+      headers: { "x-api-key": authenticatedApiKey },
+    }),
+  );
   expect(response.status()).toBe(200);
   expect(response.headers()["content-disposition"] || "").toContain(
     encodeURIComponent(expectedName),

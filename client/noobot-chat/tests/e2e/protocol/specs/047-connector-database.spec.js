@@ -13,6 +13,7 @@ import {
   sendMessage,
   waitForNaturalCompletion,
 } from "../helpers/browser-actions.js";
+import { playwrightRequestWithHttpAdmission } from "../helpers/http-admission.js";
 import {
   modelInvocationTraces,
   readSessionExecutionEventTree,
@@ -243,9 +244,11 @@ test("@full PBE-047 添加 MySQL 连接器、选择、查询及上下文与 Sess
     );
   } finally {
     releaseSelectionWrite?.();
-    const cleanupResponse = await request.delete(
-      `/api/internal/connectors/${encodeURIComponent(noobot.userId)}/${encodeURIComponent(connectorId)}`,
-      { headers: { "x-api-key": noobot.connectConfig.apiKey } },
+    const cleanupResponse = await playwrightRequestWithHttpAdmission(() =>
+      request.delete(
+        `/api/internal/connectors/${encodeURIComponent(noobot.userId)}/${encodeURIComponent(connectorId)}`,
+        { headers: { "x-api-key": noobot.connectConfig.apiKey } },
+      ),
     );
     const cleanupPayload = await cleanupResponse.json();
     if (!cleanupResponse.ok() || cleanupPayload?.ok !== true || cleanupPayload?.deleted !== true) {
