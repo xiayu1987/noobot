@@ -126,7 +126,7 @@ const segment = z.discriminatedUnion("type", [
       start: number.min(0),
       duration: number.positive().max(3600),
       clip: z.string().trim().min(1).max(160),
-      rootMotion,
+      rootMotion: rootMotion.nullable(),
     })
     .strict(),
   z
@@ -135,7 +135,7 @@ const segment = z.discriminatedUnion("type", [
       start: number.min(0),
       duration: number.positive().max(3600),
       tracks: z.array(track).min(1).max(500),
-      rootMotion,
+      rootMotion: rootMotion.nullable(),
     })
     .strict(),
 ]);
@@ -762,9 +762,11 @@ function validateTimeline(value, context) {
   validateCamera(value, context);
 }
 
+export const ANIMATION_PROTOCOL_VERSION = 4;
+
 const fields = {
   format: z.literal("noobot.animation.protocol"),
-  version: z.literal(4),
+  version: z.literal(ANIMATION_PROTOCOL_VERSION),
   duration: number.positive().max(3600),
   loop: z.boolean().default(false),
   scene: AnimationSceneSchema,
@@ -774,7 +776,7 @@ const fields = {
 
 const inputFields = {
   format: z.literal("noobot.animation.protocol"),
-  version: z.literal(4),
+  version: z.literal(ANIMATION_PROTOCOL_VERSION),
   duration: number.positive().max(3600),
   loop: z.boolean().default(false),
   scene: AnimationSceneInputSchema,

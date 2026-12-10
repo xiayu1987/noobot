@@ -22,7 +22,10 @@ import {
   collectParentSessionIdErrors,
   collectTurnScopeIdErrors,
 } from "./lifecycle/turn-field-assertions.js";
-import { normalizeTurnContinuationSource } from "./lifecycle/turn-continuation.js";
+import {
+  isTurnContinuationSource,
+  normalizeTurnContinuationSource,
+} from "./lifecycle/turn-continuation.js";
 import {
   isTurnCommitContinuation,
   TURN_COMMIT_ACTION,
@@ -393,7 +396,7 @@ export function createTurnLifecycleEnvelope({
   });
   const failureErrors = collectTurnFailureErrors(failure);
   if (failureErrors.length) throw new TypeError(failureErrors.join(","));
-  const continuation = normalizeTurnContinuationSource(continuationSource);
+  const continuation = normalizeTurnContinuationSource(continuationSource, turnScopeId);
   const envelope = {
     protocolVersion: TURN_LIFECYCLE_PROTOCOL_VERSION,
     eventType: clean(eventType),
@@ -454,7 +457,7 @@ function collectEnvelopeTransitionErrors(envelope, errors) {
     errors.push("event_state_mismatch");
   if (envelope.persistenceScope !== undefined) errors.push("unsupported_persistence_scope");
   if (eventType === TURN_EVENT.ACTION_ACCEPTED && isTurnCommitContinuation(envelope.action)) {
-    if (!normalizeTurnContinuationSource(envelope.continuationSource))
+    if (!isTurnContinuationSource(envelope.continuationSource, envelope.turnScopeId))
       errors.push("missing_continuation_source");
   } else if (
     eventType === TURN_EVENT.ACTION_ACCEPTED &&

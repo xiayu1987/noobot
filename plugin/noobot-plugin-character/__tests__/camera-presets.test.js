@@ -7,7 +7,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
 import { compileCameraPlan, listCameraPresets } from "../src/camera-preset-compiler.js";
-import { AnimationProtocolSchema } from "../src/animation-protocol.js";
+import { analyzeAnimationSpatial, AnimationProtocolSchema } from "../src/animation-protocol.js";
+import { createAnimationArtifactData } from "../src/animation-artifact-protocol.js";
 import { createAnimationTools } from "../src/animation-tools.js";
 import {
   CHARACTER_ANIMATION_CAMERA_APPLY_TOOL_ID,
@@ -169,12 +170,14 @@ test("camera shot plans require continuous coverage and preserve explicit cuts",
 
 test("camera preset tools list IDs and replace the authoritative animation camera", async () => {
   const commits = [];
+  const diagnostics = analyzeAnimationSpatial(protocol);
+  const artifact = createAnimationArtifactData({ protocol, assets: [asset], diagnostics });
   const tools = createAnimationTools({
     resolveSelectedAssets: async () => [asset],
     getArtifact: async () => ({
       found: true,
       revision: 3,
-      artifact: { protocol, assets: [asset] },
+      artifact,
     }),
     commitArtifact: async (artifact) => {
       commits.push(artifact);
@@ -199,6 +202,8 @@ test("camera preset tools list IDs and replace the authoritative animation camer
   assert.equal(commits[0].operation, "replaced");
   assert.equal(commits[0].baseRevision, 3);
   assert.deepEqual(commits[0].data.assets, [asset]);
+  assert.equal(commits[0].data.diagnostics, diagnostics);
+  assert.deepEqual(result.diagnostics, diagnostics);
   assert.notDeepEqual(commits[0].data.protocol.scene.cameraTrack, protocol.scene.cameraTrack);
   assert.equal(Object.hasOwn(commits[0].data.protocol.scene, "camera"), false);
 });
@@ -209,7 +214,7 @@ test("animation tool definitions sent to models are plain root objects", () => {
     getArtifact: async () => ({ found: false }),
     commitArtifact: async () => ({ committed: false }),
   });
-  assert.equal(tools.length, 6);
+  assert.equal(tools.length, 7);
   const violations = tools.flatMap((tool) => {
     const parameters = z.toJSONSchema(tool.schema, { io: "input" });
     const keywords = ["oneOf", "anyOf", "allOf", "not", "if", "then", "else"].filter(

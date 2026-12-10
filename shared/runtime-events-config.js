@@ -262,13 +262,13 @@ const HOOK_RUNTIME_EVENT_VERBOSE_VALUES = deepFreeze([
   "yes",
 ]);
 
-function resolveBooleanEnv(env, name, fallback) {
+function resolveBooleanEnv(env, name, defaultValue) {
   const raw = env?.[name];
-  if (raw === undefined || raw === "") return fallback;
+  if (raw === undefined || raw === "") return defaultValue;
   const value = String(raw).trim().toLowerCase();
   if (["1", "true", "on", "yes", "enabled"].includes(value)) return true;
   if (["0", "false", "off", "no", "disabled"].includes(value)) return false;
-  return fallback;
+  return defaultValue;
 }
 
 export function resolveRuntimeEventsMaxFileBytes() {
@@ -283,60 +283,74 @@ export function resolveRuntimeEventsMaxArchives() {
   return QUANTITY_THRESHOLDS.runtimeEvents.maxArchives;
 }
 
+function resolveBooleanControls(env, names, defaults) {
+  const controls = {};
+  for (const key of Object.keys(defaults)) {
+    controls[key] = resolveBooleanEnv(env, names[key], defaults[key]);
+  }
+  return controls;
+}
+
 export function resolveRuntimeEventsSessionLogControls(env = process.env) {
   const defaults = RUNTIME_EVENTS_CONFIG_DEFAULTS.sessionLogControls;
-  const envs = RUNTIME_EVENTS_CONFIG_ENVS.sessionLogControls;
-  const result = { log: {}, debug: {} };
-  for (const domain of ["log", "debug"]) {
-    for (const key of Object.keys(defaults[domain])) {
-      result[domain][key] = resolveBooleanEnv(env, envs[domain][key], defaults[domain][key]);
-    }
-  }
-  return result;
+  const names = RUNTIME_EVENTS_CONFIG_ENVS.sessionLogControls;
+  return {
+    log: resolveBooleanControls(env, names.log, defaults.log),
+    debug: resolveBooleanControls(env, names.debug, defaults.debug),
+  };
 }
 
 export function resolveRuntimeEventsExecutionLogControls(env = process.env) {
-  const defaults = RUNTIME_EVENTS_CONFIG_DEFAULTS.executionLogControls;
-  const envs = RUNTIME_EVENTS_CONFIG_ENVS.executionLogControls;
-  const result = {};
-  for (const key of Object.keys(defaults)) {
-    result[key] = resolveBooleanEnv(env, envs[key], defaults[key]);
-  }
-  return result;
+  return resolveBooleanControls(
+    env,
+    RUNTIME_EVENTS_CONFIG_ENVS.executionLogControls,
+    RUNTIME_EVENTS_CONFIG_DEFAULTS.executionLogControls,
+  );
+}
+
+const WARNING_LEVELS = new Set(["warn", "error", "fatal"]);
+const FAILURE_STATUSES = new Set(["failed", "failure", "error"]);
+
+function isWarningOrFailure(event) {
+  if (!isObjectLike(event)) return false;
+  const level = text(event.level).toLowerCase();
+  const category = text(event.category).toLowerCase();
+  const status = String(event.status || event.data?.status || "")
+    .trim()
+    .toLowerCase();
+  return (
+    WARNING_LEVELS.has(level) ||
+    WARNING_LEVELS.has(category) ||
+    FAILURE_STATUSES.has(status) ||
+    event.success === false ||
+    event.data?.success === false ||
+    Boolean(event.error || event.data?.error)
+  );
 }
 
 export function shouldRecordRuntimeExecutionLog(event = {}, { env = process.env } = {}) {
-  if (isObjectLike(event)) {
-    const level = text(event?.level).toLowerCase();
-    const category = text(event?.category).toLowerCase();
-    const status = String(event?.status || event?.data?.status || "")
-      .trim()
-      .toLowerCase();
-    if (
-      ["warn", "error", "fatal"].includes(level) ||
-      ["warn", "error", "fatal"].includes(category) ||
-      ["failed", "failure", "error"].includes(status) ||
-      event?.success === false ||
-      event?.data?.success === false ||
-      Boolean(event?.error || event?.data?.error)
-    ) {
-      return true;
-    }
-  }
+  if (isWarningOrFailure(event)) return true;
   const debugType = resolveExecutionCategoryDebugType(event?.category);
-  const descriptor = debugType ? RUNTIME_EVENTS_SESSION_LOG_DEBUG_TYPES[debugType] : null;
+  const descriptor = RUNTIME_EVENTS_SESSION_LOG_DEBUG_TYPES[debugType];
 
   if (descriptor?.gatesExecutionBundle === true) {
-    const controls = resolveRuntimeEventsSessionLogControls(env);
-    return controls.debug[descriptor.controlKey] === true;
+    const key = descriptor.controlKey;
+    return resolveBooleanEnv(
+      env,
+      RUNTIME_EVENTS_CONFIG_ENVS.sessionLogControls.debug[key],
+      RUNTIME_EVENTS_CONFIG_DEFAULTS.sessionLogControls.debug[key],
+    );
   }
   const eventName = String(typeof event === "string" ? event : event?.event || event?.name || "")
     .trim()
     .toLowerCase();
   const controlKey = RUNTIME_EVENTS_EXECUTION_LOG_EVENT_CONTROLS[eventName];
-  if (!controlKey) return true;
-  const controls = resolveRuntimeEventsExecutionLogControls(env);
-  return controls[controlKey] === true;
+  if (!Object.hasOwn(RUNTIME_EVENTS_EXECUTION_LOG_EVENT_CONTROLS, eventName)) return true;
+  return resolveBooleanEnv(
+    env,
+    RUNTIME_EVENTS_CONFIG_ENVS.executionLogControls[controlKey],
+    RUNTIME_EVENTS_CONFIG_DEFAULTS.executionLogControls[controlKey],
+  );
 }
 
 export function resolveHookRuntimeEventsMode(env = process.env) {

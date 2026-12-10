@@ -4,9 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { sanitizeFileName } from "@noobot/memory-protocol/text";
-import { filePath as path } from "@noobot/path-resolver";
 import {
-  normalizeExperienceModelTree,
   parseExperienceModelText,
   renderExperienceModelText,
 } from "@noobot/memory-protocol/experience/model-text";
@@ -18,36 +16,39 @@ export async function readExperienceModel(storage, basePath = "") {
   );
 }
 
-export async function writeExperienceModel(storage, basePath = "", payload = {}) {
+export async function updateExperienceModel(storage, basePath, entries) {
   if (!basePath) return false;
   const modelPath = storage.experienceModelPath(basePath);
-  await storage.ensureDir(path.dirname(modelPath));
-  await storage.writeText(modelPath, renderExperienceModelText(payload));
-  return true;
+  return storage.updateText(modelPath, (existing) => {
+    const model = parseExperienceModelText(existing);
+    if (!mergeExperienceModelEntries(model, entries)) return null;
+    return renderExperienceModelText(model);
+  });
 }
 
-export function upsertExperienceModelEntries(modelTree = {}, entries = []) {
-  const tree = normalizeExperienceModelTree(modelTree);
+function mergeExperienceModelEntries(tree, entries) {
   let changed = false;
   for (const entry of Array.isArray(entries) ? entries : []) {
     const domainName = sanitizeFileName(entry?.domain, "");
     if (!domainName) continue;
-    if (!tree[domainName]) {
-      tree[domainName] = {};
+    if (!Object.hasOwn(tree, domainName)) {
+      Object.defineProperty(tree, domainName, { value: {}, enumerable: true });
       changed = true;
     }
     const categoryName = sanitizeFileName(entry?.category, "");
     if (!categoryName) continue;
-    if (!Array.isArray(tree[domainName][categoryName])) {
-      tree[domainName][categoryName] = [];
+    const categories = tree[domainName];
+    if (!Object.hasOwn(categories, categoryName)) {
+      Object.defineProperty(categories, categoryName, { value: [], enumerable: true });
       changed = true;
     }
     const subcategoryName = sanitizeFileName(entry?.subcategory, "");
     if (!subcategoryName) continue;
-    if (!tree[domainName][categoryName].includes(subcategoryName)) {
-      tree[domainName][categoryName].push(subcategoryName);
+    const subcategories = categories[categoryName];
+    if (!subcategories.includes(subcategoryName)) {
+      subcategories.push(subcategoryName);
       changed = true;
     }
   }
-  return { changed, model: tree };
+  return changed;
 }

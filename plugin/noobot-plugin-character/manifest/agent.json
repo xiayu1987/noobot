@@ -34,6 +34,10 @@
       {
         "id": "character_animation_camera_apply",
         "name": "character_animation_camera_apply"
+      },
+      {
+        "id": "character_animation_upgrade",
+        "name": "character_animation_upgrade"
       }
     ]
   }

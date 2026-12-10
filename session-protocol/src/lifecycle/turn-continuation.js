@@ -9,9 +9,21 @@ import { TURN_STATE } from "./turn-state.js";
 import { TURN_EXECUTION_STATE, normalizeTurnExecutionState } from "./turn-execution-state.js";
 import { isTurnCommitContinuation } from "./turn-commit-action.js";
 
-export function normalizeTurnContinuationSource(source = null) {
-  if (!isPlainObject(source)) return null;
-  if (!isCanonicalTurnScopeId(source.turnScopeId) || !isCanonicalText(source.dialogProcessId)) {
+const CONTINUATION_SOURCE_FIELDS = new Set(["turnScopeId", "dialogProcessId"]);
+
+export function isTurnContinuationSource(source, targetTurnScopeId) {
+  return (
+    isPlainObject(source) &&
+    isCanonicalTurnScopeId(source.turnScopeId) &&
+    source.turnScopeId !== targetTurnScopeId &&
+    isCanonicalText(source.dialogProcessId) &&
+    Object.keys(source).every((key) => CONTINUATION_SOURCE_FIELDS.has(key))
+  );
+}
+
+export function normalizeTurnContinuationSource(source = null, targetTurnScopeId) {
+  if (source === null) return null;
+  if (!isTurnContinuationSource(source, targetTurnScopeId)) {
     throw Object.assign(new TypeError("turn continuation source requires canonical identity"), {
       code: "TURN_CONTINUATION_SOURCE_INVALID",
     });
@@ -23,13 +35,12 @@ export function normalizeTurnContinuationSource(source = null) {
 }
 
 export function decideTurnContinuation({ lifecycle = {}, turnScopeId = "", source = null } = {}) {
-  if (
-    !isPlainObject(source) ||
-    !isCanonicalTurnScopeId(source.turnScopeId) ||
-    !isCanonicalText(source.dialogProcessId)
-  )
+  if (!isTurnContinuationSource(source, turnScopeId))
     return Object.freeze({ allowed: false, reason: "continue_source_identity_incomplete" });
-  const identity = normalizeTurnContinuationSource(source);
+  const identity = Object.freeze({
+    turnScopeId: source.turnScopeId,
+    dialogProcessId: source.dialogProcessId,
+  });
   const targetTurnScopeId = turnScopeId;
   if (!isCanonicalTurnScopeId(targetTurnScopeId))
     return Object.freeze({ allowed: false, reason: "continue_target_identity_incomplete" });

@@ -15,6 +15,7 @@ import {
   CHARACTER_ANIMATION_SCRIPT_TOOL_ID,
   CHARACTER_ANIMATION_TOOL_ID,
   CHARACTER_ANIMATION_UPDATE_TOOL_ID,
+  CHARACTER_ANIMATION_UPGRADE_TOOL_ID,
   CHARACTER_CAMERA_PRESET_LIST_TOOL_ID,
   CHARACTER_PLUGIN_ID,
 } from "../contract.js";
@@ -46,6 +47,7 @@ export function activate(host = {}, config = {}) {
     CHARACTER_ANIMATION_SCRIPT_TOOL_ID,
     CHARACTER_CAMERA_PRESET_LIST_TOOL_ID,
     CHARACTER_ANIMATION_CAMERA_APPLY_TOOL_ID,
+    CHARACTER_ANIMATION_UPGRADE_TOOL_ID,
   ].map((toolId) =>
     registerTool(toolId, (toolContext) => {
       const tool = createAnimationTools({

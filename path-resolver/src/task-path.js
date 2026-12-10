@@ -86,6 +86,23 @@ export function resolveTaskPath({ token = "", roots = {}, kind = "", allowRoot =
   return Object.freeze({ ...parsed, root: resolvedRoot, path: resolvedPath });
 }
 
+function replaceStandaloneRoot(inputText, hostRoot, taskRoot) {
+  const segments = [];
+  let tailStart = 0;
+  let match;
+  let cursor = 0;
+  while ((match = inputText.indexOf(hostRoot, cursor)) >= 0) {
+    cursor = match + hostRoot.length;
+    const next = inputText[cursor];
+    if (next !== undefined && !/[\s"'`\][),;]/.test(next)) continue;
+    segments.push(inputText.slice(tailStart, match), taskRoot);
+    tailStart = cursor;
+  }
+  if (!segments.length) return inputText;
+  segments.push(inputText.slice(tailStart));
+  return segments.join("");
+}
+
 export function projectTaskPathText(value = "", mappings = []) {
   let inputText = String(value ?? "");
   const normalizedMappings = (Array.isArray(mappings) ? mappings : [])
@@ -106,16 +123,7 @@ export function projectTaskPathText(value = "", mappings = []) {
     inputText = inputText
       .replaceAll(`${hostRoot}/`, taskRoot)
       .replaceAll(`${hostRoot}\\`, taskRoot);
-    let cursor = 0;
-    while ((cursor = inputText.indexOf(hostRoot, cursor)) >= 0) {
-      const next = inputText[cursor + hostRoot.length];
-      if (next === undefined || /[\s"'`\][),;]/.test(next)) {
-        inputText = `${inputText.slice(0, cursor)}${taskRoot}${inputText.slice(cursor + hostRoot.length)}`;
-        cursor += taskRoot.length;
-      } else {
-        cursor += hostRoot.length;
-      }
-    }
+    inputText = replaceStandaloneRoot(inputText, hostRoot, taskRoot);
   }
   return inputText;
 }

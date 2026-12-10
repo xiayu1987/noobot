@@ -210,3 +210,17 @@ test("directory rejection propagates to descendants after placement validation",
     { sessionId: "leaf", reason: R.PARENT_REJECTED, segments: ["root", "branch", "leaf"] },
   ]);
 });
+
+test("directory matching rejects extra ancestors and equal-length paths with the wrong root", () => {
+  const { tree, rejected } = rebuildSessionTree([
+    sessionDocument(["other"], ""),
+    sessionDocument(["root"], ""),
+    sessionDocument(["other", "leaf"], "root"),
+    sessionDocument(["other", "root", "deep"], "root"),
+  ]);
+  assert.deepEqual(Object.keys(tree.nodes), ["other", "root"]);
+  assert.deepEqual(rejected, [
+    { sessionId: "leaf", reason: R.DIRECTORY_MISMATCH, segments: ["other", "leaf"] },
+    { sessionId: "deep", reason: R.DIRECTORY_MISMATCH, segments: ["other", "root", "deep"] },
+  ]);
+});

@@ -6,7 +6,6 @@
 <script setup>
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from "vue";
 import { useCharacterLocale } from "../i18n/index.js";
-import { analyzeAnimationSpatial } from "../../src/spatial-analysis.js";
 
 const ImportedCharacterViewer = defineAsyncComponent(() => import("./ImportedCharacterViewer.vue"));
 
@@ -32,15 +31,7 @@ const assets = computed(() =>
     .map((assetId) => props.card.assets.find((asset) => asset.assetId === assetId))
     .filter(Boolean),
 );
-const diagnostics = computed(() => {
-  return analyzeAnimationSpatial(props.card.protocol);
-});
-const characterDiagnostics = computed(() =>
-  props.card.protocol.characters.map((character) => ({
-    characterId: character.characterId,
-    ...(diagnostics.value.characters[character.characterId] || {}),
-  })),
-);
+const diagnostics = computed(() => props.card.diagnostics);
 async function runExport(kind) {
   exportError.value = "";
   exporting.value = kind === "video";
@@ -111,26 +102,32 @@ onBeforeUnmount(() => visibilityObserver?.disconnect());
         </button>
       </div>
     </header>
-    <div v-if="renderContent" class="character-animation-card__diagnostics">
+    <div v-if="renderContent && diagnostics !== null" class="character-animation-card__diagnostics">
       <div
-        v-for="item in characterDiagnostics"
-        :key="item.characterId"
+        v-for="{ characterId } in card.protocol.characters"
+        :key="characterId"
         class="character-animation-card__diagnostic-row"
       >
-        <strong>{{ item.characterId }}</strong>
+        <strong>{{ characterId }}</strong>
         <dl>
           <div>
             <dt>{{ translate("character.pathDistance") }}</dt>
-            <dd>{{ item.distance?.toFixed(2) ?? "-" }} {{ diagnostics.units }}</dd>
+            <dd>
+              {{ diagnostics.characters[characterId].distance.toFixed(2) }} {{ diagnostics.units }}
+            </dd>
           </div>
           <div>
             <dt>{{ translate("character.netDisplacement") }}</dt>
-            <dd>{{ item.displacement?.toFixed(2) ?? "-" }} {{ diagnostics.units }}</dd>
+            <dd>
+              {{ diagnostics.characters[characterId].displacement.toFixed(2) }}
+              {{ diagnostics.units }}
+            </dd>
           </div>
           <div>
             <dt>{{ translate("character.minClearance") }}</dt>
-            <dd :class="{ 'is-warning': item.minClearance < 0 }">
-              {{ item.minClearance?.toFixed(2) ?? "-" }} {{ diagnostics.units }}
+            <dd :class="{ 'is-warning': diagnostics.characters[characterId].minClearance < 0 }">
+              {{ diagnostics.characters[characterId].minClearance?.toFixed(2) ?? "-" }}
+              {{ diagnostics.units }}
             </dd>
           </div>
           <div>
@@ -142,6 +139,9 @@ onBeforeUnmount(() => visibilityObserver?.disconnect());
         </dl>
       </div>
     </div>
+    <p v-else-if="renderContent" class="character-animation-card__missing">
+      {{ translate("character.animationDiagnosticsRequireUpgrade") }}
+    </p>
     <p v-if="renderContent && exportError" class="character-animation-card__error">
       {{ exportError }}
     </p>

@@ -95,8 +95,12 @@ export function createTextFileStore(lockContract) {
     update(file, transform) {
       return run(file, async (target) => {
         const content = await transform(await read(target, ""));
-        if (typeof content !== "string") throw new TypeError("Text transform must return a string");
+        if (content === null) return false;
+        if (typeof content !== "string") {
+          throw new TypeError("Text transform must return a string or null");
+        }
         await writeDurableJsonFile(target, content);
+        return true;
       });
     },
   });

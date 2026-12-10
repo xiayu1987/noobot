@@ -21,8 +21,7 @@ import { runYearlySummaryIfNeeded } from "./yearly/runner.js";
 import { readExperienceFields } from "./fields-reader.js";
 import {
   readExperienceModel as readExperienceModelFile,
-  writeExperienceModel as writeExperienceModelFile,
-  upsertExperienceModelEntries as upsertExperienceModelEntriesInMemory,
+  updateExperienceModel,
 } from "./model/index.js";
 import {
   normalizeExperienceMetadata,
@@ -145,10 +144,7 @@ export class ExperienceManager {
   }
 
   async upsertExperienceModelEntries(basePath = "", entries = []) {
-    const model = await this.readExperienceModel(basePath);
-    const { changed, model: nextModel } = upsertExperienceModelEntriesInMemory(model, entries);
-    if (!changed) return false;
-    return writeExperienceModelFile(this.storage, basePath, nextModel);
+    return updateExperienceModel(this.storage, basePath, entries);
   }
 
   async collectKnownDomainNames(basePath = "") {

@@ -36,6 +36,7 @@ const CHARACTER_MESSAGES = Object.freeze({
       netDisplacement: "净位移",
       minClearance: "最小间隙",
       penetrations: "穿透区间",
+      animationDiagnosticsRequireUpgrade: "请让助手升级此动画，生成运动与碰撞诊断。",
     }),
   }),
   "en-US": Object.freeze({
@@ -66,6 +67,8 @@ const CHARACTER_MESSAGES = Object.freeze({
       netDisplacement: "Net displacement",
       minClearance: "Min clearance",
       penetrations: "Penetration intervals",
+      animationDiagnosticsRequireUpgrade:
+        "Ask the assistant to upgrade this animation to generate motion and collision diagnostics.",
     }),
   }),
 });

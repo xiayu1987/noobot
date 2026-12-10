@@ -203,10 +203,9 @@ async function assertArtifactDirectoryUpgrade(t, { format, layout, expectedSteps
   t.after(() => reopened.close());
   assert.equal(reopened.head.format, PARTITION_JOURNAL_FORMAT);
   const page = await readFirstArtifactPage(reopened, sessionId);
-  assert.deepEqual(
-    page.events.map(({ envelope }) => envelope.identity.eventId),
-    [visible.eventId],
-  );
+  assert.deepEqual(page.events, [
+    { ordinal: 3, envelope: projectAuthorityOutboxEnvelope(visible.envelope, 3) },
+  ]);
   assert.equal(page.nextCursor, null);
 }
 

@@ -9,6 +9,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createModelContext } from "@noobot/context-protocol";
+import { CHARACTER_ANIMATION_QUANTITIES } from "@noobot/shared/quantity-thresholds";
 import {
   hasSpatiallyReachableEvents,
   analyzeAnimationSpatial,
@@ -413,6 +414,44 @@ test("swept diagnostics catch a collision between sampled frames", () => {
   const diagnostics = analyzeAnimationSpatial(value);
   assert.ok(diagnostics.penetrationIntervals.length > 0);
   assert.ok(diagnostics.characters["character-1"].minClearance < 0);
+});
+
+test("spatial diagnostics preserve clearance and sweeps at sample block boundaries", () => {
+  const value = structuredClone(protocol);
+  value.duration = 2;
+  const { colliderSampleBlockSize } = CHARACTER_ANIMATION_QUANTITIES;
+  const dt = 1 / 60;
+  const boundary = colliderSampleBlockSize * dt;
+  value.scene.collisionSpace.colliders = value.characters.map(({ characterId }, index) => ({
+    colliderId: `sweep-${index}`,
+    characterId,
+    node: "Hand",
+    role: "solid",
+    shape: { type: "sphere", center: [0, 0, 0], radius: 0.125 },
+  }));
+  const analyze = (positionAt) =>
+    analyzeAnimationSpatial(value, {
+      resolveColliderNode: ({ colliderId }, _character, time) => ({
+        position: colliderId === "sweep-0" ? positionAt(time) : [0, 0, 0],
+        rotation: [0, 0, 0, 1],
+        scale: [1, 1, 1],
+      }),
+    });
+  const sweep = analyze((time) => [time < boundary ? -1 : 1, 0, 0]);
+  assert.deepEqual(sweep.penetrationIntervals, [
+    {
+      sourceColliderId: "sweep-0",
+      targetColliderId: "sweep-1",
+      start: boundary - dt,
+      end: boundary,
+    },
+  ]);
+  assert.equal(sweep.characters["character-1"].minClearance, -0.25);
+
+  const separate = analyze((time) => [time < boundary ? -1 : 1, 0.5, 0]);
+  assert.deepEqual(separate.penetrationIntervals, []);
+  assert.equal(separate.characters["character-1"].minClearance, 0.25);
+  assert.equal(separate.characters["character-2"].minClearance, 0.25);
 });
 
 test("character context is absent without a selection and injected once with exact metadata", async (t) => {

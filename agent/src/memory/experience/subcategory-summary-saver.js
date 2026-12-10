@@ -40,10 +40,10 @@ export async function saveSubcategoryDomainSummary({
   if (!safeDomainName || !Array.isArray(categories) || !categories.length) return false;
 
   const renderSummary = createSummaryRenderer({ schema, createdAt, sourceKeys });
-  let writtenCount = 0;
-  for (const category of categories) {
+  const preparedDirectories = new Set();
+  async function saveCategory(category) {
     const safeCategoryName = sanitizeFileName(category?.category, "");
-    if (!safeCategoryName) continue;
+    if (!safeCategoryName) return;
     const subcategories = Array.isArray(category?.subcategories) ? category.subcategories : [];
     for (const subcategory of subcategories) {
       const safeSubcategoryName = sanitizeFileName(subcategory?.subcategory, "");
@@ -57,11 +57,15 @@ export async function saveSubcategoryDomainSummary({
           subcategory: safeSubcategoryName,
         }),
       );
-      await storage.ensureDir(path.dirname(filePath));
+      const directory = path.dirname(filePath);
+      if (!preparedDirectories.has(directory)) {
+        await storage.ensureDir(directory);
+        preparedDirectories.add(directory);
+      }
       const block = renderSummary(subcategory);
       await storage.appendMemoryDocument(schema.documentKind, filePath, block);
-      writtenCount += 1;
     }
   }
-  return writtenCount > 0;
+  for (const category of categories) await saveCategory(category);
+  return preparedDirectories.size > 0;
 }

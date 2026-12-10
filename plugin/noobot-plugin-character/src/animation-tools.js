@@ -17,6 +17,8 @@ import {
   hasSpatiallyReachableEvents,
   validateAnimationArtifactData,
 } from "./animation-protocol.js";
+import { createAnimationArtifactData } from "./animation-artifact-protocol.js";
+import { upgradeAnimationArtifactData } from "./animation-artifact-migration.js";
 import { CameraPresetInvocationSchema } from "../camera-presets/schema.js";
 import { compileCameraPlan, listCameraPresets } from "./camera-preset-compiler.js";
 import {
@@ -26,6 +28,7 @@ import {
   CHARACTER_ANIMATION_SCRIPT_TOOL_ID,
   CHARACTER_ANIMATION_TOOL_ID,
   CHARACTER_ANIMATION_UPDATE_TOOL_ID,
+  CHARACTER_ANIMATION_UPGRADE_TOOL_ID,
   CHARACTER_CAMERA_PRESET_LIST_TOOL_ID,
 } from "./contract.js";
 import { text, isFunction } from "@noobot/shared/value";
@@ -112,19 +115,66 @@ const AnimationScriptToolInputSchema = z
     }
   });
 
-function resultFor(receipt, protocol, diagnostics) {
-  if (receipt?.committed === false) return JSON.stringify({ ok: false, ...receipt });
+function resultFor(receipt, { protocol, diagnostics }) {
+  if (!receipt.committed) return JSON.stringify({ ok: false, ...receipt });
   return JSON.stringify({
     ok: true,
-    eventId: receipt?.eventId,
+    eventId: receipt.eventId,
     animationId: protocol.animationId,
-    revision: receipt?.revision,
+    revision: receipt.revision,
     characterAssetIds: protocol.characters.map((item) => item.assetId),
     diagnostics,
   });
 }
 
-function createCameraTools({ getArtifact, commitArtifact }) {
+const AnimationRevisionInputSchema = z.object({
+  animationId: AnimationIdSchema,
+  baseRevision: z.number().int().positive(),
+});
+
+function atAnimationRevision(getArtifact, update) {
+  return async (input) => {
+    const { animationId, baseRevision } = input;
+    const current = await getArtifact({
+      artifactType: CHARACTER_ANIMATION_ARTIFACT_TYPE,
+      artifactId: animationId,
+    });
+    if (!current.found) {
+      return JSON.stringify({ ok: false, code: "ANIMATION_NOT_FOUND", animationId });
+    }
+    if (current.revision !== baseRevision) {
+      return JSON.stringify({
+        ok: false,
+        code: "ARTIFACT_REVISION_CONFLICT",
+        currentRevision: current.revision,
+      });
+    }
+    return update(current, input);
+  };
+}
+
+function createUpgradeTool({ getArtifact, commit }) {
+  return structuredTool(
+    atAnimationRevision(getArtifact, (current, { baseRevision }) => {
+      const data = upgradeAnimationArtifactData(current.artifact);
+      if (data !== current.artifact) return commit(data, baseRevision);
+      return JSON.stringify({
+        ok: true,
+        upgraded: false,
+        animationId: data.protocol.animationId,
+        revision: current.revision,
+      });
+    }),
+    {
+      name: CHARACTER_ANIMATION_UPGRADE_TOOL_ID,
+      description:
+        "Upgrade a stored v2 or v4 animation and save its motion and collision diagnostics at a new revision. Read the current revision with character_animation_get first.",
+      schema: AnimationRevisionInputSchema,
+    },
+  );
+}
+
+function createCameraTools({ getArtifact, commit }) {
   const cameraListTool = structuredTool(
     async () => JSON.stringify({ ok: true, presets: listCameraPresets() }),
     {
@@ -134,23 +184,9 @@ function createCameraTools({ getArtifact, commitArtifact }) {
     },
   );
   const cameraApplyTool = structuredTool(
-    async ({ animationId, baseRevision, presetId, subjectIds }) => {
-      const current = await getArtifact({
-        artifactType: CHARACTER_ANIMATION_ARTIFACT_TYPE,
-        artifactId: animationId,
-      });
-      if (!current?.found || !current.artifact) {
-        return JSON.stringify({ ok: false, code: "ANIMATION_NOT_FOUND", animationId });
-      }
-      if (current.revision !== baseRevision) {
-        return JSON.stringify({
-          ok: false,
-          code: "ARTIFACT_REVISION_CONFLICT",
-          currentRevision: current.revision,
-        });
-      }
-      const source = current.artifact.protocol;
-      const assets = current.artifact.assets;
+    atAnimationRevision(getArtifact, (current, { baseRevision, presetId, subjectIds }) => {
+      const data = upgradeAnimationArtifactData(current.artifact);
+      const { protocol: source, assets } = data;
       const protocol = AnimationProtocolSchema.parse({
         ...source,
         scene: {
@@ -167,22 +203,14 @@ function createCameraTools({ getArtifact, commitArtifact }) {
       if (!validateAnimationArtifactData({ protocol, assets })) {
         return JSON.stringify({ ok: false, code: "ANIMATION_ARTIFACT_INVALID" });
       }
-      const receipt = await commitArtifact({
-        artifactType: CHARACTER_ANIMATION_ARTIFACT_TYPE,
-        artifactId: animationId,
-        operation: "replaced",
-        baseRevision,
-        data: { protocol, assets },
-      });
-      return resultFor(receipt, protocol, analyzeAnimationSpatial(protocol));
-    },
+      return commit({ ...data, protocol }, baseRevision);
+    }),
     {
       name: CHARACTER_ANIMATION_CAMERA_APPLY_TOOL_ID,
       description:
         "Replace one authoritative animation's camera track with a built-in preset at an explicit revision.",
       schema: z.object({
-        animationId: AnimationIdSchema,
-        baseRevision: z.number().int().positive(),
+        ...AnimationRevisionInputSchema.shape,
         ...CameraPresetInvocationSchema.shape,
       }),
     },
@@ -194,6 +222,16 @@ export function createAnimationTools({ commitArtifact, getArtifact, resolveSelec
   if (!isFunction(resolveSelectedAssets)) {
     throw new TypeError("character animation tools require an asset catalog resolver");
   }
+  const commit = async (data, baseRevision) => {
+    const receipt = await commitArtifact({
+      artifactType: CHARACTER_ANIMATION_ARTIFACT_TYPE,
+      artifactId: data.protocol.animationId,
+      operation: baseRevision === null ? "created" : "replaced",
+      baseRevision,
+      data,
+    });
+    return resultFor(receipt, data);
+  };
   const publish = async (protocol, selectedAssets, baseRevision) => {
     if (!hasSpatiallyReachableEvents(protocol)) {
       return JSON.stringify({ ok: false, code: "ANIMATION_EVENT_UNREACHABLE" });
@@ -207,14 +245,7 @@ export function createAnimationTools({ commitArtifact, getArtifact, resolveSelec
     if (!validateAnimationArtifactData({ protocol, assets })) {
       return JSON.stringify({ ok: false, code: "ANIMATION_ARTIFACT_INVALID" });
     }
-    const receipt = await commitArtifact({
-      artifactType: CHARACTER_ANIMATION_ARTIFACT_TYPE,
-      artifactId: protocol.animationId,
-      operation: baseRevision === null ? "created" : "replaced",
-      baseRevision,
-      data: { protocol, assets },
-    });
-    return resultFor(receipt, protocol, diagnostics);
+    return commit(createAnimationArtifactData({ protocol, assets, diagnostics }), baseRevision);
   };
   const createTool = structuredTool(
     async ({ protocol: input }) => {
@@ -321,6 +352,7 @@ export function createAnimationTools({ commitArtifact, getArtifact, resolveSelec
     getTool,
     updateTool,
     scriptTool,
-    ...createCameraTools({ getArtifact, commitArtifact }),
+    ...createCameraTools({ getArtifact, commit }),
+    createUpgradeTool({ getArtifact, commit }),
   ];
 }

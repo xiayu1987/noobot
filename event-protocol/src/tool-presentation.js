@@ -82,16 +82,16 @@ function optionalToolPathRefDisplay(value) {
 }
 
 function attachmentNames(value = {}) {
-  const names = [];
+  const names = new Set();
   for (const envelope of Array.isArray(value.transferEnvelopes) ? value.transferEnvelopes : []) {
     for (const attachment of Array.isArray(envelope?.payload?.attachments)
       ? envelope.payload.attachments
       : []) {
-      const name = text(attachment?.name);
-      if (name && !names.includes(name)) names.push(name);
+      names.add(text(attachment?.name));
     }
   }
-  return names;
+  names.delete("");
+  return [...names];
 }
 
 function nativeScriptSummary(value, result) {

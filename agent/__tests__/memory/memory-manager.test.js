@@ -12,6 +12,8 @@ import { renderDefaultExperienceModelText } from "@noobot/memory-protocol/experi
 import { CONTEXT_INJECTED_MESSAGE_TYPE } from "@noobot/context-protocol/message/injected-types";
 
 import { MemoryManager } from "../../src/memory/index.js";
+import { ExperienceManager } from "../../src/memory/experience/index.js";
+import { StorageManager } from "../../src/memory/storage/index.js";
 import { createMemoryPostprocessIdentity } from "@noobot/session-protocol/turn-scope-identity";
 
 function createMemoryConfig(workspaceRoot, alias = "mock-memory-model") {
@@ -56,6 +58,26 @@ const MEMORY_RUN_PORTS = Object.freeze({
 });
 
 const EMPTY_LONG_MEMORY_DOCUMENT = "NOOBOT_LONG_MEMORY/1\n";
+
+test("concurrent experience model updates merge entries against the persisted tree", async () => {
+  const { userRoot: basePath } = await createLongMemoryUserRoot();
+  const storage = new StorageManager();
+  const experience = new ExperienceManager(storage);
+  const entries = [
+    { domain: "engineering", category: "quality", subcategory: "review" },
+    { domain: "engineering", category: "quality", subcategory: "release" },
+  ];
+  assert.deepEqual(
+    await Promise.all(
+      entries.map((entry) => experience.upsertExperienceModelEntries(basePath, [entry])),
+    ),
+    [true, true],
+  );
+  assert.deepEqual((await experience.readExperienceModel(basePath)).engineering, {
+    quality: ["release", "review"],
+  });
+  assert.equal(await experience.upsertExperienceModelEntries(basePath, entries), false);
+});
 
 async function createLongMemoryUserRoot() {
   const workspaceRoot = await mkdtemp(path.join(tmpdir(), "noobot-memory-"));

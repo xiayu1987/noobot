@@ -12,7 +12,7 @@ export const USER_INTERACTION_MANUAL = {
       content:
         "Body of the request. Explain background, options, and impact so the user can decide directly.",
       fields:
-        "Field definitions, an object or JSON string. Each field carries name, displayName, required, and description.",
+        "An object with a fields array, or a valid JSON string encoding that object. Each field carries name, displayName, required, and description.",
       timeoutMs:
         "Wait limit, optional. Report a timeout as a failure; never fabricate a user reply.",
     },

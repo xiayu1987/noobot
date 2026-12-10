@@ -604,6 +604,20 @@ test("action acceptance enforces one continuation source contract", () => {
     valid: false,
     errors: ["unexpected_continuation_source"],
   });
+  const validSource = { turnScopeId: "stopped-turn", dialogProcessId: "stopped-dialog" };
+  for (const continuationSource of [
+    { ...validSource, extra: true },
+    { ...validSource, turnScopeId: base.turnScopeId },
+  ]) {
+    const malformed = { ...missingSource, continuationSource };
+    assert.deepEqual(validateTurnLifecycleEnvelope(malformed), {
+      valid: false,
+      errors: ["missing_continuation_source"],
+    });
+    assert.throws(() => createTurnLifecycleEnvelope(malformed), {
+      code: "TURN_CONTINUATION_SOURCE_INVALID",
+    });
+  }
 });
 
 test("only authoritative processing/sending is stoppable", () => {

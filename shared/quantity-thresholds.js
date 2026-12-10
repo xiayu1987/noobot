@@ -16,6 +16,8 @@ const QUANTITY_TIERS = deepFreeze({
   webTextLines: 4000,
 });
 
+export const CHARACTER_ANIMATION_QUANTITIES = Object.freeze({ colliderSampleBlockSize: 32 });
+
 export const DEFAULT_QUANTITY_THRESHOLDS = deepFreeze({
   service: {
     httpConnectionLimit: 120,

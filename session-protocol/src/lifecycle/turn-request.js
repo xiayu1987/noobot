@@ -8,6 +8,7 @@ import { projectWorkflowNodeOwnership } from "../execution-lifecycle.js";
 import { TURN_EVENT } from "./turn-event.js";
 import { isTurnEventPhase } from "./turn-transition-policy.js";
 import { TURN_ACTION } from "./turn-action.js";
+import { isTurnContinuationSource } from "./turn-continuation.js";
 import { collectTurnFailureErrors } from "./turn-record.js";
 import { MESSAGE_REMOVED_FIELD_NAME } from "../identity/message-identity-schema.js";
 
@@ -104,16 +105,12 @@ export function validateTurnLifecycleRequest(input) {
   } else if (Object.hasOwn(input, "failure") && input.failure !== null) {
     return "unexpected_turn_failure";
   }
-  if (Object.hasOwn(input, "continuationSource") && input.continuationSource !== null) {
-    const source = input.continuationSource;
-    if (
-      !isPlainObject(source) ||
-      !isCanonicalText(source.turnScopeId) ||
-      !isCanonicalText(source.dialogProcessId) ||
-      Object.keys(source).some((field) => !["turnScopeId", "dialogProcessId"].includes(field))
-    )
-      return "continue_source_identity_incomplete";
-  }
+  if (
+    Object.hasOwn(input, "continuationSource") &&
+    input.continuationSource !== null &&
+    !isTurnContinuationSource(input.continuationSource, input.turnScopeId)
+  )
+    return "continue_source_identity_incomplete";
   return "";
 }
 

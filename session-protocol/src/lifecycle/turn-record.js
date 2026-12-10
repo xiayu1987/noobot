@@ -8,6 +8,7 @@ import { isCanonicalTurnScopeId } from "../identity/turn-scope-identity.js";
 import { TURN_STATE, TURN_PHASE, isFailedTurnState, isTerminalTurnState } from "./turn-state.js";
 import { TURN_EXECUTION_STATE_VALUES } from "./turn-execution-state.js";
 import { TURN_ACTION } from "./turn-action.js";
+import { isTurnContinuationSource } from "./turn-continuation.js";
 import { deriveTurnEventType, deriveTurnState } from "./turn-transition-policy.js";
 import { normalizeTurnTerminalStatus } from "./turn-terminal.js";
 import { projectWorkflowNodeOwnership, validateExecutionIdentity } from "../execution-lifecycle.js";
@@ -156,19 +157,10 @@ function collectTurnTerminalErrors(turn) {
 }
 
 export function collectTurnContinuationErrors(turn) {
-  const errors = [];
-  if (
-    turn.continuationSource !== null &&
-    (!isPlainObject(turn.continuationSource) ||
-      !isCanonicalTurnScopeId(turn.continuationSource.turnScopeId) ||
-      !isCanonicalText(turn.continuationSource.dialogProcessId) ||
-      turn.continuationSource.turnScopeId === turn.turnScopeId ||
-      Object.keys(turn.continuationSource).some(
-        (key) => !["turnScopeId", "dialogProcessId"].includes(key),
-      ))
-  )
-    errors.push("invalid_turn_continuation_source");
-  return errors;
+  return turn.continuationSource === null ||
+    isTurnContinuationSource(turn.continuationSource, turn.turnScopeId)
+    ? []
+    : ["invalid_turn_continuation_source"];
 }
 
 export function collectTurnRecordErrors(turn) {

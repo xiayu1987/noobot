@@ -6,6 +6,7 @@
 
 - `createDurableFilePublisher` / `writeDurableJsonFile`：暂存、正文同步、原子发布、目录同步与清理错误传播。
 - `createTextFileStore`：共用规范目标锁内的 UTF-8 正文读取、可恢复追加、原子替换与读改写；追加只读取待恢复范围，不重读历史正文。`recoverTextFileAppend` 由已持锁且已授权的写入流程调用，通用加锁及只读预演不隐式执行恢复。
+  `update` 的转换函数返回字符串时替换正文并返回 `true`，返回 `null` 时跳过替换并返回 `false`。
 - `consolidateFileParts`：按调用方明确清单合并分片，通过持久意图恢复发布及清理；分片发现、排序和升级版本推进由领域生命周期负责。
 - `rotateStorageFile` / `listStorageArchives` / `removeStorageArchives`：按协议执行同目录轮转、归档列举和删除；命名、保留策略及整批目录同步屏障由调用方负责。
 - `createJournalTransport`：由调用方提供帧布局、摘要算法和损坏错误构造器；引擎处理完整读写、帧边界与摘要校验、已发布尾部恢复。

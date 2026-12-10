@@ -11,7 +11,7 @@ export const USER_INTERACTION_MANUAL = {
     params: {
       content: "交互说明正文，应把背景、选项与影响讲清楚，便于用户直接决策。",
       fields:
-        "字段定义，可为对象或 JSON 字符串。每个字段含 name、displayName、required 与 description。",
+        "包含 fields 数组的对象，或编码该对象的有效 JSON 字符串。每个字段含 name、displayName、required 与 description。",
       timeoutMs: "等待上限，可选。超时按失败如实报告，不得伪造用户回复。",
     },
     notes: [

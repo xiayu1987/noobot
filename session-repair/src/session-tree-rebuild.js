@@ -8,7 +8,6 @@ import {
   createSessionTreeNode,
   createSessionTreePlacement,
   resolveSessionDirSegments,
-  resolveSessionTreeChain,
 } from "@noobot/workspace-protocol/session-tree";
 import { resolveRepairedSessionCaller } from "./session-caller-migration.js";
 
@@ -137,8 +136,14 @@ export function buildSessionTree(entries) {
   return { tree: { nodes }, repairedCallers };
 }
 
-function sameSegments(left, right) {
-  return left.length === right.length && left.every((segment, index) => segment === right[index]);
+function matchesPlacementPath(placements, sessionId, segments) {
+  let current = sessionId;
+  for (let index = segments.length - 1; index >= 0; index--) {
+    if (current !== segments[index]) return false;
+    if (current === "") return false;
+    current = placements.get(current).parentSessionId;
+  }
+  return current === "";
 }
 
 export function rebuildSessionTree(sessionDocuments) {
@@ -174,10 +179,8 @@ export function rebuildSessionTree(sessionDocuments) {
     );
   }
   rejectBrokenChains(placements, rejections, detailsOf);
-  const placed = { nodes: Object.fromEntries(placements) };
   const misplaced = [...placements.keys()].filter(
-    (sessionId) =>
-      !sameSegments(resolveSessionTreeChain(placed, sessionId), detailsOf(sessionId).segments),
+    (sessionId) => !matchesPlacementPath(placements, sessionId, located.get(sessionId).segments),
   );
   for (const sessionId of misplaced) {
     rejections.add(sessionId, SESSION_TREE_REJECTION.DIRECTORY_MISMATCH, detailsOf(sessionId));

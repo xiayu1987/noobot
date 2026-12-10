@@ -297,6 +297,12 @@ test("task-local projection replaces only declared runtime roots", () => {
     ]),
     "input://0.txt /runtime/input-old/1.txt /home/user/data.txt",
   );
+  assert.equal(
+    projectTaskPathText("[/runtime/input] /runtime/input-old /runtime/input; /runtime/input", [
+      { hostRoot: "/runtime/input", taskRoot: "input://" },
+    ]),
+    "[input://] /runtime/input-old input://; input://",
+  );
   assert.throws(
     () => projectTaskPathText("value", [{ hostRoot: "/runtime/input", taskRoot: "input://0" }]),
     /task root/,

@@ -46,6 +46,16 @@ references, so later catalog changes cannot alter existing animations. Use
 `character_animation_camera_apply` to replace an existing animation's camera
 at an explicit revision.
 
+Animation artifact payloads store the motion and collision diagnostics with the
+animation revision. Older animations can still play and export. To add their
+diagnostics, read the current revision with `character_animation_get` and call
+`character_animation_upgrade` with the animation ID and that revision as
+`baseRevision`. This appends a revision for stored v2 and v4 animations. A v2
+upgrade carries the authored world-space motion, linear camera interpolation,
+and original GLB resources into the current protocol. A compiled segment with
+`rootMotion: null` uses the character's initial transform when no motion track
+spans the playback time.
+
 The right feature panel imports and previews GLB files as static models, with
 interactive orbit and zoom. Embedded clips play only through an animation
 protocol; the viewer does not select a clip implicitly. Rendering resumes for

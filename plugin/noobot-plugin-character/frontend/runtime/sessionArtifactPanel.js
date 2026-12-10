@@ -5,6 +5,7 @@
  */
 import { computed } from "vue";
 import { PLUGIN_ARTIFACT_FAMILY } from "@noobot/event-protocol/plugin-artifact-event";
+import { readAnimationArtifactDiagnostics } from "../../src/animation-artifact-protocol.js";
 import { CHARACTER_ANIMATION_ARTIFACT_TYPE, CHARACTER_PLUGIN_ID } from "../../src/contract.js";
 
 function projectCharacterArtifact({ envelope }) {
@@ -21,6 +22,7 @@ function projectCharacterArtifact({ envelope }) {
       revision: envelope.ordering.revision,
       protocol: payload.data.protocol,
       assets: payload.data.assets,
+      diagnostics: readAnimationArtifactDiagnostics(payload.data),
     },
   ];
 }

@@ -102,6 +102,8 @@ test("periodic summaries localize metadata labels while retaining custom field t
 
 test("subcategory summaries preserve complete document formatting across categories", async () => {
   const storage = createStorage();
+  const preparedDirectories = [];
+  storage.ensureDir = async (directory) => preparedDirectories.push(directory);
   const { fields } = await readExperienceFields(storage, "/memory", "en-US");
   assert.equal(
     await saveMonthlyDomainSummary({
@@ -126,6 +128,10 @@ test("subcategory summaries preserve complete document formatting across categor
     true,
   );
   assert.equal(storage.documents.length, 3);
+  assert.deepEqual(preparedDirectories, [
+    "/memory/monthly/2026-11/engineering/quality",
+    "/memory/monthly/2026-11/engineering/design",
+  ]);
   assert.deepEqual(
     storage.documents.map(({ body }) => body),
     [

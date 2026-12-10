@@ -59,117 +59,80 @@ const SENSITIVE_FIELD_KEYWORDS = [
   "凭证",
 ];
 
-function containsRelation(left = "", right = "") {
-  const normalizedLeft = text(left);
-  const normalizedRight = text(right);
-  if (!normalizedLeft || !normalizedRight) return false;
-  if (normalizedLeft.includes(normalizedRight) || normalizedRight.includes(normalizedLeft)) {
-    if (Math.min(normalizedLeft.length, normalizedRight.length) >= 4) return true;
-  }
-  return false;
+const SENSITIVE_KEYWORD_FORMS = SENSITIVE_FIELD_KEYWORDS.map((keyword) => ({
+  normalized: normalizeSensitiveFieldText(keyword),
+  canonical: canonicalSensitiveFieldText(keyword),
+}));
+const SENSITIVE_FIELD_REGEXES = [
+  /\b(api|access|refresh|bearer|auth|session)[_\s-]?(key|token|secret)\b/i,
+  /\b(connection|conn|database|db)[_\s-]?(string|url|uri|dsn)\b/i,
+  /\b(private|public|ssh|client)[_\s-]?key\b/i,
+  /(密码|口令|密钥|私钥|公钥|连接串|连接字符串|凭证|令牌)/,
+];
+
+function matchesSensitiveKeyword(input, keyword) {
+  return input.includes(keyword) || (input.length >= 4 && keyword.includes(input));
 }
 
-function isSensitiveField(field = {}) {
-  const texts = [
-    normalizeSensitiveFieldText(field?.name || ""),
-    normalizeSensitiveFieldText(field?.displayName || ""),
-    normalizeSensitiveFieldText(field?.description || ""),
-  ];
-  const canonicalTexts = texts.map((item) => canonicalSensitiveFieldText(item));
+function isSensitiveField({ name, displayName, description }) {
+  const texts = [name, displayName, description].map(normalizeSensitiveFieldText);
   const merged = texts.join(" ");
-  const sensitivePatterns = [
-    /\b(api|access|refresh|bearer|auth|session)[_\s-]?(key|token|secret)\b/i,
-    /\b(connection|conn|database|db)[_\s-]?(string|url|uri|dsn)\b/i,
-    /\b(private|public|ssh|client)[_\s-]?key\b/i,
-    /(密码|口令|密钥|私钥|公钥|连接串|连接字符串|凭证|令牌)/,
-  ];
-  if (sensitivePatterns.some((pattern) => pattern.test(merged))) return true;
-  return texts.some((inputText, index) =>
-    SENSITIVE_FIELD_KEYWORDS.some((keyword) => {
-      const normalizedKeyword = normalizeSensitiveFieldText(keyword);
-      const canonicalKeyword = canonicalSensitiveFieldText(keyword);
-      return (
-        inputText.includes(normalizedKeyword) ||
-        canonicalTexts[index].includes(canonicalKeyword) ||
-        containsRelation(inputText, normalizedKeyword) ||
-        containsRelation(canonicalTexts[index], canonicalKeyword)
-      );
-    }),
-  );
+  if (SENSITIVE_FIELD_REGEXES.some((pattern) => pattern.test(merged))) return true;
+  return texts.some((input) => {
+    const canonicalInput = canonicalSensitiveFieldText(input);
+    return SENSITIVE_KEYWORD_FORMS.some(
+      ({ normalized, canonical }) =>
+        matchesSensitiveKeyword(input, normalized) ||
+        matchesSensitiveKeyword(canonicalInput, canonical),
+    );
+  });
 }
 
-function isJsonStringTerminator(nextChar = "") {
-  return nextChar === ":" || nextChar === "," || nextChar === "}" || nextChar === "]";
-}
-
-function findNextNonWhitespaceChar(inputText = "", startIndex = 0) {
-  for (let index = startIndex; index < inputText.length; index += 1) {
-    const char = inputText[index];
-    if (!/\s/.test(char)) return char;
-  }
-  return "";
-}
-
-function repairUnescapedQuotesInJsonStrings(inputText = "") {
-  const source = String(inputText || "");
-  let repaired = "";
-  let inString = false;
-  let escaping = false;
-
-  for (let index = 0; index < source.length; index += 1) {
-    const char = source[index];
-
-    if (!inString) {
-      repaired += char;
-      if (char === '"') {
-        inString = true;
-        escaping = false;
-      }
-      continue;
-    }
-
-    if (escaping) {
-      repaired += char;
-      escaping = false;
-      continue;
-    }
-
-    if (char === "\\") {
-      repaired += char;
-      escaping = true;
-      continue;
-    }
-
-    if (char === '"') {
-      const nextNonWhitespaceChar = findNextNonWhitespaceChar(source, index + 1);
-      if (isJsonStringTerminator(nextNonWhitespaceChar) || !nextNonWhitespaceChar) {
-        repaired += char;
-        inString = false;
-      } else {
-        repaired += '\\"';
-      }
-      continue;
-    }
-
-    repaired += char;
-  }
-
-  return repaired;
-}
-
-function parseJsonStringPayload(sourceText = "") {
-  const source = text(sourceText);
+function parseInteractionFields(fields, schema, runtime) {
   try {
-    return JSON.parse(source);
-  } catch (strictParseError) {
-    const repaired = repairUnescapedQuotesInJsonStrings(source);
-    if (repaired === source) throw strictParseError;
-    try {
-      return JSON.parse(repaired);
-    } catch {
-      throw strictParseError;
-    }
+    const payload = typeof fields === "string" ? JSON.parse(fields) : fields;
+    return schema.parse(payload).fields;
+  } catch (error) {
+    throw recoverableToolError(
+      tUserInteraction(runtime, "invalidFieldsPayload", { reason: error.message }),
+      { code: ERROR_CODE.RECOVERABLE_INVALID_TOOL_INPUT },
+    );
   }
+}
+
+function serializeInteractionResult(result, fields, runtime) {
+  if (isPlainObject(result) && result.confirmed === false) {
+    throw recoverableToolError(tUserInteraction(runtime, "cancelled"), {
+      code: ERROR_CODE.RECOVERABLE_USER_CANCELLED,
+      details: {
+        confirmed: false,
+        cancelled: true,
+        response: String(result.response || tUserInteraction(runtime, "cancelled")),
+      },
+    });
+  }
+
+  if (fields.length === 0) {
+    return toToolJsonResult(TOOL_NAME.USER_INTERACTION, {
+      ok: true,
+      confirmed: true,
+      response: String(result?.response || ""),
+    });
+  }
+  if (!isPlainObject(result)) {
+    throw recoverableToolError(tUserInteraction(runtime, "invalidResponseObject"), {
+      code: ERROR_CODE.RECOVERABLE_INVALID_RESPONSE_OBJECT,
+    });
+  }
+  for (const field of fields) {
+    const key = text(field.name);
+    if (!field.required || !key || text(result[key])) continue;
+    throw recoverableToolError(tUserInteraction(runtime, "missingRequiredField", { key }), {
+      code: ERROR_CODE.RECOVERABLE_MISSING_REQUIRED_FIELD,
+      details: { key },
+    });
+  }
+  return toToolJsonResult(TOOL_NAME.USER_INTERACTION, { ok: true, confirmed: true, ...result });
 }
 
 export function createUserInteractionTool({ agentContext }) {
@@ -199,7 +162,7 @@ export function createUserInteractionTool({ agentContext }) {
 
   const userInteractionTool = structuredTool(
     runtime,
-    async ({ content, timeoutMs, fields }, config = {}) => {
+    async ({ content, timeoutMs, fields = {} }, config) => {
       if (!bridge?.requestUserInteraction) {
         throw recoverableToolError(tUserInteraction(runtime, "bridgeMissing"), {
           code: ERROR_CODE.RECOVERABLE_USER_INTERACTION_BRIDGE_MISSING,
@@ -213,26 +176,8 @@ export function createUserInteractionTool({ agentContext }) {
         });
       }
 
-      let normalizedFieldsPayload = { fields: [] };
-      try {
-        const parsedFields =
-          typeof fields === "string" && text(fields)
-            ? parseJsonStringPayload(fields)
-            : fields || {};
-        normalizedFieldsPayload = Array.isArray(parsedFields)
-          ? fieldsPayloadSchema.parse({ fields: parsedFields })
-          : fieldsPayloadSchema.parse(parsedFields || {});
-      } catch (error) {
-        throw recoverableToolError(
-          tUserInteraction(runtime, "invalidFieldsPayload", {
-            reason: error?.message || String(error),
-          }),
-          { code: ERROR_CODE.RECOVERABLE_INVALID_TOOL_INPUT },
-        );
-      }
-
-      const hasSensitiveFields = (normalizedFieldsPayload.fields || []).some(isSensitiveField);
-      if (hasSensitiveFields) {
+      const interactionFields = parseInteractionFields(fields, fieldsPayloadSchema, runtime);
+      if (interactionFields.some(isSensitiveField)) {
         throw recoverableToolError(tUserInteraction(runtime, "sensitiveFieldsBlocked"), {
           code: ERROR_CODE.RECOVERABLE_SENSITIVE_FIELDS_BLOCKED,
         });
@@ -242,55 +187,15 @@ export function createUserInteractionTool({ agentContext }) {
         authority: interactionAuthority,
         interactionId: text(config?.configurable?.noobotHookContext?.call?.id),
         content: interactionContent,
-        fields: normalizedFieldsPayload.fields || [],
+        fields: interactionFields,
         requireEncryption: false,
         toolName: TOOL_NAME.USER_INTERACTION,
-        timeoutMs: Number.isInteger(timeoutMs) && timeoutMs > 0 ? timeoutMs : undefined,
+        timeoutMs,
         lifecycle: "pending",
         resolvedBy: "",
       });
 
-      if (isPlainObject(result) && result.confirmed === false) {
-        throw recoverableToolError(tUserInteraction(runtime, "cancelled"), {
-          code: ERROR_CODE.RECOVERABLE_USER_CANCELLED,
-          details: {
-            confirmed: false,
-            cancelled: true,
-            response: String(result?.response || tUserInteraction(runtime, "cancelled")),
-          },
-        });
-      }
-
-      if (normalizedFieldsPayload.fields?.length) {
-        if (!isPlainObject(result)) {
-          throw recoverableToolError(tUserInteraction(runtime, "invalidResponseObject"), {
-            code: ERROR_CODE.RECOVERABLE_INVALID_RESPONSE_OBJECT,
-          });
-        }
-        const requiredFields = normalizedFieldsPayload.fields
-          .filter((item) => Boolean(item?.required))
-          .map((item) => text(item?.name))
-          .filter(Boolean);
-        for (const key of requiredFields) {
-          if (!text(result?.[key])) {
-            throw recoverableToolError(tUserInteraction(runtime, "missingRequiredField", { key }), {
-              code: ERROR_CODE.RECOVERABLE_MISSING_REQUIRED_FIELD,
-              details: { key },
-            });
-          }
-        }
-        return toToolJsonResult(TOOL_NAME.USER_INTERACTION, {
-          ok: true,
-          confirmed: true,
-          ...(result || {}),
-        });
-      }
-
-      return toToolJsonResult(TOOL_NAME.USER_INTERACTION, {
-        ok: true,
-        confirmed: true,
-        response: String(result?.response || ""),
-      });
+      return serializeInteractionResult(result, interactionFields, runtime);
     },
     {
       name: TOOL_NAME.USER_INTERACTION,

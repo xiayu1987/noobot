@@ -196,6 +196,11 @@ test("native script summaries describe declared inputs and published outputs", (
               attachments: [{ name: "empty.bin" }, { name: "report.json" }],
             },
           },
+          {
+            payload: {
+              attachments: [{ name: " " }, { name: " empty.bin " }],
+            },
+          },
         ],
       },
       { result: true },

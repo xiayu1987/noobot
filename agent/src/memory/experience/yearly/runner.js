@@ -6,7 +6,7 @@
 import { filePath as path } from "@noobot/path-resolver";
 import { buildYearlySummaryPrompt } from "../../prompts/builders.js";
 import { buildSubcategoryModelEntries } from "../model-entry-builder.js";
-import { assertNotAborted } from "../../../shared/utils/error-utils.js";
+import { summarizeDomainBatch } from "../domain-summary-batch.js";
 
 export async function runYearlySummaryIfNeeded({
   storage,
@@ -34,40 +34,38 @@ export async function runYearlySummaryIfNeeded({
     const mergedDomainMap = await mergeDomainText(basePath, targetMonths);
     if (!mergedDomainMap.size) break;
 
-    const savedDomains = [];
-    for (const [domainName, mergedText] of mergedDomainMap.entries()) {
-      assertNotAborted(abortSignal);
-      const modelTree = await readExperienceModel(basePath);
-      const knownDomainTree = modelTree?.[domainName] || {};
-      const prompt = buildYearlySummaryPrompt({
-        promptI18n,
-        fields,
-        domainName,
-        knownTreeText: JSON.stringify(knownDomainTree, null, 2),
-        mergedText,
-      });
-      const output = await invokeModel({
-        prompt,
-        flow: "memory.experience.yearly",
-        purpose: "memory_experience_yearly",
-      });
-      const parsedSummary = await normalizeYearlySummary(output.text, domainName, { basePath });
-      const saved = await saveYearlySummary({
-        basePath,
-        yearKey,
-        domainName: parsedSummary.domain || domainName,
-        categories: parsedSummary.categories,
-        createdAt: new Date().toISOString(),
-        sourceMonths: targetMonths,
-      });
-      if (!saved) continue;
-      const modelEntries = buildSubcategoryModelEntries(parsedSummary, domainName);
-      if (modelEntries.length) {
-        await upsertModelEntries(basePath, modelEntries);
-      }
-      savedDomains.push(domainName);
-    }
-    if (savedDomains.length !== mergedDomainMap.size) break;
+    const savedCount = await summarizeDomainBatch({
+      abortSignal,
+      basePath,
+      mergedDomainMap,
+      readExperienceModel,
+      upsertModelEntries,
+      async summarizeDomain(domainName, mergedText, knownDomain) {
+        const prompt = buildYearlySummaryPrompt({
+          promptI18n,
+          fields,
+          domainName,
+          knownTreeText: JSON.stringify(knownDomain, null, 2),
+          mergedText,
+        });
+        const output = await invokeModel({
+          prompt,
+          flow: "memory.experience.yearly",
+          purpose: "memory_experience_yearly",
+        });
+        const parsedSummary = await normalizeYearlySummary(output.text, domainName, { basePath });
+        const saved = await saveYearlySummary({
+          basePath,
+          yearKey,
+          domainName: parsedSummary.domain || domainName,
+          categories: parsedSummary.categories,
+          createdAt: new Date().toISOString(),
+          sourceMonths: targetMonths,
+        });
+        return saved ? buildSubcategoryModelEntries(parsedSummary, domainName) : null;
+      },
+    });
+    if (savedCount !== mergedDomainMap.size) break;
     for (const monthKey of targetMonths) {
       await storage.removeDir(path.join(storage.monthlySummaryDir(basePath), monthKey));
     }

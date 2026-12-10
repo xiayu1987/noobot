@@ -121,7 +121,11 @@ export class StorageManager {
   }
 
   async appendMemoryDocument(kind, filePath, block = "") {
-    await updateText(filePath, (existing) => appendMemoryDocumentBlock(kind, existing, block));
+    await this.updateText(filePath, (existing) => appendMemoryDocumentBlock(kind, existing, block));
+  }
+
+  async updateText(filePath, transform) {
+    return updateText(filePath, transform);
   }
 
   async writeText(filePath, content = "") {
