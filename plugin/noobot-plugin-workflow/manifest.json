@@ -3,7 +3,7 @@
   "protocolVersion": 2,
   "id": "workflow",
   "name": "noobot-plugin-workflow",
-  "version": "4.5.2",
+  "version": "4.5.3",
   "enabledByDefault": true,
   "fragments": {
     "agent": "./manifest/agent.json",
