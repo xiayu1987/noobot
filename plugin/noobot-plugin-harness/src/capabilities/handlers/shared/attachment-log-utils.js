@@ -67,7 +67,7 @@ import {
   isHarnessInjectedMessage as isHarnessInjectedContextMessageBase,
   isHarnessInjectedSessionRecord as isHarnessInjectedSessionRecordBase,
 } from "./message/utils.js";
-import { isPlainObject, text, isObjectLike } from "@noobot/shared/value";
+import { isFunction, isPlainObject, text, isObjectLike } from "@noobot/shared/value";
 
 function isHarnessInjectedContextMessage(message = {}) {
   return isHarnessInjectedContextMessageBase(message, { role: "user" });
@@ -200,40 +200,37 @@ export async function saveCapabilityOutputAsTransferArtifacts(
   if (!normalizedText) return { transferEnvelopes: [] };
   const producerId = text(purpose);
   if (!producerId) throw new Error("harness_semantic_transfer_producer_required");
-  const transferOperationId = randomUUID();
   try {
     const transfer = TRANSFER_BY_DOMAIN[domain];
     if (!transfer) throw new Error(`harness_semantic_transfer_domain_unregistered:${domain}`);
+    if (!isFunction(transferSemanticContent)) {
+      throw new Error("semantic transfer runtime is required for harness output");
+    }
     const businessPoint =
       transfer.strategy === HARNESS_STRATEGIES.SUMMARY ? HARNESS_SUMMARY_BUSINESS_POINT : purpose;
-    if (typeof transferSemanticContent === "function") {
-      const staged = await transferSemanticContent({
-        scenario: SCENARIOS.HARNESS,
-        ...transfer,
-        businessPoint,
-        summary: "",
-        detail: normalizedText,
-        name: text(name) || buildCapabilityArtifactName({ purpose }),
-        mimeType: text(mimeType) || "text/markdown",
-        attachmentSource: ATTACHMENT_SOURCE.MODEL,
-        generationSource: String(generationSource || purpose || "harness_capability_output").trim(),
-        source: TRANSFER_SOURCE.PLUGIN,
-        producer: { type: "plugin", id: `harness:${producerId}` },
-        transferKey: transferOperationId,
-        direction: "output",
-        meta: {
-          purpose: text(purpose),
-        },
-      });
-      return normalizeTransferPayload(staged);
-    }
-    throw new Error("semantic transfer runtime is required for harness output");
+    const staged = await transferSemanticContent({
+      scenario: SCENARIOS.HARNESS,
+      ...transfer,
+      businessPoint,
+      summary: "",
+      detail: normalizedText,
+      name: text(name) || buildCapabilityArtifactName({ purpose }),
+      mimeType: text(mimeType) || "text/markdown",
+      attachmentSource: ATTACHMENT_SOURCE.MODEL,
+      generationSource: String(generationSource || purpose).trim(),
+      source: TRANSFER_SOURCE.PLUGIN,
+      producer: { type: "plugin", id: `harness:${producerId}` },
+      transferKey: randomUUID(),
+      direction: "output",
+      meta: { purpose: producerId },
+    });
+    return normalizeTransferPayload(staged);
   } catch (error) {
     appendCapabilityLog(ctx, {
       domain,
       event: SHARED_EVENTS.capabilityOutputAttachmentSaveFailed,
       detail: {
-        purpose: text(purpose) || "unknown",
+        purpose: producerId,
         error: String(error?.message || error || ""),
       },
     });

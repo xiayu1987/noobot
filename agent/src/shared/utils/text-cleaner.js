@@ -39,7 +39,6 @@ function postCleanText(input = "", maxChars = LENGTH_THRESHOLDS.toolIO.cleanedTe
     if (seen.has(line)) continue;
     seen.add(line);
     out.push(line);
-    if (out.join("\n").length >= maxChars) break;
   }
   return normalizeWhitespace(out.join("\n"));
 }
@@ -72,6 +71,16 @@ function cleanHtmlText(
   return postCleanText(cleaned, maxChars);
 }
 
+function detectTextFormat(text, contentType) {
+  if (
+    contentType.includes("text/html") ||
+    /<\s*html[\s>]|<\s*body[\s>]|<\s*div[\s>]|<\s*p[\s>]/i.test(text)
+  )
+    return "html";
+  if (contentType.includes("markdown") || /^#{1,6}\s/m.test(text)) return "markdown";
+  return "text";
+}
+
 export function cleanTextUniversal(
   input = "",
   {
@@ -84,17 +93,10 @@ export function cleanTextUniversal(
   const text = String(input || "");
   const normalizedFormat = String(format || "auto").toLowerCase();
   const normalizedContentType = String(contentType || "").toLowerCase();
-  const autoFormat =
-    normalizedFormat !== "auto"
-      ? normalizedFormat
-      : normalizedContentType.includes("text/html") ||
-          /<\s*html[\s>]|<\s*body[\s>]|<\s*div[\s>]|<\s*p[\s>]/i.test(text)
-        ? "html"
-        : normalizedContentType.includes("markdown") || /^#{1,6}\s/m.test(text)
-          ? "markdown"
-          : "text";
+  const selectedFormat =
+    normalizedFormat === "auto" ? detectTextFormat(text, normalizedContentType) : normalizedFormat;
 
-  if (autoFormat === "html") return cleanHtmlText(text, { url, maxChars });
-  if (autoFormat === "markdown") return cleanMarkdownText(text, maxChars);
+  if (selectedFormat === "html") return cleanHtmlText(text, { url, maxChars });
+  if (selectedFormat === "markdown") return cleanMarkdownText(text, maxChars);
   return cleanPlainText(text, maxChars);
 }

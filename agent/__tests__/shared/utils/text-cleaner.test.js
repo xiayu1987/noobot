@@ -38,6 +38,13 @@ test("cleanTextUniversal auto-detects markdown", () => {
   assert.ok(!result.includes("#"));
 });
 
+test("cleanTextUniversal honors explicit format and prefers HTML during auto detection", () => {
+  const input = "<p>Visible text</p>";
+  assert.equal(cleanTextUniversal(input, { format: "text", contentType: "text/html" }), input);
+  assert.equal(cleanTextUniversal(input, { contentType: "text/markdown" }), "Visible text");
+  assert.equal(cleanTextUniversal("- item", { contentType: "text/markdown" }), "item");
+});
+
 test("cleanTextUniversal auto-detects plain text", () => {
   const result = cleanTextUniversal("Just plain text", { format: "auto" });
   assert.equal(result, "Just plain text");
@@ -47,6 +54,12 @@ test("cleanTextUniversal respects maxChars", () => {
   const longText = "A".repeat(200);
   const result = cleanTextUniversal(longText, { format: "text", maxChars: 50 });
   assert.ok(result.length <= 50);
+});
+
+test("cleanTextUniversal clips before removing duplicate lines", () => {
+  const input = "alpha\nalpha\nbeta\nnext";
+  assert.equal(cleanTextUniversal(input, { maxChars: 14 }), "alpha\nbe");
+  assert.equal(cleanTextUniversal(input, { maxChars: 0 }), "");
 });
 
 test("cleanTextUniversal filters noise lines", () => {
