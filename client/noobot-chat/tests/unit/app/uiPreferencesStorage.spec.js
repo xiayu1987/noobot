@@ -131,6 +131,19 @@ describe("ui preferences storage", () => {
     });
   });
 
+  it("applies the same retention rules to nested array items and object fields", () => {
+    expect(
+      normalizePluginModelConfig({
+        " config ": {
+          dropped: [null, " ", Infinity, {}, []],
+          items: [false, 0, " option ", { kept: false, dropped: " " }, [[], 0]],
+          " key ": "first",
+          key: "last",
+        },
+      }),
+    ).toEqual({ config: { items: [false, 0, "option", { kept: false }, [0]], key: "last" } });
+  });
+
   it("does not treat unreadable plugin preferences as missing", () => {
     vi.stubGlobal("localStorage", {
       getItem: vi.fn(() => {

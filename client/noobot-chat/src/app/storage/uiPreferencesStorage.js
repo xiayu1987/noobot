@@ -93,52 +93,37 @@ function normalizeSelectedModelSelectionByScenarioPreference(value = {}) {
   return nextValue;
 }
 
+function normalizePluginPreferenceArray(node) {
+  const result = [];
+  node.forEach((item) => {
+    const normalized = normalizePluginPreferenceNode(item);
+    if (normalized !== undefined) result.push(normalized);
+  });
+  return result.length ? result : undefined;
+}
+
+function normalizePluginPreferenceObject(node) {
+  const result = {};
+  for (const [rawKey, value] of Object.entries(node)) {
+    const key = normalizePreferenceString(rawKey);
+    if (!key) continue;
+    const normalized = normalizePluginPreferenceNode(value);
+    if (normalized !== undefined) result[key] = normalized;
+  }
+  return Object.keys(result).length ? result : undefined;
+}
+
+function normalizePluginPreferenceNode(node) {
+  if (typeof node === "boolean") return node;
+  if (typeof node === "string") return normalizePreferenceString(node) || undefined;
+  if (typeof node === "number") return Number.isFinite(node) ? node : undefined;
+  if (Array.isArray(node)) return normalizePluginPreferenceArray(node);
+  if (isObjectLike(node)) return normalizePluginPreferenceObject(node);
+  return undefined;
+}
+
 export function normalizePluginModelConfig(value = {}) {
-  const normalizeNode = (node) => {
-    if (typeof node === "boolean") return node;
-    if (typeof node === "string") return normalizePreferenceString(node);
-    if (typeof node === "number") return Number.isFinite(node) ? node : undefined;
-    if (Array.isArray(node)) {
-      const nextArray = node
-        .map((item) => normalizeNode(item))
-        .filter((item) => {
-          if (typeof item === "boolean") return true;
-          if (typeof item === "number") return true;
-          if (typeof item === "string") return Boolean(item);
-          if (Array.isArray(item)) return item.length > 0;
-          return item && typeof item === "object" && Object.keys(item).length > 0;
-        });
-      return nextArray.length ? nextArray : undefined;
-    }
-    if (!isObjectLike(node)) return undefined;
-    const nextObject = {};
-    for (const [rawKey, rawValue] of Object.entries(node)) {
-      const key = normalizePreferenceString(rawKey);
-      if (!key) continue;
-      const nextValue = normalizeNode(rawValue);
-      if (typeof nextValue === "boolean") {
-        nextObject[key] = nextValue;
-        continue;
-      }
-      if (typeof nextValue === "number") {
-        nextObject[key] = nextValue;
-        continue;
-      }
-      if (typeof nextValue === "string") {
-        if (nextValue) nextObject[key] = nextValue;
-        continue;
-      }
-      if (Array.isArray(nextValue)) {
-        if (nextValue.length) nextObject[key] = nextValue;
-        continue;
-      }
-      if (isObjectLike(nextValue) && Object.keys(nextValue).length) {
-        nextObject[key] = nextValue;
-      }
-    }
-    return Object.keys(nextObject).length ? nextObject : undefined;
-  };
-  return normalizeNode(value) || {};
+  return normalizePluginPreferenceNode(value) || {};
 }
 
 function mergePreferenceNode(defaults, value) {

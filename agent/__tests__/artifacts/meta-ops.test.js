@@ -11,7 +11,6 @@ import {
   normalizeAttachmentMetas,
   normalizeAttachmentTurnScopeMeta,
   normalizeAttachmentOwnerMeta,
-  attachmentMatchKeys,
   projectCanonicalAttachmentIdentity,
 } from "../../src/artifacts/meta-ops.js";
 
@@ -74,18 +73,6 @@ test("projectCanonicalAttachmentIdentity ignores access fields but rejects incom
       (error) => error?.code === "INVALID_CANONICAL_ATTACHMENT",
     );
   }
-});
-
-test("attachment matching uses only the shared three-field identity", () => {
-  const canonical = {
-    attachmentId: "att_1",
-    sessionId: "s1",
-    attachmentSource: "user",
-    name: "same.txt",
-    mimeType: "text/plain",
-    path: "/one/same.txt",
-  };
-  assert.deepEqual(attachmentMatchKeys(canonical), [JSON.stringify(["s1", "user", "att_1"])]);
 });
 
 test("normalizeAttachmentMetas accepts only canonical attachment fields", () => {

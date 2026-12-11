@@ -11,17 +11,14 @@ function cloneAttachmentList(value) {
 }
 
 function resolveRuntimeUserMessageAttachments(runtime = {}) {
-  if (!isObjectLike(runtime)) return [];
-  if (Array.isArray(runtime.userMessageAttachments)) {
+  if (runtimeHasExplicitUserMessageAttachments(runtime)) {
     return runtime.userMessageAttachments;
   }
   return [];
 }
 
 export function runtimeHasExplicitUserMessageAttachments(runtime = {}) {
-  return Boolean(
-    runtime && typeof runtime === "object" && Array.isArray(runtime.userMessageAttachments),
-  );
+  return isObjectLike(runtime) && Array.isArray(runtime.userMessageAttachments);
 }
 
 export function applyRuntimeUserMessageAttachments(runtime = {}, attachments = []) {

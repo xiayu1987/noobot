@@ -105,8 +105,7 @@ export function normalizeAttachmentOwnerMeta(attachmentItem = {}) {
   return cleanPlainObject(normalized);
 }
 
-export function normalizeAttachmentTurnScopeMeta(attachmentItem = {}, normalizedOwner = null) {
-  void normalizedOwner;
+export function normalizeAttachmentTurnScopeMeta(attachmentItem = {}) {
   const explicitTurnScope = isPlainObject(attachmentItem?.turnScope)
     ? attachmentItem.turnScope
     : null;
@@ -119,90 +118,57 @@ export function normalizeAttachmentTurnScopeMeta(attachmentItem = {}, normalized
   return cleanPlainObject(normalized);
 }
 
-export function attachmentMatchKeys(item = {}) {
-  if (!isPlainObject(item)) return [];
-  try {
-    return [
-      canonicalAttachmentIdentityKey({
-        attachmentId: item.attachmentId,
-        sessionId: item.sessionId,
-        attachmentSource: item.attachmentSource,
-      }),
-    ];
-  } catch {
-    return [];
-  }
-}
-
 export function normalizeAttachmentMetas(attachmentMetas = []) {
   if (!Array.isArray(attachmentMetas)) {
     throw new TypeError("attachments must be a canonical array");
   }
-  return attachmentMetas
-    .map((attachmentItem) => {
-      const identity = projectCanonicalAttachmentIdentity(attachmentItem);
-      const normalized = {
-        ...identity,
-        clientAttachmentId: safeStr(attachmentItem.clientAttachmentId),
-        contentSha256: safeStr(attachmentItem.contentSha256),
-        name: safeStr(attachmentItem.name),
-        mimeType: safeStr(attachmentItem.mimeType),
-        size: safeNum(attachmentItem.size),
-        path: safeStr(attachmentItem.path),
-        relativePath: safeStr(attachmentItem.relativePath),
-        sandboxPath: safeStr(attachmentItem.sandboxPath),
-        generationSource: safeStr(attachmentItem.generationSource),
-        ...(attachmentItem.origin === undefined ? {} : { origin: attachmentItem.origin }),
-      };
-      if (!normalized.attachmentId) delete normalized.attachmentId;
-      if (!normalized.clientAttachmentId) delete normalized.clientAttachmentId;
-      if (!normalized.contentSha256) delete normalized.contentSha256;
-      if (!normalized.sessionId) delete normalized.sessionId;
-      if (!normalized.attachmentSource) delete normalized.attachmentSource;
-      if (!normalized.name) delete normalized.name;
-      if (!normalized.mimeType) delete normalized.mimeType;
-      if (!normalized.size) delete normalized.size;
-      if (!normalized.path) delete normalized.path;
-      if (!normalized.relativePath) delete normalized.relativePath;
-      if (!normalized.sandboxPath) delete normalized.sandboxPath;
-      if (!normalized.generationSource) delete normalized.generationSource;
-      return Object.keys(normalized).length > 0 ? normalized : null;
-    })
-    .filter(Boolean);
+  const metas = [];
+  attachmentMetas.forEach((item) => {
+    const { origin, ...meta } = readCanonicalAttachmentMeta(item);
+    for (const key of Object.keys(meta)) {
+      if (!meta[key]) delete meta[key];
+    }
+    if (origin !== undefined) meta.origin = origin;
+    metas.push(meta);
+  });
+  return metas;
+}
+
+function readCanonicalAttachmentMeta(item) {
+  return {
+    ...projectCanonicalAttachmentIdentity(item),
+    clientAttachmentId: safeStr(item.clientAttachmentId),
+    contentSha256: safeStr(item.contentSha256),
+    name: safeStr(item.name),
+    mimeType: safeStr(item.mimeType),
+    size: safeNum(item.size),
+    path: safeStr(item.path),
+    relativePath: safeStr(item.relativePath),
+    sandboxPath: safeStr(item.sandboxPath),
+    generationSource: safeStr(item.generationSource),
+    origin: item.origin,
+  };
 }
 
 export function mapAttachmentRecordsToMetas(records = []) {
   if (!Array.isArray(records)) throw new TypeError("attachment records must be an array");
-  const list = records;
-  return list.map((item) => {
+  return records.map((item) => {
+    const { clientAttachmentId, contentSha256, origin, ...meta } =
+      readCanonicalAttachmentMeta(item);
     const owner = normalizeAttachmentOwnerMeta(item);
-    const turnScope = normalizeAttachmentTurnScopeMeta(item, owner);
-    const canonicalMeta = normalizeAttachmentMetas([item])[0] || {};
+    const turnScope = normalizeAttachmentTurnScopeMeta(item);
     return {
-      attachmentId: safeStr(canonicalMeta.attachmentId),
-      ...(safeStr(canonicalMeta.clientAttachmentId)
-        ? { clientAttachmentId: safeStr(canonicalMeta.clientAttachmentId) }
-        : {}),
-      ...(safeStr(canonicalMeta.contentSha256)
-        ? { contentSha256: safeStr(canonicalMeta.contentSha256) }
-        : {}),
-      sessionId: canonicalMeta.sessionId,
-      attachmentSource: canonicalMeta.attachmentSource,
-      name: safeStr(canonicalMeta.name),
-      mimeType: safeStr(canonicalMeta.mimeType),
-      size: safeNum(canonicalMeta.size),
-      path: safeStr(canonicalMeta.path),
-      relativePath: safeStr(canonicalMeta.relativePath),
-      sandboxPath: safeStr(canonicalMeta.sandboxPath),
-      downloadUrl: safeStr(item?.downloadUrl),
-      previewUrl: safeStr(item?.previewUrl),
-      transferFilePath: safeStr(item?.transferFilePath),
-      generatedByModel: item?.generatedByModel === true,
-      generationSource: safeStr(canonicalMeta.generationSource),
-      ...(canonicalMeta.origin === undefined ? {} : { origin: canonicalMeta.origin }),
+      ...meta,
+      ...(clientAttachmentId ? { clientAttachmentId } : {}),
+      ...(contentSha256 ? { contentSha256 } : {}),
+      downloadUrl: safeStr(item.downloadUrl),
+      previewUrl: safeStr(item.previewUrl),
+      transferFilePath: safeStr(item.transferFilePath),
+      generatedByModel: item.generatedByModel === true,
+      ...(origin === undefined ? {} : { origin }),
       ...(owner ? { owner } : {}),
       ...(turnScope ? { turnScope } : {}),
-      relations: Array.isArray(item?.relations) ? item.relations : [],
+      relations: Array.isArray(item.relations) ? item.relations : [],
     };
   });
 }

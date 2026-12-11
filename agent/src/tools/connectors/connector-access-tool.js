@@ -15,7 +15,6 @@ import {
   resolveRuntimeUserId,
 } from "../../context/agent-context-accessor.js";
 import { ATTACHMENT_SOURCE } from "@noobot/attachment-protocol";
-import { MIME_TYPE } from "@noobot/attachment-protocol/mime";
 import { ERROR_CODE } from "../../shared/errors/constants.js";
 import { recoverableToolError } from "../../shared/errors/index.js";
 import { toToolJsonResult } from "../core/tool-json-result.js";
@@ -50,10 +49,7 @@ function createArtifactSink(runtime = {}) {
       artifacts,
     });
     return {
-      attachments: mapAttachmentRecordsToMetas(records, {
-        fallbackMimeType: MIME_TYPE.APPLICATION_OCTET_STREAM,
-        fallbackGenerationSource: generationSource,
-      }),
+      attachments: mapAttachmentRecordsToMetas(records),
       transferEnvelopes: [],
     };
   };

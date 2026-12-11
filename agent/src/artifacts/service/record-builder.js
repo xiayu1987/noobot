@@ -17,7 +17,7 @@ import {
 
 export function buildPublicRecord(basePath, record) {
   const owner = normalizeAttachmentOwnerMeta(record);
-  const turnScope = normalizeAttachmentTurnScopeMeta(record, owner);
+  const turnScope = normalizeAttachmentTurnScopeMeta(record);
   const canonical = fromPersistedAttachmentRecord(
     basePath,
     toPersistedAttachmentRecord(basePath, { ...record, owner }),
