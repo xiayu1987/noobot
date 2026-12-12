@@ -65,7 +65,7 @@ function logResolvedSnapshot(manager, channel, request, snapshotSequence) {
   });
 }
 
-export function applySnapshotResults(manager, sessionsMap, snapshotResults) {
+export function applySnapshotResults(manager, sessionsMap, snapshotResults, transaction) {
   const deletedSessionIds = new Set();
   for (const request of snapshotResults) {
     const sessionEntry = sessionsMap.get(request.sessionId);
@@ -90,5 +90,8 @@ export function applySnapshotResults(manager, sessionsMap, snapshotResults) {
     }
     throw new Error(`authoritative_snapshot_failed:${request.sessionId}:${reason}`);
   }
-  return deletedSessionIds;
+  if (!deletedSessionIds.size) return;
+  transaction.channelStateBaseline = transaction.channelStateBaseline.filter(
+    ({ channel }) => !deletedSessionIds.has(channel.identity.sessionId),
+  );
 }

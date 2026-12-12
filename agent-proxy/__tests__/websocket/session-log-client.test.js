@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { config } from "../../src/shared/config.js";
 import { createSessionLogClient } from "../../src/websocket/session-log-client.js";
 
 class MockWebSocket {
@@ -30,6 +31,30 @@ class MockWebSocket {
     this.sent.push(payload);
   }
 }
+
+test("session log client validates the upstream before opening a socket", () => {
+  const original = config.upstreamHttpBase;
+  try {
+    for (const base of ["invalid", "ftp://example.org"]) {
+      config.upstreamHttpBase = base;
+      assert.throws(
+        () => createSessionLogClient({ WebSocketImpl: MockWebSocket }),
+        /AGENT_PROXY_UPSTREAM_HTTP_BASE/,
+      );
+    }
+    config.upstreamHttpBase = "https://example.org:8443/api?query=1";
+    const client = createSessionLogClient({ WebSocketImpl: MockWebSocket });
+    client.log("key", {
+      scope: "session",
+      category: "state",
+      event: "state.pending",
+      sessionId: "s-1",
+    });
+    assert.equal(String(MockWebSocket.instances.at(-1).url), "wss://example.org:8443/logs/ws");
+  } finally {
+    config.upstreamHttpBase = original;
+  }
+});
 
 test("session log client keeps sent logs in flight until ack", () => {
   MockWebSocket.instances = [];

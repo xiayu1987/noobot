@@ -7,41 +7,28 @@ import {
   DEFAULT_TASK_OWNER,
   DEFAULT_TASK_TEMPLATE,
   HARNESS_I18N_KEYSET,
-  I18N_TEXT,
-  LOCALE,
+  normalizeHarnessLocale,
+  translateI18nText,
 } from "../../../i18n.js";
 import { text } from "@noobot/shared/value";
-export { HARNESS_I18N_KEYSET };
+export { HARNESS_I18N_KEYSET, translateI18nText };
 
 export function resolveLocale(ctx = {}) {
-  const runtime =
-    ctx?.agentContext?.bindings?.runtime && typeof ctx.agentContext.bindings.runtime === "object"
-      ? ctx.agentContext.bindings.runtime
-      : {};
+  const runtime = ctx?.agentContext?.bindings?.runtime;
   const localeCandidates = [
     ctx?.locale,
     runtime?.systemRuntime?.config?.locale,
     runtime?.userConfig?.locale,
     runtime?.globalConfig?.locale,
     runtime?.runConfig?.locale,
-  ]
-    .map((value) => text(value))
-    .filter(Boolean);
-  const locale = localeCandidates[0] || LOCALE.ZH_CN;
-  return String(locale).toLowerCase().startsWith("en") ? LOCALE.EN_US : LOCALE.ZH_CN;
+  ];
+  return normalizeHarnessLocale(localeCandidates.find((value) => text(value)));
 }
 
-export function translateI18nText(locale = LOCALE.ZH_CN, key = "", params = {}) {
-  const dict = I18N_TEXT[locale] || I18N_TEXT[LOCALE.ZH_CN];
-  const raw = text(dict?.[key] || I18N_TEXT[LOCALE.ZH_CN]?.[key]);
-  if (!raw) return "";
-  return raw.replace(/\{(\w+)\}/g, (_all, token) => String(params?.[token] ?? ""));
+export function getDefaultTaskOwner(locale) {
+  return DEFAULT_TASK_OWNER[normalizeHarnessLocale(locale)];
 }
 
-export function getDefaultTaskOwner(locale = LOCALE.ZH_CN) {
-  return DEFAULT_TASK_OWNER[locale] || DEFAULT_TASK_OWNER[LOCALE.ZH_CN];
-}
-
-export function getTaskTemplate(locale = LOCALE.ZH_CN) {
-  return DEFAULT_TASK_TEMPLATE[locale] || DEFAULT_TASK_TEMPLATE[LOCALE.ZH_CN];
+export function getTaskTemplate(locale) {
+  return DEFAULT_TASK_TEMPLATE[normalizeHarnessLocale(locale)];
 }

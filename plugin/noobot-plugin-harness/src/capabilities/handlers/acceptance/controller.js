@@ -75,13 +75,13 @@ function resolveAcceptanceLocale(state = {}) {
 function resolveAcceptanceReasonLabel(locale = "zh-CN", reason = "") {
   const key = ACCEPTANCE_REASON_LABEL_KEY[text(reason)];
   if (!key) return text(reason);
-  return translateI18nText(locale, key) || text(reason);
+  return translateI18nText(locale, key);
 }
 
 function resolveAcceptanceBlockedReasonLabel(locale = "zh-CN", reason = "") {
   const key = ACCEPTANCE_BLOCKED_REASON_LABEL_KEY[text(reason)];
   if (!key) return text(reason);
-  return translateI18nText(locale, key) || text(reason);
+  return translateI18nText(locale, key);
 }
 
 function idleAcceptanceChoice() {

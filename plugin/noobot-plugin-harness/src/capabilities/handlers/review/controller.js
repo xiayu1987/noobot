@@ -28,7 +28,7 @@ const REVIEW_REASON_LABEL_KEY = Object.freeze({
 function resolveReviewReasonLabel(locale = "zh-CN", reason = "") {
   const key = REVIEW_REASON_LABEL_KEY[text(reason)];
   if (!key) return text(reason);
-  return translateI18nText(locale, key) || text(reason);
+  return translateI18nText(locale, key);
 }
 
 export function createReviewHandler() {

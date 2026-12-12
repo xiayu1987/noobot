@@ -62,9 +62,9 @@ function attachReconnectBaselines(manager, socket, channelKeys, transaction) {
     const channel = manager.channelStore.get(channelKey);
     if (!channel) continue;
     manager.attachSubscriber(channel, socket, { sendStateSnapshot: false });
-    transaction.channelStateBaseline.push(
-      ...manager.buildChannelStateSnapshot(channel).map((envelope) => ({ channel, envelope })),
-    );
+    for (const envelope of manager.buildChannelStateSnapshot(channel)) {
+      transaction.channelStateBaseline.push({ channel, envelope });
+    }
   }
 }
 
@@ -135,13 +135,7 @@ class ReconnectMethods {
       const snapshotResults = await settleSnapshotRequests(snapshotRequests);
       if (socket.__agentProxyReconnectTransaction !== reconnectTransaction) return;
       try {
-        const deletedSessionIds = applySnapshotResults(this, sessionsMap, snapshotResults);
-        if (deletedSessionIds.size) {
-          reconnectTransaction.channelStateBaseline =
-            reconnectTransaction.channelStateBaseline.filter(
-              ({ channel }) => !deletedSessionIds.has(channel.identity.sessionId),
-            );
-        }
+        applySnapshotResults(this, sessionsMap, snapshotResults, reconnectTransaction);
       } catch (error) {
         socket.__agentProxyReconnectTransaction = null;
         throw error;

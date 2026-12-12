@@ -6,8 +6,8 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readOptionalJsonObjectConfigSync } from "@noobot/shared/config-file";
-import { RUNTIME_PORT_TOPOLOGY } from "@noobot/runtime-topology-protocol/ports";
-import { text } from "@noobot/shared/value";
+import { resolveRuntimeTopology } from "@noobot/runtime-topology-protocol/ports";
+import { isCanonicalText, text } from "@noobot/shared/value";
 
 export function loadFileConfig(
   configPath = path.resolve(
@@ -19,6 +19,7 @@ export function loadFileConfig(
 }
 
 const fileConfig = loadFileConfig();
+const topologyDefaults = resolveRuntimeTopology();
 
 function getRawConfigValue(envName, fileKey, defaultValue) {
   const envValue = process.env[envName];
@@ -29,36 +30,31 @@ function getRawConfigValue(envName, fileKey, defaultValue) {
   return defaultValue;
 }
 
-function normalizeNumber(value, defaultValue, { min = 0, max = Number.POSITIVE_INFINITY } = {}) {
-  const fallback = Number(defaultValue);
-  const parsed = Number(value);
-  const base = Number.isFinite(parsed) ? parsed : Number.isFinite(fallback) ? fallback : 0;
-  return Math.min(max, Math.max(min, base));
-}
-
-function envNumber(name, fileKey, defaultValue, min = 0, max = Number.POSITIVE_INFINITY) {
-  return normalizeNumber(getRawConfigValue(name, fileKey, defaultValue), defaultValue, {
-    min,
-    max,
-  });
+function readProxyPort() {
+  const raw = getRawConfigValue("AGENT_PROXY_PORT", "proxyPort", topologyDefaults.agentProxyPort);
+  const port = isCanonicalText(raw) && /^[0-9]+$/.test(raw) ? Number(raw) : raw;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new RangeError("AGENT_PROXY_PORT must be an integer from 1 to 65535");
+  }
+  return port;
 }
 
 function envString(name, fileKey, defaultValue) {
   return String(getRawConfigValue(name, fileKey, defaultValue)).trim();
 }
 
-function envBoolean(name, fileKey, defaultValue = false) {
-  const value = String(getRawConfigValue(name, fileKey, ""))
-    .trim()
-    .toLowerCase();
-  if (!value) return Boolean(defaultValue);
+function envBoolean(name, fileKey, defaultValue) {
+  const raw = getRawConfigValue(name, fileKey, defaultValue);
+  if (raw === true || raw === false) return raw;
+  if (!isCanonicalText(raw)) throw new TypeError(`${name} requires a boolean`);
+  const value = raw.toLowerCase();
   if (["1", "true", "yes", "on"].includes(value)) return true;
   if (["0", "false", "no", "off"].includes(value)) return false;
-  return Boolean(defaultValue);
+  throw new TypeError(`${name} requires a boolean`);
 }
 
-function envList(name, fileKey, defaultValue = "") {
-  const raw = String(getRawConfigValue(name, fileKey, defaultValue)).trim();
+function envList(name, fileKey, defaultValue) {
+  const raw = envString(name, fileKey, defaultValue);
   if (!raw) return [];
   return raw
     .split(",")
@@ -73,17 +69,17 @@ function normalizePathPrefix(value) {
 }
 
 export const config = {
-  proxyPort: envNumber("AGENT_PROXY_PORT", "proxyPort", RUNTIME_PORT_TOPOLOGY.agentProxyPort, 1),
+  proxyPort: readProxyPort(),
   proxyHost: envString("AGENT_PROXY_HOST", "proxyHost", "0.0.0.0"),
   upstreamWsUrl: envString(
     "AGENT_PROXY_UPSTREAM_WS_URL",
     "upstreamWsUrl",
-    `ws://${RUNTIME_PORT_TOPOLOGY.loopbackHost}:${RUNTIME_PORT_TOPOLOGY.servicePort}/chat/ws`,
+    topologyDefaults.agentProxyUpstreamWsUrl,
   ),
   upstreamHttpBase: envString(
     "AGENT_PROXY_UPSTREAM_HTTP_BASE",
     "upstreamHttpBase",
-    `http://${RUNTIME_PORT_TOPOLOGY.loopbackHost}:${RUNTIME_PORT_TOPOLOGY.servicePort}`,
+    topologyDefaults.agentProxyUpstreamHttpBase,
   ),
   connectToken: envString("AGENT_PROXY_CONNECT_TOKEN", "connectToken", ""),
   connectTokenHeader: envString(

@@ -42,7 +42,7 @@ function resolveDefaultPlanReasonLabel(locale = LOCALE.ZH_CN, reason = "") {
   const normalizedReason = text(reason) || "planning_empty_response";
   const key = DEFAULT_PLAN_REASON_I18N_KEY[normalizedReason];
   if (!key) return normalizedReason;
-  return translateI18nText(locale, key) || normalizedReason;
+  return translateI18nText(locale, key);
 }
 
 function increasePlanningCaptureAttempts(state = {}) {

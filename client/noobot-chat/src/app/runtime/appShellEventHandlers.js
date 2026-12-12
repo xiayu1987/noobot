@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { isObjectLike } from "@noobot/shared/value";
-export function updateDrawerModelVisibility({ drawer = {}, value = false } = {}) {
+export function updateDrawerModelVisibility({ drawer, value }) {
   const nextVisible = Boolean(value);
   const model = drawer?.model;
   if (!isObjectLike(model) || !("value" in model)) {
@@ -50,6 +50,6 @@ export function submitInteractionCancel({ submitInteractionResponse, notify, tra
   }
 }
 
-export function shouldOpenOpenVSCodeInCurrentTab({ isMobile = false, userAgent = "" } = {}) {
-  return Boolean(isMobile) || /Android/i.test(String(userAgent || ""));
+export function shouldOpenOpenVSCodeInCurrentTab({ isMobile, userAgent }) {
+  return isMobile || /Android/i.test(userAgent);
 }

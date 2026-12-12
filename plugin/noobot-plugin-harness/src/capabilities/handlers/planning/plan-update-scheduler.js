@@ -35,13 +35,13 @@ function resolveDecisionLocale(state = {}) {
 function resolveReasonLabel(locale = LOCALE.ZH_CN, reason = "") {
   const key = GUIDANCE_REASON_LABEL_KEY[text(reason)];
   if (!key) return text(reason);
-  return translateI18nText(locale, key) || text(reason);
+  return translateI18nText(locale, key);
 }
 
 function resolveBlockedReasonLabel(locale = LOCALE.ZH_CN, reason = "") {
   const key = GUIDANCE_BLOCKED_REASON_LABEL_KEY[text(reason)];
   if (!key) return text(reason);
-  return translateI18nText(locale, key) || text(reason);
+  return translateI18nText(locale, key);
 }
 
 export function resolvePendingPlanUpdate(state) {

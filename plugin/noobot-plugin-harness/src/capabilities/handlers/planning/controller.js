@@ -62,13 +62,13 @@ const PLANNING_BLOCKED_REASON_LABEL_KEY = Object.freeze({
 function resolvePlanningReasonLabel(locale = LOCALE.ZH_CN, reason = "") {
   const key = PLANNING_REASON_LABEL_KEY[text(reason)];
   if (!key) return text(reason);
-  return translateI18nText(locale, key) || text(reason);
+  return translateI18nText(locale, key);
 }
 
 function resolvePlanningBlockedReasonLabel(locale = LOCALE.ZH_CN, reason = "") {
   const key = PLANNING_BLOCKED_REASON_LABEL_KEY[text(reason)];
   if (!key) return text(reason);
-  return translateI18nText(locale, key) || text(reason);
+  return translateI18nText(locale, key);
 }
 
 function resolvePlanningTriggeredActions({ planUpdate = false, phaseAcceptance = false } = {}) {
