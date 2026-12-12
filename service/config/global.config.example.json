@@ -1861,6 +1861,17 @@
       "headers": {
         "Authorization": "Bearer ${DASHSCOPE_API_KEY_MCP}"
       }
+    },
+    "floo": {
+      "type": "streamableHttp",
+      "description": "Floo - build and run production web apps with your agent: hosting, Postgres, auth, scheduled jobs and storage, managed through MCP.",
+      "prompt": "Use Floo when the user wants to deploy or run a web app, provision Postgres, or manage auth, scheduled jobs, or storage for an app. Set FLOO_KEY and set isActive to true to enable this server.",
+      "isActive": false,
+      "name": "Floo",
+      "baseUrl": "https://api.getfloo.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${FLOO_KEY}"
+      }
     }
   },
   "super_admin": {
