@@ -83,6 +83,7 @@ printf 'curl %s\\n' "$*" >> "$TEST_DOCKER_LOG"
     assert.ok(starts[0].includes("--network-alias noobot-mcp-test"));
     assert.ok(starts[1].includes(`${path.join(directory, "workspace")}:`));
     assert.ok(starts[1].includes(`${path.join(directory, "results")}:`));
+    assert.doesNotMatch(starts[1], /NOOBOT_RUNTIME_EVENT_MODEL_CONTEXT_TRACE_DEBUG/);
     const testCall = calls.find((call) => call.includes("test:e2e:protocol:full"));
     for (const field of ["HOST", "PORT", "USER", "PASSWORD", "DATABASE", "SERVER_PUBLIC_KEY"]) {
       assert.ok(testCall.includes(`-e NOOBOT_E2E_MYSQL_${field}`));
