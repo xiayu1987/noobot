@@ -5,7 +5,12 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CONFIG_DOCUMENT_SCOPE } from "../src/index.js";
+import {
+  CONFIG_DOCUMENT_SCOPE,
+  CONFIG_REPAIR_ACTION,
+  requireConfigDocumentValues,
+} from "../src/index.js";
+import { resolveModelLibraryProvider } from "@noobot/model-protocol";
 import { repairConfigDocument } from "../src/pipeline/repair.js";
 
 test("config repair fills unknown provider structure from generic provider", () => {
@@ -35,6 +40,46 @@ test("config repair fills unknown provider structure from generic provider", () 
   assert.equal(provider.tool_reasoning_effort, "medium");
   assert.equal(provider.description, "Generic OpenAI-compatible fallback model");
   assert.deepEqual(provider.multimodal_parsing, { enabled: false, input_modalities: [] });
+});
+
+test("provider repair uses declared generation defaults and preserves valid custom settings", () => {
+  const builtin = resolveModelLibraryProvider("gpt_image_2_5_flare");
+  const custom = {
+    ...builtin,
+    is_custom: true,
+    model: "private",
+    temperature: 10,
+    reasoning_effort_options: ["custom"],
+    reasoning_effort: "custom",
+    multimodal_generation: {
+      support_generation: { enabled: true, support_scope: ["image"], api_type: "xai_images" },
+    },
+  };
+  builtin.multimodal_generation.support_generation.api_type = "images_async";
+  const target = { providers: { gpt_image_2_5_flare: builtin, custom } };
+  const { document, report } = repairConfigDocument({ target });
+  requireConfigDocumentValues(document);
+  assert.equal(
+    document.providers.gpt_image_2_5_flare.multimodal_generation.support_generation.api_type,
+    "openai_images",
+  );
+  assert.deepEqual(document.providers.custom.multimodal_generation, custom.multimodal_generation);
+  assert.equal(document.providers.custom.reasoning_effort, "custom");
+  assert.equal(document.providers.custom.temperature, undefined);
+  assert.ok(
+    report.changes.some(
+      ({ path, action }) =>
+        path === "providers.custom.temperature" &&
+        action === CONFIG_REPAIR_ACTION.REMOVE_INVALID_OPTIONAL,
+    ),
+  );
+  assert.equal(repairConfigDocument({ target: document }).report.changed, false);
+  const user = repairConfigDocument({
+    scope: CONFIG_DOCUMENT_SCOPE.USER,
+    baseValues: document,
+    target: { providers: { custom: { model: "private", reasoning_effort: "custom" } } },
+  });
+  assert.equal(user.document.providers.custom.reasoning_effort, "custom");
 });
 
 test("config repair adds the character plugin to legacy configuration", () => {

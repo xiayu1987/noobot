@@ -62,7 +62,6 @@ function repairDeclaredContractProperties({
   path,
   changes,
   scope,
-  enforceValueConstraints,
 }) {
   const output = {};
   for (const [key, childContract] of Object.entries(properties)) {
@@ -74,7 +73,6 @@ function repairDeclaredContractProperties({
       path: [...path, key],
       changes,
       scope,
-      enforceValueConstraints,
     });
     if (child !== REMOVE_NODE) setConfigOwnProperty(output, key, child);
   }
@@ -91,7 +89,6 @@ function repairTemplateAdditionalProperties({
   path,
   changes,
   scope,
-  enforceValueConstraints,
 }) {
   for (const [key, child] of Object.entries(templateObject)) {
     if (Object.hasOwn(properties, key)) continue;
@@ -116,7 +113,6 @@ function repairTemplateAdditionalProperties({
       path: [...path, key],
       changes,
       scope,
-      enforceValueConstraints,
     });
     if (repaired !== REMOVE_NODE) setConfigOwnProperty(output, key, repaired);
   }
@@ -136,7 +132,6 @@ function repairTargetAdditionalProperties({
   path,
   changes,
   scope,
-  enforceValueConstraints,
 }) {
   for (const [key, child] of Object.entries(target)) {
     if (Object.hasOwn(properties, key) || Object.hasOwn(output, key)) continue;
@@ -159,26 +154,17 @@ function repairTargetAdditionalProperties({
       path: [...path, key],
       changes,
       scope,
-      enforceValueConstraints,
     });
     if (repaired !== REMOVE_NODE) setConfigOwnProperty(output, key, repaired);
   }
 }
 
-function repairModelProviderOptions({
-  contract,
-  properties,
-  valueObject,
-  output,
-  path,
-  changes,
-  enforceValueConstraints,
-}) {
-  if (contract.agentConfigContract !== "model_provider" || !enforceValueConstraints) return output;
-  for (const [key, childContract] of Object.entries(properties)) {
+function repairModelProviderOptions({ contract, valueObject, output, path, changes }) {
+  if (contract.agentConfigContract !== "model_provider") return output;
+  for (const [key, childContract] of Object.entries(contract.properties)) {
     const optionsField = childContract.optionsField;
     if (!optionsField || output[key] === undefined) continue;
-    const options = valueObject[optionsField];
+    const options = output[optionsField] ?? valueObject[optionsField];
     if (!Array.isArray(options)) {
       throw new TypeError(`model provider ${pathText(path)} requires ${optionsField} array`);
     }
@@ -203,7 +189,6 @@ function repairContractNode({
   path,
   changes,
   scope = CONFIG_DOCUMENT_SCOPE.GLOBAL,
-  enforceValueConstraints = true,
 }) {
   if (!structureAllowsScope(contract, scope)) {
     if (target !== undefined) {
@@ -223,13 +208,10 @@ function repairContractNode({
       path,
       changes,
       scope,
-      enforceValueConstraints,
     });
   }
   if (Array.isArray(contract.oneOf)) {
-    const variant = contract.oneOf.find((item) =>
-      validatesContract(target, item, enforceValueConstraints),
-    );
+    const variant = contract.oneOf.find((item) => validatesContract(target, item));
     if (!variant) {
       return repairInvalidNode({
         template: valueTemplate,
@@ -246,10 +228,9 @@ function repairContractNode({
       path,
       changes,
       scope,
-      enforceValueConstraints,
     });
   }
-  if (!validatesScalar(target, contract, enforceValueConstraints)) {
+  if (!validatesScalar(target, contract)) {
     return repairInvalidNode({
       template: valueTemplate,
       path,
@@ -258,10 +239,7 @@ function repairContractNode({
     });
   }
   if (contract.type === "array") {
-    if (
-      !contract.items ||
-      target.every((item) => validatesContract(item, contract.items, enforceValueConstraints))
-    ) {
+    if (!contract.items || target.every((item) => validatesContract(item, contract.items))) {
       return clone(target);
     }
     return repairInvalidNode({
@@ -285,12 +263,11 @@ function repairContractNode({
     path,
     changes,
     scope,
-    enforceValueConstraints,
   };
   const output = repairDeclaredContractProperties(repairContext);
   repairTemplateAdditionalProperties({ ...repairContext, output });
   repairTargetAdditionalProperties({ ...repairContext, output });
-  return repairModelProviderOptions({ ...repairContext, output });
+  return output;
 }
 
 function repairDelegatedStructureNode({ node, target, path, values, scope, changes }) {
@@ -299,15 +276,26 @@ function repairDelegatedStructureNode({ node, target, path, values, scope, chang
   if (declared !== undefined) {
     recordChange(changes, path, CONFIG_REPAIR_ACTION.ADD_DEFAULT, "missing_defaulted_node");
   }
-  return repairContractNode({
+  const output = repairContractNode({
     contract: node.delegatedContract,
     template: providerValues.template,
-    valueTemplate: providerValues.template,
     target: declared === undefined ? target : clone(declared),
     path,
     changes,
     scope,
-    enforceValueConstraints: providerValues.exactLibraryMatch,
+  });
+  if (output === REMOVE_NODE) return output;
+  let globalProvider;
+  if (scope === CONFIG_DOCUMENT_SCOPE.USER) {
+    globalProvider = declared ?? values.resolve(path);
+    if (!globalProvider && !providerValues.exactLibraryMatch) return output;
+  }
+  return repairModelProviderOptions({
+    contract: node.delegatedContract,
+    valueObject: { ...providerValues.template, ...globalProvider },
+    output,
+    path,
+    changes,
   });
 }
 

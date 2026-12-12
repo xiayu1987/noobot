@@ -606,7 +606,7 @@ test("config repair preserves an explicit DashScope GLM provider over the librar
   });
 });
 
-test("config repair uses generic provider structure without repairing custom constrained values", () => {
+test("config repair honors custom provider options when repairing constrained values", () => {
   const customProvider = {
     enabled: "invalid-type",
     model: "gpt-5.5",
@@ -632,6 +632,7 @@ test("config repair uses generic provider structure without repairing custom con
 
   assert.deepEqual(repaired.document.providers.CustomGPT, {
     ...customProvider,
+    reasoning_effort: "low",
     is_custom: true,
     supplier: "",
     enabled: true,
@@ -646,10 +647,15 @@ test("config repair uses generic provider structure without repairing custom con
   assert.equal(repaired.document.providers.CustomGPT.description, "custom provider");
   assert.equal(repaired.document.providers.CustomGPT.model, "gpt-5.5");
   assert.equal(repaired.document.providers.customgpt, undefined);
-  assert.equal(repaired.document.providers.CustomGPT.reasoning_effort, "invalid");
   assert.deepEqual(
     repaired.report.changes.filter(({ reason }) => reason === "invalid_option_value"),
-    [],
+    [
+      {
+        path: "providers.CustomGPT.reasoning_effort",
+        action: CONFIG_REPAIR_ACTION.RESET_TO_DEFAULT,
+        reason: "invalid_option_value",
+      },
+    ],
   );
   assert.ok(
     repaired.report.changes.some(

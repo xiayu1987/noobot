@@ -6,7 +6,6 @@
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { app, dialog, ipcMain } from "electron";
 import { runBestEffort } from "@noobot/shared/best-effort";
-import { resolveRuntimeTopology } from "@noobot/runtime-topology-protocol/ports";
 import { WORKSPACE_ROOT_LAYOUT } from "@noobot/workspace-protocol/layout";
 import { initializeRuntimeParams } from "@noobot/shared/runtime-params-node";
 import { clientFilePath as path } from "../path-resolver.js";
@@ -21,7 +20,7 @@ import { createDesktopWindowManager } from "./runtime/window.js";
 import { createDesktopBootstrap } from "./runtime/bootstrap.js";
 import { createStartupConfigRequesters, registerStartupIpcHandlers } from "./ipc/startup.js";
 import { createDependencyProcessTools } from "./dependencies/process.js";
-import { resolveDesktopClientUrl } from "./runtime/topology.js";
+import { resolveDesktopClientUrl, resolveDesktopPorts } from "./runtime/topology.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -32,15 +31,8 @@ const packagedBackendRoot = path.join(process.resourcesPath, "backend");
 
 installEarlyDiagnostics({ app, filename: __filename, dirname: __dirname });
 
-const runtimeTopology = resolveRuntimeTopology(process.env);
-const servicePort = Number.parseInt(
-  process.env.NOOBOT_SERVICE_PORT || runtimeTopology.servicePort,
-  10,
-);
-const agentProxyPort = Number.parseInt(
-  process.env.AGENT_PROXY_PORT || runtimeTopology.agentProxyPort,
-  10,
-);
+const { servicePort, agentProxyPort } = await resolveDesktopPorts();
+appendEarlyLog(`[main:ports] service=${servicePort} proxy=${agentProxyPort}`);
 const serviceOrigin = String(
   process.env.NOOBOT_SERVICE_URL || `http://127.0.0.1:${servicePort}`,
 ).replace(/\/$/, "");

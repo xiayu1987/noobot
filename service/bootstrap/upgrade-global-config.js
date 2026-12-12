@@ -12,13 +12,19 @@ import {
 import { partitionCollectionReadMinimumBytes } from "@noobot/session-protocol/partition-journal-budget";
 import { isPlainObject } from "@noobot/shared/value";
 
+function resolveBackupKind(libraryChanged, needsReadBudget, configChanged) {
+  if (libraryChanged) return "model-library";
+  if (needsReadBudget) return "partition-storage";
+  if (configChanged) return "config-repair";
+  return null;
+}
+
 export async function upgradeGlobalConfig(source) {
   const target = await source.loadRawConfig();
   const { document, report } = upgradeConfigModelLibrary(target);
   const storage = document.partitionSessionStorage;
   const limits = storage?.journalLimits;
   const needsReadBudget = isPlainObject(limits) && !Object.hasOwn(limits, "queryReadBytes");
-  if (!report.changed && !needsReadBudget) return report;
 
   const baseValues = JSON.parse(
     await readFile(new URL("../config/global.config.example.json", import.meta.url), "utf8"),
@@ -32,19 +38,17 @@ export async function upgradeGlobalConfig(source) {
     upgraded = { ...document, partitionSessionStorage };
   }
 
-  let issues = report.issues;
-  if (report.changed) {
-    const repaired = repairConfigDocument({
-      scope: CONFIG_DOCUMENT_SCOPE.GLOBAL,
-      baseValues,
-      target: upgraded,
-    });
-    upgraded = repaired.document;
-    issues = repaired.report.issues;
-  }
+  const repaired = repairConfigDocument({
+    scope: CONFIG_DOCUMENT_SCOPE.GLOBAL,
+    baseValues,
+    target: upgraded,
+  });
+  const { issues } = repaired.report;
+  const backupKind = resolveBackupKind(report.changed, needsReadBudget, repaired.report.changed);
+  if (!backupKind) return { ...report, issues };
+
   const filePath = source.getResolvedPath();
-  const backupKind = report.changed ? "model-library" : "partition-storage";
   await copyFile(filePath, `${filePath}.${backupKind}-${Date.now()}.bak`);
-  await source.saveRawConfig(upgraded);
+  await source.saveRawConfig(repaired.document);
   return { ...report, changed: true, issues };
 }

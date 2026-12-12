@@ -74,6 +74,48 @@ for (const versioned of [false, true]) {
   });
 }
 
+test("startup repairs stale custom generation settings even with a current library", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "noobot-provider-repair-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const filePath = path.join(root, "global.config.json");
+  const source = createServiceGlobalConfigSource({ filePath });
+  const original = JSON.parse(
+    await readFile(new URL("../config/global.config.example.json", import.meta.url), "utf8"),
+  );
+  assert.equal(original.model_library_version, MODEL_LIBRARY_VERSION);
+  original.providers.nano_banana = {
+    is_custom: true,
+    model: "private-image",
+    api_key: "custom-key",
+    base_url: "https://images.example.test/v1",
+    multimodal_generation: {
+      support_generation: { enabled: true, support_scope: ["image"], api_type: "images_async" },
+    },
+  };
+  const originalText = JSON.stringify(original);
+  await writeFile(filePath, originalText);
+  assert.throws(() => requireConfigDocumentValues(original), {
+    details: { path: "providers.nano_banana.multimodal_generation.support_generation.api_type" },
+  });
+  assert.equal((await upgradeGlobalConfig(source)).changed, true);
+  const repaired = await source.loadRawConfig();
+  requireConfigDocumentValues(repaired);
+  const provider = repaired.providers.nano_banana;
+  assert.equal(provider.model, "private-image");
+  assert.equal(provider.api_key, "custom-key");
+  assert.equal(provider.base_url, "https://images.example.test/v1");
+  assert.deepEqual(provider.multimodal_generation.support_generation, {
+    enabled: true,
+    support_scope: ["image"],
+  });
+  const before = await fileSnapshot(filePath);
+  assert.equal((await upgradeGlobalConfig(source)).changed, false);
+  assert.deepEqual(await fileSnapshot(filePath), before);
+  const backups = (await readdir(root)).filter((name) => name.endsWith(".bak"));
+  assert.equal(backups.length, 1);
+  assert.equal(await readFile(path.join(root, backups[0]), "utf8"), originalText);
+});
+
 test("direct startup reports malformed config without writing or assigning a version", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "noobot-model-library-startup-"));
   const filePath = path.join(root, "global.config.json");
