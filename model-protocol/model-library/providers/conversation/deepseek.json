@@ -1,0 +1,55 @@
+{
+  "deepseek_v4_pro": {
+    "supplier": "DeepSeek",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${DEEPSEEK_API_KEY}",
+    "base_url": "${DEEPSEEK_API_ADDRESS}",
+    "model": "deepseek-v4-pro",
+    "prompt_cache_fields": [],
+    "reasoning_effort": "low",
+    "tool_reasoning_effort": "low",
+    "reasoning_effort_options": ["low", "high", "max"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "DeepSeek flagship model for reasoning, coding, and tool use",
+    "capabilities": {
+      "web_search": true
+    },
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  },
+  "deepseek_flash": {
+    "supplier": "DeepSeek",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${DEEPSEEK_API_KEY}",
+    "base_url": "${DEEPSEEK_API_ADDRESS}",
+    "model": "deepseek-flash",
+    "prompt_cache_fields": [],
+    "reasoning_effort": "high",
+    "tool_reasoning_effort": "high",
+    "reasoning_effort_options": ["low", "high", "max"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "DeepSeek V4.1 Flash through the current official deepseek-flash API alias",
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  }
+}

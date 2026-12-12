@@ -765,8 +765,8 @@ function toggleAssistantContent() {
   border-bottom: 2px solid transparent;
   cursor: pointer;
   transition:
-    color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    border-color var(--noobot-duration-normal) var(--noobot-ease-standard);
+    color var(--noobot-motion-normal),
+    border-color var(--noobot-motion-normal);
 }
 .message-artifact-tabs__tab:hover {
   color: var(--noobot-text-strong);

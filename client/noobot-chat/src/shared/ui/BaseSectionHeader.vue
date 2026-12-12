@@ -24,8 +24,8 @@ defineProps({
   gap: var(--noobot-space-sm);
 }
 .base-section-header__title {
-  color: var(--noobot-msg-file-size);
-  font-size: var(--noobot-msg-meta-font-size);
+  color: var(--noobot-text-secondary);
+  font-size: var(--noobot-font-size-sm);
   font-weight: var(--noobot-font-weight-semibold);
 }
 </style>

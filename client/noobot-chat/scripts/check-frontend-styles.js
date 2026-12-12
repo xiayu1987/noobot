@@ -140,10 +140,6 @@ const checks = [
   ],
   ["literal hex color must be declared in a token location", /#[0-9a-f]{3,8}\b/i],
   ["literal rgb color must be declared in a token location", /\brgba?\(\s*\d/i],
-  [
-    "literal transition easing must use an easing token",
-    /^(?!.*\banimation\b).*(?:\d*\.?\d+m?s|var\(--noobot-duration-[\w-]+\))\s+(?:ease(?:-in|-out|-in-out)?|linear|cubic-bezier\(|steps\()/i,
-  ],
 ];
 
 function isInside(parent, candidate) {
@@ -197,50 +193,52 @@ function inspectEmptyStyleRegion({ filePath, lineAt }, region) {
   }
 }
 
-function inspectAnimationTokens(file, regions) {
-  for (const region of regions) {
-    inspectAnimationRegion(file, region);
-  }
-}
-
-function inspectAnimationRegion({ filePath, lineAt }, region) {
-  const css = region.source.replace(/\/\*[\s\S]*?\*\//g, (comment) =>
-    comment.replace(/[^\r\n]/g, " "),
-  );
-  for (const match of css.matchAll(
-    /(?<![-\w])animation(?:-duration|-delay|-timing-function)?\s*:\s*([^;{}]+)/g,
-  )) {
-    const value = match[1].replace(/var\(--[\w-]+\)/g, "");
-    if (
-      !/(?:\b\d*\.?\d+m?s\b|\bease(?:-in-out|-in|-out)?\b|\blinear\b|\bcubic-bezier\s*\(|\bsteps\s*\()/.test(
-        value,
-      )
-    )
-      continue;
-    const lineNumber = lineAt(region.offset + match.index);
-    violations.push(
-      `${path.relative(repoRoot, filePath)}:${lineNumber}: animation duration, delay and easing must use shared design tokens`,
-    );
-  }
-}
-
-function inspectSpacing({ filePath, lineAt }, regions) {
+function inspectStyleDeclarations(file, regions) {
   for (const region of regions) {
     const css = region.source.replace(/\/\*[\s\S]*?\*\//g, (comment) =>
       comment.replace(/[^\r\n]/g, " "),
     );
-    for (const match of css.matchAll(
-      /(?<![-\w])(?:padding|margin|gap|row-gap|column-gap)(?:-(?:top|right|bottom|left|inline(?:-start|-end)?|block(?:-start|-end)?))?\s*:\s*([^;{}]+)/g,
-    )) {
-      const hasLiteralSpacing = Array.from(match[1].matchAll(/-?(\d*\.?\d+)px\b/g)).some(
-        (value) => Number(value[1]) > 1,
-      );
-      if (!hasLiteralSpacing) continue;
-      const lineNumber = lineAt(region.offset + match.index);
-      violations.push(
-        `${path.relative(repoRoot, filePath)}:${lineNumber}: spacing above 1px must reference a shared design token`,
-      );
-    }
+    inspectMotionRegion(file, css, region.offset);
+    inspectSpacing(file, css, region.offset);
+  }
+}
+
+function inspectMotionRegion({ filePath, lineAt }, css, offset) {
+  for (const match of css.matchAll(
+    /(?<![-\w])(?<property>animation|transition)(?:-duration|-delay|-timing-function)?\s*:\s*(?<raw>[^;{}]+)/gi,
+  )) {
+    const { property, raw } = match.groups;
+    const value = raw.replace(/var\(--[\w-]+\)/g, "");
+    if (
+      !/(?:\b\d*\.?\d+m?s\b|\bease(?:-in-out|-in|-out)?\b|\blinear\b|\bcubic-bezier\s*\(|\bsteps\s*\(|\bstep-(?:start|end)\b)/i.test(
+        value,
+      ) &&
+      !(property.toLowerCase() === "transition" && /var\(--noobot-(?:duration|ease)-/.test(raw))
+    )
+      continue;
+    const lineNumber = lineAt(offset + match.index);
+    violations.push(
+      `${path.relative(repoRoot, filePath)}:${lineNumber}: ${property} timing must use shared ${property.toLowerCase() === "transition" ? "motion" : "animation"} tokens`,
+    );
+  }
+}
+
+function hasLiteralSpacing(value) {
+  for (const match of value.matchAll(/-?(?<pixels>\d*\.?\d+)px\b/g)) {
+    if (Number(match.groups.pixels) > 1) return true;
+  }
+  return false;
+}
+
+function inspectSpacing({ filePath, lineAt }, css, offset) {
+  for (const match of css.matchAll(
+    /(?<![-\w])(?:padding|margin|gap|row-gap|column-gap)(?:-(?:top|right|bottom|left|inline(?:-start|-end)?|block(?:-start|-end)?))?\s*:\s*(?<value>[^;{}]+)/g,
+  )) {
+    if (!hasLiteralSpacing(match.groups.value)) continue;
+    const lineNumber = lineAt(offset + match.index);
+    violations.push(
+      `${path.relative(repoRoot, filePath)}:${lineNumber}: spacing above 1px must reference a shared design token`,
+    );
   }
 }
 
@@ -377,8 +375,7 @@ function inspectFile(filePath) {
   const regions = getStyleRegions(filePath, source);
   inspectTypography(file);
   inspectEmptyStyleRules(file, regions);
-  inspectAnimationTokens(file, regions);
-  inspectSpacing(file, regions);
+  inspectStyleDeclarations(file, regions);
   inspectResponsiveBreakpoints(file, regions);
   inspectFixedLayers(file);
   inspectSelectorRules(file, regions);

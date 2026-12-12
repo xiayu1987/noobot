@@ -1,0 +1,58 @@
+{
+  "grok_4_7": {
+    "supplier": "xAI",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${XAI_API_KEY}",
+    "base_url": "${XAI_API_ADDRESS}",
+    "model": "grok-4.7",
+    "prompt_cache_fields": ["prompt_cache_key"],
+    "reasoning_effort": "high",
+    "tool_reasoning_effort": "high",
+    "reasoning_effort_options": ["low", "medium", "high", "xhigh"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "xAI Grok 4.7 for reasoning, coding, vision, and agentic tool calling",
+    "capabilities": {
+      "web_search": true
+    },
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  },
+  "grok_4_6": {
+    "supplier": "xAI",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${XAI_API_KEY}",
+    "base_url": "${XAI_API_ADDRESS}",
+    "model": "grok-4.6",
+    "prompt_cache_fields": ["prompt_cache_key"],
+    "reasoning_effort": "medium",
+    "tool_reasoning_effort": "medium",
+    "reasoning_effort_options": ["none", "low", "medium", "high", "xhigh"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "xAI general-purpose reasoning, coding, and vision model",
+    "capabilities": {
+      "web_search": true
+    },
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image", "video"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  }
+}

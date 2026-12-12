@@ -161,9 +161,9 @@ defineExpose({
   padding: 0 var(--noobot-space-md);
   flex-shrink: 0;
   transition:
-    color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    border-color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    background-color var(--noobot-duration-normal) var(--noobot-ease-standard);
+    color var(--noobot-motion-normal),
+    border-color var(--noobot-motion-normal),
+    background-color var(--noobot-motion-normal);
 }
 
 .poe-upload-btn:hover {

@@ -1,0 +1,127 @@
+{
+  "glm_5_2": {
+    "supplier": "Zhipu",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${ZAI_API_KEY}",
+    "base_url": "${ZAI_API_ADDRESS}",
+    "model": "glm-5.2",
+    "prompt_cache_fields": [],
+    "reasoning_effort": "medium",
+    "tool_reasoning_effort": "medium",
+    "reasoning_effort_options": ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "Zhipu flagship text model for long-context reasoning, coding, and agentic work",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  },
+  "glm_5_3_flash": {
+    "supplier": "Zhipu",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${ZAI_API_KEY}",
+    "base_url": "${ZAI_API_ADDRESS}",
+    "model": "glm-5.3-flash",
+    "prompt_cache_fields": [],
+    "reasoning_effort": "max",
+    "tool_reasoning_effort": "max",
+    "reasoning_effort_options": ["low", "high", "max"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "Z.AI GLM-5.3-Flash native multimodal reasoning model",
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image", "document", "video"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  },
+  "glm_5_3_flashx": {
+    "supplier": "Zhipu",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${ZAI_API_KEY}",
+    "base_url": "${ZAI_API_ADDRESS}",
+    "model": "glm-5.3-flashx",
+    "prompt_cache_fields": [],
+    "reasoning_effort": "max",
+    "tool_reasoning_effort": "max",
+    "reasoning_effort_options": ["low", "high", "max"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "Z.AI GLM-5.3-FlashX high-speed native multimodal reasoning model",
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image", "document", "video"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  },
+  "glm_5_4": {
+    "supplier": "Zhipu",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${ZAI_API_KEY}",
+    "base_url": "${ZAI_API_ADDRESS}",
+    "model": "glm-5.4",
+    "prompt_cache_fields": [],
+    "reasoning_effort": "max",
+    "tool_reasoning_effort": "max",
+    "reasoning_effort_options": ["low", "high", "max"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "Z.AI GLM-5.4 for visual reasoning and tool calling",
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  },
+  "glm_5_3": {
+    "supplier": "Zhipu",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${ZAI_API_KEY}",
+    "base_url": "${ZAI_API_ADDRESS}",
+    "model": "glm-5.3",
+    "prompt_cache_fields": [],
+    "reasoning_effort": "low",
+    "tool_reasoning_effort": "low",
+    "reasoning_effort_options": ["low", "high", "max"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "Z.AI GLM-5.3 reasoning model (official OpenAI-compatible API)",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  }
+}

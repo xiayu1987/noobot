@@ -1,6 +1,6 @@
 # 图片与视频生成 / Image and video generation
 
-模型模板以 [model-library.json](../model-protocol/model-library.json) 为准；运行时消费有效配置中
+模型模板以 [model-library/providers/generation](../model-protocol/model-library/providers/generation) 为准；运行时消费有效配置中
 provider 的生成能力声明。接口枚举与输出类别约束见
 [model-capabilities.js](../model-protocol/src/model/model-capabilities.js)，参数校验归
 [`@noobot/model-protocol`](../model-protocol/README.md)，请求执行归

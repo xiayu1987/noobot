@@ -592,9 +592,9 @@ defineExpose({
   padding: var(--noobot-space-md);
   background: var(--noobot-panel-bg);
   transition:
-    width var(--noobot-duration-normal) var(--noobot-ease-standard),
-    padding var(--noobot-duration-normal) var(--noobot-ease-standard),
-    max-width var(--noobot-duration-normal) var(--noobot-ease-standard);
+    width var(--noobot-motion-normal),
+    padding var(--noobot-motion-normal),
+    max-width var(--noobot-motion-normal);
 }
 
 .chat-message-nav-panel {

@@ -479,8 +479,8 @@ defineExpose({
   border-radius: var(--noobot-radius-lg);
   box-shadow: var(--noobot-shadow-raised);
   transition:
-    border-color var(--noobot-duration-fast) var(--noobot-ease-standard),
-    box-shadow var(--noobot-duration-fast) var(--noobot-ease-standard);
+    border-color var(--noobot-motion-fast),
+    box-shadow var(--noobot-motion-fast);
 }
 
 .composer:focus-within {

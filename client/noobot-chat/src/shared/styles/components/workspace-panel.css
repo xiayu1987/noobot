@@ -43,8 +43,8 @@
   border: 1px solid color-mix(in srgb, var(--noobot-border-weak) 70%, transparent);
   border-radius: var(--noobot-radius-md);
   transition:
-    background var(--noobot-duration-fast) var(--noobot-ease-standard),
-    border-color var(--noobot-duration-fast) var(--noobot-ease-standard);
+    background var(--noobot-motion-fast),
+    border-color var(--noobot-motion-fast);
 }
 
 .noobot-list-row:hover {

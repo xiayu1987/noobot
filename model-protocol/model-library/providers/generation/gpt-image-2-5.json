@@ -1,0 +1,54 @@
+{
+  "gpt_image_2_5_sunburst": {
+    "supplier": "OpenAI",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${OPENAI_API_KEY}",
+    "base_url": "${OPENAI_API_ADDRESS}",
+    "model": "gpt-image-2.5-sunburst",
+    "prompt_cache_fields": [],
+    "description": "OpenAI GPT Image 2.5 Sunburst image generation via the configured asynchronous image gateway",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["image"],
+        "api_type": "openai_images"
+      }
+    },
+    "reasoning_effort": "medium",
+    "tool_reasoning_effort": "medium",
+    "reasoning_effort_options": ["low", "medium", "high"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  },
+  "gpt_image_2_5_flare": {
+    "supplier": "OpenAI",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${OPENAI_API_KEY}",
+    "base_url": "${OPENAI_API_ADDRESS}",
+    "model": "gpt-image-2.5-flare",
+    "prompt_cache_fields": [],
+    "description": "OpenAI native image generation model",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["image"],
+        "api_type": "openai_images"
+      }
+    },
+    "reasoning_effort": "medium",
+    "tool_reasoning_effort": "medium",
+    "reasoning_effort_options": ["low", "medium", "high"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  }
+}

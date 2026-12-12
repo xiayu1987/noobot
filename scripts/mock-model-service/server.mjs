@@ -5,6 +5,7 @@
  */
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { MOCK_MODEL, nextReply } from "./scenario.mjs";
 
@@ -17,7 +18,7 @@ async function readRequest(req) {
   return raw;
 }
 
-function streamResponse({ res, envelope, message, finishReason, usage }) {
+async function streamResponse({ res, envelope, message, finishReason, usage, textIntervalMs }) {
   res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
   const chunk = (delta, finish_reason = null) =>
     res.write(
@@ -30,6 +31,12 @@ function streamResponse({ res, envelope, message, finishReason, usage }) {
       tool_calls: [{ index: 0, ...tool, function: { name: tool.function.name, arguments: "" } }],
     });
     chunk({ tool_calls: [{ index: 0, function: { arguments: tool.function.arguments } }] });
+  } else if (textIntervalMs > 0) {
+    for (const [fragment] of message.content.matchAll(/\S+\s*|\s+/gu)) {
+      await delay(textIntervalMs);
+      if (res.destroyed) return;
+      chunk({ content: fragment });
+    }
   } else chunk({ content: message.content });
   chunk({}, finishReason);
   res.write(
@@ -60,7 +67,10 @@ function writeResponsesResponse(res, response, stream) {
   res.end();
 }
 
-export function createMockModelServer() {
+export function createMockModelServer({ textIntervalMs = 0 } = {}) {
+  if (!Number.isSafeInteger(textIntervalMs) || textIntervalMs < 0 || textIntervalMs > 1000) {
+    throw new RangeError("textIntervalMs must be an integer between 0 and 1000");
+  }
   return createServer(async (req, res) => {
     if (req.url === "/health") {
       res.end("ok");
@@ -150,7 +160,7 @@ export function createMockModelServer() {
       };
       const usage = { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 };
       if (body.stream) {
-        streamResponse({ res, envelope, message, finishReason, usage });
+        await streamResponse({ res, envelope, message, finishReason, usage, textIntervalMs });
       } else {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
@@ -179,5 +189,7 @@ export function createMockModelServer() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  createMockModelServer().listen(MOCK_MODEL.port, "0.0.0.0");
+  createMockModelServer({
+    textIntervalMs: Number(process.env.NOOBOT_MOCK_TEXT_INTERVAL_MS ?? 0),
+  }).listen(MOCK_MODEL.port, "0.0.0.0");
 }

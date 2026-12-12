@@ -169,7 +169,7 @@ function select(alias) {
             v-for="item in filteredOptions"
             :key="item.alias"
             type="button"
-            class="model-picker-option"
+            class="model-picker-option noobot-option-card"
             :aria-pressed="modelValue === item.alias"
             @click="select(item.alias)"
           >
@@ -300,21 +300,14 @@ function select(alias) {
   min-height: var(--noobot-control-height-xl);
 }
 .model-picker-option {
-  display: flex;
   flex-direction: column;
   gap: var(--noobot-space-sm);
   flex-shrink: 0;
   width: 100%;
   padding: var(--noobot-space-md);
-  border: 1px solid var(--noobot-panel-border);
-  border-radius: var(--noobot-radius-md);
-  background: var(--noobot-control-bg);
   text-align: left;
-  cursor: pointer;
   color: var(--noobot-text-secondary);
-  font: inherit;
   overflow-wrap: anywhere;
-  transition: var(--noobot-transition-colors);
 }
 .model-picker-option-heading {
   display: flex;
@@ -366,16 +359,6 @@ function select(alias) {
 .model-picker-description {
   font-size: var(--noobot-font-size-sm);
   line-height: var(--noobot-line-height-body);
-}
-@media (hover: hover) {
-  .model-picker-option:hover:not([aria-pressed="true"]) {
-    border-color: var(--noobot-text-secondary);
-    background: var(--noobot-panel-muted);
-  }
-}
-.model-picker-option[aria-pressed="true"] {
-  border-color: var(--noobot-accent);
-  background: var(--noobot-surface-primary-soft);
 }
 .model-picker-empty {
   margin: 0;

@@ -104,7 +104,7 @@ const emit = defineEmits(["copy", "edit", "delete"]);
   align-items: center;
   gap: var(--noobot-space-sm);
   opacity: 0.9;
-  transition: opacity var(--noobot-duration-normal) var(--noobot-ease-standard);
+  transition: opacity var(--noobot-motion-normal);
 }
 
 .monotonic-action-bar:hover {

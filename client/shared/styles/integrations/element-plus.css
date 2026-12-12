@@ -10,9 +10,9 @@
   box-shadow: none;
   color: var(--noobot-text-main);
   transition:
-    background-color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    border-color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    box-shadow var(--noobot-duration-normal) var(--noobot-ease-standard);
+    background-color var(--noobot-motion-normal),
+    border-color var(--noobot-motion-normal),
+    box-shadow var(--noobot-motion-normal);
 }
 
 .el-input__inner,
@@ -109,31 +109,12 @@
   border-color: var(--noobot-panel-border);
 }
 
-.el-select-dropdown__item {
-  color: var(--noobot-text-main);
-}
-
-.el-select-dropdown__item.hover,
-.el-select-dropdown__item:hover {
-  background: var(--noobot-surface-item-hover);
-  color: var(--noobot-text-strong);
-}
-
-.el-select-dropdown__item.is-selected {
-  background: var(--noobot-surface-primary-soft);
-  color: var(--noobot-text-accent);
-}
-
-.el-select-dropdown__item.is-disabled {
-  color: var(--noobot-text-secondary);
-}
-
 .el-input__wrapper.is-focus,
 .el-select__wrapper.is-focused,
 .noobot-choice-control[aria-expanded="true"],
 .el-textarea__inner:focus,
 .el-input-number.is-controls-right .el-input__wrapper.is-focus {
-  border-color: color-mix(in srgb, var(--noobot-accent) 72%, transparent);
+  border-color: var(--noobot-accent-border);
   box-shadow: var(--noobot-focus-ring);
 }
 
@@ -146,7 +127,7 @@
   border-color: var(--noobot-panel-border);
   color: var(--noobot-text-secondary);
   cursor: not-allowed;
-  opacity: 0.72;
+  opacity: var(--noobot-control-disabled-opacity);
 }
 
 .el-form-item {
@@ -240,7 +221,11 @@
 .el-radio__input.is-disabled .el-radio__inner {
   color: var(--noobot-text-secondary);
   cursor: not-allowed;
-  opacity: 0.72;
+}
+
+.el-checkbox.is-disabled,
+.el-radio.is-disabled {
+  opacity: var(--noobot-control-disabled-opacity);
 }
 
 .el-slider {
@@ -360,11 +345,6 @@
   border: 1px solid var(--noobot-panel-border);
   border-radius: var(--noobot-radius-lg);
   background: var(--noobot-control-bg);
-}
-
-.el-checkbox.noobot-checkbox--card.is-disabled {
-  cursor: not-allowed;
-  opacity: 0.72;
 }
 
 .el-checkbox.noobot-checkbox--card.is-checked {

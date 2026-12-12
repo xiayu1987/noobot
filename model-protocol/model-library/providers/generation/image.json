@@ -1,0 +1,262 @@
+{
+  "gpt_image_2_6_sunburst": {
+    "supplier": "OpenAI",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${OPENAI_API_KEY}",
+    "base_url": "${OPENAI_API_ADDRESS}",
+    "model": "gpt-image-2.6-sunburst",
+    "prompt_cache_fields": [],
+    "description": "OpenAI GPT Image 2.6 Sunburst for detailed image generation and editing",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["image"],
+        "api_type": "openai_images"
+      }
+    },
+    "reasoning_effort": "none",
+    "tool_reasoning_effort": "none",
+    "reasoning_effort_options": ["none"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  },
+  "gpt_image_2_6_flare": {
+    "supplier": "OpenAI",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${OPENAI_API_KEY}",
+    "base_url": "${OPENAI_API_ADDRESS}",
+    "model": "gpt-image-2.6-flare",
+    "prompt_cache_fields": [],
+    "description": "OpenAI GPT Image 2.6 Flare for fast image generation and editing",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["image"],
+        "api_type": "openai_images"
+      }
+    },
+    "reasoning_effort": "none",
+    "tool_reasoning_effort": "none",
+    "reasoning_effort_options": ["none"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  },
+  "gemini_nano_banana_3": {
+    "supplier": "Google",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${GEMINI_API_KEY}",
+    "base_url": "${GEMINI_NATIVE_API_ADDRESS}",
+    "model": "gemini-nano-banana-3",
+    "prompt_cache_fields": [],
+    "description": "Google Nano Banana 3 image generation and editing",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["image"],
+        "api_type": "gemini_interactions"
+      }
+    },
+    "reasoning_effort": "none",
+    "tool_reasoning_effort": "none",
+    "reasoning_effort_options": ["none"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  },
+  "gemini_nano_banana_2_1": {
+    "supplier": "Google",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${GEMINI_API_KEY}",
+    "base_url": "${GEMINI_NATIVE_API_ADDRESS}",
+    "model": "gemini-nano-banana-2.1",
+    "prompt_cache_fields": [],
+    "description": "Google Nano Banana 2.1 image generation and conversational editing",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["image"],
+        "api_type": "gemini_interactions"
+      }
+    },
+    "reasoning_effort": "none",
+    "tool_reasoning_effort": "none",
+    "reasoning_effort_options": ["none"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  },
+  "gemini_3_1_flash_lite_image": {
+    "supplier": "Google",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${GEMINI_API_KEY}",
+    "base_url": "${GEMINI_NATIVE_API_ADDRESS}",
+    "model": "gemini-3.1-flash-lite-image",
+    "prompt_cache_fields": [],
+    "description": "Google Nano Banana 2 Lite for low-cost image generation",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["image"],
+        "api_type": "gemini_generate_content"
+      }
+    },
+    "reasoning_effort": "none",
+    "tool_reasoning_effort": "none",
+    "reasoning_effort_options": ["none"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  },
+  "gemini_3_pro_image": {
+    "supplier": "Google",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${GEMINI_API_KEY}",
+    "base_url": "${GEMINI_NATIVE_API_ADDRESS}",
+    "model": "gemini-3-pro-image",
+    "prompt_cache_fields": [],
+    "description": "Google Nano Banana Pro for complex image generation and editing",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["image"],
+        "api_type": "gemini_generate_content"
+      }
+    },
+    "reasoning_effort": "none",
+    "tool_reasoning_effort": "none",
+    "reasoning_effort_options": ["none"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  },
+  "grok_imagine_image_2_0": {
+    "supplier": "xAI",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${XAI_API_KEY}",
+    "base_url": "${XAI_API_ADDRESS}",
+    "model": "grok-imagine-image-2.0",
+    "prompt_cache_fields": [],
+    "description": "xAI Imagine Image 2.0 image generation",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["image"],
+        "api_type": "xai_images"
+      }
+    },
+    "reasoning_effort": "none",
+    "tool_reasoning_effort": "none",
+    "reasoning_effort_options": ["none"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  },
+  "qwen_image_3_0_pro": {
+    "supplier": "Alibaba",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${DASHSCOPE_API_KEY}",
+    "base_url": "${DASHSCOPE_NATIVE_API_ADDRESS}",
+    "model": "qwen-image-3.0-pro",
+    "prompt_cache_fields": [],
+    "description": "Alibaba Qwen Image 3.0 Pro for image generation and text rendering",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["image"],
+        "api_type": "dashscope_multimodal"
+      }
+    },
+    "reasoning_effort": "none",
+    "tool_reasoning_effort": "none",
+    "reasoning_effort_options": ["none"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  },
+  "wan2_7_image_pro": {
+    "supplier": "Alibaba",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${DASHSCOPE_API_KEY}",
+    "base_url": "${DASHSCOPE_NATIVE_API_ADDRESS}",
+    "model": "wan2.7-image-pro",
+    "prompt_cache_fields": [],
+    "description": "Alibaba Wan 2.7 Image Pro with up to 4K text-to-image output",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["image"],
+        "api_type": "dashscope_multimodal"
+      }
+    },
+    "reasoning_effort": "none",
+    "tool_reasoning_effort": "none",
+    "reasoning_effort_options": ["none"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  },
+  "wan2_7_image": {
+    "supplier": "Alibaba",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${DASHSCOPE_API_KEY}",
+    "base_url": "${DASHSCOPE_NATIVE_API_ADDRESS}",
+    "model": "wan2.7-image",
+    "prompt_cache_fields": [],
+    "description": "Alibaba Wan 2.7 Image for image generation and editing",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["image"],
+        "api_type": "dashscope_multimodal"
+      }
+    },
+    "reasoning_effort": "none",
+    "tool_reasoning_effort": "none",
+    "reasoning_effort_options": ["none"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  }
+}

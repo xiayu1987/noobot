@@ -66,7 +66,7 @@ test("model library exposes copy-safe provider templates", () => {
     false,
   );
   assert.equal(
-    options.some((item) => item.key === "gpt_6_astra"),
+    options.some((item) => item.key === "gpt_6_3_astra"),
     true,
   );
   assert.equal(
@@ -82,13 +82,8 @@ test("model library exposes copy-safe provider templates", () => {
       "gpt_6_2_sol",
       "gpt_6_3_astra",
       "gpt_6_2_astra",
-      "gpt_6_sol",
       "gpt_6_1_sol",
       "gpt_6_1_terra",
-      "gpt_6_luna",
-      "gpt_6_astra",
-      "gpt_5_6_terra",
-      "gpt_5_6_luna",
       "claude_fable_5",
       "claude_fable_5_2",
       "claude_fable_5_1",
@@ -146,13 +141,13 @@ test("model library exposes copy-safe provider templates", () => {
   assert.equal(resolveModelLibraryProvider("glm_5_3").model, "glm-5.3");
   assert.equal(resolveModelLibraryProvider("glm_5_3").reasoning_effort, "low");
   assert.equal(resolveModelLibraryProvider("glm_5_3").multimodal_parsing.enabled, false);
-  const astra = resolveModelLibraryProvider("gpt_6_astra");
-  assert.equal(astra.model, "gpt-6-astra");
+  const astra = resolveModelLibraryProvider("gpt_6_3_astra");
+  assert.equal(astra.model, "gpt-6.3-astra");
   assert.equal(astra.use_responses_api, true);
   assert.deepEqual(astra.reasoning_effort_options, ["low", "medium", "high", "xhigh", "max"]);
   assert.equal(astra.reasoning_effort_options.includes("none"), false);
   assert.equal(astra.capabilities.web_search, true);
-  assert.deepEqual(astra.multimodal_parsing.input_modalities, ["image"]);
+  assert.deepEqual(astra.multimodal_parsing.input_modalities, ["image", "document"]);
   assert.equal(astra.multimodal_generation.support_generation.enabled, false);
   const sol = resolveModelLibraryProvider("gpt_6_2_sol");
   assert.equal(sol.multimodal_generation.support_generation.enabled, false);

@@ -1,0 +1,77 @@
+{
+  "kimi_k3": {
+    "supplier": "Moonshot",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${MOONSHOT_API_KEY}",
+    "base_url": "${MOONSHOT_API_ADDRESS}",
+    "model": "kimi-k3",
+    "prompt_cache_fields": ["prompt_cache_key", "prompt_cache_options"],
+    "reasoning_effort": "low",
+    "tool_reasoning_effort": "low",
+    "reasoning_effort_options": ["low", "high", "max"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "Moonshot Kimi K3 reasoning model (official OpenAI-compatible API)",
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image", "video"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  },
+  "kimi_k3_1_pro": {
+    "supplier": "Moonshot",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${MOONSHOT_API_KEY}",
+    "base_url": "${MOONSHOT_API_ADDRESS}",
+    "model": "kimi-k3.1-pro",
+    "prompt_cache_fields": ["prompt_cache_key", "prompt_cache_options"],
+    "reasoning_effort": "max",
+    "tool_reasoning_effort": "max",
+    "reasoning_effort_options": ["low", "high", "max"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "Moonshot Kimi K3.1 Pro for long-horizon coding and knowledge work with a 1M context window",
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image", "video"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  },
+  "kimi_k3_1_pro_highspeed": {
+    "supplier": "Moonshot",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${MOONSHOT_API_KEY}",
+    "base_url": "${MOONSHOT_API_ADDRESS}",
+    "model": "kimi-k3.1-pro-highspeed",
+    "prompt_cache_fields": ["prompt_cache_key", "prompt_cache_options"],
+    "reasoning_effort": "max",
+    "tool_reasoning_effort": "max",
+    "reasoning_effort_options": ["low", "high", "max"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "Moonshot Kimi K3.1 Pro Highspeed, the faster K3.1 Pro variant",
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image", "video"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  }
+}

@@ -62,6 +62,7 @@ export function createEventProcessingTimingRecorder() {
       rawLength: String(messageEvent?.data || "").length,
       owner,
       visibilityState: globalThis.document?.visibilityState || "",
+      callbackAtMs: roundMs(performance.timeOrigin + timingStartedAt),
       queueDelayMs: roundMs(receivedAt > 0 ? timingStartedAt - receivedAt : NaN),
       dispatchMs: roundMs(dispatchEndedAt - timingStartedAt),
     };

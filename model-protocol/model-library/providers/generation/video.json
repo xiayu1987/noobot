@@ -1,0 +1,241 @@
+{
+  "gemini_omni_1_2_flash": {
+    "supplier": "Google",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${GEMINI_API_KEY}",
+    "base_url": "${GEMINI_NATIVE_API_ADDRESS}",
+    "model": "gemini-omni-1.2-flash",
+    "prompt_cache_fields": [],
+    "description": "Google Gemini Omni 1.2 Flash for video generation and conversational editing",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["video"],
+        "api_type": "gemini_interactions"
+      }
+    },
+    "reasoning_effort": "none",
+    "tool_reasoning_effort": "none",
+    "reasoning_effort_options": ["none"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  },
+  "grok_imagine_video_1_5": {
+    "supplier": "xAI",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${XAI_API_KEY}",
+    "base_url": "${XAI_API_ADDRESS}",
+    "model": "grok-imagine-video-1.5",
+    "prompt_cache_fields": [],
+    "description": "xAI Imagine Video 1.5 for video generation with audio",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["video"],
+        "api_type": "xai_video"
+      }
+    },
+    "reasoning_effort": "none",
+    "tool_reasoning_effort": "none",
+    "reasoning_effort_options": ["none"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  },
+  "grok_imagine_video_1_5_lite": {
+    "supplier": "xAI",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${XAI_API_KEY}",
+    "base_url": "${XAI_API_ADDRESS}",
+    "model": "grok-imagine-video-1.5-lite",
+    "prompt_cache_fields": [],
+    "description": "xAI Imagine Video 1.5 Lite for cost-efficient video generation",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["video"],
+        "api_type": "xai_video"
+      }
+    },
+    "reasoning_effort": "none",
+    "tool_reasoning_effort": "none",
+    "reasoning_effort_options": ["none"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  },
+  "wan3_0_video": {
+    "supplier": "Alibaba",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${DASHSCOPE_API_KEY}",
+    "base_url": "${DASHSCOPE_NATIVE_API_ADDRESS}",
+    "model": "wan3.0-video",
+    "prompt_cache_fields": [],
+    "description": "Alibaba Wan 3.0 all-in-one text/image/reference-to-video generation",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["video"],
+        "api_type": "dashscope_video",
+        "input_mode": "auto"
+      }
+    },
+    "reasoning_effort": "none",
+    "tool_reasoning_effort": "none",
+    "reasoning_effort_options": ["none"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  },
+  "wan3_0_video_prime": {
+    "supplier": "Alibaba",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${DASHSCOPE_API_KEY}",
+    "base_url": "${DASHSCOPE_NATIVE_API_ADDRESS}",
+    "model": "wan3.0-video-prime",
+    "prompt_cache_fields": [],
+    "description": "Alibaba Wan 3.0 Video Prime for faster all-in-one video generation",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["video"],
+        "api_type": "dashscope_video",
+        "input_mode": "auto"
+      }
+    },
+    "reasoning_effort": "none",
+    "tool_reasoning_effort": "none",
+    "reasoning_effort_options": ["none"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  },
+  "happyhorse_1_1_t2v": {
+    "supplier": "Alibaba",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${DASHSCOPE_API_KEY}",
+    "base_url": "${DASHSCOPE_NATIVE_API_ADDRESS}",
+    "model": "happyhorse-1.1-t2v",
+    "prompt_cache_fields": [],
+    "description": "Alibaba HappyHorse 1.1 text-to-video generation with audio",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["video"],
+        "api_type": "dashscope_video",
+        "input_mode": "text"
+      }
+    },
+    "reasoning_effort": "none",
+    "tool_reasoning_effort": "none",
+    "reasoning_effort_options": ["none"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  },
+  "happyhorse_1_1_i2v": {
+    "supplier": "Alibaba",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${DASHSCOPE_API_KEY}",
+    "base_url": "${DASHSCOPE_NATIVE_API_ADDRESS}",
+    "model": "happyhorse-1.1-i2v",
+    "prompt_cache_fields": [],
+    "description": "Alibaba HappyHorse 1.1 image-to-video generation with audio",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["video"],
+        "api_type": "dashscope_video",
+        "input_mode": "image"
+      }
+    },
+    "reasoning_effort": "none",
+    "tool_reasoning_effort": "none",
+    "reasoning_effort_options": ["none"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  },
+  "happyhorse_1_1_r2v": {
+    "supplier": "Alibaba",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${DASHSCOPE_API_KEY}",
+    "base_url": "${DASHSCOPE_NATIVE_API_ADDRESS}",
+    "model": "happyhorse-1.1-r2v",
+    "prompt_cache_fields": [],
+    "description": "Alibaba HappyHorse 1.1 reference-image-to-video generation",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["video"],
+        "api_type": "dashscope_video",
+        "input_mode": "reference"
+      }
+    },
+    "reasoning_effort": "none",
+    "tool_reasoning_effort": "none",
+    "reasoning_effort_options": ["none"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  },
+  "minimax_h3": {
+    "supplier": "MiniMax",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": false,
+    "api_key": "${MINIMAX_API_KEY}",
+    "base_url": "${MINIMAX_VIDEO_API_ADDRESS}",
+    "model": "MiniMax-H3",
+    "prompt_cache_fields": [],
+    "description": "MiniMax H3 multimodal video generation",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": true,
+        "support_scope": ["video"],
+        "api_type": "minimax_video"
+      }
+    },
+    "reasoning_effort": "none",
+    "tool_reasoning_effort": "none",
+    "reasoning_effort_options": ["none"],
+    "reasoning_effort_parameter": "reasoning_effort"
+  }
+}

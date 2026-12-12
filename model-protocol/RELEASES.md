@@ -1,6 +1,6 @@
 # Model release ordering
 
-`model-library.json.releases` is the authority for release dates, keyed by exact,
+[model-library/releases.json](model-library/releases.json) is the authority for release dates, keyed by exact,
 case-sensitive API model ID. Each entry declares `date` (`YYYY-MM-DD`) and an
 official `source` URL. Use the first public API availability of that exact ID,
 including a public preview when it uses the same ID. A separately named preview

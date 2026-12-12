@@ -163,6 +163,7 @@ export const DEFAULT_TIME_THRESHOLDS = deepFreeze({
     sessionLongPressDelayMs: TIME_TIERS.fastProbeMs,
     micDurationRefreshIntervalMs: 1000,
     thinkingElapsedRefreshIntervalMs: 1000,
+    noteDeltaRevealWindowMs: 96,
     chatMessageNavigatorScrollLockMs: 1400,
     wsReconnectTimeoutMs: 15000,
     sessionLogReconnectBaseDelayMs: TIME_TIERS.oneSecondMs,

@@ -39,12 +39,4 @@
   --noobot-letter-spacing-subtle: 0.01em;
   --noobot-letter-spacing-wide: 0.04em;
   --noobot-letter-spacing-caps: 0.5px;
-
-  --noobot-btn-font-weight: var(--noobot-font-weight-medium);
-  --noobot-msg-avatar-font-size: var(--noobot-font-size-sm);
-  --noobot-msg-meta-font-size: var(--noobot-font-size-sm);
-  --noobot-msg-file-size-font-size: var(--noobot-font-size-xs);
-  --noobot-msg-caption-font-size: var(--noobot-font-size-md);
-  --noobot-msg-font-size: var(--noobot-font-size-lg);
-  --noobot-msg-line-height: var(--noobot-line-height-body);
 }

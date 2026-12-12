@@ -37,8 +37,8 @@
   border: 1px solid transparent;
   border-radius: 0;
   transition:
-    color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    border-color var(--noobot-duration-normal) var(--noobot-ease-standard);
+    color var(--noobot-motion-normal),
+    border-color var(--noobot-motion-normal);
 }
 
 .noobot-tabs > .el-tabs__header .el-tabs__item:hover {

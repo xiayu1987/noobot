@@ -1,8 +1,9 @@
 :root {
+  --noobot-btn-font-weight: var(--noobot-font-weight-medium);
   --noobot-btn-radius: var(--noobot-radius-sm);
   --noobot-btn-transition:
     var(--noobot-transition-colors),
-    opacity var(--noobot-duration-normal) var(--noobot-ease-standard);
+    opacity var(--noobot-motion-normal);
   --noobot-btn-disabled-opacity: 0.6;
   --noobot-btn-muted-disabled-opacity: 0.5;
 

@@ -118,6 +118,7 @@ start_mcp() {
 start_mock() {
   [[ "${NOOBOT_E2E_PERF:-}" == "1" ]] || return 0
   docker run -d --rm --name "$MOCK_CONTAINER" --network "$NETWORK" --network-alias "$MOCK_HOSTNAME" \
+    -e NOOBOT_MOCK_TEXT_INTERVAL_MS \
     -v "$ROOT_DIR:$ROOT_DIR:ro" -w "$MOCK_PROJECT" --entrypoint node \
     "$IMAGE" server.mjs >/dev/null || return 1
   docker exec "$MOCK_CONTAINER" node --input-type=module -e \
@@ -130,6 +131,10 @@ start_service() {
   mkdir -p "$RESULTS_DIR" || return 1
   docker run -d --rm --name "$CONTAINER" --network "$NETWORK" \
     -e NOOBOT_ROOT="$ROOT_DIR" \
+    -e NOOBOT_RUNTIME_EVENT_FRONTEND_EVENT_PROCESSING_TIMING_DEBUG \
+    -e NOOBOT_RUNTIME_EVENT_FRONTEND_STREAM_DELTA_DEBUG \
+    -e NOOBOT_RUNTIME_EVENT_BACKEND_DELIVERY_TIMING_DEBUG \
+    -e NOOBOT_RUNTIME_EVENT_MODEL_CONTEXT_TRACE_DEBUG \
     -e NOOBOT_MODEL_PROXY_LOG_DIR="$ROOT_DIR/model-proxy/logs" \
     -v "$ROOT_DIR:$ROOT_DIR" \
     -v "$RESULTS_DIR:$ROOT_DIR/test-results" \

@@ -426,6 +426,18 @@ watch(
   box-sizing: border-box;
   color: var(--noobot-text-main);
 }
+.thinking-details-tabs :deep(.base-meta-label) {
+  letter-spacing: var(--noobot-letter-spacing-none);
+  font-weight: var(--noobot-font-weight-semibold);
+}
+.thinking-details-tabs :deep(.base-thinking-log-line),
+.thinking-details-tabs :deep(.base-note-block__content) {
+  font-size: var(--noobot-font-size-md);
+  line-height: var(--noobot-line-height-body);
+}
+.thinking-details-tabs :deep(.base-thinking-log-line) {
+  color: var(--noobot-text-secondary);
+}
 .thinking-details-scroll-body {
   min-height: 0;
   flex: 1 1 auto;

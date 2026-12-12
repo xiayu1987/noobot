@@ -54,17 +54,20 @@ const latestPluginActivity = computed(() => {
   for (let index = activities.length - 1; index >= 0; index -= 1) {
     const activity = activities[index] || {};
     const renderer = rendererFor(activity);
-    const content = text(activity.text);
-    if (renderer && content) {
+    if (!renderer) continue;
+    if (text(activity.text)) {
       return {
         activityKind: renderer.activityKind,
         label: String(renderer.label(props.translate) || ""),
-        content,
+        activity,
       };
     }
   }
   return null;
 });
+function isStreaming(activity) {
+  return props.isRunning && activity.authorityPosition === null;
+}
 const runningEmptyHintKey = computed(() =>
   latestPluginActivity.value || props.latestModelAnalysisLog
     ? "message.analyzingRealtimeLog"
@@ -135,16 +138,20 @@ watch(
         data-thinking-block="plugin-activity"
         :data-thinking-content-kind="latestPluginActivity.activityKind"
       >
-        <BaseMetaLabel
-          class="thinking-analysis-title"
-          :text="latestPluginActivity.label"
-        /><BaseNoteBlock :content="latestPluginActivity.content" />
+        <BaseMetaLabel class="thinking-analysis-title" :text="latestPluginActivity.label" />
+        <BaseNoteBlock
+          :key="latestPluginActivity.activity.activityId"
+          :content="latestPluginActivity.activity.text"
+          :streaming="isStreaming(latestPluginActivity.activity)"
+        />
       </div>
       <div v-if="latestModelAnalysisLog" class="thinking-analysis-block">
-        <BaseMetaLabel
-          class="thinking-analysis-title"
-          :text="translate('message.modelAnalysis')"
-        /><BaseNoteBlock :content="latestModelAnalysisLog.text" />
+        <BaseMetaLabel class="thinking-analysis-title" :text="translate('message.modelAnalysis')" />
+        <BaseNoteBlock
+          :key="latestModelAnalysisLog.activityId"
+          :content="latestModelAnalysisLog.text"
+          :streaming="isStreaming(latestModelAnalysisLog)"
+        />
       </div>
       <div
         v-if="taskCheckReceipt"

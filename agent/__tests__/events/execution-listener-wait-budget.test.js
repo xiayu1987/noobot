@@ -248,7 +248,7 @@ test("overdue lifecycle admission waits for persistence and preserves its delive
   await listener.flush();
 });
 
-test("transient message delivery waits for an overdue queue without adding a log record", async (context) => {
+test("analysis deltas keep streaming in order while an overdue log queue is blocked", async (context) => {
   const setTime = clockFor(context);
   const started = Promise.withResolvers();
   const release = Promise.withResolvers();
@@ -272,34 +272,51 @@ test("transient message delivery waits for an overdue queue without adding a log
   await started.promise;
   emit(listener, "queued");
   setTime(executionLogQueueWaitBudget() + 1);
-  const envelope = createEventEnvelope({
-    family: EVENT_FAMILY.MESSAGE_TIMELINE,
-    schemaVersion: getEventFamily(EVENT_FAMILY.MESSAGE_TIMELINE).schemaVersion,
-    identity: { eventId: "delta", eventType: "message_event", sessionId: "s1", turnScopeId: "t1" },
-    causality: {},
-    ordering: { domain: "message-event", scopeId: "presentation", sequence: 0 },
-    producer: { type: "agent", id: "message-runtime" },
-    occurredAt: "2026-11-25T00:00:00.000Z",
-    payload: {
-      eventType: "llm_delta",
-      presentationMessageId: "presentation",
-      dialogProcessId: "d1",
-      text: "continued answer",
-    },
-  });
-  let completed = false;
-  const admission = listener
-    .onEvent({ event: "authority_event_committed", data: { envelope } })
-    .then((result) => {
-      completed = true;
-      return result;
+  const delta = (eventId, activityKind, activityEventType) =>
+    createEventEnvelope({
+      family: EVENT_FAMILY.MESSAGE_TIMELINE,
+      schemaVersion: getEventFamily(EVENT_FAMILY.MESSAGE_TIMELINE).schemaVersion,
+      identity: { eventId, eventType: "message_event", sessionId: "s1", turnScopeId: "t1" },
+      causality: {},
+      ordering: { domain: "message-event", scopeId: "presentation", sequence: 0 },
+      producer: { type: "agent", id: "message-runtime" },
+      occurredAt: "2026-11-25T00:00:00.000Z",
+      payload: {
+        eventType: "activity_delta",
+        presentationMessageId: "presentation",
+        dialogProcessId: "d1",
+        activityId: activityKind,
+        activityKind,
+        activityEventType,
+        text: "continued analysis",
+      },
     });
-  await Promise.resolve();
-  assert.equal(completed, false);
+  const envelopes = [
+    delta("guide-1", "guidance_analysis", "thinking"),
+    delta("model-1", "main_model_analysis", "model_analysis"),
+    delta("guide-2", "guidance_analysis", "thinking"),
+  ];
+  const streaming = (async () => {
+    for (const envelope of envelopes) {
+      const sent = await listener.onEvent({
+        event: "authority_event_committed",
+        data: { envelope },
+      });
+      assert.equal(sent, true);
+    }
+    return true;
+  })();
+  assert.equal(
+    await Promise.race([streaming, new Promise((resolve) => setImmediate(resolve))]),
+    true,
+  );
+  assert.deepEqual(
+    forwarded.map(({ data }) => data.envelope),
+    envelopes,
+  );
+  assert.deepEqual(persisted, []);
   release.resolve();
-  assert.equal(await admission, true);
   await listener.flush();
-  assert.equal(forwarded[0].data.envelope, envelope);
   assert.deepEqual(
     persisted.map(({ data }) => data.sequence),
     ["active", "queued"],

@@ -27,8 +27,7 @@
                   v-for="name in suppliers"
                   :key="name"
                   type="button"
-                  class="supplier-option"
-                  :class="{ 'is-selected': supplier === name }"
+                  class="supplier-option noobot-option-card"
                   :aria-pressed="supplier === name"
                   @click="supplier = name"
                 >

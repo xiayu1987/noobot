@@ -548,8 +548,8 @@ watch(
   align-items: center;
   justify-content: center;
   transition:
-    color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    background-color var(--noobot-duration-normal) var(--noobot-ease-standard);
+    color var(--noobot-motion-normal),
+    background-color var(--noobot-motion-normal);
   color: var(--noobot-text-main);
 }
 
@@ -599,7 +599,7 @@ watch(
   color: var(--noobot-text-secondary);
   transform: none;
   transition:
-    opacity var(--noobot-duration-normal) var(--noobot-ease-standard),
+    opacity var(--noobot-motion-normal),
     var(--noobot-transition-colors);
 }
 
@@ -641,7 +641,7 @@ watch(
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: color var(--noobot-duration-normal) var(--noobot-ease-standard);
+  transition: color var(--noobot-motion-normal);
 }
 
 .title.running {

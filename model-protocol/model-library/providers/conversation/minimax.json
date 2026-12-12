@@ -1,0 +1,52 @@
+{
+  "minimax_m4": {
+    "supplier": "MiniMax",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${MINIMAX_API_KEY}",
+    "base_url": "${MINIMAX_API_ADDRESS}",
+    "model": "MiniMax-M4",
+    "prompt_cache_fields": [],
+    "reasoning_effort": "max",
+    "tool_reasoning_effort": "max",
+    "reasoning_effort_options": ["low", "medium", "high", "xhigh", "max"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "MiniMax M4 for multimodal coding and agentic tasks",
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image", "video"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  },
+  "minimax_m3_1_flash": {
+    "supplier": "MiniMax",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${MINIMAX_API_KEY}",
+    "base_url": "${MINIMAX_API_ADDRESS}",
+    "model": "MiniMax-M3.1-Flash",
+    "prompt_cache_fields": [],
+    "reasoning_effort": "max",
+    "tool_reasoning_effort": "max",
+    "reasoning_effort_options": ["low", "medium", "high", "xhigh", "max"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "MiniMax M3.1 Flash for multimodal coding and agentic tasks via the OpenAI-compatible API",
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image", "video"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  }
+}

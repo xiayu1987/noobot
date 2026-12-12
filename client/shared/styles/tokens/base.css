@@ -50,8 +50,12 @@
   --noobot-ease-standard: ease;
   --noobot-ease-in-out: ease-in-out;
   --noobot-ease-emphasized: cubic-bezier(0.4, 0, 0.2, 1);
+  --noobot-motion-fast: var(--noobot-duration-fast) var(--noobot-ease-standard);
+  --noobot-motion-normal: var(--noobot-duration-normal) var(--noobot-ease-standard);
+  --noobot-motion-slow: var(--noobot-duration-slow) var(--noobot-ease-standard);
+  --noobot-motion-slide: var(--noobot-duration-slow) var(--noobot-ease-emphasized);
   --noobot-transition-colors:
-    background-color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    border-color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    color var(--noobot-duration-normal) var(--noobot-ease-standard);
+    background-color var(--noobot-motion-normal),
+    border-color var(--noobot-motion-normal),
+    color var(--noobot-motion-normal);
 }

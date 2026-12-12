@@ -1,4 +1,11 @@
 :root {
+  --noobot-msg-avatar-font-size: var(--noobot-font-size-sm);
+  --noobot-msg-meta-font-size: var(--noobot-font-size-sm);
+  --noobot-msg-file-size-font-size: var(--noobot-font-size-xs);
+  --noobot-msg-caption-font-size: var(--noobot-font-size-md);
+  --noobot-msg-font-size: var(--noobot-font-size-lg);
+  --noobot-msg-line-height: var(--noobot-line-height-body);
+
   --noobot-msg-avatar-bg: var(--noobot-accent);
   --noobot-msg-avatar-text: var(--noobot-text-on-accent);
   --noobot-msg-user-avatar: var(--noobot-control-bg);

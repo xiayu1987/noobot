@@ -15,7 +15,7 @@ defineProps({
 
 <style scoped>
 .base-meta-label {
-  font-size: var(--noobot-msg-meta-font-size);
-  color: var(--noobot-thinking-muted);
+  font-size: var(--noobot-font-size-sm);
+  color: var(--noobot-text-secondary);
 }
 </style>

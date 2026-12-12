@@ -1,9 +1,5 @@
 @import "@noobot/client-shared/styles/app.css";
 
-button,
-input {
-  font: inherit;
-}
 .startup-shell {
   min-height: 100vh;
   display: grid;
@@ -70,32 +66,21 @@ p {
   margin-bottom: var(--noobot-space-2xl);
 }
 .supplier-option {
-  display: flex;
   position: relative;
   align-items: center;
   min-width: 0;
   min-height: 60px;
   padding: var(--noobot-space-md) var(--noobot-space-lg);
-  border: 1px solid var(--noobot-panel-border);
-  border-radius: var(--noobot-radius-md);
-  background: var(--noobot-control-bg);
   color: var(--noobot-text-main);
-  cursor: pointer;
 }
-.supplier-option:hover {
-  background: var(--noobot-panel-muted);
-  border-color: var(--noobot-text-secondary);
-}
-.supplier-option.is-selected {
-  border-color: var(--noobot-text-accent);
-  background: var(--noobot-accent-soft);
+.supplier-option[aria-pressed="true"] {
   color: var(--noobot-text-accent);
 }
-.supplier-option.is-selected::after {
+.supplier-option[aria-pressed="true"]::after {
   content: "✓";
   position: absolute;
-  top: 2px;
-  right: 4px;
+  top: var(--noobot-space-3xs);
+  right: var(--noobot-space-2xs);
   font-size: var(--noobot-font-size-xs);
   font-weight: var(--noobot-font-weight-bold);
 }

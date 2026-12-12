@@ -3,7 +3,9 @@
  * SPDX-License-Identifier: MIT
  */
 import { resolveModelGenerationApiType } from "./model-capabilities.js";
-import libraryPayload from "../../model-library.json" with { type: "json" };
+import { createModelProviderIndex, providerGroups } from "../../model-library/providers/index.js";
+import releases from "../../model-library/releases.json" with { type: "json" };
+import genericProvider from "../../model-library/generic-provider.json" with { type: "json" };
 import {
   normalizeModelPromptCacheFields,
   normalizeModelPromptCacheSelection,
@@ -36,34 +38,27 @@ function validatePromptCacheConfiguration(provider, label) {
   normalizeModelPromptCacheSelection(provider, label);
 }
 
-function validateLibrary(payload) {
-  if (!Number.isInteger(payload?.version) || payload.version < 1) {
-    throw new TypeError("model library version must be a positive integer");
+export const MODEL_LIBRARY_VERSION = 6;
+
+function validateProvider(alias, provider) {
+  if (!alias || text(alias) !== alias || !isPlainObject(provider)) {
+    throw new TypeError(`invalid model library provider: ${alias || "missing"}`);
   }
-  if (!isPlainObject(payload?.providers)) {
-    throw new TypeError("model library providers are required");
+  if (provider.is_custom !== false) {
+    throw new TypeError(`model library provider ${alias}.is_custom must be false`);
   }
-  for (const [alias, provider] of Object.entries(payload.providers)) {
-    if (!alias || !isPlainObject(provider)) {
-      throw new TypeError(`invalid model library provider: ${alias || "missing"}`);
+  for (const field of ["model", "supplier", "api_key", "base_url"]) {
+    if (!text(provider[field])) {
+      throw new TypeError(`model library provider ${alias}.${field} is required`);
     }
-    if (provider.is_custom !== false) {
-      throw new TypeError(`model library provider ${alias}.is_custom must be false`);
-    }
-    for (const field of ["model", "supplier", "api_key", "base_url"]) {
-      if (!text(provider[field])) {
-        throw new TypeError(`model library provider ${alias}.${field} is required`);
-      }
-    }
-    if (provider.multimodal_generation?.support_generation?.enabled)
-      resolveModelGenerationApiType(provider);
-    validateReasoningConfiguration(provider, `model library provider ${alias}`);
-    validatePromptCacheConfiguration(provider, `model library provider ${alias}`);
   }
-  return payload.providers;
+  if (provider.multimodal_generation?.support_generation?.enabled)
+    resolveModelGenerationApiType(provider);
+  validateReasoningConfiguration(provider, `model library provider ${alias}`);
+  validatePromptCacheConfiguration(provider, `model library provider ${alias}`);
 }
 
-const MODEL_LIBRARY_PROVIDERS = validateLibrary(libraryPayload);
+const MODEL_LIBRARY_PROVIDERS = createModelProviderIndex(providerGroups);
 
 function isCalendarDate(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -90,10 +85,10 @@ export function createModelReleaseIndex(releases, providers) {
   return index;
 }
 
-const MODEL_RELEASES = createModelReleaseIndex(libraryPayload.releases, MODEL_LIBRARY_PROVIDERS);
-export const MODEL_LIBRARY_VERSION = libraryPayload.version;
+const MODEL_RELEASES = createModelReleaseIndex(releases, MODEL_LIBRARY_PROVIDERS);
 const MODEL_LIBRARY_CACHE_FIELDS = new Map();
-for (const provider of Object.values(MODEL_LIBRARY_PROVIDERS)) {
+for (const [alias, provider] of Object.entries(MODEL_LIBRARY_PROVIDERS)) {
+  validateProvider(alias, provider);
   const model = String(provider.model).trim().toLowerCase();
   const fields = normalizeModelPromptCacheFields(provider.prompt_cache_fields);
   const existing = MODEL_LIBRARY_CACHE_FIELDS.get(model);
@@ -102,20 +97,16 @@ for (const provider of Object.values(MODEL_LIBRARY_PROVIDERS)) {
   }
   MODEL_LIBRARY_CACHE_FIELDS.set(model, fields);
 }
-const GENERIC_PROVIDER_TEMPLATE = isPlainObject(libraryPayload.defaults?.generic_provider)
-  ? clone(libraryPayload.defaults.generic_provider)
-  : null;
-
-if (!GENERIC_PROVIDER_TEMPLATE) {
-  throw new TypeError("model library defaults.generic_provider is required");
+if (!isPlainObject(genericProvider) || genericProvider.is_custom !== true) {
+  throw new TypeError("model library requires a custom generic provider");
 }
 for (const field of ["model", "api_key", "base_url"]) {
-  if (!text(GENERIC_PROVIDER_TEMPLATE[field])) {
+  if (!text(genericProvider[field])) {
     throw new TypeError(`model library generic provider ${field} is required`);
   }
 }
-validateReasoningConfiguration(GENERIC_PROVIDER_TEMPLATE, "model library generic provider");
-validatePromptCacheConfiguration(GENERIC_PROVIDER_TEMPLATE, "model library generic provider");
+validateReasoningConfiguration(genericProvider, "model library generic provider");
+validatePromptCacheConfiguration(genericProvider, "model library generic provider");
 
 export function listModelLibraryOptions() {
   return Object.entries(MODEL_LIBRARY_PROVIDERS).map(([key, provider]) =>
@@ -138,7 +129,7 @@ export function resolveModelLibraryProvider(alias = "") {
 }
 
 export function resolveDefaultModelLibraryProvider() {
-  return clone(GENERIC_PROVIDER_TEMPLATE);
+  return clone(genericProvider);
 }
 
 export function resolveModelRelease(model) {

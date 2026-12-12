@@ -234,9 +234,10 @@ export function createExecutionEventListener({
     onEvent: (evt = {}) => {
       const event = evt?.event || "";
       const data = evt?.data || {};
-      const waitForPersistence = persistence.backpressured;
+      const transient = isTransientMessageEvent(data?.envelope);
+      const waitForPersistence = !transient && persistence.backpressured;
 
-      if (!isTransientMessageEvent(data?.envelope)) {
+      if (!transient) {
         const executionRecord = projectExecutionLogRecord(event, data);
         const { category, type } = classifyExecutionEvent(executionRecord.event);
         appendExecutionLog({

@@ -1,5 +1,5 @@
 {
-  "model_library_version": 5,
+  "model_library_version": 6,
   "workspace_root": "../workspace",
   "workspace_template_path": "../user-template/default-user",
   "partitionSessionStorage": {
@@ -324,63 +324,6 @@
         }
       }
     },
-    "gpt_5_6_terra": {
-      "is_custom": false,
-      "enabled": true,
-      "used_for_conversation": true,
-      "api_key": "${OPENAI_API_KEY}",
-      "base_url": "${OPENAI_API_ADDRESS}",
-      "model": "gpt-5.6-terra",
-      "prompt_cache_fields": ["prompt_cache_key", "prompt_cache_options"],
-      "description": "OpenAI balanced model for coding and general-purpose agent workloads",
-      "reasoning_effort": "medium",
-      "tool_reasoning_effort": "medium",
-      "reasoning_effort_options": ["none", "low", "medium", "high", "xhigh", "max"],
-      "reasoning_effort_parameter": "reasoning_effort",
-      "capabilities": {
-        "web_search": true
-      },
-      "multimodal_parsing": {
-        "enabled": true,
-        "input_modalities": ["image", "document"]
-      },
-      "multimodal_generation": {
-        "support_generation": {
-          "enabled": false,
-          "support_scope": []
-        }
-      },
-      "supplier": "OpenAI"
-    },
-    "gpt_6_astra": {
-      "is_custom": false,
-      "enabled": true,
-      "used_for_conversation": true,
-      "api_key": "${OPENAI_API_KEY}",
-      "base_url": "${OPENAI_API_ADDRESS}",
-      "model": "gpt-6-astra",
-      "prompt_cache_fields": ["prompt_cache_key", "prompt_cache_options"],
-      "description": "OpenAI GPT-6 Astra for complex reasoning, coding, computer use, research, and document creation",
-      "use_responses_api": true,
-      "capabilities": {
-        "web_search": true
-      },
-      "multimodal_parsing": {
-        "enabled": true,
-        "input_modalities": ["image"]
-      },
-      "multimodal_generation": {
-        "support_generation": {
-          "enabled": false,
-          "support_scope": []
-        }
-      },
-      "reasoning_effort": "medium",
-      "tool_reasoning_effort": "medium",
-      "reasoning_effort_options": ["low", "medium", "high", "xhigh", "max"],
-      "reasoning_effort_parameter": "reasoning_effort",
-      "supplier": "OpenAI"
-    },
     "gemini_3_7_flash": {
       "is_custom": false,
       "enabled": true,
@@ -566,35 +509,6 @@
       "reasoning_effort_parameter": "reasoning_effort",
       "supplier": "Moonshot"
     },
-    "gpt_6_sol": {
-      "is_custom": false,
-      "enabled": true,
-      "used_for_conversation": true,
-      "api_key": "${OPENAI_API_KEY}",
-      "base_url": "${OPENAI_API_ADDRESS}",
-      "model": "gpt-6-sol",
-      "prompt_cache_fields": ["prompt_cache_key", "prompt_cache_options"],
-      "reasoning_effort": "medium",
-      "tool_reasoning_effort": "medium",
-      "reasoning_effort_options": ["none", "low", "medium", "high", "xhigh", "max"],
-      "reasoning_effort_parameter": "reasoning_effort",
-      "use_responses_api": true,
-      "description": "OpenAI GPT-6 Sol for complex coding and agentic workflows",
-      "capabilities": {
-        "web_search": true
-      },
-      "multimodal_parsing": {
-        "enabled": true,
-        "input_modalities": ["image"]
-      },
-      "multimodal_generation": {
-        "support_generation": {
-          "enabled": false,
-          "support_scope": []
-        }
-      },
-      "supplier": "OpenAI"
-    },
     "gpt_6_1_sol": {
       "is_custom": false,
       "enabled": true,
@@ -609,35 +523,6 @@
       "reasoning_effort_parameter": "reasoning_effort",
       "use_responses_api": true,
       "description": "OpenAI GPT-6.1 Sol for near-Astra complex coding and agentic work at lower cost",
-      "capabilities": {
-        "web_search": true
-      },
-      "multimodal_parsing": {
-        "enabled": true,
-        "input_modalities": ["image"]
-      },
-      "multimodal_generation": {
-        "support_generation": {
-          "enabled": false,
-          "support_scope": []
-        }
-      },
-      "supplier": "OpenAI"
-    },
-    "gpt_6_luna": {
-      "is_custom": false,
-      "enabled": true,
-      "used_for_conversation": true,
-      "api_key": "${OPENAI_API_KEY}",
-      "base_url": "${OPENAI_API_ADDRESS}",
-      "model": "gpt-6-luna",
-      "prompt_cache_fields": ["prompt_cache_key", "prompt_cache_options"],
-      "reasoning_effort": "medium",
-      "tool_reasoning_effort": "medium",
-      "reasoning_effort_options": ["none", "low", "medium", "high", "xhigh", "max"],
-      "reasoning_effort_parameter": "reasoning_effort",
-      "use_responses_api": true,
-      "description": "OpenAI GPT-6 Luna for focused, high-volume tasks",
       "capabilities": {
         "web_search": true
       },
@@ -1179,56 +1064,6 @@
       },
       "supplier": "Google"
     },
-    "gemini_3_5_flash_lite": {
-      "is_custom": false,
-      "enabled": true,
-      "used_for_conversation": true,
-      "api_key": "${GEMINI_API_KEY}",
-      "base_url": "${GEMINI_API_ADDRESS}",
-      "model": "gemini-3.5-flash-lite",
-      "prompt_cache_fields": [],
-      "reasoning_effort": "minimal",
-      "tool_reasoning_effort": "minimal",
-      "reasoning_effort_options": ["minimal", "low", "medium", "high"],
-      "reasoning_effort_parameter": "reasoning_effort",
-      "description": "Google Gemini 3.5 Flash-Lite for fast, cost-efficient high-throughput tasks",
-      "multimodal_parsing": {
-        "enabled": true,
-        "input_modalities": ["image", "document", "audio", "video"]
-      },
-      "multimodal_generation": {
-        "support_generation": {
-          "enabled": false,
-          "support_scope": []
-        }
-      },
-      "supplier": "Google"
-    },
-    "gemini_3_1_flash_lite": {
-      "is_custom": false,
-      "enabled": true,
-      "used_for_conversation": true,
-      "api_key": "${GEMINI_API_KEY}",
-      "base_url": "${GEMINI_API_ADDRESS}",
-      "model": "gemini-3.1-flash-lite",
-      "prompt_cache_fields": [],
-      "reasoning_effort": "medium",
-      "tool_reasoning_effort": "medium",
-      "reasoning_effort_options": ["minimal", "low", "medium", "high"],
-      "reasoning_effort_parameter": "reasoning_effort",
-      "description": "Google Gemini 3.1 Flash-Lite for low-cost multimodal workloads",
-      "multimodal_parsing": {
-        "enabled": true,
-        "input_modalities": ["image", "document", "audio", "video"]
-      },
-      "multimodal_generation": {
-        "support_generation": {
-          "enabled": false,
-          "support_scope": []
-        }
-      },
-      "supplier": "Google"
-    },
     "qwen3_7_flash": {
       "is_custom": false,
       "enabled": true,
@@ -1284,34 +1119,6 @@
         "web_search": true
       },
       "supplier": "Alibaba"
-    },
-    "gpt_5_6_luna": {
-      "supplier": "OpenAI",
-      "is_custom": false,
-      "enabled": true,
-      "used_for_conversation": true,
-      "api_key": "${OPENAI_API_KEY}",
-      "base_url": "${OPENAI_API_ADDRESS}",
-      "model": "gpt-5.6-luna",
-      "prompt_cache_fields": ["prompt_cache_key", "prompt_cache_options"],
-      "reasoning_effort": "medium",
-      "tool_reasoning_effort": "medium",
-      "reasoning_effort_options": ["none", "low", "medium", "high", "xhigh", "max"],
-      "reasoning_effort_parameter": "reasoning_effort",
-      "description": "OpenAI fast and cost-efficient model for high-volume agent workloads",
-      "capabilities": {
-        "web_search": true
-      },
-      "multimodal_parsing": {
-        "enabled": true,
-        "input_modalities": ["image", "document"]
-      },
-      "multimodal_generation": {
-        "support_generation": {
-          "enabled": false,
-          "support_scope": []
-        }
-      }
     },
     "claude_fable_5": {
       "supplier": "Anthropic",
@@ -1397,31 +1204,6 @@
         }
       }
     },
-    "gemini_3_1_pro_preview": {
-      "supplier": "Google",
-      "is_custom": false,
-      "enabled": true,
-      "used_for_conversation": true,
-      "api_key": "${GEMINI_API_KEY}",
-      "base_url": "${GEMINI_API_ADDRESS}",
-      "model": "gemini-3.1-pro-preview",
-      "prompt_cache_fields": [],
-      "reasoning_effort": "high",
-      "tool_reasoning_effort": "high",
-      "reasoning_effort_options": ["low", "medium", "high"],
-      "reasoning_effort_parameter": "reasoning_effort",
-      "description": "Google advanced multimodal reasoning model; preview release",
-      "multimodal_parsing": {
-        "enabled": true,
-        "input_modalities": ["image", "document", "audio", "video"]
-      },
-      "multimodal_generation": {
-        "support_generation": {
-          "enabled": false,
-          "support_scope": []
-        }
-      }
-    },
     "qwen3_7_plus": {
       "supplier": "Alibaba",
       "is_custom": false,
@@ -1439,31 +1221,6 @@
       "capabilities": {
         "web_search": true
       },
-      "multimodal_parsing": {
-        "enabled": false,
-        "input_modalities": []
-      },
-      "multimodal_generation": {
-        "support_generation": {
-          "enabled": false,
-          "support_scope": []
-        }
-      }
-    },
-    "qwen3_6_flash": {
-      "supplier": "Alibaba",
-      "is_custom": false,
-      "enabled": true,
-      "used_for_conversation": true,
-      "api_key": "${DASHSCOPE_API_KEY}",
-      "base_url": "${DASHSCOPE_API_ADDRESS}",
-      "model": "qwen3.6-flash",
-      "prompt_cache_fields": ["cache_control"],
-      "reasoning_effort": "medium",
-      "tool_reasoning_effort": "medium",
-      "reasoning_effort_options": ["none", "medium"],
-      "reasoning_effort_parameter": "enable_thinking",
-      "description": "Alibaba fast Qwen model for high-volume and cost-sensitive workloads",
       "multimodal_parsing": {
         "enabled": false,
         "input_modalities": []
@@ -1966,6 +1723,107 @@
           "enabled": true,
           "support_scope": ["video"],
           "api_type": "minimax_video"
+        }
+      },
+      "reasoning_effort": "none",
+      "tool_reasoning_effort": "none",
+      "reasoning_effort_options": ["none"],
+      "reasoning_effort_parameter": "reasoning_effort"
+    },
+    "qwen4_35b_a3b": {
+      "supplier": "Alibaba",
+      "is_custom": false,
+      "enabled": true,
+      "used_for_conversation": true,
+      "api_key": "${DASHSCOPE_API_KEY}",
+      "base_url": "${DASHSCOPE_API_ADDRESS}",
+      "model": "qwen4-35b-a3b",
+      "prompt_cache_fields": ["cache_control"],
+      "reasoning_effort": "high",
+      "tool_reasoning_effort": "high",
+      "reasoning_effort_options": ["none", "low", "high", "xhigh"],
+      "reasoning_effort_parameter": "reasoning_effort",
+      "description": "Alibaba Qwen4 35B A3B for multimodal reasoning and tool calling",
+      "multimodal_parsing": {
+        "enabled": true,
+        "input_modalities": ["image", "video"]
+      },
+      "multimodal_generation": {
+        "support_generation": {
+          "enabled": false,
+          "support_scope": []
+        }
+      }
+    },
+    "minimax_m4": {
+      "supplier": "MiniMax",
+      "is_custom": false,
+      "enabled": true,
+      "used_for_conversation": true,
+      "api_key": "${MINIMAX_API_KEY}",
+      "base_url": "${MINIMAX_API_ADDRESS}",
+      "model": "MiniMax-M4",
+      "prompt_cache_fields": [],
+      "reasoning_effort": "max",
+      "tool_reasoning_effort": "max",
+      "reasoning_effort_options": ["low", "medium", "high", "xhigh", "max"],
+      "reasoning_effort_parameter": "reasoning_effort",
+      "description": "MiniMax M4 for multimodal coding and agentic tasks",
+      "multimodal_parsing": {
+        "enabled": true,
+        "input_modalities": ["image", "video"]
+      },
+      "multimodal_generation": {
+        "support_generation": {
+          "enabled": false,
+          "support_scope": []
+        }
+      }
+    },
+    "glm_5_4": {
+      "supplier": "Zhipu",
+      "is_custom": false,
+      "enabled": true,
+      "used_for_conversation": true,
+      "api_key": "${ZAI_API_KEY}",
+      "base_url": "${ZAI_API_ADDRESS}",
+      "model": "glm-5.4",
+      "prompt_cache_fields": [],
+      "reasoning_effort": "max",
+      "tool_reasoning_effort": "max",
+      "reasoning_effort_options": ["low", "high", "max"],
+      "reasoning_effort_parameter": "reasoning_effort",
+      "description": "Z.AI GLM-5.4 for visual reasoning and tool calling",
+      "multimodal_parsing": {
+        "enabled": true,
+        "input_modalities": ["image"]
+      },
+      "multimodal_generation": {
+        "support_generation": {
+          "enabled": false,
+          "support_scope": []
+        }
+      }
+    },
+    "gemini_nano_banana_3": {
+      "supplier": "Google",
+      "is_custom": false,
+      "enabled": true,
+      "used_for_conversation": false,
+      "api_key": "${GEMINI_API_KEY}",
+      "base_url": "${GEMINI_NATIVE_API_ADDRESS}",
+      "model": "gemini-nano-banana-3",
+      "prompt_cache_fields": [],
+      "description": "Google Nano Banana 3 image generation and editing",
+      "multimodal_parsing": {
+        "enabled": false,
+        "input_modalities": []
+      },
+      "multimodal_generation": {
+        "support_generation": {
+          "enabled": true,
+          "support_scope": ["image"],
+          "api_type": "gemini_interactions"
         }
       },
       "reasoning_effort": "none",

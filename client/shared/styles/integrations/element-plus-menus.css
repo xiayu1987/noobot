@@ -48,12 +48,16 @@
   background: var(--noobot-control-menu-bg);
 }
 
+.el-select-dropdown__item,
+.noobot-dropdown-popper .el-dropdown-menu__item {
+  color: var(--noobot-text-main);
+}
+
 .noobot-select-popper .el-select-dropdown__item,
 .noobot-dropdown-popper .el-dropdown-menu__item {
   min-height: var(--noobot-control-height-xl);
   margin: 0;
   padding: var(--noobot-space-xs) var(--noobot-space-sm);
-  color: var(--noobot-text-main);
   border-radius: var(--noobot-radius-xs);
   line-height: var(--noobot-line-height-balanced);
   white-space: normal;
@@ -61,34 +65,28 @@
 
 .noobot-select-popper .el-select-dropdown__item {
   height: auto;
-  background: transparent;
 }
 
 .noobot-dropdown-popper .el-dropdown-menu__item {
   overflow-wrap: anywhere;
 }
 
-.noobot-select-popper .el-select-dropdown__item.hover,
-.noobot-select-popper .el-select-dropdown__item:hover,
-.noobot-dropdown-popper .el-dropdown-menu__item:hover,
-.noobot-dropdown-popper .el-dropdown-menu__item:focus {
-  background: color-mix(in srgb, var(--noobot-accent) 10%, var(--noobot-control-menu-bg));
+.el-select-dropdown__item.is-hovering:where(:not(.is-disabled)),
+.noobot-dropdown-popper .el-dropdown-menu__item:is(:hover, :focus):where(:not(.is-disabled)) {
+  background: var(--noobot-accent-hover-soft);
   color: var(--noobot-text-strong);
 }
 
-.noobot-select-popper .el-select-dropdown__item.is-selected,
+.el-select-dropdown__item.is-selected,
 .noobot-dropdown-popper .el-dropdown-menu__item.is-selected {
-  background: color-mix(in srgb, var(--noobot-accent) 14%, var(--noobot-control-menu-bg));
+  background: var(--noobot-accent-soft);
   color: var(--noobot-text-accent);
 }
 
+.el-select-dropdown__item.is-disabled,
 .noobot-dropdown-popper .el-dropdown-menu__item.is-disabled {
+  background: transparent;
   color: var(--noobot-text-secondary);
-}
-
-.noobot-select-popper .el-select-dropdown__item.is-selected.hover,
-.noobot-select-popper .el-select-dropdown__item.is-selected:hover {
-  background: color-mix(in srgb, var(--noobot-accent) 18%, var(--noobot-control-menu-bg));
 }
 
 .noobot-select-popper .el-select-dropdown__empty {
@@ -121,15 +119,7 @@
 .noobot-settings-dropdown .el-dropdown-menu__item.is-disabled {
   min-height: auto;
   padding-block: var(--noobot-space-2xs);
-  background: transparent;
-  color: var(--noobot-text-secondary);
   font-size: var(--noobot-font-size-xs);
   cursor: default;
   opacity: 1;
-}
-
-.noobot-settings-dropdown .el-dropdown-menu__item.is-disabled:hover,
-.noobot-settings-dropdown .el-dropdown-menu__item.is-disabled:focus {
-  background: transparent;
-  color: var(--noobot-text-secondary);
 }

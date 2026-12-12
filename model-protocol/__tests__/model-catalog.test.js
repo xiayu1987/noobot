@@ -15,6 +15,10 @@ import {
 } from "../src/index.js";
 
 const additions = {
+  qwen4_35b_a3b: "qwen4-35b-a3b",
+  minimax_m4: "MiniMax-M4",
+  glm_5_4: "glm-5.4",
+  gemini_nano_banana_3: "gemini-nano-banana-3",
   gpt_6_2_sol: "gpt-6.2-sol",
   gpt_6_3_astra: "gpt-6.3-astra",
   gpt_6_2_astra: "gpt-6.2-astra",
@@ -23,10 +27,8 @@ const additions = {
   gemini_4_hydrogen: "gemini-4-hydrogen",
   gemini_4_carbon: "gemini-4-carbon",
   qwen4_max: "qwen4-max",
-  gpt_6_sol: "gpt-6-sol",
   gpt_6_1_sol: "gpt-6.1-sol",
   gpt_6_1_terra: "gpt-6.1-terra",
-  gpt_6_luna: "gpt-6-luna",
   claude_opus_5_5: "claude-opus-5-5",
   claude_sonnet_5_5: "claude-sonnet-5-5",
   claude_haiku_5_5: "claude-haiku-5-5",
@@ -35,8 +37,6 @@ const additions = {
   minimax_m3_1_flash: "MiniMax-M3.1-Flash",
   gemini_3_8_flash: "gemini-3.8-flash",
   gemini_4_argon: "gemini-4-argon",
-  gemini_3_5_flash_lite: "gemini-3.5-flash-lite",
-  gemini_3_1_flash_lite: "gemini-3.1-flash-lite",
   qwen3_7_flash: "qwen3.7-flash",
   qwen3_8_omni_flash: "qwen3.8-omni-flash",
   deepseek_flash: "deepseek-flash",
@@ -69,6 +69,20 @@ test("released catalog additions use exact API IDs and project to the global con
 });
 
 test("retirement and generation cleanup preserves independent active product lines", () => {
+  for (const [alias, id] of [
+    ["gpt_6_sol", "gpt-6-sol"],
+    ["gpt_6_astra", "gpt-6-astra"],
+    ["gpt_6_luna", "gpt-6-luna"],
+    ["gpt_5_6_terra", "gpt-5.6-terra"],
+    ["gpt_5_6_luna", "gpt-5.6-luna"],
+    ["gemini_3_1_pro_preview", "gemini-3.1-pro-preview"],
+    ["gemini_3_5_flash_lite", "gemini-3.5-flash-lite"],
+    ["gemini_3_1_flash_lite", "gemini-3.1-flash-lite"],
+    ["qwen3_6_flash", "qwen3.6-flash"],
+  ]) {
+    assert.equal(resolveModelLibraryProvider(alias), null);
+    assert.equal(resolveModelRelease(id), null);
+  }
   assert.equal(resolveModelLibraryProvider("gpt_5_4"), null);
   assert.equal(resolveModelLibraryProvider("gpt_5_5"), null);
   assert.equal(resolveModelLibraryProvider("deepseek_v4_flash"), null);
@@ -76,14 +90,7 @@ test("retirement and generation cleanup preserves independent active product lin
   assert.equal(resolveModelLibraryProvider("gemini_3_6_flash"), null);
   assert.equal(resolveModelRelease("gpt-5.6-sol"), null);
   assert.equal(resolveModelRelease("gemini-3.6-flash"), null);
-  for (const alias of [
-    "gpt_5_6_terra",
-    "gpt_5_6_luna",
-    "claude_haiku_4_5",
-    "gemini_3_1_pro_preview",
-    "qwen3_6_flash",
-    "glm_5_2",
-  ]) {
+  for (const alias of ["claude_haiku_4_5", "glm_5_2"]) {
     assert.ok(resolveModelLibraryProvider(alias), alias);
   }
 });
@@ -151,7 +158,7 @@ test("October catalog additions preserve reasoning, transport and credential bou
   assert.deepEqual(minimax.multimodal_parsing.input_modalities, ["image", "video"]);
 });
 
-test("Gemini catalog covers flagship, Flash, Pro and Flash-Lite with compatible effort controls", () => {
+test("Gemini catalog covers flagship and Flash with compatible effort controls", () => {
   for (const alias of [
     "gemini_4_neon",
     "gemini_4_hydrogen",
@@ -159,9 +166,6 @@ test("Gemini catalog covers flagship, Flash, Pro and Flash-Lite with compatible 
     "gemini_4_argon",
     "gemini_3_8_flash",
     "gemini_3_7_flash",
-    "gemini_3_1_pro_preview",
-    "gemini_3_5_flash_lite",
-    "gemini_3_1_flash_lite",
   ]) {
     const provider = resolveModelLibraryProvider(alias);
     assert.equal(provider.reasoning_effort_parameter, "reasoning_effort");
@@ -188,32 +192,12 @@ test("Gemini catalog covers flagship, Flash, Pro and Flash-Lite with compatible 
     assert.equal(resolveModelRelease(provider.model).date, date);
     assert.deepEqual(provider.reasoning_effort_options, options);
   }
-  assert.equal(resolveModelLibraryProvider("gemini_3_5_flash_lite").reasoning_effort, "minimal");
-  assert.equal(resolveModelLibraryProvider("gemini_3_1_pro_preview").reasoning_effort, "high");
   const omni = resolveModelLibraryProvider("qwen3_8_omni_flash");
   assert.equal(omni.reasoning_effort_parameter, "reasoning_effort");
   assert.equal(omni.reasoning_effort, "xhigh");
   assert.deepEqual(omni.reasoning_effort_options, ["none", "low", "medium", "xhigh"]);
   assert.deepEqual(omni.multimodal_parsing.input_modalities, ["image", "audio", "video"]);
   assert.deepEqual(omni.prompt_cache_fields, []);
-});
-
-test("GPT-6 Sol and Luna use Responses for reasoning with tools and the current cache protocol", () => {
-  for (const alias of ["gpt_6_sol", "gpt_6_luna"]) {
-    const provider = resolveModelLibraryProvider(alias);
-    assert.equal(provider.use_responses_api, true);
-    assert.equal(provider.reasoning_effort, "medium");
-    assert.deepEqual(provider.reasoning_effort_options, [
-      "none",
-      "low",
-      "medium",
-      "high",
-      "xhigh",
-      "max",
-    ]);
-    assert.deepEqual(provider.prompt_cache_fields, ["prompt_cache_key", "prompt_cache_options"]);
-    assert.deepEqual(provider.multimodal_parsing.input_modalities, ["image"]);
-  }
 });
 
 test("new models declare supported reasoning levels and modality boundaries", () => {
@@ -265,6 +249,7 @@ test("native generation catalog declares executable APIs while excluding chat se
     image: [
       "gpt_image_2_6_sunburst",
       "gpt_image_2_6_flare",
+      "gemini_nano_banana_3",
       "gemini_nano_banana_2_1",
       "gemini_3_1_flash_lite_image",
       "gemini_3_pro_image",

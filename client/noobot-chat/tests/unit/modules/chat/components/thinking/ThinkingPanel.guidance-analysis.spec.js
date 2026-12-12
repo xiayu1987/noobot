@@ -3,9 +3,10 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { flushPromises } from "@vue/test-utils";
+import BaseNoteBlock from "../../../../../../src/shared/ui/BaseNoteBlock.vue";
 import { projectThinkingTimeline } from "@noobot/event-protocol/thinking-detail-projection";
 import { EXTENSION_POINTS } from "@noobot/plugin-protocol/frontend";
 import { ACTIVITY_KIND } from "@noobot/event-protocol/message-event";
@@ -65,7 +66,45 @@ describe("ThinkingPanel canonical analysis timeline", () => {
     localStorage.clear();
     await registerGuidanceRenderer();
   });
-  afterEach(() => clearExtensionRegistry());
+  afterEach(() => {
+    vi.useRealTimers();
+    clearExtensionRegistry();
+  });
+
+  it.each(["guidance_analysis", "model_analysis_delta"])(
+    "paces %s deltas and flushes the committed activity while the turn is running",
+    async (kind) => {
+      vi.useFakeTimers();
+      const message = (output, committed = false) => {
+        const fact = activity("analysis", 1, kind, output, { activityId: "stream" });
+        return {
+          role: "assistant",
+          pending: true,
+          activityTimeline: [committed ? fact : { ...fact, authorityPosition: null }],
+        };
+      };
+      const wrapper = mountThinkingPanel(
+        message("初"),
+        { runtime: { running: true, terminal: false } },
+        { stubs: { BaseNoteBlock } },
+      );
+      try {
+        const content = () => wrapper.get(".thinking-analysis-block pre").element.textContent;
+        expect(content()).toBe("初");
+        const output = "初" + "连续增量".repeat(100);
+        await wrapper.setProps({ messageItem: message(output) });
+        vi.advanceTimersByTime(32);
+        expect(content().length).toBeGreaterThan(1);
+        expect(content().length).toBeLessThan(output.length);
+        expect(output.startsWith(content())).toBe(true);
+        const final = output + "全文".repeat(1200);
+        await wrapper.setProps({ messageItem: message(final, true) });
+        expect(content()).toBe(final);
+      } finally {
+        wrapper.unmount();
+      }
+    },
+  );
 
   it("renders model analysis without any content item renderer", () => {
     clearExtensionRegistry();

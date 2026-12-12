@@ -132,8 +132,8 @@ function onInputKeydown(event) {
   display: flex;
   flex-shrink: 0;
   transition:
-    background-color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    filter var(--noobot-duration-normal) var(--noobot-ease-standard);
+    background-color var(--noobot-motion-normal),
+    filter var(--noobot-motion-normal);
 }
 
 .stop-float-btn:hover,
@@ -164,8 +164,8 @@ function onInputKeydown(event) {
   background: transparent;
   color: var(--noobot-text-secondary);
   transition:
-    background-color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    color var(--noobot-duration-normal) var(--noobot-ease-standard);
+    background-color var(--noobot-motion-normal),
+    color var(--noobot-motion-normal);
 }
 
 .composer-icon-btn:hover {
@@ -187,8 +187,8 @@ function onInputKeydown(event) {
   flex-shrink: 0;
   border: none;
   transition:
-    filter var(--noobot-duration-normal) var(--noobot-ease-standard),
-    opacity var(--noobot-duration-normal) var(--noobot-ease-standard);
+    filter var(--noobot-motion-normal),
+    opacity var(--noobot-motion-normal);
 }
 
 .send-btn-wrap {

@@ -562,8 +562,8 @@ defineEmits(["runtime-step-click", "execution-select", "open-thinking-details"])
   text-align: left;
   cursor: pointer;
   transition:
-    border-color var(--noobot-duration-fast) var(--noobot-ease-standard),
-    background var(--noobot-duration-fast) var(--noobot-ease-standard);
+    border-color var(--noobot-motion-fast),
+    background var(--noobot-motion-fast);
 }
 
 .workflow-runtime-step-box:hover:not(:disabled) {

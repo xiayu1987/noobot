@@ -1,0 +1,223 @@
+{
+  "qwen4_35b_a3b": {
+    "supplier": "Alibaba",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${DASHSCOPE_API_KEY}",
+    "base_url": "${DASHSCOPE_API_ADDRESS}",
+    "model": "qwen4-35b-a3b",
+    "prompt_cache_fields": ["cache_control"],
+    "reasoning_effort": "high",
+    "tool_reasoning_effort": "high",
+    "reasoning_effort_options": ["none", "low", "high", "xhigh"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "Alibaba Qwen4 35B A3B for multimodal reasoning and tool calling",
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image", "video"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  },
+  "qwen4_max": {
+    "supplier": "Alibaba",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${DASHSCOPE_API_KEY}",
+    "base_url": "${DASHSCOPE_API_ADDRESS}",
+    "model": "qwen4-max",
+    "prompt_cache_fields": ["cache_control"],
+    "reasoning_effort": "high",
+    "tool_reasoning_effort": "high",
+    "reasoning_effort_options": ["low", "high", "xhigh"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "Alibaba Qwen4 Max for deep reasoning, tools, and image and video understanding",
+    "capabilities": {
+      "web_search": true
+    },
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image", "video"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  },
+  "qwen3_8_max": {
+    "supplier": "Alibaba",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${DASHSCOPE_API_KEY}",
+    "base_url": "${DASHSCOPE_API_ADDRESS}",
+    "model": "qwen3.8-max",
+    "prompt_cache_fields": ["cache_control"],
+    "reasoning_effort": "medium",
+    "tool_reasoning_effort": "medium",
+    "reasoning_effort_options": ["none", "medium"],
+    "reasoning_effort_parameter": "enable_thinking",
+    "description": "Alibaba Qwen3.8 Max for reasoning, tools, and image/video understanding",
+    "capabilities": {
+      "web_search": true
+    },
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image", "video"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  },
+  "qwen3_8_flash": {
+    "supplier": "Alibaba",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${DASHSCOPE_API_KEY}",
+    "base_url": "${DASHSCOPE_API_ADDRESS}",
+    "model": "qwen3.8-flash",
+    "prompt_cache_fields": ["cache_control"],
+    "reasoning_effort": "medium",
+    "tool_reasoning_effort": "medium",
+    "reasoning_effort_options": ["none", "medium"],
+    "reasoning_effort_parameter": "enable_thinking",
+    "description": "Alibaba Qwen3.8 Flash for efficient reasoning and image/video understanding",
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image", "video"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    },
+    "capabilities": {
+      "web_search": true
+    }
+  },
+  "qwen3_8_omni_flash": {
+    "supplier": "Alibaba",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${DASHSCOPE_API_KEY}",
+    "base_url": "${DASHSCOPE_API_ADDRESS}",
+    "model": "qwen3.8-omni-flash",
+    "prompt_cache_fields": [],
+    "reasoning_effort": "xhigh",
+    "tool_reasoning_effort": "xhigh",
+    "reasoning_effort_options": ["none", "low", "medium", "xhigh"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "Alibaba Qwen 3.8 Omni Flash for text, image, audio, and video understanding with text output",
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image", "audio", "video"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    },
+    "capabilities": {
+      "web_search": true
+    }
+  },
+  "qwen3_7_max": {
+    "supplier": "Alibaba",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${DASHSCOPE_API_KEY}",
+    "base_url": "${DASHSCOPE_API_ADDRESS}",
+    "model": "qwen3.7-max",
+    "prompt_cache_fields": ["cache_control"],
+    "reasoning_effort": "medium",
+    "tool_reasoning_effort": "medium",
+    "reasoning_effort_options": ["none", "medium"],
+    "reasoning_effort_parameter": "enable_thinking",
+    "description": "Alibaba flagship Qwen model for complex reasoning and agentic work",
+    "capabilities": {
+      "web_search": true
+    },
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  },
+  "qwen3_7_plus": {
+    "supplier": "Alibaba",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${DASHSCOPE_API_KEY}",
+    "base_url": "${DASHSCOPE_API_ADDRESS}",
+    "model": "qwen3.7-plus",
+    "prompt_cache_fields": ["cache_control"],
+    "reasoning_effort": "medium",
+    "tool_reasoning_effort": "medium",
+    "reasoning_effort_options": ["none", "medium"],
+    "reasoning_effort_parameter": "enable_thinking",
+    "description": "Alibaba balanced Qwen model for general-purpose reasoning and coding",
+    "capabilities": {
+      "web_search": true
+    },
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  },
+  "qwen3_7_flash": {
+    "supplier": "Alibaba",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${DASHSCOPE_API_KEY}",
+    "base_url": "${DASHSCOPE_API_ADDRESS}",
+    "model": "qwen3.7-flash",
+    "prompt_cache_fields": ["cache_control"],
+    "reasoning_effort": "medium",
+    "tool_reasoning_effort": "medium",
+    "reasoning_effort_options": ["none", "medium"],
+    "reasoning_effort_parameter": "enable_thinking",
+    "description": "Alibaba Qwen 3.7 Flash for cost-efficient text generation and tool use",
+    "multimodal_parsing": {
+      "enabled": false,
+      "input_modalities": []
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    },
+    "capabilities": {
+      "web_search": true
+    }
+  }
+}

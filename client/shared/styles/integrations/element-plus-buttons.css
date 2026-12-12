@@ -98,7 +98,7 @@ button,
   line-height: var(--noobot-line-height-none);
   transition:
     var(--noobot-transition-colors),
-    box-shadow var(--noobot-duration-normal) var(--noobot-ease-standard);
+    box-shadow var(--noobot-motion-normal);
 }
 
 .noobot-pill-option.el-button--default {

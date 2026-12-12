@@ -115,7 +115,7 @@ function handleClick(nodeItem = {}, clickable = true) {
   align-items: center;
   gap: var(--noobot-space-xs);
   cursor: default;
-  transition: border-color var(--noobot-duration-normal) var(--noobot-ease-standard);
+  transition: border-color var(--noobot-motion-normal);
 }
 
 .workflow-node.is-state-node {

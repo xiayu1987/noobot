@@ -5,3 +5,25 @@
  */
 @import "./theme.css";
 @import "./element-plus.css";
+
+.noobot-option-card {
+  display: flex;
+  border: 1px solid var(--noobot-panel-border);
+  border-radius: var(--noobot-radius-md);
+  background: var(--noobot-control-bg);
+  cursor: pointer;
+  font: inherit;
+  transition: var(--noobot-transition-colors);
+}
+
+@media (hover: hover) {
+  .noobot-option-card[aria-pressed="false"]:hover {
+    border-color: var(--noobot-text-secondary);
+    background: var(--noobot-panel-muted);
+  }
+}
+
+.noobot-option-card[aria-pressed="true"] {
+  border-color: var(--noobot-accent);
+  background: var(--noobot-surface-primary-soft);
+}

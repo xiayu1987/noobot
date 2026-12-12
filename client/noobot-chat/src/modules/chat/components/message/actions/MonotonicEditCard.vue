@@ -519,9 +519,9 @@ button.monotonic-attachment-preview {
   cursor: pointer;
   opacity: 0;
   transition:
-    color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    background-color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    opacity var(--noobot-duration-normal) var(--noobot-ease-standard);
+    color var(--noobot-motion-normal),
+    background-color var(--noobot-motion-normal),
+    opacity var(--noobot-motion-normal);
 }
 
 .monotonic-attachment-item:hover .monotonic-attachment-remove {

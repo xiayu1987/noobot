@@ -1,0 +1,152 @@
+{
+  "gemini_4_neon": {
+    "supplier": "Google",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${GEMINI_API_KEY}",
+    "base_url": "${GEMINI_API_ADDRESS}",
+    "model": "gemini-4-neon",
+    "prompt_cache_fields": [],
+    "reasoning_effort": "high",
+    "tool_reasoning_effort": "high",
+    "reasoning_effort_options": ["low", "medium", "high", "xhigh"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "Google Gemini 4 Neon for complex software engineering and knowledge work",
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image", "document", "audio", "video"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  },
+  "gemini_4_hydrogen": {
+    "supplier": "Google",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${GEMINI_API_KEY}",
+    "base_url": "${GEMINI_API_ADDRESS}",
+    "model": "gemini-4-hydrogen",
+    "prompt_cache_fields": [],
+    "reasoning_effort": "high",
+    "tool_reasoning_effort": "high",
+    "reasoning_effort_options": ["low", "medium", "high", "xhigh"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "Google Gemini 4 Hydrogen for fast coding and multimodal workflows",
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image", "document", "audio", "video"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  },
+  "gemini_4_carbon": {
+    "supplier": "Google",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${GEMINI_API_KEY}",
+    "base_url": "${GEMINI_API_ADDRESS}",
+    "model": "gemini-4-carbon",
+    "prompt_cache_fields": [],
+    "reasoning_effort": "medium",
+    "tool_reasoning_effort": "medium",
+    "reasoning_effort_options": ["low", "medium", "high"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "Google Gemini 4 Carbon for deep reasoning and long-horizon work",
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image", "document", "audio", "video"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  },
+  "gemini_4_argon": {
+    "supplier": "Google",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${GEMINI_API_KEY}",
+    "base_url": "${GEMINI_API_ADDRESS}",
+    "model": "gemini-4-argon",
+    "prompt_cache_fields": [],
+    "reasoning_effort": "medium",
+    "tool_reasoning_effort": "medium",
+    "reasoning_effort_options": ["low", "medium", "high"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "Google Gemini 4 Argon flagship reasoning model with a unified 1M context window",
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image", "document", "audio", "video"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  },
+  "gemini_3_8_flash": {
+    "supplier": "Google",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${GEMINI_API_KEY}",
+    "base_url": "${GEMINI_API_ADDRESS}",
+    "model": "gemini-3.8-flash",
+    "prompt_cache_fields": [],
+    "reasoning_effort": "medium",
+    "tool_reasoning_effort": "medium",
+    "reasoning_effort_options": ["low", "medium", "high"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "Google Gemini 3.8 Flash for long-horizon software engineering and multimodal workflows",
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image", "document", "audio", "video"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  },
+  "gemini_3_7_flash": {
+    "supplier": "Google",
+    "is_custom": false,
+    "enabled": true,
+    "used_for_conversation": true,
+    "api_key": "${GEMINI_API_KEY}",
+    "base_url": "${GEMINI_API_ADDRESS}",
+    "model": "gemini-3.7-flash",
+    "prompt_cache_fields": [],
+    "reasoning_effort": "medium",
+    "tool_reasoning_effort": "medium",
+    "reasoning_effort_options": ["low", "medium", "high"],
+    "reasoning_effort_parameter": "reasoning_effort",
+    "description": "Google's stable Flash model for coding, agentic workflows, and multimodal analysis",
+    "multimodal_parsing": {
+      "enabled": true,
+      "input_modalities": ["image", "document", "audio", "video"]
+    },
+    "multimodal_generation": {
+      "support_generation": {
+        "enabled": false,
+        "support_scope": []
+      }
+    }
+  }
+}

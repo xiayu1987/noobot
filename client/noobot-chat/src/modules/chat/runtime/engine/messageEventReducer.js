@@ -76,6 +76,7 @@ function applyFinalMessage(targetMessage, payload) {
   const projection = projectAuthoritativeFinalMessage(payload);
   const existingEnvelopes = getMessageTransferEnvelopes(targetMessage);
   Object.assign(targetMessage, projection);
+  delete targetMessage.turnPlaceholder;
   if (projection.transferEnvelopes !== undefined) {
     targetMessage.transferEnvelopes = sealTransferEnvelopes(
       existingEnvelopes,

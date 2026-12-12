@@ -1,5 +1,6 @@
 :root {
   --noobot-app-bg: var(--noobot-surface-sidebar);
+  --noobot-control-disabled-opacity: 0.72;
   --noobot-focus-ring: 0 0 0 3px color-mix(in srgb, var(--noobot-accent) 20%, transparent);
   --noobot-shadow-raised:
     0 2px 6px color-mix(in srgb, var(--noobot-base-black) 12%, transparent),

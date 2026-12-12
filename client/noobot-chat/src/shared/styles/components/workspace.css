@@ -96,21 +96,3 @@
   position: static;
   padding: var(--noobot-workspace-empty-padding);
 }
-
-.thinking-details-tabs .base-meta-label {
-  font-size: var(--noobot-msg-meta-font-size);
-  color: var(--noobot-text-secondary);
-  font-weight: var(--noobot-font-weight-semibold);
-  letter-spacing: var(--noobot-letter-spacing-subtle);
-}
-
-.thinking-details-tabs .base-thinking-log-line {
-  font-size: var(--noobot-msg-caption-font-size);
-  line-height: var(--noobot-line-height-body);
-  color: var(--noobot-text-secondary);
-}
-
-.thinking-details-tabs .base-note-block__content {
-  font-size: var(--noobot-msg-caption-font-size);
-  line-height: var(--noobot-line-height-body);
-}

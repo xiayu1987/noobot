@@ -18,11 +18,11 @@ export function createLlmDeltaVisibilityFilter() {
     let index = 0;
     state.carryText = "";
     while (index < sourceText.length) {
-      if (sourceText[index] !== "<") {
-        visibleText += state.inThinkBlock ? "" : sourceText[index];
-        index += 1;
-        continue;
-      }
+      const tagStart = sourceText.indexOf("<", index);
+      const end = tagStart < 0 ? sourceText.length : tagStart;
+      if (!state.inThinkBlock) visibleText += sourceText.slice(index, end);
+      if (tagStart < 0) break;
+      index = tagStart;
       const remainingText = sourceText.slice(index);
       const matchedTag = tags.find((tagText) => remainingText.startsWith(tagText));
       if (matchedTag) {

@@ -3,8 +3,8 @@
   border: 1px solid var(--noobot-panel-border);
   border-radius: var(--noobot-radius-md);
   transition:
-    background-color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    border-color var(--noobot-duration-normal) var(--noobot-ease-standard);
+    background-color var(--noobot-motion-normal),
+    border-color var(--noobot-motion-normal);
 }
 
 .noobot-flat-card:hover {
@@ -104,8 +104,8 @@
 .noobot-selectable-row {
   border-radius: var(--noobot-radius-sm);
   transition:
-    background-color var(--noobot-duration-fast) var(--noobot-ease-standard),
-    border-color var(--noobot-duration-fast) var(--noobot-ease-standard);
+    background-color var(--noobot-motion-fast),
+    border-color var(--noobot-motion-fast);
 }
 
 .noobot-selectable-row:hover {
@@ -127,8 +127,8 @@
   border-radius: var(--noobot-radius-md);
   border: 1px solid color-mix(in srgb, var(--noobot-panel-border) 62%, transparent);
   transition:
-    background-color var(--noobot-duration-normal) var(--noobot-ease-standard),
-    border-color var(--noobot-duration-normal) var(--noobot-ease-standard);
+    background-color var(--noobot-motion-normal),
+    border-color var(--noobot-motion-normal);
 }
 
 .noobot-message-bubble:hover {
@@ -179,7 +179,7 @@
   color: var(--noobot-text-secondary);
   background: transparent;
   min-width: 0;
-  transition: border-color var(--noobot-duration-normal) var(--noobot-ease-standard);
+  transition: border-color var(--noobot-motion-normal);
 }
 
 .message-status-steps__list {
@@ -217,7 +217,7 @@
   height: 6px;
   border-radius: var(--noobot-radius-circle);
   background-color: var(--noobot-panel-border);
-  transition: background-color var(--noobot-duration-slow) var(--noobot-ease-standard);
+  transition: background-color var(--noobot-motion-slow);
 }
 
 .message-status-steps__title {

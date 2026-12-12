@@ -8,7 +8,7 @@
 .el-scrollbar > .el-scrollbar__bar {
   opacity: 0;
   border-radius: var(--noobot-radius-pill);
-  transition: opacity var(--noobot-duration-normal) var(--noobot-ease-standard);
+  transition: opacity var(--noobot-motion-normal);
 }
 
 .el-scrollbar > .el-scrollbar__bar.is-vertical {

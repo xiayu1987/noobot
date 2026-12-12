@@ -238,9 +238,9 @@ const { translate } = useLocale();
   flex-direction: column;
   z-index: 10;
   transition:
-    width var(--noobot-duration-slow) var(--noobot-ease-emphasized),
-    min-width var(--noobot-duration-slow) var(--noobot-ease-emphasized),
-    transform var(--noobot-duration-slow) var(--noobot-ease-emphasized);
+    width var(--noobot-motion-slide),
+    min-width var(--noobot-motion-slide),
+    transform var(--noobot-motion-slide);
 }
 
 .sidebar.collapsed {

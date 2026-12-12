@@ -52,7 +52,7 @@ test("config synchronization propagates a workspace scan failure and can retry a
 
 test("project launcher offers only conversation models from the model library", () => {
   const keys = listConversationModelOptions().map((option) => option.key);
-  assert.ok(keys.includes("gpt_6_sol"));
+  assert.ok(keys.includes("gpt_6_1_sol"));
   assert.ok(keys.includes("qwen3_7_max"));
   assert.equal(keys.includes("gpt_image_2_5_flare"), false);
   assert.equal(resolveLibraryModelKey("qwen3_7_max"), "qwen3_7_max");
@@ -295,7 +295,7 @@ test("project launcher initializes a known provider from the model library", asy
   await runLauncher(serviceRoot, {
     env: {
       NOOBOT_MODEL_FORMAT: "openai_compatible",
-      NOOBOT_MODEL_NAME: "gpt-6-sol",
+      NOOBOT_MODEL_NAME: "gpt-6.1-sol",
       NOOBOT_MODEL_API_KEY: "test-key",
       NOOBOT_MODEL_BASE_URL: "https://example.invalid/v1",
       NOOBOT_SETUP_WORKSPACE_ROOT: "./workspace",
@@ -303,11 +303,11 @@ test("project launcher initializes a known provider from the model library", asy
   });
 
   const globalConfig = await readJson(path.join(serviceRoot, "config", "global.config.json"));
-  assert.equal(globalConfig.providers?.["gpt_6_sol"]?.reasoning_effort, "medium");
-  assert.equal(globalConfig.providers?.["gpt_6_sol"]?.tool_reasoning_effort, "medium");
-  assert.equal(globalConfig.providers.gpt_6_sol.api_key, "${OPENAI_API_KEY}");
-  assert.equal(globalConfig.providers.gpt_6_sol.base_url, "${OPENAI_API_ADDRESS}");
-  assert.equal(globalConfig.default_provider, "gpt_6_sol");
+  assert.equal(globalConfig.providers?.["gpt_6_1_sol"]?.reasoning_effort, "medium");
+  assert.equal(globalConfig.providers?.["gpt_6_1_sol"]?.tool_reasoning_effort, "medium");
+  assert.equal(globalConfig.providers.gpt_6_1_sol.api_key, "${OPENAI_API_KEY}");
+  assert.equal(globalConfig.providers.gpt_6_1_sol.base_url, "${OPENAI_API_ADDRESS}");
+  assert.equal(globalConfig.default_provider, "gpt_6_1_sol");
   assert.equal(globalConfig.security.execution_isolation.mode, "sandbox");
   const params = await readJson(path.join(serviceRoot, "workspace", "config-params.json"));
   assert.equal(params.values.OPENAI_API_KEY, "test-key");
@@ -347,7 +347,7 @@ test("project launcher rejects models outside the model library", async (t) => {
   );
   await assert.rejects(
     runLauncher(serviceRoot, {
-      env: { NOOBOT_MODEL_NAME: "gpt_6_sol", NOOBOT_EXECUTION_ISOLATION_MODE: "vm" },
+      env: { NOOBOT_MODEL_NAME: "gpt_6_1_sol", NOOBOT_EXECUTION_ISOLATION_MODE: "vm" },
     }),
     (error) => /only sandbox or host/.test(String(error.stderr || error.message)),
   );

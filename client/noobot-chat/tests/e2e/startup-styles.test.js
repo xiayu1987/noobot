@@ -357,10 +357,18 @@ test(
             await expect(tabHeaders.first().getByRole("tablist")).toHaveCSS("flex-wrap", "wrap");
             await innerRoot.evaluate((el) => el.classList.add("noobot-tabs--wrap"));
           }
+          const pressedSupplier = page.locator('.supplier-option[aria-pressed="true"]');
+          await expect(pressedSupplier.locator(".supplier-brand-name")).toHaveText("Google");
+          const google = page.locator(".supplier-option").filter({ hasText: "Google" });
+          await page.locator('.supplier-option[aria-pressed="false"]').first().click();
+          await expect(google).toHaveAttribute("aria-pressed", "false");
+          await expect(pressedSupplier).toHaveCount(1);
           assert.equal(
-            await page.locator(".supplier-option.is-selected .supplier-brand-name").innerText(),
-            "Google",
+            await pressedSupplier.evaluate((el) => getComputedStyle(el, "::after").content),
+            '"✓"',
           );
+          await google.click();
+          await expect(google).toHaveAttribute("aria-pressed", "true");
           assert.equal(await page.locator(".supplier-options .supplier-brand-name").count(), 9);
           assert.equal(
             await page.locator(".supplier-brand-mark, .supplier-brand-initial").count(),
