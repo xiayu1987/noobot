@@ -16,6 +16,7 @@ import {
 
 const additions = {
   gpt_6_2_sol: "gpt-6.2-sol",
+  gpt_6_3_astra: "gpt-6.3-astra",
   gpt_6_2_astra: "gpt-6.2-astra",
   claude_fable_5_2: "claude-fable-5-2",
   gemini_4_neon: "gemini-4-neon",
@@ -87,10 +88,14 @@ test("retirement and generation cleanup preserves independent active product lin
   }
 });
 
-test("November catalog entries declare the released transport and reasoning controls", () => {
-  for (const alias of ["gpt_6_2_sol", "gpt_6_2_astra"]) {
+test("recent catalog entries declare the released transport and reasoning controls", () => {
+  for (const [alias, releaseDate] of [
+    ["gpt_6_3_astra", "2026-12-11"],
+    ["gpt_6_2_sol", "2026-11-17"],
+    ["gpt_6_2_astra", "2026-11-17"],
+  ]) {
     const provider = resolveModelLibraryProvider(alias);
-    assert.equal(resolveModelRelease(provider.model).date, "2026-11-17");
+    assert.equal(resolveModelRelease(provider.model).date, releaseDate);
     assert.equal(provider.use_responses_api, true);
     assert.deepEqual(provider.reasoning_effort_options, ["low", "medium", "high", "xhigh", "max"]);
     assert.deepEqual(provider.prompt_cache_fields, ["prompt_cache_key", "prompt_cache_options"]);

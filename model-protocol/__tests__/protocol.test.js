@@ -80,6 +80,7 @@ test("model library exposes copy-safe provider templates", () => {
       .map(({ key }) => key),
     [
       "gpt_6_2_sol",
+      "gpt_6_3_astra",
       "gpt_6_2_astra",
       "gpt_6_sol",
       "gpt_6_1_sol",

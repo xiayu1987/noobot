@@ -1,5 +1,5 @@
 {
-  "model_library_version": 4,
+  "model_library_version": 5,
   "workspace_root": "../workspace",
   "workspace_template_path": "../user-template/default-user",
   "partitionSessionStorage": {
@@ -252,6 +252,35 @@
       "reasoning_effort_parameter": "reasoning_effort",
       "use_responses_api": true,
       "description": "OpenAI GPT-6.2 Sol for everyday coding and agent workflows",
+      "capabilities": {
+        "web_search": true
+      },
+      "multimodal_parsing": {
+        "enabled": true,
+        "input_modalities": ["image", "document"]
+      },
+      "multimodal_generation": {
+        "support_generation": {
+          "enabled": false,
+          "support_scope": []
+        }
+      }
+    },
+    "gpt_6_3_astra": {
+      "supplier": "OpenAI",
+      "is_custom": false,
+      "enabled": true,
+      "used_for_conversation": true,
+      "api_key": "${OPENAI_API_KEY}",
+      "base_url": "${OPENAI_API_ADDRESS}",
+      "model": "gpt-6.3-astra",
+      "prompt_cache_fields": ["prompt_cache_key", "prompt_cache_options"],
+      "reasoning_effort": "medium",
+      "tool_reasoning_effort": "medium",
+      "reasoning_effort_options": ["low", "medium", "high", "xhigh", "max"],
+      "reasoning_effort_parameter": "reasoning_effort",
+      "use_responses_api": true,
+      "description": "OpenAI GPT-6.3 Astra for complex coding, visual design, and research",
       "capabilities": {
         "web_search": true
       },
