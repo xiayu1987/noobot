@@ -51,6 +51,11 @@ const overlayContracts = [
 const sharedChromeContracts = [
   ...overlayContracts,
   {
+    component: "noobot-flat-soft-btn",
+    chrome: /\.noobot-flat-soft-btn(?![\w-])/,
+    styleFiles: [path.join(sharedIntegrationRoot, "element-plus-buttons.css")],
+  },
+  {
     component: "noobot-tabs",
     chrome: /\.(?:el-tabs|el-tab-pane)(?![\w-])|\.(?:el-tabs__|el-tabs--)|--el-tabs?-[\w-]+\s*:/,
     styleFiles: [sharedTabStyles],

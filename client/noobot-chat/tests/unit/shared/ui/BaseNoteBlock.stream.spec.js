@@ -7,13 +7,24 @@ import { mount } from "@vue/test-utils";
 import { expect, it, vi } from "vitest";
 import BaseNoteBlock from "../../../../src/shared/ui/BaseNoteBlock.vue";
 
-it("shows isolated follow-up code points without waiting for another frame", async () => {
+it("buffers single arrivals without resetting the maximum wait", async () => {
+  vi.useFakeTimers();
   const wrapper = mount(BaseNoteBlock, { props: { streaming: true, content: "首" } });
-  for (const content of ["首次", "首次😀"]) {
-    await wrapper.setProps({ content });
-    expect(wrapper.get("pre").element.textContent).toBe(content);
+  try {
+    const pre = wrapper.get("pre").element;
+    vi.advanceTimersByTime(120);
+    await wrapper.setProps({ content: "首次" });
+    await wrapper.setProps({ content: "首次😀" });
+    expect(pre.textContent).toBe("");
+    vi.advanceTimersByTime(96);
+    expect(pre.textContent).toBe("首");
+    vi.advanceTimersByTime(240);
+    expect(pre.textContent).toBe("首次😀");
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    wrapper.unmount();
+    vi.useRealTimers();
   }
-  wrapper.unmount();
 });
 
 it("bounds the active tail without inserting line breaks in a long paragraph", async () => {
@@ -52,8 +63,8 @@ it("preserves sealed lines while streaming and flushes the exact tail", async ()
   const wrapper = mount(BaseNoteBlock, { props: { streaming: true, content: prefix } });
   try {
     const pre = wrapper.get("pre").element;
-    expect(pre.textContent).toBe("分");
-    vi.advanceTimersByTime(32);
+    expect(pre.textContent).toBe("");
+    vi.advanceTimersByTime(128);
     expect(pre.textContent.length).toBeLessThan(prefix.length);
     expect(prefix.startsWith(pre.textContent)).toBe(true);
     const first = pre.firstElementChild;
@@ -74,7 +85,7 @@ it("preserves sealed lines while streaming and flushes the exact tail", async ()
   }
 });
 
-it("paces late arrivals independently without delaying earlier text", async () => {
+it("keeps playing across arrival gaps and joins bursts without restarting", async () => {
   vi.useFakeTimers();
   const wrapper = mount(BaseNoteBlock, { props: { streaming: true } });
   try {
@@ -83,14 +94,19 @@ it("paces late arrivals independently without delaying earlier text", async () =
     vi.advanceTimersByTime(80);
     const content = "甲".repeat(6) + "乙".repeat(24);
     await wrapper.setProps({ content });
-    const sizes = [];
+    expect(node.length).toBe(0);
     for (let i = 0; i < 6; i++) {
       const before = node.length;
-      vi.advanceTimersByTime(16);
-      sizes.push(node.length - before);
+      vi.advanceTimersByTime(80);
+      expect(node.length).toBeGreaterThan(before);
+      expect(node.length).toBeLessThan(content.length);
+      expect(content.startsWith(node.data)).toBe(true);
     }
-    expect(sizes).toEqual([5, 4, 4, 4, 4, 4]);
-    expect(node.data).toBe(content);
+    const shown = node.data;
+    await wrapper.setProps({ content: shown + "新尾" });
+    expect(node.data).toBe(shown);
+    vi.advanceTimersByTime(160);
+    expect(node.data).toBe(shown + "新尾");
     expect(vi.getTimerCount()).toBe(0);
   } finally {
     wrapper.unmount();
@@ -111,13 +127,16 @@ it("paces bursts without restarting and flushes corrections, completion and tear
     expect(node.data.isWellFormed()).toBe(true);
     await wrapper.setProps({ content: content + "尾" });
     vi.advanceTimersByTime(64);
-    expect(node.data).toBe(content + "尾");
+    expect(node.length).toBeLessThan(content.length);
+    expect(node.data.isWellFormed()).toBe(true);
     await wrapper.setProps({ content: content + "尾补充" });
     await wrapper.setProps({ content: "修正" });
     expect(node.data).toBe("修正");
     await wrapper.setProps({ content: "修正完成" });
+    expect(node.data).toBe("修正");
     await wrapper.setProps({ streaming: false });
     expect(node.data).toBe("修正完成");
+    expect(vi.getTimerCount()).toBe(0);
     await wrapper.setProps({ streaming: true, content: "修正完成后" });
     wrapper.unmount();
     expect(vi.getTimerCount()).toBe(0);

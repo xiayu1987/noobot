@@ -40,27 +40,3 @@
   filter: none;
   background: color-mix(in srgb, var(--noobot-accent) 12%, transparent);
 }
-
-.noobot-flat-soft-btn.settings-btn,
-.noobot-flat-soft-btn.mobile-menu-btn,
-.noobot-flat-soft-btn.collapse-btn {
-  border: 0;
-  background: transparent;
-}
-
-.workspace-btn.noobot-flat-soft-btn,
-.dark-btn.noobot-flat-soft-btn,
-.collapse-btn.noobot-flat-soft-btn,
-.workspace-btn.noobot-flat-soft-btn:hover,
-.dark-btn.noobot-flat-soft-btn:hover,
-.collapse-btn.noobot-flat-soft-btn:hover {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--noobot-panel-muted) 72%, transparent);
-  color: var(--noobot-text-strong);
-}
-
-.workspace-btn.noobot-flat-soft-btn:hover,
-.dark-btn.noobot-flat-soft-btn:hover,
-.collapse-btn.noobot-flat-soft-btn:hover {
-  border-color: color-mix(in srgb, var(--noobot-panel-border) 18%, transparent);
-}

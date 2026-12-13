@@ -389,9 +389,13 @@ export default {
       name: "客户端思考耗时刷新间隔",
       description: "客户端思考耗时刷新间隔使用的执行间隔。",
     },
-    noteDeltaRevealWindowMs: {
-      name: "流式注记渐显时长",
-      description: "流式注记中每段新增文本从收到到完全显示所用的时间。",
+    notePrebufferMaxMs: {
+      name: "流式注记预缓冲等待上限",
+      description: "首段文本未达到缓冲量时，开始显示前最多等待的时间。",
+    },
+    notePlaybackHorizonMs: {
+      name: "流式注记播放时间窗口",
+      description: "积压文本量相同时，时间窗口越短，显示速度越快。",
     },
     chatMessageNavigatorScrollLockMs: {
       name: "客户端聊天消息导航滚动锁",

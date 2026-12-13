@@ -12,25 +12,16 @@ const props = defineProps({
   content: { type: String, default: "" },
 });
 
-const windowMs = TIME_THRESHOLDS.client.noteDeltaRevealWindowMs;
-const pending = [];
-let head = 0;
+const { notePrebufferMaxMs, notePlaybackHorizonMs } = TIME_THRESHOLDS.client;
+const prebufferUnits = 12;
+let waiting = null;
 let frame = null;
 
-function expireDeltas(now) {
-  while (head < pending.length && pending[head].deadline <= now) head++;
-  if (head && head * 2 >= pending.length) {
-    pending.copyWithin(0, head);
-    pending.length -= head;
-    head = 0;
-  }
-}
-
-function cancelFrame() {
+function stopPlayback() {
+  clearTimeout(waiting);
+  waiting = null;
   if (frame !== null) cancelAnimationFrame(frame);
   frame = null;
-  head = 0;
-  pending.length = 0;
 }
 
 const blockSize = 1024;
@@ -61,63 +52,62 @@ function appendText(node, delta) {
   if (start < delta.length) node.appendData(delta.slice(start));
 }
 
-function renderDelta(node, length) {
-  const start = props.content.length - length;
-  if (frame === null && length === (props.content.codePointAt(start) > 0xffff ? 2 : 1)) {
-    return appendText(node, props.content.slice(start));
-  }
-  const arrived = performance.now();
-  expireDeltas(arrived);
-  pending.push({ length, deadline: arrived + windowMs });
-  if (frame !== null) return;
+function completeCodePoint(text, end) {
+  return text.codePointAt(end - 1) > 0xffff ? end + 1 : end;
+}
+
+function startPlayback(node) {
+  clearTimeout(waiting);
+  waiting = null;
+  let last = performance.now();
+  let revealCredit = 1;
   function paint() {
     const now = performance.now();
     const content = props.content;
-    let remaining = 0;
-    expireDeltas(now);
-    for (let index = head; index < pending.length; index++) {
-      const delta = pending[index];
-      const ms = Math.min(windowMs, delta.deadline - now);
-      remaining += delta.length * ms;
-    }
-    let end = content.length - Math.floor(remaining / windowMs);
     const visible = sealedLength + node.length;
+    const backlog = content.length - visible;
+    const elapsed = Math.min(now - last, notePlaybackHorizonMs / 8);
+    last = now;
+    revealCredit += (elapsed * Math.max(prebufferUnits / 2, backlog)) / notePlaybackHorizonMs;
+    let end = visible + Math.min(backlog, Math.floor(revealCredit));
     if (end > visible) {
-      if (/[\uD800-\uDBFF]/.test(content.charAt(end - 1))) end++;
+      end = completeCodePoint(content, end);
       appendText(node, content.slice(visible, end));
+      revealCredit -= end - visible;
     }
-    frame = null;
-    if (end < content.length) frame = requestAnimationFrame(paint);
-    else cancelFrame();
+    frame = end < content.length ? requestAnimationFrame(paint) : null;
   }
   frame = requestAnimationFrame(paint);
 }
 
+function syncText(element, { value, oldValue }) {
+  const node = element.lastChild;
+  let visible = sealedLength + node.length;
+  if (visible && value !== oldValue && !value.startsWith(oldValue.slice(0, visible))) {
+    if (sealedLength) element.replaceChildren(node);
+    sealedLength = 0;
+    node.data = "";
+    const revisedCursor = Math.min(visible, value.length);
+    visible = props.streaming ? completeCodePoint(value, revisedCursor) : 0;
+    if (visible) appendText(node, value.slice(0, visible));
+  }
+  const backlog = value.length - visible;
+  if (!props.streaming || !backlog) {
+    stopPlayback();
+    return appendText(node, value.slice(visible));
+  }
+  if (frame !== null) return;
+  if (visible > 0 || backlog >= prebufferUnits) startPlayback(node);
+  else if (waiting === null) waiting = setTimeout(() => startPlayback(node), notePrebufferMaxMs);
+}
+
 const vNoteText = {
-  mounted(element, { value }) {
-    const node = element.appendChild(document.createTextNode(""));
-    if (!props.streaming || !value) return appendText(node, value);
-    const first = value.codePointAt(0) > 0xffff ? 2 : 1;
-    appendText(node, value.slice(0, first));
-    if (first < value.length) renderDelta(node, value.length - first);
+  mounted(element, binding) {
+    element.appendChild(document.createTextNode(""));
+    syncText(element, binding);
   },
-  updated(element, { value, oldValue }) {
-    if (value === oldValue && (props.streaming || frame === null)) return;
-    const node = element.lastChild;
-    if (!value.startsWith(oldValue)) {
-      cancelFrame();
-      if (sealedLength) element.replaceChildren(node);
-      sealedLength = 0;
-      node.data = "";
-      appendText(node, value);
-    } else if (props.streaming) {
-      renderDelta(node, value.length - oldValue.length);
-    } else {
-      cancelFrame();
-      appendText(node, value.slice(sealedLength + node.length));
-    }
-  },
-  beforeUnmount: cancelFrame,
+  updated: syncText,
+  beforeUnmount: stopPlayback,
 };
 </script>
 

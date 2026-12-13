@@ -39,7 +39,11 @@ case "$1 $2" in
 esac
 `,
       node: `#!/bin/sh
-case "$1" in */prepare-workspace.mjs) exit 0 ;; esac
+case "$1" in
+  */prepare-workspace.mjs)
+    mkdir -p "$3" && printf '{}' > "$3/global.config.json"
+    exit $? ;;
+esac
 exec '${process.execPath.replaceAll("'", "'\\''")}' "$@"
 `,
       npm: "#!/bin/sh\nexit 0\n",
@@ -82,6 +86,14 @@ printf 'curl %s\\n' "$*" >> "$TEST_DOCKER_LOG"
     assert.ok(starts.every((call) => call.includes("--network validation-network")));
     assert.ok(starts[0].includes("--network-alias noobot-mcp-test"));
     assert.ok(starts[1].includes(`${path.join(directory, "workspace")}:`));
+    const configDir = path.join(directory, "workspace", ".service-config");
+    assert.equal(await readFile(path.join(configDir, "global.config.json"), "utf8"), "{}");
+    assert.ok(
+      starts[1].includes(
+        `-v ${configDir}:${path.resolve(import.meta.dirname, "../../service/config")} `,
+      ),
+    );
+    assert.doesNotMatch(starts[1], /:.*\/service\/config\/global\.config\.json(?: |:)/);
     assert.ok(starts[1].includes(`${path.join(directory, "results")}:`));
     assert.doesNotMatch(starts[1], /NOOBOT_RUNTIME_EVENT_MODEL_CONTEXT_TRACE_DEBUG/);
     const testCall = calls.find((call) => call.includes("test:e2e:protocol:full"));

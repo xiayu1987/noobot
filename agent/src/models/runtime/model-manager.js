@@ -49,7 +49,7 @@ export function resolveLlmForTurn(modelState) {
   });
 }
 
-function createVisibleStreamCallbacks(emitDelta, resetDelta) {
+function createVisibleStream(emitDelta, resetDelta) {
   let visibilityFilter = createLlmDeltaVisibilityFilter();
   let emitted = false;
   const emitVisibleDelta = (visibleText) => {
@@ -57,24 +57,28 @@ function createVisibleStreamCallbacks(emitDelta, resetDelta) {
     emitted = true;
     return emitDelta(visibleText);
   };
-  return [
+  function clearDraft() {
+    if (!emitted) return null;
+    emitted = false;
+    return resetDelta();
+  }
+  const callbacks = [
     {
       awaitHandlers: true,
       handleLLMNewToken: (token) => emitVisibleDelta(visibilityFilter.push(token)),
       handleLLMEnd: () => emitVisibleDelta(visibilityFilter.flush()),
       handleStreamRetry() {
         visibilityFilter = createLlmDeltaVisibilityFilter();
-        if (!emitted) return null;
-        emitted = false;
-        return resetDelta();
+        return clearDraft();
       },
     },
   ];
+  return { callbacks, clearDraft };
 }
 
 export function createStreamingCallbacks(eventListener, runtime) {
   if (!hasEventListener(eventListener)) return undefined;
-  return createVisibleStreamCallbacks(
+  return createVisibleStream(
     (visibleText) => {
       appendAssistantDraftContent(runtime, visibleText);
       return emitMessageEvent(eventListener, runtime, MESSAGE_EVENT_TYPE.LLM_DELTA, {
@@ -88,7 +92,7 @@ export function createStreamingCallbacks(eventListener, runtime) {
         reset: true,
       });
     },
-  );
+  ).callbacks;
 }
 
 export function createModelActivity(
@@ -122,16 +126,20 @@ export function createModelActivity(
       activityEventType,
       ...delta,
     });
+  const stream = streaming
+    ? createVisibleStream(
+        (visibleText) => emitDelta({ text: visibleText }),
+        () => emitDelta({ text: "", reset: true }),
+      )
+    : null;
   return {
-    callbacks: streaming
-      ? createVisibleStreamCallbacks(
-          (visibleText) => emitDelta({ text: visibleText }),
-          () => emitDelta({ text: "", reset: true }),
-        )
-      : undefined,
+    callbacks: stream?.callbacks,
     async complete(finalText = "") {
       const normalizedText = text(finalText);
-      if (!normalizedText) return null;
+      if (!normalizedText) {
+        await stream?.clearDraft();
+        return null;
+      }
       return emitMessageEvent(eventListener, runtime, activityEventType, {
         ...activity,
         text: normalizedText,

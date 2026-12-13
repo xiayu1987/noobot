@@ -130,6 +130,29 @@ test("a stream retry clears the assistant draft and its visibility filter", asyn
   );
 });
 
+test("empty completion retracts only a visible activity draft", async () => {
+  const events = [];
+  const runtime = createBoundModelRuntime("empty-activity");
+  beginAssistantMessageEventStream(runtime, { turn: 0 });
+  const start = () =>
+    createModelActivity({ onEvent: (event) => events.push(event) }, runtime, {
+      activityKind: ACTIVITY_KIND.MAIN_MODEL_ANALYSIS,
+      activityEventType: MESSAGE_EVENT_TYPE.MODEL_ANALYSIS,
+      streaming: true,
+    });
+  await start().complete("");
+  assert.equal(events.length, 0);
+  const activity = start();
+  await activity.callbacks[0].handleLLMNewToken("draft");
+  await activity.callbacks[0].handleLLMEnd();
+  assert.equal(await activity.complete("  "), null);
+  const payloads = events.map(({ data }) => data.envelope.payload);
+  assert.equal(payloads.length, 2);
+  assert.equal(payloads[1].activityId, payloads[0].activityId);
+  assert.equal(payloads[1].reset, true);
+  assert.equal(payloads[1].text, "");
+});
+
 test("model activity commits a JSON payload with only the supplied metadata", async () => {
   const runtime = createBoundModelRuntime("model-activity");
   beginAssistantMessageEventStream(runtime, { turn: 0 });

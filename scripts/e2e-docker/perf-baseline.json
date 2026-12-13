@@ -1,46 +1,218 @@
 {
-  "version": 1,
-  "scenario": "all-tools-v4",
+  "version": 2,
+  "reportVersion": 3,
+  "scenario": "harness-mixed-session-v1",
+  "plan": [
+    {
+      "round": 1,
+      "kind": "ordinary",
+      "repetitions": 6
+    },
+    {
+      "round": 2,
+      "kind": "ordinary",
+      "repetitions": 6
+    },
+    {
+      "round": 3,
+      "kind": "ordinary",
+      "repetitions": 6
+    },
+    {
+      "round": 4,
+      "kind": "ordinary",
+      "repetitions": 6
+    },
+    {
+      "round": 5,
+      "kind": "ordinary",
+      "repetitions": 6
+    },
+    {
+      "round": 6,
+      "kind": "ordinary",
+      "repetitions": 6
+    },
+    {
+      "round": 7,
+      "kind": "ordinary",
+      "repetitions": 6
+    },
+    {
+      "round": 8,
+      "kind": "ordinary",
+      "repetitions": 6
+    },
+    {
+      "round": 9,
+      "kind": "ordinary",
+      "repetitions": 6
+    },
+    {
+      "round": 10,
+      "kind": "long",
+      "repetitions": 38
+    },
+    {
+      "round": 11,
+      "kind": "ordinary",
+      "repetitions": 6
+    },
+    {
+      "round": 12,
+      "kind": "ordinary",
+      "repetitions": 6
+    },
+    {
+      "round": 13,
+      "kind": "ordinary",
+      "repetitions": 6
+    },
+    {
+      "round": 14,
+      "kind": "ordinary",
+      "repetitions": 6
+    },
+    {
+      "round": 15,
+      "kind": "ordinary",
+      "repetitions": 6
+    },
+    {
+      "round": 16,
+      "kind": "ordinary",
+      "repetitions": 6
+    },
+    {
+      "round": 17,
+      "kind": "ordinary",
+      "repetitions": 6
+    },
+    {
+      "round": 18,
+      "kind": "ordinary",
+      "repetitions": 6
+    },
+    {
+      "round": 19,
+      "kind": "ordinary",
+      "repetitions": 6
+    },
+    {
+      "round": 20,
+      "kind": "long",
+      "repetitions": 38
+    }
+  ],
+  "plugins": [
+    "character",
+    "harness"
+  ],
+  "harness": {
+    "thresholds": "system",
+    "planning": true,
+    "planningAcceptance": true
+  },
   "calibration": {
-    "date": "2026-11-11T15:46:25.720Z",
+    "date": "2026-12-13T02:23:41.891Z",
     "runtime": "linux x64, Node 26.9.0, Chromium in e2e Docker",
-    "sourceReport": "test-results/frontend-performance-final-report.json",
-    "method": "Measured warm median of turns 2-6; 24 tools x 6 calls and 6 phase summaries per turn",
-    "coldTotalMs": 47552.315739,
-    "warmTotalMs": [
-      48980.972154999996, 51322.09210100002, 53072.355293, 56083.801855, 57702.97051700001
+    "sourceReports": [
+      "test-results/perf-v2-f433/r1.json",
+      "test-results/perf-v2-f433/r2.json",
+      "test-results/perf-v2-f433/r3.json"
+    ],
+    "method": "Separate ordinary/long medians across complete twenty-turn Harness replays; independent replay required",
+    "replayCount": 3,
+    "coldPipelineLocalMs": [
+      35981.72019499984,
+      34586.39801700004,
+      34409.43611600014
+    ],
+    "warmPipelineLocalMs": [
+      [
+        35037.36083500026,
+        35466.35491799982,
+        36765.655417999864,
+        36623.960663999984,
+        36555.440482000064,
+        48514.52545400028,
+        49321.241933999874,
+        37242.25823200005,
+        238610.4178770015,
+        37240.37705400004,
+        37510.05568700039,
+        37325.878169000265,
+        38587.12043699925,
+        40116.39860800118,
+        38362.578057999955,
+        38165.85237899923,
+        38254.843457000214,
+        37677.995280000265,
+        241024.43624700606
+      ],
+      [
+        35094.60058000004,
+        36508.46910400016,
+        39163.49311899996,
+        36699.48526999951,
+        36975.14549200062,
+        37252.26834000001,
+        38028.48348100047,
+        37155.570921000326,
+        239625.732257,
+        40614.49919399922,
+        37561.16645299934,
+        37730.58570199914,
+        38645.0599030006,
+        37772.92676099995,
+        37187.94416499813,
+        41335.49264100159,
+        38262.097919000196,
+        37106.745986000635,
+        241407.31133999955
+      ],
+      [
+        34613.92836000021,
+        36085.85368499969,
+        36006.02812400035,
+        36559.43195399994,
+        41155.79133300041,
+        37117.864793999004,
+        37193.57816399995,
+        37627.14067600109,
+        239132.09124299797,
+        37197.523753000656,
+        37786.90732799971,
+        40128.14178099972,
+        38591.73903800023,
+        37687.33372099849,
+        38269.20349400118,
+        37842.433136000414,
+        37688.99413500016,
+        41613.11308699986,
+        241421.26411900262
+      ]
     ]
   },
   "metrics": {
-    "acceptedMs": 140.8042790000036,
-    "processingMs": 291.75117400000454,
-    "firstToolMs": 407.52579900001,
-    "totalMs": 53072.355293,
-    "uiReadyMs": 206.9661699999997,
-    "tool.write_file": 131.3731723333282,
-    "tool.read_file": 103.33566599999904,
-    "tool.search": 76.6784241666707,
-    "tool.patch_file": 69.73775866666499,
-    "tool.execute_script": 72.90407366666477,
-    "tool.execute_native_script": 122.88651766666833,
-    "tool.list_skills": 61.80512566667554,
-    "tool.help": 62.3519456666545,
-    "tool.user_interaction": 500.70288799999736,
-    "tool.task_check": 65.05080333334142,
-    "tool.call_mcp_task": 507.8465828333283,
-    "tool.call_service": 71.9206191666696,
-    "tool.switch_model": 100.48353083333252,
-    "tool.do_search_web": 63.57986433333766,
-    "tool.multimodal_generate": 105.21846316666536,
-    "tool.multimodal_parse": 106.95575166666337,
-    "tool.access_connector": 61.457420666668135,
-    "tool.task_summary": 96.29467383333152,
-    "tool.character_animation_generate": 130.21863583332743,
-    "tool.character_animation_get": 105.2156208333278,
-    "tool.character_animation_update": 163.75136783333437,
-    "tool.character_camera_preset_list": 96.96784849999919,
-    "tool.character_animation_camera_apply": 178.36117866666368,
-    "tool.character_animation_script": 172.24093383333334,
-    "checkpointMs": 29.04929535565786
+    "ordinary": {
+      "acceptedMs": 80.19999980926514,
+      "processingMs": 212.09999990463257,
+      "uiReadyMs": 10.799999713897705,
+      "pipelineLocalMs": 37627.14067600109,
+      "checkpointMs": 25.007344473989345
+    },
+    "long": {
+      "acceptedMs": 76.69999980926514,
+      "processingMs": 210.64999985694885,
+      "uiReadyMs": 14.899999856948853,
+      "pipelineLocalMs": 240325.08425200303,
+      "checkpointMs": 24.79781143800301
+    }
+  },
+  "stopMetrics": {
+    "clickToCommandMs": 2.25,
+    "clickToCompletedMs": 266.80000019073486,
+    "clickToUiReadyMs": 47.00085199996829
   }
 }

@@ -391,9 +391,13 @@ export default {
       name: "Client thinking elapsed refresh interval",
       description: "Execution interval for client thinking elapsed refresh interval.",
     },
-    noteDeltaRevealWindowMs: {
-      name: "Streaming note reveal duration",
-      description: "Time to reveal each new chunk of text in a streaming note.",
+    notePrebufferMaxMs: {
+      name: "Maximum streaming note buffer wait",
+      description: "Maximum wait before playback starts when the initial text buffer is short.",
+    },
+    notePlaybackHorizonMs: {
+      name: "Streaming note playback window",
+      description: "A shorter window reveals the same amount of buffered text faster.",
     },
     chatMessageNavigatorScrollLockMs: {
       name: "Client chat message navigator scroll lock",

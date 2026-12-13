@@ -134,7 +134,7 @@ button,
 }
 
 .noobot-flat-soft-btn {
-  border: 1px solid color-mix(in srgb, var(--noobot-btn-secondary-border) 58%, transparent);
+  border: 1px solid color-mix(in srgb, var(--noobot-btn-secondary-border) 42%, transparent);
   background: var(--noobot-btn-secondary-bg);
   color: var(--noobot-btn-secondary-text);
 }
@@ -143,11 +143,6 @@ button,
   background: var(--noobot-btn-secondary-bg-hover);
   border-color: color-mix(in srgb, var(--noobot-btn-secondary-border) 68%, transparent);
   color: var(--noobot-text-strong);
-}
-
-.noobot-action-btn.noobot-flat-soft-btn,
-.el-button.noobot-flat-soft-btn {
-  border-color: color-mix(in srgb, var(--noobot-panel-border) 42%, transparent);
 }
 
 .noobot-button-row {

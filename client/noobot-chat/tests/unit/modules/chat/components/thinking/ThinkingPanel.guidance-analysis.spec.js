@@ -71,6 +71,72 @@ describe("ThinkingPanel canonical analysis timeline", () => {
     clearExtensionRegistry();
   });
 
+  it("shows another result while analysis playback is frozen and the draft is open", async () => {
+    vi.useFakeTimers();
+    const draft = activity("draft", 1, "guidance_analysis", "正文".repeat(10000), {
+      activityId: "one",
+      authorityPosition: null,
+    });
+    const result = activity("result", 2, "model_analysis_delta", "模型终稿", { activityId: "two" });
+    const message = (...activityTimeline) => ({
+      role: "assistant",
+      pending: true,
+      activityTimeline,
+    });
+    const wrapper = mountThinkingPanel(
+      message(draft),
+      { runtime: { running: true, terminal: false } },
+      { stubs: { BaseNoteBlock } },
+    );
+    try {
+      const contents = () => wrapper.findAll(".thinking-analysis-block pre").map((el) => el.text());
+      await wrapper.setProps({ messageItem: message(draft, result) });
+      expect(contents()).toEqual(["", result.text]);
+      const final = activity("final", 3, "guidance_analysis", "引导终稿", { activityId: "one" });
+      await wrapper.setProps({ messageItem: message(final, result) });
+      expect(contents()).toEqual([final.text, result.text]);
+      vi.advanceTimersByTime(500);
+      expect(contents()).toEqual([final.text, result.text]);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it.each(["guidance_analysis", "model_analysis_delta"])(
+    "commits %s and accepts the next activity without advancing the animation clock",
+    async (kind) => {
+      vi.useFakeTimers();
+      const first = activity("first", 1, kind, "短", { activityId: "one" });
+      const second = activity("second", 2, kind, "正文".repeat(10000), { activityId: "two" });
+      const message = (...activityTimeline) => ({
+        role: "assistant",
+        pending: true,
+        activityTimeline,
+      });
+      const wrapper = mountThinkingPanel(
+        message({ ...first, authorityPosition: null }),
+        { runtime: { running: true, terminal: false } },
+        { stubs: { BaseNoteBlock } },
+      );
+      try {
+        const content = () => wrapper.get(".thinking-analysis-block pre").element.textContent;
+        expect(content()).toBe("");
+        await wrapper.setProps({ messageItem: message(first) });
+        expect(content()).toBe(first.text);
+        await wrapper.setProps({
+          messageItem: message(first, { ...second, authorityPosition: null }),
+        });
+        expect(content()).toBe("");
+        await wrapper.setProps({ messageItem: message(first, second) });
+        expect(content()).toBe(second.text);
+        vi.advanceTimersByTime(500);
+        expect(content()).toBe(second.text);
+      } finally {
+        wrapper.unmount();
+      }
+    },
+  );
+
   it.each(["guidance_analysis", "model_analysis_delta"])(
     "paces %s deltas and flushes the committed activity while the turn is running",
     async (kind) => {
@@ -90,15 +156,32 @@ describe("ThinkingPanel canonical analysis timeline", () => {
       );
       try {
         const content = () => wrapper.get(".thinking-analysis-block pre").element.textContent;
+        vi.advanceTimersByTime(64);
+        expect(content()).toBe("");
+        vi.advanceTimersByTime(160);
         expect(content()).toBe("初");
+        await wrapper.setProps({ messageItem: message("初续") });
+        vi.advanceTimersByTime(16);
+        expect(content()).toBe("初续");
         const output = "初" + "连续增量".repeat(100);
         await wrapper.setProps({ messageItem: message(output) });
         vi.advanceTimersByTime(32);
         expect(content().length).toBeGreaterThan(1);
         expect(content().length).toBeLessThan(output.length);
         expect(output.startsWith(content())).toBe(true);
-        const final = output + "全文".repeat(1200);
+        const shown = content().length;
+        const prefix = "改".repeat(shown - 1) + "😀";
+        const revised = prefix + "后续".repeat(300);
+        await wrapper.setProps({ messageItem: message(revised) });
+        expect(content()).toBe(prefix);
+        vi.advanceTimersByTime(32);
+        expect(content().length).toBeGreaterThan(prefix.length);
+        expect(content().length).toBeLessThan(revised.length);
+        expect(revised.startsWith(content())).toBe(true);
+        const final = "修正" + "全文".repeat(1200);
         await wrapper.setProps({ messageItem: message(final, true) });
+        expect(content()).toBe(final);
+        vi.advanceTimersByTime(400);
         expect(content()).toBe(final);
       } finally {
         wrapper.unmount();

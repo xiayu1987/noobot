@@ -127,6 +127,9 @@ start_mock() {
 
 start_service() {
   node "$SCRIPT_DIR/prepare-workspace.mjs" "$SOURCE_WORKSPACE" "$E2E_WORKSPACE" "$ROOT_DIR/service/config/global.config.json" "${E2E_PROTOCOL_SUITE:-}" || return 1
+  local config_dir="$E2E_WORKSPACE/.service-config"
+  mkdir -p "$config_dir" || return 1
+  mv "$E2E_WORKSPACE/global.config.json" "$config_dir/" || return 1
   mkdir -p "${E2E_WORKSPACE}.mutation-locks" || return 1
   mkdir -p "$RESULTS_DIR" || return 1
   docker run -d --rm --name "$CONTAINER" --network "$NETWORK" \
@@ -139,7 +142,8 @@ start_service() {
     -v "$RESULTS_DIR:$ROOT_DIR/test-results" \
     -v "$E2E_WORKSPACE:$SOURCE_WORKSPACE" \
     -v "${E2E_WORKSPACE}.mutation-locks:${SOURCE_WORKSPACE}.mutation-locks" \
-    -v "$E2E_WORKSPACE/global.config.json:$ROOT_DIR/service/config/global.config.json:ro" \
+    -v "$config_dir:$ROOT_DIR/service/config" \
+    -v "$ROOT_DIR/service/config/global.config.example.json:$ROOT_DIR/service/config/global.config.example.json:ro" \
     --mount "type=volume,dst=$ROOT_DIR/client/noobot-chat/dist" \
     --mount "type=volume,dst=$ROOT_DIR/client/noobot-chat/node_modules/.vite" \
     --mount "type=volume,dst=$ROOT_DIR/model-proxy/logs" \
