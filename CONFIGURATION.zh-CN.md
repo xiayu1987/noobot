@@ -297,6 +297,8 @@ Session 日志 WebSocket：
 | `mcp_servers.<name>.baseUrl`     | string(url) | MCP 接口地址                 |
 | `mcp_servers.<name>.headers`     | object      | 请求头（支持 `${VAR_NAME}`） |
 
+全局示例预置两个 MCP 服务：百炼天气服务（`market_cmgjmcp`，默认启用）和 Floo（`mcp_servers.floo`，默认不启用）。Floo 让智能体构建并运行生产级 Web 应用，托管、Postgres、认证、定时任务和存储均可通过 MCP 管理。启用方法：将 `FLOO_KEY` 配置参数（或环境变量）设为你的 Floo API 密钥，并将 `mcp_servers.floo.isActive` 设为 `true`；它通过 Streamable HTTP 连接 `https://api.getfloo.com/mcp`，并携带 `Bearer ${FLOO_KEY}` 请求头。详见 [Floo MCP 文档](https://getfloo.com/docs/guides/mcp)。
+
 ### 3.8 超级管理员
 
 | 键名                       | 类型   | 说明             |

@@ -295,6 +295,8 @@ Copy-ready current model entries are maintained in [`model-protocol/model-librar
 | `mcp_servers.<name>.baseUrl`     | string(url) | MCP endpoint                                  |
 | `mcp_servers.<name>.headers`     | object      | Request headers (`${VAR_NAME}` supported)     |
 
+The global example ships two MCP presets: the DashScope weather service (`market_cmgjmcp`, active) and Floo (`mcp_servers.floo`, inactive by default). Floo lets an agent build and run production web apps, with hosting, Postgres, auth, scheduled jobs and storage managed through MCP. To enable it, set the `FLOO_KEY` config parameter (or environment variable) to your Floo API key and set `mcp_servers.floo.isActive` to `true`; it connects to `https://api.getfloo.com/mcp` over Streamable HTTP with a `Bearer ${FLOO_KEY}` header. See the [Floo MCP docs](https://getfloo.com/docs/guides/mcp).
+
 ### 3.8 Super Admin
 
 | Key                        | Type   | Description              |
