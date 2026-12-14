@@ -98,7 +98,7 @@ export function attachTransferPayloadToLatestInjectedMessage(ctx = {}, transferP
     if (!isHarnessInjectedContextMessage(item)) continue;
     applyTransferPayloadToContextMessage(item, normalizedTransferPayload);
     const turnStore = resolveCurrentTurnMessagesStore(ctx);
-    if (turnStore && typeof turnStore.updateLast === "function") {
+    if (isFunction(turnStore?.updateLast)) {
       turnStore.updateLast(
         applyTransferPayloadToMessage({}, normalizedTransferPayload),
         (record = {}) => isHarnessInjectedSessionRecord(record),
@@ -116,29 +116,26 @@ export function appendCapabilityLog(
   const holder = ensureHarnessBucket(ctx);
   if (!holder) return false;
   const { bucket } = holder;
-  if (!domain || !bucket?.logs?.[domain] || !Array.isArray(bucket.logs[domain])) return false;
-  const inputDetail = detail && typeof detail === "object" ? detail : {};
-  const normalizedPurpose =
-    text(inputDetail?.purpose) || text(ctx?.harnessCapabilityPurpose) || "unknown";
-  const normalizedPromptVersion =
-    text(inputDetail?.promptVersion) || text(ctx?.harnessPromptVersion) || PROMPT_ENVELOPE.VERSION;
-  const normalizedEnvelopeType =
-    text(inputDetail?.envelopeType) || text(ctx?.harnessEnvelopeType) || PROMPT_ENVELOPE.TYPE;
+  const logs = bucket.logs[domain];
+  if (!Array.isArray(logs)) return false;
+  if (!isPlainObject(detail)) throw new TypeError("invalid_harness_log_detail");
+  const normalizedTraceId = text(traceId);
+  const turn = Number(ctx.turn);
   const entry = {
-    ...(text(traceId) ? { traceId: String(traceId).trim() } : {}),
+    ...(normalizedTraceId ? { traceId: normalizedTraceId } : {}),
     domain,
     event: text(event) || "unknown",
     timestamp: new Date().toISOString(),
-    point: text(ctx?.phase) || undefined,
-    turn: Number.isFinite(Number(ctx?.turn)) ? Number(ctx.turn) : undefined,
+    point: text(ctx.phase) || undefined,
+    turn: Number.isFinite(turn) ? turn : undefined,
     detail: {
-      ...inputDetail,
-      purpose: normalizedPurpose,
-      promptVersion: normalizedPromptVersion,
-      envelopeType: normalizedEnvelopeType,
+      ...detail,
+      purpose: text(detail.purpose) || undefined,
+      promptVersion: PROMPT_ENVELOPE.VERSION,
+      envelopeType: PROMPT_ENVELOPE.TYPE,
     },
   };
-  bucket.logs[domain].push(entry);
+  logs.push(entry);
   if (!Array.isArray(ctx.harnessCapabilityLogs)) {
     ctx.harnessCapabilityLogs = [];
   }
@@ -149,15 +146,15 @@ export function appendCapabilityLog(
 export function deferCapabilityLogs(ctx = {}, entries = []) {
   const holder = ensureHarnessBucket(ctx);
   if (!holder) return 0;
-  const logs = Array.isArray(entries)
-    ? entries.filter((entry) => entry && typeof entry === "object")
-    : [];
-  if (!logs.length) return 0;
+  if (!Array.isArray(entries) || !entries.every(isPlainObject)) {
+    throw new TypeError("invalid_harness_log_entries");
+  }
+  if (!entries.length) return 0;
   if (!Array.isArray(holder.bucket.capabilityLogOutbox)) {
     holder.bucket.capabilityLogOutbox = [];
   }
-  holder.bucket.capabilityLogOutbox.push(...logs);
-  return logs.length;
+  holder.bucket.capabilityLogOutbox.push(...entries);
+  return entries.length;
 }
 
 export function consumeDeferredCapabilityLogs(ctx = {}) {
@@ -190,7 +187,7 @@ export async function saveCapabilityOutputAsTransferArtifacts(
     content = "",
     name = "",
     mimeType = "text/markdown",
-    generationSource = "",
+    generationSource,
     domain = CAPABILITY_DOMAIN.PLANNING,
   } = {},
 ) {
@@ -200,6 +197,8 @@ export async function saveCapabilityOutputAsTransferArtifacts(
   if (!normalizedText) return { transferEnvelopes: [] };
   const producerId = text(purpose);
   if (!producerId) throw new Error("harness_semantic_transfer_producer_required");
+  const source = text(generationSource);
+  if (!source) throw new Error("harness_semantic_transfer_generation_source_required");
   try {
     const transfer = TRANSFER_BY_DOMAIN[domain];
     if (!transfer) throw new Error(`harness_semantic_transfer_domain_unregistered:${domain}`);
@@ -217,7 +216,7 @@ export async function saveCapabilityOutputAsTransferArtifacts(
       name: text(name) || buildCapabilityArtifactName({ purpose }),
       mimeType: text(mimeType) || "text/markdown",
       attachmentSource: ATTACHMENT_SOURCE.MODEL,
-      generationSource: String(generationSource || purpose).trim(),
+      generationSource: source,
       source: TRANSFER_SOURCE.PLUGIN,
       producer: { type: "plugin", id: `harness:${producerId}` },
       transferKey: randomUUID(),

@@ -290,11 +290,49 @@ export async function resolveAuthorizedUserWorkspaceFilePath({
     });
   }
 
+  const targetInfo = await inspectWorkspaceTarget({
+    agentContext,
+    fieldName,
+    resolvedTargetPath,
+    logicalPathRef,
+    configuredPathPolicy,
+  });
+  if (mustExist && !targetInfo) {
+    throw recoverableToolError(`${tCheckInput(agentContext, "fileNotFound")}: ${normalizedPath}`, {
+      code: ERROR_CODE.RECOVERABLE_FILE_NOT_FOUND,
+      details: { field: fieldName, filePath: normalizedPath },
+    });
+  }
+  const resourcePath = await resolveAuthorizedResource({
+    agentContext,
+    fieldName,
+    resolvedTargetPath,
+    logicalPathRef,
+    normalizedRequiredExecutionRoot,
+    authorizeExecutionPath,
+    targetInfo,
+    capability,
+  });
+  return Object.freeze({
+    executionPath: resolvedTargetPath,
+    resourcePath,
+    entryKind: targetInfo ? resolveEntryKind(targetInfo) : PATH_ENTRY_KIND.MISSING,
+    pathRef: logicalPathRef,
+    toolPath: Object.freeze({ ...resolvedToolPath }),
+  });
+}
+
+async function inspectWorkspaceTarget({
+  agentContext,
+  fieldName,
+  resolvedTargetPath,
+  logicalPathRef,
+  configuredPathPolicy,
+}) {
   const existingInfo = await lstatExisting(resolvedTargetPath);
-  if (
-    existingInfo?.isSymbolicLink() &&
-    configuredPathPolicy.resolution.followSymbolicLinks !== true
-  ) {
+  if (!existingInfo) return null;
+  if (!existingInfo.isSymbolicLink()) return existingInfo;
+  if (configuredPathPolicy.resolution.followSymbolicLinks !== true) {
     throw recoverableToolError(tCheckInput(agentContext, "pathOutOfScope"), {
       code: ERROR_CODE.RECOVERABLE_PATH_OUT_OF_SCOPE,
       details: {
@@ -305,8 +343,8 @@ export async function resolveAuthorizedUserWorkspaceFilePath({
       },
     });
   }
-  const targetInfo = existingInfo ? await statExisting(stat, resolvedTargetPath) : null;
-  if (existingInfo && !targetInfo) {
+  const targetInfo = await statExisting(stat, resolvedTargetPath);
+  if (!targetInfo) {
     throw recoverableToolError(tCheckInput(agentContext, "pathOutOfScope"), {
       code: ERROR_CODE.RECOVERABLE_PATH_OUT_OF_SCOPE,
       details: {
@@ -317,87 +355,51 @@ export async function resolveAuthorizedUserWorkspaceFilePath({
       },
     });
   }
-  if (mustExist && !targetInfo) {
-    throw recoverableToolError(`${tCheckInput(agentContext, "fileNotFound")}: ${normalizedPath}`, {
-      code: ERROR_CODE.RECOVERABLE_FILE_NOT_FOUND,
-      details: { field: fieldName, filePath: normalizedPath },
-    });
-  }
-  let resourcePath = resolvedTargetPath;
-  let entryKind = PATH_ENTRY_KIND.MISSING;
-  if (targetInfo) {
-    const realTarget = await realpath(resolvedTargetPath);
-    resourcePath = realTarget;
-    entryKind = resolveEntryKind(targetInfo);
-    if (
-      normalizedRequiredExecutionRoot &&
-      !isPathWithinRoot(await realpath(normalizedRequiredExecutionRoot), realTarget)
-    ) {
-      throw recoverableToolError(tCheckInput(agentContext, "pathOutOfScope"), {
-        code: ERROR_CODE.RECOVERABLE_PATH_OUT_OF_SCOPE,
-        details: {
-          field: fieldName,
-          scope: "required_execution_root",
-          reason: "real_path_outside_required_root",
-        },
-      });
-    }
-    const realAuthorization = await authorizeExecutionPath(realTarget, authorizeFilesystemPathRef);
-    if (!realAuthorization.allowed)
-      throw recoverableToolError(tCheckInput(agentContext, "pathOutOfScope"), {
-        code: ERROR_CODE.RECOVERABLE_PATH_OUT_OF_SCOPE,
-        details: {
-          field: fieldName,
-          pathView: logicalPathRef.view,
-          scope: "real_path",
-          reason: realAuthorization.code,
-        },
-      });
-  }
+  return targetInfo;
+}
+
+async function resolveAuthorizedResource({
+  agentContext,
+  fieldName,
+  resolvedTargetPath,
+  logicalPathRef,
+  normalizedRequiredExecutionRoot,
+  authorizeExecutionPath,
+  targetInfo,
+  capability,
+}) {
   if (
     !targetInfo &&
-    capability !== PATH_CAPABILITIES.FILE_READ &&
-    capability !== PATH_CAPABILITIES.FILE_SEARCH
+    (capability === PATH_CAPABILITIES.FILE_READ || capability === PATH_CAPABILITIES.FILE_SEARCH)
   ) {
-    const projectedTarget = await resolveFilesystemPath(resolvedTargetPath);
-    resourcePath = projectedTarget;
-    if (
-      normalizedRequiredExecutionRoot &&
-      !isPathWithinRoot(
-        await resolveFilesystemPath(normalizedRequiredExecutionRoot),
-        projectedTarget,
-      )
-    ) {
-      throw recoverableToolError(tCheckInput(agentContext, "pathOutOfScope"), {
-        code: ERROR_CODE.RECOVERABLE_PATH_OUT_OF_SCOPE,
-        details: {
-          field: fieldName,
-          scope: "required_execution_root",
-          reason: "real_path_outside_required_root",
-        },
-      });
-    }
-    const parentAuthorization = await authorizeExecutionPath(
-      projectedTarget,
-      authorizeFilesystemPathRef,
-    );
-    if (!parentAuthorization.allowed)
-      throw recoverableToolError(tCheckInput(agentContext, "pathOutOfScope"), {
-        code: ERROR_CODE.RECOVERABLE_PATH_OUT_OF_SCOPE,
-        details: {
-          field: fieldName,
-          pathView: logicalPathRef.view,
-          scope: "write_parent",
-          reason: parentAuthorization.code,
-        },
-      });
+    return resolvedTargetPath;
   }
-
-  return Object.freeze({
-    executionPath: resolvedTargetPath,
-    resourcePath,
-    entryKind,
-    pathRef: logicalPathRef,
-    toolPath: Object.freeze({ ...resolvedToolPath }),
-  });
+  const resolveResource = targetInfo ? realpath : resolveFilesystemPath;
+  const resourcePath = await resolveResource(resolvedTargetPath);
+  if (
+    normalizedRequiredExecutionRoot &&
+    !isPathWithinRoot(await resolveResource(normalizedRequiredExecutionRoot), resourcePath)
+  ) {
+    throw recoverableToolError(tCheckInput(agentContext, "pathOutOfScope"), {
+      code: ERROR_CODE.RECOVERABLE_PATH_OUT_OF_SCOPE,
+      details: {
+        field: fieldName,
+        scope: "required_execution_root",
+        reason: "real_path_outside_required_root",
+      },
+    });
+  }
+  const authorization = await authorizeExecutionPath(resourcePath, authorizeFilesystemPathRef);
+  if (!authorization.allowed) {
+    throw recoverableToolError(tCheckInput(agentContext, "pathOutOfScope"), {
+      code: ERROR_CODE.RECOVERABLE_PATH_OUT_OF_SCOPE,
+      details: {
+        field: fieldName,
+        pathView: logicalPathRef.view,
+        scope: targetInfo ? "real_path" : "write_parent",
+        reason: authorization.code,
+      },
+    });
+  }
+  return resourcePath;
 }

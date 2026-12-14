@@ -26,6 +26,7 @@
     "connector-protocol",
     "connector-runtime",
     "connector-instances",
+    "rdp-client",
     "timeline-runtime",
     "attachment-protocol",
     "semantic-transfer-protocol",

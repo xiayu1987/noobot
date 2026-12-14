@@ -14,8 +14,6 @@ import {
   loadDriverModule,
 } from "../channel-result.js";
 
-const SSH_DEFAULT_PORT = 22;
-
 function resolveSshConnection(connectionInfo) {
   if (!isPlainObject(connectionInfo)) {
     throw new TypeError("ssh connector connectionInfo must be an object");
@@ -23,7 +21,7 @@ function resolveSshConnection(connectionInfo) {
   const source = connectionInfo;
   return {
     host: text(source.host),
-    port: source.port === undefined || source.port === "" ? SSH_DEFAULT_PORT : Number(source.port),
+    port: source.port,
     username: text(source.username),
     password: source.password === undefined ? "" : String(source.password),
     privateKey: source.privateKey === undefined ? "" : String(source.privateKey),

@@ -6,6 +6,25 @@
 
 import { text, isFunction, isPlainObject } from "@noobot/shared/value";
 
+export const CONNECTOR_ARTIFACT_KIND = Object.freeze({
+  EMAIL: "email",
+  SESSION_FILE: "session_file",
+});
+
+export function requireConnectorArtifactBatch(artifacts, { kind, generationSource } = {}) {
+  if (!Object.values(CONNECTOR_ARTIFACT_KIND).includes(kind) || !text(generationSource)) {
+    throw new TypeError("Connector artifact kind and generation source required");
+  }
+  if (
+    !Array.isArray(artifacts) ||
+    !artifacts.length ||
+    artifacts.some((file) => !text(file?.name))
+  ) {
+    throw new TypeError("Named connector artifacts required");
+  }
+  return { kind, generationSource, artifacts };
+}
+
 const objectValue = (value, label) => {
   if (!isPlainObject(value)) {
     throw new TypeError(`${label} must be an object`);

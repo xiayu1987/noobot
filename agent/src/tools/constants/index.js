@@ -37,7 +37,6 @@ export const BUILTIN_TOOL_IDS = Object.freeze(Object.values(TOOL_NAME));
 export const ARTIFACT_GENERATION_SOURCE = Object.freeze({
   MULTIMODAL_GENERATE_TOOL: "multimodal_generate_tool",
   MULTIMODAL_PARSE_TOOL: "multimodal_parse_tool",
-  EMAIL_CONNECTOR_READ: "email_connector_read",
 });
 
 export const TOOL_CALL_MODE = Object.freeze({

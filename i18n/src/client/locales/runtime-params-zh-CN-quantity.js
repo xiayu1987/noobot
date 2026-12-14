@@ -366,4 +366,7 @@ export default {
       description: "读取请求窗口上限使用的数量阈值。",
     },
   },
+  rdp: {
+    maxBitmapPixels: { name: "RDP 位图像素上限", description: "RDP 桌面位图允许的最大像素总数。" },
+  },
 };

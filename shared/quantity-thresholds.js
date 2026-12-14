@@ -33,6 +33,9 @@ export const DEFAULT_QUANTITY_THRESHOLDS = deepFreeze({
     mysqlPoolLimit: 4,
     postgresPoolMax: 5,
   },
+  rdp: {
+    maxBitmapPixels: 16 * 1024 * 1024,
+  },
   eventProtocol: {
     thinkingToolEventLimit: QUANTITY_TIERS.smallDisplay,
     authorityOutboxPageSize: 256,

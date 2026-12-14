@@ -18,6 +18,7 @@ import {
   closeSshChannel,
   closeSshConnectorChannels,
 } from "./terminal/ssh-connector-channel.js";
+import { rdp } from "./desktop/rdp.js";
 import { executeEmailOperation } from "./email/index.js";
 import {
   MYSQL_DEFINITION,
@@ -135,4 +136,11 @@ const email = {
   dispose: async () => {},
 };
 
-export const BUILTIN_CONNECTOR_INSTANCES = Object.freeze([mysql, postgres, sqlite, ssh, email]);
+export const BUILTIN_CONNECTOR_INSTANCES = Object.freeze([
+  mysql,
+  postgres,
+  sqlite,
+  ssh,
+  email,
+  rdp,
+]);

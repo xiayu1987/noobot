@@ -311,7 +311,8 @@ function rewriteLinkChildren(state, children) {
   }
 }
 
-function renderAttachmentToken(tokens, idx, _options, env) {
+function renderAttachmentToken(tokens, idx, ...rendererArguments) {
+  const env = rendererArguments.at(-2);
   const meta = tokens[idx]?.meta || {};
   return renderPrimaryChip(env, meta) + renderLatestChip(env, meta.latest || null);
 }

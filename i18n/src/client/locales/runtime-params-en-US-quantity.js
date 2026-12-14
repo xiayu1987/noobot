@@ -383,4 +383,10 @@ export default {
       description: "Count threshold used by read requests per window.",
     },
   },
+  rdp: {
+    maxBitmapPixels: {
+      name: "RDP bitmap pixel limit",
+      description: "Maximum total pixels allowed in an RDP desktop bitmap.",
+    },
+  },
 };

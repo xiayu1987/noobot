@@ -8,7 +8,25 @@ import { text } from "@noobot/shared/value";
 
 export const CONNECTOR_SELECTION_ERROR_CODE = Object.freeze({
   NOT_OWNED: "CONNECTOR_SELECTION_NOT_OWNED",
+  INVALID: "CONNECTOR_SELECTION_INVALID",
 });
+
+export function requireConnectorSelection(ids) {
+  if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string" || !id.trim())) {
+    throw Object.assign(
+      new TypeError("selectedConnectorIds must be an array of non-empty strings"),
+      {
+        code: CONNECTOR_SELECTION_ERROR_CODE.INVALID,
+      },
+    );
+  }
+  return ids;
+}
+
+export function requireConnectorList(connectors) {
+  if (!Array.isArray(connectors)) throw new TypeError("Invalid connector catalog");
+  return connectors;
+}
 
 export function normalizeSelectedConnectorIds(input = []) {
   if (!Array.isArray(input)) return Object.freeze([]);

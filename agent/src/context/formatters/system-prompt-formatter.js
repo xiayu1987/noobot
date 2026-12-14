@@ -19,7 +19,7 @@ function hasValue(value) {
   if (value === null || value === undefined) return false;
   if (typeof value === "string") return Boolean(value.trim());
   if (Array.isArray(value)) return value.length > 0;
-  if (typeof value === "object") return Object.keys(value).length > 0;
+  if (isPlainObject(value)) return Object.keys(value).length > 0;
   return true;
 }
 
@@ -74,22 +74,17 @@ function buildWorkspaceDirectorySection({
 }
 
 function buildPathGuidanceSection(staticInfo = {}, contextPromptI18n = {}) {
-  const pathGuidanceI18n =
-    contextPromptI18n?.pathGuidance && typeof contextPromptI18n.pathGuidance === "object"
-      ? contextPromptI18n.pathGuidance
-      : {};
-  const identity =
-    staticInfo?.identity && typeof staticInfo.identity === "object" ? staticInfo.identity : {};
+  const pathGuidanceI18n = contextPromptI18n.pathGuidance;
   const sandboxView = text(staticInfo?.directories?.view) === "sandbox";
+  const hostAccess =
+    staticInfo?.identity?.isSuperUser === true
+      ? pathGuidanceI18n.superUserHost
+      : pathGuidanceI18n.regularHost;
   const lines = [
     pathGuidanceI18n.preferRelative,
     sandboxView ? pathGuidanceI18n.sandboxWorkspaceView : pathGuidanceI18n.hostWorkspaceView,
     pathGuidanceI18n.taskLocalView,
-    sandboxView
-      ? pathGuidanceI18n.sandboxHostAccess
-      : identity?.isSuperUser === true
-        ? pathGuidanceI18n.superUserHost
-        : pathGuidanceI18n.regularHost,
+    sandboxView ? pathGuidanceI18n.sandboxHostAccess : hostAccess,
     pathGuidanceI18n.patchRoot,
   ]
     .map((item) => text(item))
@@ -108,10 +103,7 @@ function toJsonArraySection(title, items) {
 }
 
 function hasConnectorData(connectorStatusSection = {}) {
-  const connectors =
-    connectorStatusSection && typeof connectorStatusSection === "object"
-      ? connectorStatusSection.connectors || []
-      : [];
+  const connectors = connectorStatusSection?.connectors;
   return Array.isArray(connectors) && connectors.length > 0;
 }
 
@@ -133,7 +125,7 @@ function normalizeDynamicInfoForSystem(dynamicInfo) {
 }
 
 function asObject(value) {
-  return value && typeof value === "object" ? value : {};
+  return isPlainObject(value) ? value : {};
 }
 
 function sectionTitle(sections, key) {

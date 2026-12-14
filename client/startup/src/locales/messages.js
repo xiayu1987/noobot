@@ -180,7 +180,9 @@ export function normalizeStartupLanguage(language) {
 }
 
 export function formatStartupMessage(template, params = {}) {
-  return String(template || "").replace(/\{([^}]+)\}/g, (_match, key) => String(params[key] ?? ""));
+  return String(template || "").replace(/\{([^{}]+)\}/g, (match) =>
+    String(params[match.slice(1, -1)] ?? ""),
+  );
 }
 
 export function formatUpgradeProgress(status, progress = {}, stalledMinutes = 0) {

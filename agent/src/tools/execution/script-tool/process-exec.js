@@ -88,7 +88,7 @@ async function readOutputPreview(filePath, overflowed) {
   }
 }
 
-function createTerminationController(child, abortSignal, timeoutMs, onTerminate, onSettle) {
+function createTerminationController({ child, abortSignal, timeoutMs, onTerminate, onSettle }) {
   let timedOut = false;
   let aborted = abortSignal?.aborted === true;
   let outputLimitExceeded = false;
@@ -167,21 +167,6 @@ async function finalizeOutputFiles(files) {
   };
 }
 
-function startTermination(child, abortSignal, timeoutMs, options, onSettle) {
-  const termination = createTerminationController(
-    child,
-    abortSignal,
-    timeoutMs,
-    options?.onTerminate,
-    onSettle,
-  );
-  const outputPipeOptions = {
-    maxBytes: LENGTH_THRESHOLDS.attachments.maxFileSizeBytes,
-    onLimit: () => termination.terminate("output_limit"),
-  };
-  return { termination, outputPipeOptions };
-}
-
 function resolveTerminationMessage(termination, spawnError, timeoutMs) {
   if (spawnError) return spawnError.message;
   if (termination.outputLimitExceeded) {
@@ -258,15 +243,16 @@ async function captureCommand({ cmd, cwd, timeoutMs, abortSignal, options, kind,
   return new Promise((resolve, reject) => {
     let spawnError = null;
     let settled = false;
-    const { termination, outputPipeOptions } = startTermination(
+    const termination = createTerminationController({
       child,
       abortSignal,
       timeoutMs,
-      options,
-      () => settle(child.exitCode, child.signalCode),
-    );
-    pipeReadableToWritable(child.stdout, files.stdoutStream, null, outputPipeOptions);
-    pipeReadableToWritable(child.stderr, files.stderrStream, null, outputPipeOptions);
+      onTerminate: options.onTerminate,
+      onSettle: () => settle(child.exitCode, child.signalCode),
+    });
+    const onLimit = () => termination.terminate("output_limit");
+    pipeReadableToWritable(child.stdout, files.stdoutStream, onLimit);
+    pipeReadableToWritable(child.stderr, files.stderrStream, onLimit);
     child.on("error", (error) => {
       spawnError = error;
     });
@@ -347,23 +333,22 @@ function detachChildOutput(child, streams) {
   }
 }
 
-function pipeReadableToWritable(readable, writable, onChunk = null, options = {}) {
+function pipeReadableToWritable(readable, writable, onLimit) {
   if (!readable) {
     writable.end();
     return;
   }
-  const maxBytes = Math.max(0, Number(options?.maxBytes || 0));
+  const maxBytes = LENGTH_THRESHOLDS.attachments.maxFileSizeBytes;
   let writtenBytes = 0;
   let limitExceeded = false;
   readable.on("data", (chunk) => {
     const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
-    onChunk?.(bytes);
     const remainingBytes = maxBytes > 0 ? Math.max(0, maxBytes - writtenBytes) : bytes.length;
     const retained = maxBytes > 0 ? bytes.subarray(0, remainingBytes) : bytes;
     writtenBytes += retained.length;
     if (retained.length < bytes.length && !limitExceeded) {
       limitExceeded = true;
-      options?.onLimit?.();
+      onLimit();
     }
     if (retained.length > 0 && writable.write(retained) === false) {
       readable.pause();

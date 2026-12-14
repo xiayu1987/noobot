@@ -4,9 +4,21 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { isPlainObject, text } from "@noobot/shared/value";
+import { isFunction, isPlainObject, text } from "@noobot/shared/value";
 
-const CONNECTOR_FIELD_KINDS = new Set(["text", "multiline", "number", "boolean", "workspace_path"]);
+export const CONNECTOR_PORT = Object.freeze({ min: 1, max: 65535 });
+export function isConnectorPort(value) {
+  return Number.isInteger(value) && value >= CONNECTOR_PORT.min && value <= CONNECTOR_PORT.max;
+}
+
+const CONNECTOR_FIELD_KINDS = new Set([
+  "text",
+  "multiline",
+  "number",
+  "port",
+  "boolean",
+  "workspace_path",
+]);
 const CONNECTOR_IDENTIFIER_PATTERN = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
 
 export const connectorField = (
@@ -60,6 +72,22 @@ function normalizeConnectorType(value = "") {
   return CONNECTOR_IDENTIFIER_PATTERN.test(normalized) ? normalized : "";
 }
 
+function normalizeOperations(source) {
+  if (!Array.isArray(source) || !source.length)
+    throw new TypeError("connector instance operations are required");
+  const operations = source.map((item) =>
+    connectorOperation(item?.name, {
+      description: item?.description,
+      inputSchema: item?.inputSchema,
+    }),
+  );
+  const operationNames = operations.map((item) => item.name);
+  if (new Set(operationNames).size !== operationNames.length) {
+    throw new TypeError("connector instance operations must have unique names");
+  }
+  return Object.freeze(operations);
+}
+
 export function createConnectorInstanceDefinition(input = {}) {
   const instanceType = text(input.instanceType);
   const type = normalizeConnectorType(input.type);
@@ -67,17 +95,8 @@ export function createConnectorInstanceDefinition(input = {}) {
   if (!instanceType || !type || !subType) {
     throw new TypeError("connector instanceType, type and subType are required");
   }
-  const operations = (input.operations || []).map((item) =>
-    connectorOperation(item?.name, {
-      description: item?.description,
-      inputSchema: item?.inputSchema,
-    }),
-  );
-  if (!operations.length) throw new TypeError("connector instance operations are required");
-  const operationNames = operations.map((item) => item.name);
-  if (new Set(operationNames).size !== operationNames.length) {
-    throw new TypeError("connector instance operations must have unique names");
-  }
+  const source = input.operations;
+  let operations = isFunction(source) ? undefined : normalizeOperations(source);
   const fields = [...(input.fields || [])].map((item) => connectorField(item?.name, item));
   const fieldNames = fields.map((item) => text(item?.name));
   if (fieldNames.some((name) => !name) || new Set(fieldNames).size !== fieldNames.length) {
@@ -89,8 +108,23 @@ export function createConnectorInstanceDefinition(input = {}) {
     subType,
     displayName: String(input.displayName || subType).trim(),
     fields: Object.freeze(fields),
-    operations: Object.freeze(operations),
+    get operations() {
+      return (operations ??= normalizeOperations(source()));
+    },
   });
+}
+
+function portParameter(name, value) {
+  const port = typeof value === "string" && /^\d+$/u.test(value) ? Number(value) : value;
+  if (!isConnectorPort(port)) throw new TypeError(`Invalid connector port: ${name}`);
+  return port;
+}
+
+function positiveParameter(name, value) {
+  const numberValue = Number(value);
+  if (!Number.isFinite(numberValue) || numberValue <= 0)
+    throw new TypeError(`connector parameter must be a positive number: ${name}`);
+  return numberValue;
 }
 
 export function normalizeConnectorParameters(definition, parameters = {}) {
@@ -98,19 +132,20 @@ export function normalizeConnectorParameters(definition, parameters = {}) {
   const source = isPlainObject(parameters) ? parameters : {};
   const normalized = {};
   for (const definitionField of definition.fields) {
-    const rawValue = source[definitionField.name] ?? definitionField.defaultValue;
+    const supplied = source[definitionField.name];
+    const rawValue =
+      supplied === "" && definitionField.kind === "port"
+        ? definitionField.defaultValue
+        : (supplied ?? definitionField.defaultValue);
     if (rawValue === undefined || rawValue === null || rawValue === "") {
       if (definitionField.required)
         throw new TypeError(`connector parameter is required: ${definitionField.name}`);
       continue;
     }
-    if (definitionField.kind === "number") {
-      const numberValue = Number(rawValue);
-      if (!Number.isFinite(numberValue) || numberValue <= 0)
-        throw new TypeError(
-          `connector parameter must be a positive number: ${definitionField.name}`,
-        );
-      normalized[definitionField.name] = numberValue;
+    if (definitionField.kind === "port") {
+      normalized[definitionField.name] = portParameter(definitionField.name, rawValue);
+    } else if (definitionField.kind === "number") {
+      normalized[definitionField.name] = positiveParameter(definitionField.name, rawValue);
     } else if (definitionField.kind === "boolean") {
       normalized[definitionField.name] = rawValue === true || rawValue === "true";
     } else {

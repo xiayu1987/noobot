@@ -4,7 +4,13 @@
   SPDX-License-Identifier: MIT
 -->
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, onMounted, onWatcherCleanup, reactive, ref, watch } from "vue";
+import {
+  CONNECTOR_PORT,
+  CONNECTOR_TRUST_ACTION,
+  CONNECTOR_TRUST_KIND,
+  requireConnectorList,
+} from "@noobot/connector-protocol";
 import LoadingStatus from "@noobot/client-shared/ui/loading-status";
 import {
   CircleCheckFilled,
@@ -18,6 +24,10 @@ import {
   WarningFilled,
 } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
+import {
+  readConnectors,
+  subscribeConnectorStatus,
+} from "../../../infrastructure/api/connectors/connectorService.js";
 import { overlayMessageBox } from "../../../shared/composables/overlayMessageBox.js";
 import {
   connectUserConnector,
@@ -45,7 +55,17 @@ const { translate } = useLocale();
 const catalog = ref([]);
 const connectors = ref([]);
 const loading = ref(false);
+const connectionFailure = ref(null);
+const catalogError = ref("");
+const listError = ref("");
 const dialogVisible = ref(false);
+watch([() => props.userId, () => props.connected], () => {
+  connectionFailure.value = null;
+  catalogError.value = "";
+  listError.value = "";
+  connectors.value = [];
+  dialogVisible.value = false;
+});
 useOverlayHistory(dialogVisible, () => (dialogVisible.value = false));
 const form = reactive({ name: "", type: "", subType: "", parameters: {} });
 let refreshRevision = 0;
@@ -77,6 +97,11 @@ watch(
   },
 );
 watch(() => form.subType, resetParameters);
+watch(dialogVisible, (visible) => {
+  if (visible) return;
+  form.name = "";
+  resetParameters();
+});
 
 async function parseResponse(response) {
   const payload = await response.json();
@@ -85,17 +110,40 @@ async function parseResponse(response) {
   return payload;
 }
 
-function replaceConnectors(payload) {
-  if (!Array.isArray(payload?.connectors)) {
-    throw new TypeError("connector_list_response_invalid");
+function connectionMessage(connector) {
+  if (connector.status === "connected") {
+    if (connector.trustError)
+      return `${translate("connectors.trustError")} ${connector.trustError}`;
+    if (connector.pendingTrustKind === CONNECTOR_TRUST_KIND.SSH)
+      return translate("connectors.sshPending");
+    return "";
   }
-  connectors.value = payload.connectors;
+  return connectionFailure.value?.connectorId === connector.connectorId
+    ? connectionFailure.value.message
+    : connector.statusMessage;
+}
+
+function connectorStatusesChanged(previous, items) {
+  if (previous.length !== items.length) return true;
+  const byId = new Map();
+  for (const item of items) byId.set(item.connectorId, item);
+  return previous.some((old) => {
+    const current = byId.get(old.connectorId);
+    return !current || current.status !== old.status;
+  });
+}
+
+function replaceConnectors(items) {
+  listError.value = "";
+  connectors.value = items;
 }
 
 async function refresh() {
   const revision = ++refreshRevision;
   const requestedUserId = text(props.userId);
   if (!props.connected || !requestedUserId) {
+    catalogError.value = "";
+    listError.value = "";
     catalog.value = [];
     connectors.value = [];
     loading.value = false;
@@ -103,24 +151,93 @@ async function refresh() {
   }
   loading.value = true;
   try {
-    const [catalogPayload, connectorPayload] = await Promise.all([
-      parseResponse(await getConnectorCatalog({ fetcher: props.fetcher })),
-      parseResponse(await listUserConnectors({ userId: requestedUserId, fetcher: props.fetcher })),
+    const [definitions, items] = await Promise.allSettled([
+      getConnectorCatalog({ fetcher: props.fetcher }).then(parseResponse),
+      readConnectors(listUserConnectors, requestedUserId, props.fetcher),
     ]);
     if (revision !== refreshRevision || requestedUserId !== text(props.userId)) {
       return;
     }
-    catalog.value = Array.isArray(catalogPayload.catalog) ? catalogPayload.catalog : [];
-    replaceConnectors(connectorPayload);
+    if (definitions.status === "rejected") throw definitions.reason;
+    if (!Array.isArray(definitions.value.catalog))
+      throw new TypeError("connector_catalog_response_invalid");
+    catalog.value = definitions.value.catalog;
+    catalogError.value = "";
+    if (items.status === "fulfilled") replaceConnectors(items.value);
+    else listError.value = items.reason.message;
     if (!form.type) form.type = types.value[0] || "";
   } catch (error) {
-    if (revision === refreshRevision) ElMessage.error(error.message);
+    if (revision === refreshRevision) {
+      catalogError.value = error.message;
+      ElMessage.error(error.message);
+    }
   } finally {
     if (revision === refreshRevision) loading.value = false;
   }
 }
 
+function requirePendingTrust(connection, connectorId, confirmed) {
+  const trust = connection?.certificate;
+  if (!trust) return null;
+  const validKind = Object.values(CONNECTOR_TRUST_KIND).includes(trust.kind);
+  if (
+    !connectorId ||
+    connectorId !== connection.connector?.connectorId ||
+    confirmed.has(trust.kind) ||
+    !validKind
+  ) {
+    throw new Error(translate("connectors.status.error"));
+  }
+  return trust;
+}
+
+function describeTrustRequest(trust) {
+  const ssh = trust.kind === CONNECTOR_TRUST_KIND.SSH;
+  const prompt = translate(ssh ? "connectors.trustSshKey" : "connectors.trustCertificate");
+  const details = ssh
+    ? trust.fingerprint
+    : `${trust.serverName}\nSHA-256: ${trust.fingerprint}\n${trust.expires}`;
+  return { ssh, prompt, message: `${prompt}\n${trust.host}:${trust.port}\n${details}` };
+}
+
+async function confirmTrust(trust, userId, connectorId) {
+  const request = describeTrustRequest(trust);
+  try {
+    await overlayMessageBox.confirm(request.message, translate("connectors.management"), {
+      type: "warning",
+      confirmButtonText: translate("connectors.rememberCertificate"),
+    });
+    return true;
+  } catch (reason) {
+    if (reason !== "cancel" && reason !== "close") throw reason;
+    if (!request.ssh && props.userId === userId && props.connected)
+      connectionFailure.value = { connectorId, message: request.prompt };
+    return false;
+  }
+}
+
+async function finishConnection(connection, userId, connectorId) {
+  if (!props.connected || userId !== props.userId) return;
+  const confirmed = new Set();
+  while (connection?.certificate) {
+    const trust = requirePendingTrust(connection, connectorId, confirmed);
+    if (!(await confirmTrust(trust, userId, connectorId))) return;
+    if (props.userId !== userId || !props.connected) return;
+    confirmed.add(trust.kind);
+    const result = await parseResponse(
+      await connectUserConnector({ userId, connectorId, fetcher: props.fetcher, trust }),
+    );
+    if (props.userId !== userId || !props.connected) return;
+    connection = result.connection;
+  }
+  if (connection?.connected !== true)
+    throw new Error(connection?.connector?.statusMessage || translate("connectors.status.error"));
+}
+
 async function addConnector() {
+  if (loading.value || !dialogVisible.value || !props.connected) return;
+  const userId = props.userId;
+  let connectorId;
   loading.value = true;
   try {
     const payload = await parseResponse(
@@ -134,66 +251,97 @@ async function addConnector() {
         fetcher: props.fetcher,
       }),
     );
+    if (props.userId !== userId) return;
+    connectorId = payload.connection?.connector?.connectorId;
     dialogVisible.value = false;
-    form.name = "";
-    resetParameters();
+    await finishConnection(payload.connection, userId, connectorId);
+  } catch (error) {
+    if (props.userId !== userId) return;
+    const message = error?.message || translate("connectors.status.error");
+    if (connectorId) connectionFailure.value = { connectorId, message };
+    ElMessage.error(message);
+  } finally {
     await refresh();
     emit("changed");
-    if (payload.connection?.connected !== true) {
-      ElMessage.error(
-        payload.connection?.connector?.statusMessage || "connector_connection_failed",
-      );
-    }
-  } catch (error) {
-    ElMessage.error(error.message);
-  } finally {
-    loading.value = false;
   }
 }
 
-async function setConnection(connector, shouldConnect) {
+async function setConnection(connector, shouldConnect, trust) {
+  if (loading.value) return;
+  const userId = props.userId;
+  connectionFailure.value = null;
   loading.value = true;
   try {
     const action = shouldConnect ? connectUserConnector : disconnectUserConnector;
-    await parseResponse(
+    const payload = await parseResponse(
       await action({
         userId: props.userId,
         connectorId: connector.connectorId,
+        trust,
         fetcher: props.fetcher,
       }),
     );
+    if (shouldConnect) await finishConnection(payload.connection, userId, connector.connectorId);
+  } catch (error) {
+    if (userId === props.userId) {
+      const message = error?.message || translate("connectors.status.error");
+      connectionFailure.value = { connectorId: connector.connectorId, message };
+      ElMessage.error(message);
+    }
+  } finally {
     await refresh();
     emit("changed");
-  } catch (error) {
-    ElMessage.error(error.message);
-  } finally {
-    loading.value = false;
   }
 }
 
 async function removeConnector(connector) {
+  const userId = props.userId;
   await overlayMessageBox.confirm(
     translate("connectors.deleteConfirm"),
     translate("connectors.management"),
     { type: "warning" },
   );
+  if (props.userId !== userId || !props.connected) return;
   loading.value = true;
   try {
     const payload = await parseResponse(
       await deleteUserConnector({
-        userId: props.userId,
+        userId,
         connectorId: connector.connectorId,
         fetcher: props.fetcher,
       }),
     );
-    replaceConnectors(payload);
+    if (userId !== props.userId || !props.connected) return;
+    replaceConnectors(requireConnectorList(payload.connectors));
     emit("changed");
   } catch (error) {
     ElMessage.error(error.message);
   } finally {
-    loading.value = false;
+    if (userId === props.userId) loading.value = false;
   }
 }
+
+watch(
+  [catalogError, loading, () => props.connected, () => props.userId, () => props.fetcher],
+  ([catalogFailure, busy, online, userId, fetcher]) => {
+    if (!online || !userId || busy || catalogFailure) return;
+    onWatcherCleanup(
+      subscribeConnectorStatus({
+        userId,
+        fetcher,
+        list: listUserConnectors,
+        receive(items) {
+          const previous = connectors.value;
+          replaceConnectors(items);
+          if (connectorStatusesChanged(previous, items)) emit("changed");
+        },
+        failed(error) {
+          listError.value = error.message;
+        },
+      }),
+    );
+  },
+);
 
 onMounted(refresh);
 watch(() => [props.connected, props.userId], refresh);
@@ -205,9 +353,13 @@ watch(() => [props.connected, props.userId], refresh);
     <header v-if="showHeader" class="manager-header">
       <span class="manager-title"
         ><el-icon><Connection /></el-icon>{{ translate("connectors.management") }}
-        <el-tag class="manager-count" size="small" type="success">{{
-          connectedConnectors.length
-        }}</el-tag></span
+        <el-tag
+          v-if="!catalogError && !listError"
+          class="manager-count"
+          size="small"
+          type="success"
+          >{{ connectedConnectors.length }}</el-tag
+        ></span
       >
       <span class="manager-actions">
         <el-button
@@ -215,6 +367,7 @@ watch(() => [props.connected, props.userId], refresh);
           text
           circle
           :title="translate('common.refresh')"
+          :disabled="loading"
           @click="refresh"
           ><el-icon><RefreshLeft /></el-icon
         ></el-button>
@@ -223,12 +376,15 @@ watch(() => [props.connected, props.userId], refresh);
           type="primary"
           circle
           :title="translate('connectors.add')"
+          :disabled="loading || !!catalogError"
           @click="dialogVisible = true"
           ><el-icon><Plus /></el-icon
         ></el-button>
       </span>
     </header>
-    <div class="connector-list">
+    <div v-if="catalogError" role="alert">{{ catalogError }}</div>
+    <div v-if="listError" role="alert">{{ listError }}</div>
+    <div v-if="!catalogError && !listError" class="connector-list">
       <div
         v-for="connector in connectors"
         :key="connector.connectorId"
@@ -254,8 +410,24 @@ watch(() => [props.connected, props.userId], refresh);
               <CircleCloseFilled v-else />
             </el-icon>
           </small>
+          <small v-if="connectionMessage(connector)" role="alert" class="connector-failure">{{
+            connectionMessage(connector)
+          }}</small>
         </span>
         <span class="connector-row-actions">
+          <el-button
+            v-if="
+              connector.status === 'connected' &&
+              (connector.pendingTrustKind || connector.trustError)
+            "
+            class="noobot-icon-button"
+            text
+            circle
+            :disabled="loading"
+            :title="translate('connectors.retryTrust')"
+            @click="setConnection(connector, true, CONNECTOR_TRUST_ACTION.RETRY)"
+            ><el-icon><RefreshLeft /></el-icon
+          ></el-button>
           <el-button
             class="noobot-icon-button"
             text
@@ -343,10 +515,12 @@ watch(() => [props.connected, props.userId], refresh);
         >
           <el-switch v-if="field.kind === 'boolean'" v-model="form.parameters[field.name]" />
           <el-input-number
-            v-else-if="field.kind === 'number'"
+            v-else-if="field.kind === 'number' || field.kind === 'port'"
             class="connector-field-control"
             v-model="form.parameters[field.name]"
-            :min="1"
+            :min="field.kind === 'port' ? CONNECTOR_PORT.min : 1"
+            :max="field.kind === 'port' ? CONNECTOR_PORT.max : undefined"
+            :step-strictly="field.kind === 'port'"
             controls-position="right"
           />
           <el-input
@@ -453,6 +627,11 @@ watch(() => [props.connected, props.userId], refresh);
   color: var(--noobot-text-secondary);
   font-size: var(--noobot-font-size-xs);
   line-height: var(--noobot-line-height-balanced);
+}
+.connector-identity .connector-failure {
+  color: var(--noobot-status-error);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .connector-identity .connector-meta {
   display: flex;

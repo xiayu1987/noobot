@@ -5,6 +5,7 @@
  */
 import { runtimeParamsZhCN } from "./runtime-params-zh-CN.js";
 import { composerMessages } from "../composer-messages.js";
+import { connectorMessages } from "../connector-messages.js";
 
 export const zhCNMessages = {
   startup: {
@@ -738,38 +739,6 @@ export const zhCNMessages = {
     contextReturn: "返回 Noobot",
     contextReload: "重新加载",
   },
-  connectors: {
-    management: "连接器管理",
-    collapse: "收起",
-    add: "添加连接器",
-    name: "名称",
-    type: "类型",
-    subType: "子类型",
-    connect: "连接",
-    disconnect: "断开",
-    deleteConfirm: "删除此连接器？它也会从所有会话的勾选项中移除。",
-    empty: "暂无连接器",
-    sshAuthenticationHint:
-      "填写密码或粘贴完整私钥。填写私钥时优先使用密钥登录；加密私钥还需填写私钥口令。私钥与口令会加密保存。",
-    status: { connected: "已连接", disconnected: "未连接", error: "异常" },
-    fields: {
-      host: "主机",
-      port: "端口",
-      username: "用户名",
-      password: "密码",
-      privateKey: "SSH 私钥",
-      serverPublicKey: "受信任的 MySQL 服务器 RSA 公钥（可选）",
-      passphrase: "私钥口令（可选）",
-      database: "数据库",
-      file_path: "文件路径",
-      smtp_host: "SMTP 主机",
-      smtp_port: "SMTP 端口",
-      smtp_secure: "SMTP TLS",
-      imap_host: "IMAP 主机",
-      imap_port: "IMAP 端口",
-      imap_secure: "IMAP TLS",
-      from_email: "发件地址",
-    },
-  },
+  connectors: connectorMessages["zh-CN"],
   composer: composerMessages["zh-CN"],
 };

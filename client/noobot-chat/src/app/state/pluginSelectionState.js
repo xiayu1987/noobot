@@ -3,7 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { text } from "@noobot/shared/value";
+import { isPlainObject, text } from "@noobot/shared/value";
 
 export const SELECTED_PLUGINS_STORAGE_KEY = "noobot_selected_plugins";
 
@@ -32,59 +32,49 @@ export function loadSelectedPluginKeys(userId = "") {
 }
 
 export function normalizeAvailablePlugins(pluginDefinitions = {}) {
-  const definitions =
-    pluginDefinitions && typeof pluginDefinitions === "object" ? pluginDefinitions : {};
-  return Object.entries(definitions)
+  if (!isPlainObject(pluginDefinitions)) throw new TypeError("Invalid plugin definitions");
+  return Object.entries(pluginDefinitions)
     .map(([pluginKey, pluginDefinition]) => {
-      const source =
-        pluginDefinition && typeof pluginDefinition === "object" ? pluginDefinition : {};
+      if (!isPlainObject(pluginDefinition)) throw new TypeError(`Invalid plugin: ${pluginKey}`);
       return {
         key: text(pluginKey),
-        description: text(source?.description),
-        enabled: source?.enabled === true,
-        selectedByDefault: text(source?.mode).toLowerCase() === "on",
+        description: text(pluginDefinition.description),
+        enabled: pluginDefinition.enabled === true,
+        selectedByDefault: text(pluginDefinition.mode).toLowerCase() === "on",
       };
     })
     .filter((pluginItem) => Boolean(pluginItem.key) && pluginItem.enabled === true);
 }
 
-export function persistSelectedPlugins({
-  userId = "",
-  selectedPlugins,
-  hasStoredSelectedPlugins,
-} = {}) {
+export function persistSelectedPlugins({ userId, selectedPlugins, hasStoredSelectedPlugins }) {
   const storageKey = selectedPluginsStorageKey(userId);
   if (!storageKey) return;
-  if (hasStoredSelectedPlugins) hasStoredSelectedPlugins.value = true;
-  localStorage.setItem(storageKey, JSON.stringify(selectedPlugins?.value));
+  localStorage.setItem(storageKey, JSON.stringify(selectedPlugins.value));
+  hasStoredSelectedPlugins.value = true;
+}
+
+function retainEnabledSelection(pluginOptions, selectedKeys) {
+  const remaining = new Set();
+  for (const item of pluginOptions) {
+    if (item.enabled === true) remaining.add(item.key);
+  }
+  return selectedKeys.filter((key) => remaining.delete(key));
 }
 
 export function syncSelectedPluginsWithConfig({
-  pluginOptions = [],
+  pluginOptions,
   selectedPlugins,
   hasStoredSelectedPlugins,
-  userId = "",
-} = {}) {
-  const normalizedPluginOptions = Array.isArray(pluginOptions) ? pluginOptions : [];
-  if (!normalizedPluginOptions.length) {
-    return;
+  userId,
+}) {
+  if (!Array.isArray(pluginOptions)) throw new TypeError("Invalid plugin options");
+  if (!pluginOptions.length) return;
+  if (hasStoredSelectedPlugins.value) {
+    selectedPlugins.value = retainEnabledSelection(pluginOptions, selectedPlugins.value);
+  } else {
+    selectedPlugins.value = pluginOptions
+      .filter((item) => item.enabled === true && item.selectedByDefault === true)
+      .map((item) => item.key);
   }
-  const availablePluginKeySet = new Set(normalizedPluginOptions.map((item) => item.key));
-  const enabledPluginKeySet = new Set(
-    normalizedPluginOptions.filter((item) => item.enabled === true).map((item) => item.key),
-  );
-  if (!hasStoredSelectedPlugins?.value) {
-    selectedPlugins.value = normalizedPluginOptions
-      .filter((pluginItem) => pluginItem.enabled === true && pluginItem.selectedByDefault === true)
-      .map((pluginItem) => pluginItem.key);
-    persistSelectedPlugins({ userId, selectedPlugins, hasStoredSelectedPlugins });
-    return;
-  }
-  const selectedPluginKeySet = new Set(
-    selectedPlugins.value.filter(
-      (pluginKey) => availablePluginKeySet.has(pluginKey) && enabledPluginKeySet.has(pluginKey),
-    ),
-  );
-  selectedPlugins.value = Array.from(selectedPluginKeySet);
   persistSelectedPlugins({ userId, selectedPlugins, hasStoredSelectedPlugins });
 }

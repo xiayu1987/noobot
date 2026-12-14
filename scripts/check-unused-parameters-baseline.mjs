@@ -56,7 +56,7 @@ export const CHECK = defineCheck({
     },
   },
   exemptions: [],
-  baseline: { unusedParameters: 24, exemptions: 0 },
+  baseline: { unusedParameters: 22, exemptions: 0 },
   measure,
 });
 

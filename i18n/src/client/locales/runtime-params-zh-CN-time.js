@@ -173,6 +173,35 @@ export default {
       name: "桌面端健康检查探测超时",
       description: "桌面端健康检查探测超时的最长等待时间。",
     },
+    connectorStatusPollIntervalMs: {
+      name: "连接器状态轮询间隔",
+      description: "定期查询连接器运行状态的时间间隔。",
+    },
+    rdpConnectTimeoutMs: { name: "RDP 连接超时", description: "建立 RDP 桌面连接的最长等待时间。" },
+    rdpQualificationTimeoutMs: {
+      name: "RDP 认证探测超时",
+      description: "执行 RDP 认证资格探测的最长等待时间。",
+    },
+    rdpCertificateTimeoutMs: {
+      name: "RDP 证书检查超时",
+      description: "检查 RDP 服务器证书的最长等待时间。",
+    },
+    sftpTrustTimeoutMs: {
+      name: "SFTP 信任检查超时",
+      description: "检查 SFTP 服务器主机密钥的最长等待时间。",
+    },
+    sftpTransferTimeoutMs: {
+      name: "SFTP 文件传输超时",
+      description: "完成单次 SFTP 文件传输的最长时间。",
+    },
+    sftpCleanupTimeoutMs: {
+      name: "SFTP 资源清理超时",
+      description: "关闭 SFTP 远程文件句柄的最长等待时间。",
+    },
+    sftpHostKeyValidityMs: {
+      name: "SFTP 主机密钥信任有效期",
+      description: "已验证的 SFTP 主机密钥信任记录保持有效的时长。",
+    },
   },
   agent: {
     runTimeoutMs: {

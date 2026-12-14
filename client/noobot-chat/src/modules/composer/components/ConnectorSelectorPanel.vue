@@ -46,7 +46,10 @@ const selectedConnectorIds = computed(() => props.connectorPanelState.selectedCo
         <span class="connector-kind">{{ connector.type }} / {{ connector.subType }}</span>
       </el-checkbox>
     </el-checkbox-group>
-    <div v-if="!connectedConnectors.length" class="connector-empty">
+    <div v-if="connectorPanelState.catalogError" role="alert">
+      {{ connectorPanelState.catalogError }}
+    </div>
+    <div v-else-if="!connectedConnectors.length" class="connector-empty">
       {{ translate("composer.noAvailableConnections") }}
     </div>
   </BaseDrawerSection>

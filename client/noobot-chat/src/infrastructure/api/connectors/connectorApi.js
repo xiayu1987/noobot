@@ -25,9 +25,13 @@ export function createUserConnector({ userId, connector, fetcher }) {
   });
 }
 
-export function connectUserConnector({ userId, connectorId, fetcher }) {
+export function connectUserConnector({ userId, connectorId, fetcher, trust }) {
   return fetcher(endpoint(userId, `/${encodeURIComponent(connectorId)}/connect`), {
     method: "POST",
+    ...(trust !== undefined && {
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ trust }),
+    }),
   });
 }
 

@@ -11,7 +11,7 @@ import {
   normalizeConnectorParameters,
   projectConnectorInstanceDefinition,
 } from "@noobot/connector-protocol";
-import { MYSQL_DEFINITION } from "../src/definitions.js";
+import * as definitions from "../src/definitions.js";
 
 test("MySQL trusted public key uses the catalog parameter and form projection contract", () => {
   const { publicKey } = generateKeyPairSync("rsa", {
@@ -19,7 +19,7 @@ test("MySQL trusted public key uses the catalog parameter and form projection co
     publicKeyEncoding: { type: "spki", format: "pem" },
     privateKeyEncoding: { type: "pkcs8", format: "pem" },
   });
-  const definition = projectConnectorInstanceDefinition(MYSQL_DEFINITION);
+  const definition = projectConnectorInstanceDefinition(definitions.MYSQL_DEFINITION);
   const field = definition.fields.find((item) => item.name === "serverPublicKey");
   assert.equal(field.kind, "multiline");
   assert.equal(field.required, false);
@@ -31,10 +31,13 @@ test("MySQL trusted public key uses the catalog parameter and form projection co
     database: "test_db",
   };
   assert.equal(
-    Object.hasOwn(normalizeConnectorParameters(MYSQL_DEFINITION, parameters), "serverPublicKey"),
+    Object.hasOwn(
+      normalizeConnectorParameters(definitions.MYSQL_DEFINITION, parameters),
+      "serverPublicKey",
+    ),
     false,
   );
-  const normalized = normalizeConnectorParameters(MYSQL_DEFINITION, {
+  const normalized = normalizeConnectorParameters(definitions.MYSQL_DEFINITION, {
     ...parameters,
     serverPublicKey: publicKey,
     allowPublicKeyRetrieval: true,
@@ -44,7 +47,10 @@ test("MySQL trusted public key uses the catalog parameter and form projection co
 });
 
 test("built-in connector instances have unique definitions and complete lifecycle methods", () => {
-  assert.equal(BUILTIN_CONNECTOR_INSTANCES.length, 5);
+  assert.deepEqual(
+    new Set(BUILTIN_CONNECTOR_INSTANCES.map((item) => item.definition)),
+    new Set(Object.values(definitions)),
+  );
   assert.equal(
     new Set(BUILTIN_CONNECTOR_INSTANCES.map((item) => item.definition.instanceType)).size,
     BUILTIN_CONNECTOR_INSTANCES.length,

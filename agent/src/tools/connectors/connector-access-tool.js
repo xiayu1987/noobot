@@ -6,6 +6,8 @@
 import { structuredTool } from "../core/structured-tool.js";
 import {
   assertConnectorAccessPort,
+  CONNECTOR_ARTIFACT_KIND,
+  requireConnectorArtifactBatch,
   normalizeSelectedConnectorIds,
 } from "@noobot/connector-protocol";
 import { z } from "zod";
@@ -19,7 +21,11 @@ import { ERROR_CODE } from "../../shared/errors/constants.js";
 import { recoverableToolError } from "../../shared/errors/index.js";
 import { toToolJsonResult } from "../core/tool-json-result.js";
 import { tToolDescription, tToolParamDescription } from "../core/tool-schema-i18n.js";
-import { ARTIFACT_GENERATION_SOURCE, TOOL_NAME } from "../constants/index.js";
+import { TOOL_NAME } from "../constants/index.js";
+import { TRANSFER_REASON } from "@noobot/semantic-transfer-protocol";
+import { SESSION_ARTIFACT_PUBLICATION_STATUS } from "@noobot/event-protocol/tool-result";
+import { publishToolFileOutputs } from "../core/session-file-publication.js";
+import { registerTransferAttachmentResources } from "../core/resource-broker.js";
 import { text } from "@noobot/shared/value";
 
 function assertSelectedConnector(selectedConnectorIds = [], connectorId = "") {
@@ -32,26 +38,37 @@ function assertSelectedConnector(selectedConnectorIds = [], connectorId = "") {
   return normalizedId;
 }
 
-function createArtifactSink(runtime = {}) {
-  const userId = text(runtime?.systemRuntime?.userId);
-  const sessionId = text(runtime?.systemRuntime?.sessionId);
-  const { attachmentService } = runtime;
-  if (!userId || !sessionId) return null;
-  return async (artifacts = [], options = {}) => {
-    if (!Array.isArray(artifacts) || !artifacts.length) return [];
-    const generationSource =
-      text(options.generationSource) || ARTIFACT_GENERATION_SOURCE.EMAIL_CONNECTOR_READ;
-    const records = await attachmentService.ingestGeneratedArtifacts({
-      userId,
-      sessionId,
-      attachmentSource: ATTACHMENT_SOURCE.EMAIL,
+function createArtifactSink({ runtime, agentContext, identity, publication }) {
+  return async (files, options) => {
+    const { kind, generationSource, artifacts } = requireConnectorArtifactBatch(files, options);
+    if (kind === CONNECTOR_ARTIFACT_KIND.EMAIL) {
+      const records = await runtime.attachmentService.ingestGeneratedArtifacts({
+        userId: resolveRuntimeUserId(runtime),
+        sessionId: runtime.systemRuntime.sessionId,
+        attachmentSource: ATTACHMENT_SOURCE.EMAIL,
+        generationSource,
+        artifacts,
+      });
+      return { attachments: mapAttachmentRecordsToMetas(records), transferEnvelopes: [] };
+    }
+    const { attachments, artifactPublication, transferEnvelopes } = await publishToolFileOutputs({
+      runtime,
+      identity,
+      toolId: TOOL_NAME.ACCESS_CONNECTOR,
       generationSource,
       artifacts,
+      outputKeys: artifacts.map(({ name }) => name),
+      reason: TRANSFER_REASON.TOOL_OUTPUT_ARTIFACT,
     });
-    return {
-      attachments: mapAttachmentRecordsToMetas(records),
-      transferEnvelopes: [],
-    };
+    if (artifactPublication.status !== SESSION_ARTIFACT_PUBLICATION_STATUS.PUBLISHED) {
+      throw new Error(`Session file publication failed: ${artifactPublication.status}`);
+    }
+    Object.assign(publication, {
+      artifactPublication,
+      transferEnvelopes,
+      outputResources: registerTransferAttachmentResources({ agentContext, attachments }),
+    });
+    return { attachments, transferEnvelopes };
   };
 }
 
@@ -79,16 +96,23 @@ export function createConnectorAccessTool({ agentContext }) {
         });
       }
       try {
+        const publication = {};
         const result = await assertConnectorAccessPort(connectorAccessPort).access({
           userId,
           request: { connectorId, operation, input },
           context: {
-            artifactSink: createArtifactSink(runtime),
+            artifactSink: createArtifactSink({
+              runtime,
+              agentContext,
+              identity: toolConfig.configurable?.transferIdentity,
+              publication,
+            }),
             sessionId: text(runtime?.systemRuntime?.sessionId),
             abortSignal: toolConfig.signal,
           },
         });
-        return toToolJsonResult(TOOL_NAME.ACCESS_CONNECTOR, result);
+        if (!result.ok) return toToolJsonResult(TOOL_NAME.ACCESS_CONNECTOR, result);
+        return toToolJsonResult(TOOL_NAME.ACCESS_CONNECTOR, { ...result, ...publication });
       } catch (error) {
         if (!(error instanceof Error)) throw error;
         throw recoverableToolError(error.message, {

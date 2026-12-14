@@ -343,4 +343,22 @@ export default {
       description: "Length or capacity threshold used by display session summary array item.",
     },
   },
+  rdp: {
+    maxTextChars: {
+      name: "RDP text input character limit",
+      description: "Maximum characters accepted for RDP desktop text input.",
+    },
+    maxCredentialBytes: {
+      name: "RDP credential byte limit",
+      description: "Maximum UTF-8 encoded bytes allowed for RDP credentials.",
+    },
+    maxSftpFileBytes: {
+      name: "SFTP file size limit",
+      description: "Maximum bytes in one SFTP file downloaded through the RDP connector.",
+    },
+    maxSftpNameChars: {
+      name: "SFTP file name character limit",
+      description: "Maximum characters allowed in a remote SFTP file name.",
+    },
+  },
 };

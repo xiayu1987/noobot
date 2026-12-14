@@ -6,7 +6,7 @@
 import {
   assertSelectedConnectorsOwned,
   CONNECTOR_SELECTION_ERROR_CODE,
-  normalizeSelectedConnectorIds,
+  requireConnectorSelection,
 } from "@noobot/connector-protocol";
 import express from "express";
 import { decodeRequestInput, withJsonError } from "./route-wrapper.js";
@@ -63,10 +63,10 @@ function registerConnectorSelectionRoutes(router, { bot, connectorRuntime, route
       const selectedConnectorIds = decodeRequestInput(
         () =>
           assertSelectedConnectorsOwned(
-            normalizeSelectedConnectorIds(req.body?.selectedConnectorIds),
+            requireConnectorSelection(req.body?.selectedConnectorIds),
             connectors,
           ),
-        (error) => error.code === CONNECTOR_SELECTION_ERROR_CODE.NOT_OWNED,
+        (error) => Object.values(CONNECTOR_SELECTION_ERROR_CODE).includes(error.code),
       );
       const connectedIds = new Set(
         connectors.filter((item) => item.status === "connected").map((item) => item.connectorId),
@@ -191,6 +191,7 @@ export function registerConnectorRoutes(
       const connection = await connectorRuntime.connect({
         userId,
         connectorId: req.params.connectorId,
+        ...(req.body?.trust !== undefined && { trust: req.body.trust }),
       });
       res.json({ ok: true, connection });
     }),

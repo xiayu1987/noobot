@@ -43,8 +43,8 @@ function resolveDefaultSelectedModelFromConfig(config = {}, scenarioKey = "") {
   return resolveModelValue(scenarioModel) || resolveModelValue(config?.defaultModelAlias);
 }
 
-export function useAppShellPreferences({ scenarioConfig } = {}) {
-  const scenarioConfigRef = ref(scenarioConfig || null);
+export function useAppShellPreferences() {
+  const scenarioConfigRef = ref(null);
   const currentScenarioConfig = computed(() => scenarioConfigRef.value?.value || {});
   const uiPreferences = loadUiPreferences();
   const pluginPreferenceDefaults = resolvePluginPreferenceDefaults();
@@ -71,14 +71,9 @@ export function useAppShellPreferences({ scenarioConfig } = {}) {
 
   const availableModelOptions = computed(() => currentScenarioConfig.value?.enabledModels || []);
 
-  const availablePlugins = computed(() => {
-    const definitions =
-      currentScenarioConfig.value?.plugins &&
-      typeof currentScenarioConfig.value.plugins === "object"
-        ? currentScenarioConfig.value.plugins
-        : {};
-    return normalizeAvailablePlugins(definitions);
-  });
+  const availablePlugins = computed(() =>
+    normalizeAvailablePlugins(currentScenarioConfig.value.plugins),
+  );
 
   function persistSelectedPlugins() {
     persistSelectedPluginsState({

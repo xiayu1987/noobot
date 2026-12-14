@@ -173,6 +173,38 @@ export default {
       name: "Desktop health probe timeout",
       description: "Maximum wait for desktop health probe timeout.",
     },
+    connectorStatusPollIntervalMs: {
+      name: "Connector status polling interval",
+      description: "Time between periodic checks of connector runtime status.",
+    },
+    rdpConnectTimeoutMs: {
+      name: "RDP connection timeout",
+      description: "Maximum time allowed to establish an RDP desktop connection.",
+    },
+    rdpQualificationTimeoutMs: {
+      name: "RDP authentication probe timeout",
+      description: "Maximum time allowed for an RDP authentication qualification probe.",
+    },
+    rdpCertificateTimeoutMs: {
+      name: "RDP certificate check timeout",
+      description: "Maximum time allowed to inspect the RDP server certificate.",
+    },
+    sftpTrustTimeoutMs: {
+      name: "SFTP trust check timeout",
+      description: "Maximum time allowed to inspect the SFTP server host key.",
+    },
+    sftpTransferTimeoutMs: {
+      name: "SFTP file transfer timeout",
+      description: "Maximum time allowed for one SFTP file transfer.",
+    },
+    sftpCleanupTimeoutMs: {
+      name: "SFTP resource cleanup timeout",
+      description: "Maximum time allowed to close an SFTP remote file handle.",
+    },
+    sftpHostKeyValidityMs: {
+      name: "SFTP host key trust validity",
+      description: "How long a verified SFTP host key trust record remains valid.",
+    },
   },
   agent: {
     runTimeoutMs: {

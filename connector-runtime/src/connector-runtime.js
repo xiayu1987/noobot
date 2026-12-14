@@ -7,7 +7,12 @@ import { filePath as path, isPathWithinRoot } from "@noobot/path-resolver";
 import { randomUUID } from "node:crypto";
 import {
   CONNECTOR_STATUS,
+  CONNECTOR_TRUST_ACTION,
+  CONNECTOR_ACCESS_CANCELLATION,
+  connectorOperationCancellation,
   createConnectorConnectionResult,
+  normalizeTrustChallenge,
+  assertTrustConfirmation,
   normalizeConnectorAccessContext,
   normalizeConnectorAccessRequest,
   normalizeConnectorAccessResult,
@@ -17,7 +22,7 @@ import {
   projectPublicConnector,
 } from "@noobot/connector-protocol";
 import { ConnectorInstanceRegistry } from "./instance-registry.js";
-import { text } from "@noobot/shared/value";
+import { isFunction, text } from "@noobot/shared/value";
 
 const requiredText = (value, label) => {
   const normalized = text(value);
@@ -69,6 +74,7 @@ export class ConnectorRuntime {
     this.handles = new Map();
     this.statuses = new Map();
     this.connectorLocks = new Map();
+    this.releasingUsers = new Map();
   }
 
   register(implementation = {}) {
@@ -117,7 +123,7 @@ export class ConnectorRuntime {
     };
     const ownerUserId = decodeCallerInput(() => requiredText(userId, "connector owner userId"));
     const ownerWorkspace = path.resolve(
-      typeof this.resolveUserWorkspacePath === "function"
+      isFunction(this.resolveUserWorkspacePath)
         ? this.resolveUserWorkspacePath(ownerUserId)
         : path.resolve(this.workspaceRoot, ownerUserId),
     );
@@ -169,8 +175,7 @@ export class ConnectorRuntime {
     const implementation = decodeCallerInput(() => this.registry.require(instanceType));
     const key = this._key(ownerUserId, normalizedId);
     return this._withConnectorLock(key, async () => {
-      await this._disconnectActive(key);
-      return this.repository.update({
+      const update = {
         userId: ownerUserId,
         connectorId: normalizedId,
         name: decodeCallerInput(() => requiredText(name, "connector name")),
@@ -181,8 +186,9 @@ export class ConnectorRuntime {
           instanceType: implementation.definition.instanceType,
           parameters: this._normalizeParameters(ownerUserId, implementation.definition, parameters),
         }),
-        now: this.now(),
-      });
+      };
+      await this._disconnectActive(key);
+      return this.repository.update({ ...update, now: this.now() });
     });
   }
 
@@ -200,67 +206,181 @@ export class ConnectorRuntime {
     if (record.ownerUserId !== text(userId)) {
       throw callerInputError("connector does not belong to current user");
     }
+    const { definition } = this.registry.require(record.instanceType);
+    const parameters = this.secretStore.unseal({
+      userId,
+      connectorId: record.connectorId,
+      instanceType: record.instanceType,
+      sealedParameters: record.sealedParameters,
+    });
     return Object.freeze({
       ...record,
-      parameters: this.secretStore.unseal({
-        userId,
-        connectorId: record.connectorId,
-        instanceType: record.instanceType,
-        sealedParameters: record.sealedParameters,
-      }),
+      parameters: normalizeConnectorParameters(definition, parameters),
     });
   }
 
-  async connect({ userId = "", connectorId = "", context = {} } = {}) {
+  async _checkConnectedTrust(key, record, handle, implementation) {
+    if (implementation.connectedTrustChallenge && this.handles.get(key)?.handle === handle) {
+      await this._inspectTrust(this.statuses.get(key), record, handle, implementation);
+    }
+    return createConnectorConnectionResult(
+      this.getPublicConnector({ record }),
+      this.statuses.get(key),
+    );
+  }
+  async _inspectTrust(status, record, handle, implementation) {
+    let challenge;
+    try {
+      const certificate = await implementation.connectedTrustChallenge(record.parameters, {
+        signal: handle.signal,
+      });
+      if (certificate) challenge = normalizeTrustChallenge(certificate);
+    } catch (error) {
+      delete status.certificate;
+      status.trustError =
+        implementation.publicFailureMessage?.(error) ?? connectFailureMessage(error);
+      return;
+    }
+    delete status.trustError;
+    if (challenge) status.certificate = challenge;
+    else delete status.certificate;
+  }
+
+  async connect({ userId = "", connectorId = "", context = {}, trust } = {}) {
     const key = decodeCallerInput(() => this._key(userId, connectorId));
+    if (this.releasingUsers.has(text(userId)))
+      throw callerInputError("Connector user is being released");
     return this._withConnectorLock(key, async () => {
-      const record = await this._record(userId, connectorId);
-      await this._disconnectActive(key, context);
+      let record = await this._record(userId, connectorId);
       const implementation = this.registry.require(record.instanceType);
-      this.statuses.set(key, { status: CONNECTOR_STATUS.CONNECTING });
-      let handle = null;
-      try {
-        handle = await implementation.create({ connector: record, context });
-        const health = normalizeConnectorHealthResult(
-          await implementation.health({ handle, connector: record, context }),
-        );
-        if (!health.ok) {
-          try {
-            await implementation.dispose({ handle, connector: record, context });
-          } finally {
-            handle = null;
-          }
-          this.statuses.set(key, {
-            status: CONNECTOR_STATUS.ERROR,
-            errorCode: health.code,
-            statusMessage: health.error,
-          });
-          return createConnectorConnectionResult(this.getPublicConnector({ record }));
+      const active = this.handles.get(key);
+      if (trust === CONNECTOR_TRUST_ACTION.RETRY) {
+        if (!active || !implementation.connectedTrustChallenge) {
+          throw callerInputError("No active connector available for trust verification");
         }
-        const connectedAt = this.now();
-        this.handles.set(key, { handle, implementation, record });
-        this.statuses.set(key, {
-          status: CONNECTOR_STATUS.CONNECTED,
-          connectedAt,
+        return this._checkConnectedTrust(key, record, active.handle, implementation);
+      }
+      if (trust !== undefined) {
+        record = await this._confirmTrust({
+          key,
+          userId,
+          connectorId,
+          trust,
+          record,
+          implementation,
         });
-        return createConnectorConnectionResult(this.getPublicConnector({ record }));
-      } catch (error) {
-        let failure = error;
-        if (handle) {
-          try {
-            await implementation.dispose({ handle, connector: record, context });
-          } catch (cleanupError) {
-            failure = new AggregateError([error, cleanupError], "connector startup cleanup failed");
-          }
+        if (active && this.handles.get(key) !== active)
+          return createConnectorConnectionResult(this.getPublicConnector({ record }));
+        if (active) {
+          active.record = record;
+          return this._checkConnectedTrust(key, record, active.handle, implementation);
         }
+      }
+      return this._startConnector(key, context, implementation, record);
+    });
+  }
+  async _confirmTrust({ key, userId, connectorId, trust, record, implementation }) {
+    const pending = this.statuses.get(key)?.certificate;
+    const challenge = decodeCallerInput(() =>
+      assertTrustConfirmation(pending, trust, Date.parse(this.now())),
+    );
+    const confirmed = implementation.confirmCertificate(record.parameters, challenge);
+    if (!confirmed) {
+      throw callerInputError("Certificate confirmation expired; reconnect first");
+    }
+    const { instanceType, name } = record;
+    const parameters = this._normalizeParameters(userId, implementation.definition, confirmed);
+    const saved = await this.repository.update({
+      userId,
+      connectorId,
+      name,
+      instanceType,
+      now: this.now(),
+      sealedParameters: this.secretStore.seal({
+        userId,
+        connectorId,
+        instanceType,
+        parameters,
+      }),
+    });
+    if (!saved) throw callerInputError("connector not found");
+    return this._record(userId, connectorId);
+  }
+  async _startConnector(key, context, implementation, record) {
+    await this._disconnectActive(key, context);
+    this.statuses.set(key, { status: CONNECTOR_STATUS.CONNECTING });
+    let handle = null;
+    try {
+      handle = await implementation.create({ connector: record, context });
+      const health = normalizeConnectorHealthResult(
+        await implementation.health({ handle, connector: record, context }),
+      );
+      if (!health.ok) {
+        const rejected = handle;
+        handle = null;
+        await implementation.dispose({ handle: rejected, connector: record, context });
         this.statuses.set(key, {
           status: CONNECTOR_STATUS.ERROR,
-          errorCode: CONNECTOR_FAILURE_CODE.CONNECT_FAILED,
-          statusMessage: connectFailureMessage(failure),
+          errorCode: health.code,
+          statusMessage: health.error,
         });
         return createConnectorConnectionResult(this.getPublicConnector({ record }));
       }
-    });
+      const connectedAt = this.now();
+      this.handles.set(key, { handle, implementation, record });
+      this.statuses.set(key, {
+        status: CONNECTOR_STATUS.CONNECTED,
+        connectedAt,
+      });
+      if (handle.signal instanceof AbortSignal) {
+        this._observeClosure(key, handle, implementation);
+      }
+      return this._checkConnectedTrust(key, record, handle, implementation);
+    } catch (error) {
+      this.handles.delete(key);
+      return this._startupFailure({ key, handle, implementation, record, context, error });
+    }
+  }
+  _observeClosure(key, handle, implementation) {
+    const onClosed = () => {
+      if (this.handles.get(key)?.handle !== handle) return;
+      this.handles.delete(key);
+      this.statuses.set(key, {
+        status: CONNECTOR_STATUS.ERROR,
+        errorCode: CONNECTOR_FAILURE_CODE.CONNECT_FAILED,
+        statusMessage:
+          implementation.publicFailureMessage?.(handle.signal.reason) ??
+          (handle.signal.reason?.name === "TimeoutError"
+            ? "Connector session timed out"
+            : "Connector session closed unexpectedly"),
+      });
+    };
+    handle.signal.addEventListener("abort", onClosed, { once: true });
+    if (handle.signal.aborted) onClosed();
+  }
+  async _startupFailure({ key, handle, implementation, record, context, error }) {
+    let failure = error;
+    if (handle) {
+      try {
+        await implementation.dispose({ handle, connector: record, context });
+      } catch (cleanupError) {
+        failure = new AggregateError([error, cleanupError], "connector startup cleanup failed");
+      }
+    }
+    const status = {
+      status: CONNECTOR_STATUS.ERROR,
+      errorCode: CONNECTOR_FAILURE_CODE.CONNECT_FAILED,
+    };
+    this.statuses.set(key, status);
+    try {
+      const certificate = await implementation.certificateChallenge?.(record.parameters, failure);
+      if (certificate) status.certificate = normalizeTrustChallenge(certificate);
+    } catch (inspectionError) {
+      failure = inspectionError;
+    }
+    status.statusMessage =
+      implementation.publicFailureMessage?.(failure) ?? connectFailureMessage(failure);
+    return createConnectorConnectionResult(this.getPublicConnector({ record }), status);
   }
 
   async disconnect({ userId = "", connectorId = "", context = {} } = {}) {
@@ -274,37 +394,69 @@ export class ConnectorRuntime {
       const record = await this._record(userId, connectorId);
       const active = this.handles.get(key);
       if (!active) return this.getPublicConnector({ record });
-      const health = normalizeConnectorHealthResult(
-        await active.implementation.health({
-          handle: active.handle,
-          connector: record,
-          context,
-        }),
-      );
-      const { connectedAt } = this.statuses.get(key);
-      this.statuses.set(
-        key,
-        health.ok
-          ? { status: CONNECTOR_STATUS.CONNECTED, connectedAt }
-          : {
-              status: CONNECTOR_STATUS.ERROR,
-              errorCode: health.code,
-              statusMessage: health.error,
-              connectedAt,
-            },
-      );
+      let health;
+      try {
+        health = normalizeConnectorHealthResult(
+          await active.implementation.health({ handle: active.handle, connector: record, context }),
+        );
+      } catch (error) {
+        if (this.handles.get(key) !== active) throw error;
+        try {
+          await this._failActive(key, context, {
+            code: CONNECTOR_FAILURE_CODE.CONNECT_FAILED,
+            error:
+              active.implementation.publicFailureMessage?.(error) ??
+              "Connector health check failed",
+          });
+        } catch (cleanupError) {
+          throw new AggregateError(
+            [error, cleanupError],
+            "Connector health check and disposal failed",
+          );
+        }
+        throw error;
+      }
+
+      if (this.handles.get(key) !== active) return this.getPublicConnector({ record });
+      if (!health.ok) await this._failActive(key, context, health);
       return this.getPublicConnector({ record });
     });
+  }
+
+  async _failActive(key, context, failure) {
+    try {
+      await this._disconnectActive(key, context);
+    } finally {
+      this.statuses.set(key, {
+        status: CONNECTOR_STATUS.ERROR,
+        errorCode: failure.code,
+        statusMessage: failure.error,
+      });
+    }
   }
 
   async access({ userId = "", request = {}, context = {} } = {}) {
     const normalized = normalizeConnectorAccessRequest(request);
     const normalizedContext = normalizeConnectorAccessContext(context);
+    const aborted = () =>
+      normalizeConnectorAccessResult({
+        ok: false,
+        code: CONNECTOR_FAILURE_CODE.ABORTED,
+        error: "Connector request cancelled before dispatch",
+      });
+    if (normalizedContext.abortSignal?.aborted) return aborted();
     const key = this._key(userId, normalized.connectorId);
     return this._withConnectorLock(key, async () => {
+      if (normalizedContext.abortSignal?.aborted) return aborted();
       const record = await this._record(userId, normalized.connectorId);
+      if (normalizedContext.abortSignal?.aborted) return aborted();
       const active = this.handles.get(key);
-      if (!active) throw new TypeError("connector is not connected");
+      if (!active) {
+        const reason = this.statuses.get(key)?.statusMessage;
+        throw new TypeError(
+          reason ? `connector is not connected: ${reason}` : "connector is not connected",
+        );
+      }
       if (
         !active.implementation.definition.operations.some(
           (operation) => operation.name === normalized.operation,
@@ -312,22 +464,38 @@ export class ConnectorRuntime {
       ) {
         throw new TypeError(`connector operation is not registered: ${normalized.operation}`);
       }
-      return normalizeConnectorAccessResult(
+      const cancellable =
+        connectorOperationCancellation(active.implementation, normalized.operation) ===
+        CONNECTOR_ACCESS_CANCELLATION.REQUEST_CANCELLABLE;
+      const result = normalizeConnectorAccessResult(
         await active.implementation.access({
           handle: active.handle,
           connector: record,
           request: normalized,
-          context: normalizedContext,
+          context:
+            cancellable || !normalizedContext.abortSignal
+              ? normalizedContext
+              : Object.freeze({ ...normalizedContext, abortSignal: null }),
         }),
       );
+      if (
+        !result.ok &&
+        result.code === CONNECTOR_FAILURE_CODE.CONNECT_FAILED &&
+        this.handles.get(key) === active
+      ) {
+        await this._failActive(key, context, result);
+      }
+      return result;
     });
   }
 
   getPublicConnector({ record }) {
     const implementation = this.registry.require(record.instanceType);
+    const key = this._key(record.ownerUserId, record.connectorId);
+    const status = this.statuses.get(key);
     return projectPublicConnector(
       record,
-      this.statuses.get(this._key(record.ownerUserId, record.connectorId)),
+      status?.status === CONNECTOR_STATUS.CONNECTED && !this.handles.has(key) ? undefined : status,
       implementation.definition,
     );
   }
@@ -340,18 +508,30 @@ export class ConnectorRuntime {
 
   async releaseUser(userId = "") {
     const ownerUserId = requiredText(userId, "connector owner userId");
-    const connectorIds = [...this.handles.keys()]
+    const pending = this.releasingUsers.get(ownerUserId);
+    if (pending) return pending;
+    const keys = new Set([...this.statuses.keys(), ...this.connectorLocks.keys()]);
+    const tasks = [...keys]
       .filter((key) => key.startsWith(`${ownerUserId}::`))
-      .map((key) => key.slice(ownerUserId.length + 2));
-    const released = await Promise.all(
-      connectorIds.map((connectorId) => this.disconnect({ userId: ownerUserId, connectorId })),
-    );
-    this.secretStore.lockUser?.(ownerUserId);
-    return { userId: ownerUserId, releasedCount: released.filter(Boolean).length };
+      .map((key) => this._withConnectorLock(key, () => this._disconnectActive(key)));
+    const release = Promise.allSettled(tasks)
+      .then((results) => {
+        this.secretStore.lockUser?.(ownerUserId);
+        const errors = results
+          .filter((item) => item.status === "rejected")
+          .map((item) => item.reason);
+        if (errors.length) throw new AggregateError(errors, "Connector release failed");
+        return { userId: ownerUserId, releasedCount: results.filter((item) => item.value).length };
+      })
+      .finally(() => this.releasingUsers.delete(ownerUserId));
+    this.releasingUsers.set(ownerUserId, release);
+    return release;
   }
 
   async unlockUser({ userId = "", connectCode = "" } = {}) {
     const ownerUserId = requiredText(userId, "connector owner userId");
+    const release = this.releasingUsers.get(ownerUserId);
+    if (release) await release;
     await this.secretStore.unlockUser({ userId: ownerUserId, connectCode });
     const legacy = await this.repository.readLegacy?.(ownerUserId);
     if (!legacy) return;

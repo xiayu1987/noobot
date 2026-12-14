@@ -403,6 +403,7 @@ export function useChatSession({
   });
 
   const connectorPanel = useConnectorPanel({
+    connected,
     ensureConnected,
     listUserConnectorsApi: listUserConnectors,
     getSessionConnectorsApi,

@@ -225,6 +225,21 @@ function createMinimalAgentContext({ userId = "", globalConfig = {}, userConfig 
   });
 }
 
+function parseToolSelection(answer, toolNames, namesByLowerCase) {
+  const selectedNames = new Set();
+  for (const token of answer.split(",")) {
+    const part = token.trim();
+    if (!part) continue;
+    const index = Number(part) - 1;
+    const name =
+      Number.isInteger(index) && index >= 0 && index < toolNames.length
+        ? toolNames[index]
+        : namesByLowerCase.get(part);
+    if (name) selectedNames.add(name);
+  }
+  return selectedNames;
+}
+
 async function selectToolsInteractive(tools = [], locale) {
   const source = Array.isArray(tools) ? tools : [];
   if (!source.length) return source;
@@ -245,22 +260,9 @@ async function selectToolsInteractive(tools = [], locale) {
       .trim()
       .toLowerCase();
     if (!answer) return source;
-    const parts = answer
-      .split(",")
-      .map((item) => item.trim())
-      .filter(Boolean);
-    const selectedNames = new Set();
-    for (const part of parts) {
-      const asNumber = Number(part);
-      if (Number.isInteger(asNumber) && asNumber >= 1 && asNumber <= toolNames.length) {
-        selectedNames.add(toolNames[asNumber - 1]);
-        continue;
-      }
-      const hit = namesByLowerCase.get(part);
-      if (hit) selectedNames.add(hit);
-    }
+    const selectedNames = parseToolSelection(answer, toolNames, namesByLowerCase);
     if (!selectedNames.size) return source;
-    return source.filter((tool) => selectedNames.has(text(tool?.name)));
+    return source.filter((tool) => selectedNames.has(text(tool.name)));
   } finally {
     rl.close();
   }

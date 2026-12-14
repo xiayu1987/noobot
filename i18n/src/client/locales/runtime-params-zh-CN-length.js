@@ -335,4 +335,22 @@ export default {
       description: "展示会话摘要数组条目使用的长度或容量阈值。",
     },
   },
+  rdp: {
+    maxTextChars: {
+      name: "RDP 文本输入字符上限",
+      description: "RDP 桌面文本输入允许的最大字符数。",
+    },
+    maxCredentialBytes: {
+      name: "RDP 凭据字节上限",
+      description: "RDP 凭据允许的最大 UTF-8 编码字节数。",
+    },
+    maxSftpFileBytes: {
+      name: "SFTP 文件大小上限",
+      description: "通过 RDP 连接器下载的单个 SFTP 文件最大字节数。",
+    },
+    maxSftpNameChars: {
+      name: "SFTP 文件名字符上限",
+      description: "SFTP 远程文件名允许的最大字符数。",
+    },
+  },
 };

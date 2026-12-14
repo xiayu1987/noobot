@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   assertConnectorAccessPort,
+  assertTrustConfirmation,
+  normalizeTrustChallenge,
   assertSelectedConnectorsOwned,
   CONNECTOR_SELECTION_ERROR_CODE,
   assertConnectorInstanceImplementation,
@@ -24,6 +26,78 @@ import {
   normalizeSelectedConnectorIds,
   projectSelectedConnectorContext,
 } from "../src/index.js";
+
+test("deferred operations use the same validation and immutable snapshot as static operations", () => {
+  const identity = { instanceType: "test.local", type: "test", subType: "local" };
+  const operation = { name: "read", description: "Read a value" };
+  let calls = 0;
+  const definition = createConnectorInstanceDefinition({
+    ...identity,
+    operations() {
+      calls++;
+      return [operation];
+    },
+  });
+  assert.ok(Object.keys(definition).includes("operations"));
+  assert.equal(calls, 0);
+  const snapshot = definition.operations;
+  assert.ok(Object.isFrozen(snapshot));
+  assert.equal(snapshot, definition.operations);
+  assert.equal(calls, 1);
+  for (const operations of [[], [operation, operation], [{ name: "read" }]]) {
+    assert.throws(() => createConnectorInstanceDefinition({ ...identity, operations }), TypeError);
+    const lazy = createConnectorInstanceDefinition({ ...identity, operations: () => operations });
+    assert.throws(() => lazy.operations, TypeError);
+  }
+});
+
+test("port fields accept decimal ports only and preserve general numeric fields", () => {
+  const fields = [
+    connectorField("endpoint", { kind: "port" }),
+    connectorField("rate", { kind: "number" }),
+  ];
+  const parse = (endpoint) => normalizeConnectorParameters({ fields }, { endpoint, rate: 0.5 });
+  for (const port of [1, 65535, "22"]) {
+    assert.deepEqual(parse(port), { endpoint: Number(port), rate: 0.5 });
+  }
+  for (const port of [0, -1, 65536, 1.5, "1e2", true, [22], Infinity]) {
+    assert.throws(() => parse(port), /port: endpoint/);
+  }
+});
+
+test("trust confirmation requires the exact pending identity before its expiry", () => {
+  const now = Date.parse("2026-12-13T00:00:00Z");
+  for (const kind of ["tls", "ssh"]) {
+    const pending = normalizeTrustChallenge({
+      kind,
+      host: "desktop",
+      port: 22,
+      fingerprint: "identity",
+      expires: new Date(now + 1000).toISOString(),
+      ...(kind === "tls" && { serverName: "desktop" }),
+    });
+    assert.deepEqual(assertTrustConfirmation(pending, { ...pending }, now), pending);
+    for (const confirmation of [
+      null,
+      [],
+      "identity",
+      { ...pending, extra: true },
+      { ...pending, fingerprint: "changed" },
+      { ...pending, host: "other" },
+      { ...pending, kind: "other" },
+      { ...pending, port: 23 },
+      { ...pending, expires: new Date(now + 2000).toISOString() },
+    ]) {
+      assert.throws(() => assertTrustConfirmation(pending, confirmation, now), /does not match/);
+    }
+    assert.throws(() => assertTrustConfirmation(pending, pending, now + 1000), /expired/);
+    assert.throws(() => assertTrustConfirmation(pending, pending, now + 1001), /expired/);
+    assert.throws(() => assertTrustConfirmation(undefined, pending, now), /expired/);
+  }
+  for (const malformed of [null, [], {}, { kind: "other" }]) {
+    assert.throws(() => normalizeTrustChallenge(malformed), /Invalid connector trust challenge/);
+  }
+});
 
 test("connector ownership rejection has a stable protocol classification", () => {
   assert.throws(

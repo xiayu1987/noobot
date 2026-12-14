@@ -24,6 +24,8 @@ export function projectPublicConnector(record = {}, runtimeStatus = {}, definiti
     status: text(runtimeStatus.status || "disconnected") || "disconnected",
     ...(runtimeStatus.errorCode === undefined ? {} : { errorCode: runtimeStatus.errorCode }),
     statusMessage: text(runtimeStatus.statusMessage),
+    ...(runtimeStatus.certificate && { pendingTrustKind: runtimeStatus.certificate.kind }),
+    ...(runtimeStatus.trustError && { trustError: runtimeStatus.trustError }),
     connectedAt: text(runtimeStatus.connectedAt),
     createdAt: text(record.createdAt),
     updatedAt: text(record.updatedAt),

@@ -100,15 +100,17 @@ test("each capability artifact operation owns a distinct semantic transfer ident
     },
   };
 
+  const artifact = { purpose: "planning_refinement", domain: "planning", content: "first" };
+  await assert.rejects(
+    saveCapabilityOutputAsTransferArtifacts(ctx, artifact),
+    /harness_semantic_transfer_generation_source_required/,
+  );
+  const generationSource = "harness_planning_refinement";
+  await saveCapabilityOutputAsTransferArtifacts(ctx, { ...artifact, generationSource });
   await saveCapabilityOutputAsTransferArtifacts(ctx, {
-    purpose: "planning_refinement",
-    content: "first",
-    domain: "planning",
-  });
-  await saveCapabilityOutputAsTransferArtifacts(ctx, {
-    purpose: "planning_refinement",
+    ...artifact,
+    generationSource,
     content: "second",
-    domain: "planning",
   });
 
   assert.equal(transferKeys.length, 2);

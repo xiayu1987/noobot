@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 import { createImapClient, normalizeEmailConnectionInfo } from "./connection.js";
-import { normalizeTransferEnvelopes } from "@noobot/semantic-transfer-protocol";
-import { text, isFunction, isObjectLike } from "@noobot/shared/value";
+import { CONNECTOR_ARTIFACT_KIND } from "@noobot/connector-protocol";
+import { text, isFunction } from "@noobot/shared/value";
 
 const BINARY_MIME_TYPE = "application/octet-stream";
 
@@ -14,12 +14,8 @@ const INLINE_ATTACHMENT_BLOCK_START = "[INLINE_ATTACHMENTS]";
 const INLINE_ATTACHMENT_BLOCK_END = "[/INLINE_ATTACHMENTS]";
 const INLINE_ATTACHMENT_TITLE_TEXT = "INLINE_ATTACHMENTS";
 
-function normalizeTransferEnvelopesFromPayload(payload = null) {
-  return normalizeTransferEnvelopes(payload?.transferEnvelopes || []);
-}
-
 async function saveEmailAttachments({ attachmentHandler = null, parsedEmail = null } = {}) {
-  if (typeof attachmentHandler !== "function" || !Array.isArray(parsedEmail?.attachments)) {
+  if (!isFunction(attachmentHandler) || !Array.isArray(parsedEmail?.attachments)) {
     return {
       attachments: [],
       transferEnvelopes: [],
@@ -51,25 +47,10 @@ async function saveEmailAttachments({ attachmentHandler = null, parsedEmail = nu
       transferEnvelopes: [],
     };
   }
-  const savedOutput = await attachmentHandler(artifacts, {
+  return attachmentHandler(artifacts, {
+    kind: CONNECTOR_ARTIFACT_KIND.EMAIL,
     generationSource: "email_connector_read",
   });
-  if (Array.isArray(savedOutput)) {
-    return {
-      attachments: savedOutput,
-      transferEnvelopes: [],
-    };
-  }
-  if (!isObjectLike(savedOutput)) {
-    return {
-      attachments: [],
-      transferEnvelopes: [],
-    };
-  }
-  return {
-    attachments: Array.isArray(savedOutput?.attachments) ? savedOutput.attachments : [],
-    transferEnvelopes: normalizeTransferEnvelopesFromPayload(savedOutput),
-  };
 }
 
 function toBufferChunk(sourceChunk) {

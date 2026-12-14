@@ -12,6 +12,7 @@ export default {
   fileMutation: "File mutation",
   runtimeEvents: "Runtime events",
   connectorInstances: "Connector instances",
+  rdp: "Remote desktop",
   userTemplate: "User template",
   mcp: "MCP",
   desktop: "Desktop",

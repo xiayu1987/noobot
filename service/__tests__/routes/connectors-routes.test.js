@@ -11,7 +11,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { ConnectorRuntime } from "../../../connector-runtime/src/index.js";
-import { SSH_DEFINITION } from "../../../connector-instances/src/definitions.js";
+import { RDP_DEFINITION, SSH_DEFINITION } from "../../../connector-instances/src/definitions.js";
 import { CONNECTOR_ACCESS_CANCELLATION } from "@noobot/connector-protocol";
 import { ConnectorSecretVault } from "../../security/connector-secret-vault.js";
 import { SUPER_ADMIN_ROLE } from "#agent/utils";
@@ -345,6 +345,132 @@ test("SSH creation preserves encrypted multiline credentials and exposes only pu
     assert.equal("parameters" in list.connectors[0], false);
     assert.ok(!JSON.stringify(list).includes(passphrase));
     await runtime.disconnect({ userId: "alice", connectorId: stored.connectorId });
+  });
+});
+
+test("RDP confirmation binds the pending certificate to the connector and restores access", async (t) => {
+  const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "noobot-rdp-confirm-"));
+  t.after(() => rm(workspaceRoot, { recursive: true, force: true }));
+  const secretStore = new ConnectorSecretVault({ workspaceRoot });
+  await secretStore.unlockUser({ userId: "alice", connectCode: "test-connect-code" });
+  let stored;
+  const runtime = new ConnectorRuntime({
+    workspaceRoot,
+    secretStore,
+    repository: {
+      create: async (input) => (stored = { ...input, ownerUserId: input.userId }),
+      get: async () => stored,
+      update: async (input) => (stored = { ...stored, ...input }),
+      list: async () => [stored],
+    },
+  });
+  let starts = 0;
+  const ssh = {
+    kind: "ssh",
+    host: "localhost",
+    port: 22,
+    fingerprint: "SHA256:" + "A".repeat(43),
+    expires: "2030-01-01",
+  };
+  const certificate = {
+    kind: "tls",
+    host: "localhost",
+    port: 3389,
+    serverName: "desktop.test",
+    fingerprint: "AB".repeat(32),
+    expires: "Jan 01 00:00:00 2030 GMT",
+  };
+  runtime.register({
+    definition: RDP_DEFINITION,
+    accessCancellation: CONNECTOR_ACCESS_CANCELLATION.NOT_CANCELLABLE,
+    certificateChallenge: async () => certificate,
+    connectedTrustChallenge: async (parameters) => (parameters.sftpHostKeySha256 ? null : ssh),
+    confirmCertificate: (parameters, pending) =>
+      pending.kind === "ssh"
+        ? { ...parameters, sftpHostKeySha256: pending.fingerprint }
+        : {
+            ...parameters,
+            serverName: pending.serverName,
+            certificateFingerprint256: pending.fingerprint,
+          },
+    create: async ({ connector: { parameters } }) => {
+      if (!parameters.certificateFingerprint256) throw new Error("self-signed certificate");
+      assert.equal(parameters.certificateFingerprint256, certificate.fingerprint);
+      assert.equal(parameters.serverName, certificate.serverName);
+      assert.equal(parameters.password, "test-password");
+      starts++;
+      return {};
+    },
+    health: async () => ({ ok: true }),
+    access: async () => ({ ok: true, output: { revision: 1 } }),
+    dispose: async () => {},
+  });
+  const { app } = createHarness({ runtimeOverride: runtime });
+  await withTestServer(app, async (baseUrl) => {
+    const post = (suffix, body) =>
+      fetch(`${baseUrl}/internal/connectors/alice${suffix}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const { connection } = await (
+      await post("", {
+        name: "Desktop",
+        instanceType: RDP_DEFINITION.instanceType,
+        parameters: { host: certificate.host, username: "test", password: "test-password" },
+      })
+    ).json();
+    assert.deepEqual(connection.certificate, certificate);
+    assert.equal(connection.connector.statusMessage, "self-signed certificate");
+    const { connectorId } = connection.connector;
+    const path = `/${connectorId}/connect`;
+    assert.equal(
+      (await post(path, { trust: { ...certificate, fingerprint: "wrong" } })).status,
+      400,
+    );
+    const retry = await (await post(path, { trust: connection.certificate })).json();
+    assert.equal(retry.connection.connected, true);
+    assert.equal(retry.connection.connector.statusMessage, "");
+    assert.deepEqual(retry.connection.certificate, ssh);
+    const recheck = await (await post(path, { trust: "retry" })).json();
+    assert.deepEqual(recheck.connection.certificate, ssh);
+    assert.equal(starts, 1);
+    assert.equal((await post(path, { trust: { ...ssh, port: 23 } })).status, 400);
+    const confirmed = await (await post(path, { trust: ssh })).json();
+    assert.equal(confirmed.connection.connected, true);
+    assert.equal(confirmed.connection.certificate, undefined);
+    assert.equal(starts, 1);
+    assert.equal((await post(path, { trust: ssh })).status, 400);
+    const next = await (await post(path, {})).json();
+    assert.equal(next.connection.connected, true);
+    assert.equal(next.connection.certificate, undefined);
+    assert.equal(starts, 2);
+    assert.equal(JSON.stringify([stored, retry]).includes("test-password"), false);
+    const target = { userId: "alice", connectorId };
+    const status = await runtime.access({
+      userId: target.userId,
+      request: { connectorId, operation: "status", input: {} },
+    });
+    assert.equal(status.output.revision, 1);
+    await runtime.disconnect(target);
+  });
+});
+
+test("only an explicit empty selection clears the saved connectors", async () => {
+  const { app, selections } = createHarness();
+  await withTestServer(app, async (baseUrl) => {
+    const save = (selectedConnectorIds) =>
+      fetch(`${baseUrl}/internal/connectors/alice/sessions/root-a/selection`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ selectedConnectorIds }),
+      });
+    for (const invalid of [undefined, null, "con_db", [" "], [42]]) {
+      assert.equal((await save(invalid)).status, 400);
+      assert.deepEqual(selections.get("root-a"), ["con_db"]);
+    }
+    assert.equal((await save([])).status, 200);
+    assert.deepEqual(selections.get("root-a"), []);
   });
 });
 

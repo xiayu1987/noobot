@@ -12,6 +12,7 @@ export default {
   fileMutation: "文件变更",
   runtimeEvents: "运行事件",
   connectorInstances: "连接器实例",
+  rdp: "远程桌面",
   userTemplate: "用户模板",
   mcp: "MCP",
   desktop: "桌面端",

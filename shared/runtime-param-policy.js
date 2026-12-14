@@ -84,7 +84,14 @@ const MINIMUM_OVERRIDES = Object.freeze({
   "time.service.apiKeyTtlMs": 1000,
 });
 
+const MAXIMUM_OVERRIDES = Object.freeze({
+  "quantity.rdp.maxBitmapPixels": 16 * 1024 * 1024,
+});
+
 export function runtimeParamRange(key) {
   const minimum = MINIMUM_OVERRIDES[key] ?? (ZERO_ALLOWED_KEYS.has(key) ? 0 : 1);
-  return Object.freeze({ minimum, maximum: UNIT_MAXIMUMS[runtimeParamUnit(key)] });
+  return Object.freeze({
+    minimum,
+    maximum: MAXIMUM_OVERRIDES[key] ?? UNIT_MAXIMUMS[runtimeParamUnit(key)],
+  });
 }

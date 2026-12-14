@@ -7,6 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createConfigSnapshot } from "@noobot/agent-config-protocol";
 import { createConnectorAccessTool } from "../../src/tools/connectors/connector-access-tool.js";
+import { CONNECTOR_ARTIFACT_KIND } from "@noobot/connector-protocol";
 
 const accesses = [];
 const connectorAccess = {
@@ -39,6 +40,73 @@ function createScope(selectedConnectorIds = ["con_selected"]) {
     },
   };
 }
+
+test("connector files require the current tool identity and a committed session publication", async () => {
+  const agentContext = createScope();
+  const runtime = agentContext.bindings.runtime;
+  runtime.systemRuntime.turnScopeId = "turn-1";
+  const transferIdentity = {
+    transferId: "transfer-1",
+    presentationMessageId: "message-1",
+    runId: "run-1",
+    sessionId: "s1",
+    turnScopeId: "turn-1",
+    producer: { type: "tool", id: "call-1" },
+  };
+  const ingested = [];
+  runtime.attachmentService = {
+    async ingestGeneratedArtifacts(request) {
+      ingested.push(request);
+      return request.artifacts.map(({ name, mimeType }) => ({
+        name,
+        mimeType,
+        size: 1,
+        attachmentId: "file-1",
+        sessionId: request.sessionId,
+        attachmentSource: request.attachmentSource,
+      }));
+    },
+  };
+  const commits = [];
+  runtime.sessionManager = {
+    async commitAuthorityEvent(event) {
+      commits.push(event);
+      return { committed: true, deduplicated: true };
+    },
+  };
+  runtime.sharedTools.connectorAccess = {
+    ...connectorAccess,
+    async access({ context }) {
+      const { attachments } = await context.artifactSink(
+        [{ name: "frame.png", mimeType: "image/png", contentBase64: "AQ==" }],
+        { kind: CONNECTOR_ARTIFACT_KIND.SESSION_FILE, generationSource: "fixture_capture" },
+      );
+      return { ok: true, output: { attachments } };
+    },
+  };
+  const [tool] = createConnectorAccessTool({ agentContext });
+  const invoke = (identity) =>
+    tool.invoke(
+      { connector_id: "con_selected", operation: "capture", input: {} },
+      { configurable: { transferIdentity: identity } },
+    );
+  await assert.rejects(invoke(undefined), /producing tool call/);
+  await assert.rejects(invoke({ ...transferIdentity, sessionId: "other" }), /producing tool call/);
+  assert.equal(ingested.length, 0);
+  const result = JSON.parse(await invoke(transferIdentity));
+  assert.equal(ingested[0].attachmentSource, "session-artifact");
+  assert.deepEqual(ingested[0].delivery, {
+    executionKey: JSON.stringify(["run-1", "transfer-1"]),
+    outputKeys: ["frame.png"],
+    toolId: "access_connector",
+  });
+  assert.equal(commits.length, 1);
+  assert.equal(result.artifactPublication.status, "published");
+  assert.equal(result.outputResources.length, 1);
+  assert.equal(result.transferEnvelopes.length, 1);
+  runtime.sessionManager.commitAuthorityEvent = async () => ({ committed: false });
+  await assert.rejects(invoke(transferIdentity), /registration_unconfirmed/);
+});
 
 test("Agent exposes only the direct generic connector access tool", () => {
   assert.deepEqual(

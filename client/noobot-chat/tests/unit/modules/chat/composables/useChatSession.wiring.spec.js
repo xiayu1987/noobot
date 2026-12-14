@@ -22,6 +22,9 @@ const LIST_UPDATED_AT = "2026-07-15T10:01:00.000Z";
 
 function createAuthFetch() {
   return vi.fn(async (url) => {
+    if (String(url) === `/api/internal/connectors/u-1/sessions/${SESSION_ID}`) {
+      return jsonResponse({ ok: true, connectors: [], selectedConnectorIds: [] });
+    }
     if (String(url).startsWith("/api/internal/sessions/")) {
       return sessionsSummaryResponse({
         userId: "u-1",

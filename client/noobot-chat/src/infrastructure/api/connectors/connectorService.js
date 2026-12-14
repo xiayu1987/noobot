@@ -3,10 +3,65 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { normalizeSelectedConnectorIds } from "@noobot/connector-protocol";
+import { watch, onScopeDispose } from "vue";
+import {
+  normalizeSelectedConnectorIds,
+  requireConnectorList,
+  requireConnectorSelection,
+} from "@noobot/connector-protocol";
 import { createConnectorPanelState } from "../../../modules/session/model/sessionModel.js";
-import { requireFunctionDependencies, text } from "@noobot/shared/value";
+import { isFunction, requireFunctionDependencies, text } from "@noobot/shared/value";
 import { readApiResponseEnvelope } from "@noobot/shared/request-error";
+import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
+
+const polls = new WeakMap();
+
+export async function readConnectors(list, userId, fetcher) {
+  const payload = await readApiResponseEnvelope(await list({ userId, fetcher }));
+  return requireConnectorList(payload.connectors);
+}
+
+export function subscribeConnectorStatus({ fetcher, userId, list, receive, failed }) {
+  if (!polls.has(fetcher)) polls.set(fetcher, new Map());
+  const owners = polls.get(fetcher);
+  let group = owners.get(userId);
+  if (!group) {
+    group = {
+      listeners: new Set(),
+      timer: setTimeout(poll, TIME_THRESHOLDS.desktop.connectorStatusPollIntervalMs),
+    };
+    owners.set(userId, group);
+  }
+  const listener = { receive, failed };
+  group.listeners.add(listener);
+  return () => {
+    if (!group.listeners.delete(listener) || group.listeners.size) return;
+    clearTimeout(group.timer);
+    owners.delete(userId);
+  };
+
+  function notify(targets, event, value) {
+    for (const item of targets) if (group.listeners.has(item)) item[event](value);
+  }
+  async function poll() {
+    try {
+      if (document.hidden) return;
+
+      const targets = [...group.listeners];
+      let connectors;
+      try {
+        connectors = await readConnectors(list, userId, fetcher);
+      } catch (error) {
+        notify(targets, "failed", error);
+        return;
+      }
+      notify(targets, "receive", connectors);
+    } finally {
+      if (group.listeners.size)
+        group.timer = setTimeout(poll, TIME_THRESHOLDS.desktop.connectorStatusPollIntervalMs);
+    }
+  }
+}
 
 export function createConnectorService({
   ensureConnected,
@@ -24,30 +79,26 @@ export function createConnectorService({
     authFetch,
   });
   const sessionTasks = new Map();
+  let lifetime = new AbortController();
+  watch(
+    userId,
+    () => {
+      lifetime.abort();
+      lifetime = new AbortController();
+      sessionTasks.clear();
+    },
+    { flush: "sync" },
+  );
+  onScopeDispose(() => lifetime.abort(), true);
 
-  function applyPersistedSessionConnectorPayload(sessionItem, payload = {}) {
-    if (!sessionItem) return;
-    sessionItem.connectorPanelState = createConnectorPanelState({
-      rootSessionId: payload?.sessionId,
-      connectors: Array.isArray(payload?.connectors) ? payload.connectors : [],
-      selectedConnectorIds: payload?.selectedConnectorIds,
-    });
-  }
-
-  function applyLocalConnectorCatalog(sessionItem, payload = {}) {
-    if (!sessionItem) return;
-    sessionItem.connectorPanelState = createConnectorPanelState({
-      ...sessionItem.connectorPanelState,
-      rootSessionId: sessionItem.sessionId,
-      connectors: Array.isArray(payload?.connectors) ? payload.connectors : [],
-    });
-  }
-
-  function enqueueSessionTask(sessionId = "", operation) {
+  function enqueueSessionTask(sessionId = "", operation, onFailure) {
     const normalizedSessionId = text(sessionId);
-    if (!normalizedSessionId || typeof operation !== "function") return Promise.resolve();
+    if (!normalizedSessionId || !isFunction(operation)) return Promise.resolve();
     const previous = sessionTasks.get(normalizedSessionId) || Promise.resolve();
-    const task = previous.then(operation).finally(() => {
+    const { signal } = lifetime;
+    const owner = userId.value;
+    const run = () => runSessionTask(operation, owner, signal, onFailure);
+    const task = previous.then(run, run).finally(() => {
       if (sessionTasks.get(normalizedSessionId) === task) {
         sessionTasks.delete(normalizedSessionId);
       }
@@ -56,57 +107,95 @@ export function createConnectorService({
     return task;
   }
 
-  async function refreshSessionConnectors({ sessionId = "", sessions = [] } = {}) {
-    if (!ensureConnected()) return;
-    const normalizedSessionId = text(sessionId);
-    const sessionItem = sessions.find((item) => item?.sessionId === normalizedSessionId);
-    if (!normalizedSessionId || !sessionItem) return;
-    return enqueueSessionTask(normalizedSessionId, async () => {
-      const response =
-        sessionItem.isLocal === true
-          ? await listUserConnectorsApi({ userId: userId?.value, fetcher: authFetch })
-          : await getSessionConnectorsApi(
-              { userId: userId?.value, sessionId: normalizedSessionId },
-              { fetcher: authFetch },
-            );
-      const payload = await readApiResponseEnvelope(response);
-      if (sessionItem.isLocal === true) applyLocalConnectorCatalog(sessionItem, payload);
-      else applyPersistedSessionConnectorPayload(sessionItem, payload);
-    });
+  async function runSessionTask(operation, owner, signal, onFailure) {
+    signal.throwIfAborted();
+    try {
+      return await operation(owner, signal);
+    } catch (error) {
+      if (!signal.aborted && onFailure) onFailure(error);
+      throw error;
+    }
   }
 
-  function refreshSessionConnectorsAsync(options = {}) {
+  async function refreshSessionConnectors({ sessionId = "", sessions = [] } = {}, onFailure) {
+    if (!ensureConnected()) return false;
+    const normalizedSessionId = text(sessionId);
+    const sessionItem = sessions.find((item) => item?.sessionId === normalizedSessionId);
+    if (!normalizedSessionId || !sessionItem) return false;
+    return enqueueSessionTask(
+      normalizedSessionId,
+      async (owner, signal) => {
+        if (sessionItem.isLocal === true) {
+          const connectors = await readConnectors(listUserConnectorsApi, owner, authFetch);
+          signal.throwIfAborted();
+          sessionItem.connectorPanelState = createConnectorPanelState({
+            ...sessionItem.connectorPanelState,
+            connectors,
+          });
+          return true;
+        }
+        const response = await getSessionConnectorsApi(
+          { userId: owner, sessionId: normalizedSessionId },
+          { fetcher: authFetch },
+        );
+        const payload = await readApiResponseEnvelope(response);
+        signal.throwIfAborted();
+        sessionItem.connectorPanelState = createConnectorPanelState({
+          connectors: requireConnectorList(payload.connectors),
+          selectedConnectorIds: requireConnectorSelection(payload.selectedConnectorIds),
+        });
+        return true;
+      },
+      onFailure,
+    );
+  }
+
+  async function refreshSessionConnectorsAsync(options = {}) {
     const sessionId = text(options.sessionId);
-    if (!sessionId) return Promise.resolve();
-    return refreshSessionConnectors(options);
+    const session = options.sessions?.find((item) => item?.sessionId === sessionId);
+    if (!session) return false;
+    const { signal } = lifetime;
+    try {
+      const refreshed = await refreshSessionConnectors(options, (error) => {
+        session.connectorPanelState = {
+          ...createConnectorPanelState(session.connectorPanelState),
+          connectors: [],
+          catalogError: error.message,
+        };
+      });
+      return refreshed && !signal.aborted;
+    } catch {
+      return false;
+    }
+  }
+
+  function applySelection(session, selectedConnectorIds) {
+    const panel = session.connectorPanelState ?? createConnectorPanelState();
+    session.connectorPanelState = { ...panel, selectedConnectorIds };
+    return true;
   }
 
   async function updateSessionSelectedConnectors({ activeSession, selectedConnectorIds }) {
-    const normalizedIds = normalizeSelectedConnectorIds(selectedConnectorIds);
-    if (activeSession.isLocal === true) {
-      activeSession.connectorPanelState = createConnectorPanelState({
-        ...activeSession.connectorPanelState,
-        rootSessionId: activeSession.sessionId,
-        selectedConnectorIds: normalizedIds,
-      });
-      return true;
-    }
+    const normalizedIds = normalizeSelectedConnectorIds(
+      requireConnectorSelection(selectedConnectorIds),
+    );
+    if (activeSession.isLocal === true) return applySelection(activeSession, normalizedIds);
     const sessionId = String(activeSession.sessionId).trim();
-    return enqueueSessionTask(sessionId, async () => {
+    return enqueueSessionTask(sessionId, async (owner, signal) => {
       const response = await putSessionConnectorSelectionApi(
         {
-          userId: userId?.value,
+          userId: owner,
           sessionId,
           selectedConnectorIds: normalizedIds,
         },
         { fetcher: authFetch },
       );
       const payload = await readApiResponseEnvelope(response);
-      activeSession.connectorPanelState = createConnectorPanelState({
-        ...activeSession.connectorPanelState,
-        selectedConnectorIds: payload.selectedConnectorIds,
-      });
-      return true;
+      signal.throwIfAborted();
+      return applySelection(
+        activeSession,
+        normalizeSelectedConnectorIds(requireConnectorSelection(payload.selectedConnectorIds)),
+      );
     });
   }
 
