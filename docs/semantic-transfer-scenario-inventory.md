@@ -60,11 +60,11 @@ tool result.outputArtifacts
   -> stripToolOutputArtifacts
 ```
 
-| 生产者                | 产物                                            | direction | 公共结果                                                                                |
-| --------------------- | ----------------------------------------------- | --------- | --------------------------------------------------------------------------------------- |
-| `write_file`          | `type=text`，写入后的文本文件内容               | `output`  | 只传播 runner 返回的 `transferEnvelopes`；不暴露 `outputArtifacts` 或顶层 `attachments` |
+| 生产者                                      | 产物                                                  | direction | 公共结果                                                                                |
+| ------------------------------------------- | ----------------------------------------------------- | --------- | --------------------------------------------------------------------------------------- |
+| `write_file`                                | `type=text`，写入后的文本文件内容                     | `output`  | 只传播 runner 返回的 `transferEnvelopes`；不暴露 `outputArtifacts` 或顶层 `attachments` |
 | `multimodal_gen_img` / `multimodal_gen_vid` | `type=attachment_bytes`，生成图片或视频的 base64 内容 | `output`  | 不检查文本长度，直接持久化为附件                                                        |
-| 未来工具              | 必须先注册工具出口策略并声明 type               | `output`  | 统一走 runner 出口；未注册或 type 不匹配直接失败                                        |
+| 未来工具                                    | 必须先注册工具出口策略并声明 type                     | `output`  | 统一走 runner 出口；未注册或 type 不匹配直接失败                                        |
 
 出口类型只有三种：`text` 使用 UTF-8 文本；`attachment_url` 将 URL 作为文本处理；`attachment_bytes` 只接受 canonical base64 bytes，不做文本大小判断并直接保存附件。每个工具只能使用其注册的出口类型。
 

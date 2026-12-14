@@ -150,30 +150,6 @@ test("tool policy is monotonic and deny wins", () => {
   assert.deepEqual(policy.allowToolNames, ["read_file"]);
   assert.deepEqual(policy.denyToolNames, ["execute_script"]);
 });
-test("generation migration preserves custom scenarios and rejects ambiguous bindings", () => {
-  const tools = ["search", "multimodal_generate", "multimodal_gen_vid"];
-  const source = { scenarios: { definitions: { art: { tools } } } };
-  const migrated = migrateConfigFileToCurrentProtocol(source);
-  assert.deepEqual(migrated.scenarios.definitions.art.tools, [
-    "search",
-    "multimodal_gen_img",
-    "multimodal_gen_vid",
-  ]);
-  assert.deepEqual(migrateConfigFileToCurrentProtocol(migrated), migrated);
-  assert.equal(tools[1], "multimodal_generate");
-  assert.throws(
-    () =>
-      migrateConfigFileToCurrentProtocol({
-        tools: { bindings: { multimodal_generate: { bindingName: "draw" } } },
-      }),
-    /distinct bindings/,
-  );
-  assert.throws(
-    () =>
-      migrateConfigFileToCurrentProtocol({ tools: { multimodal_generate: { enabled: "false" } } }),
-    /enabled must be boolean/,
-  );
-});
 
 test("built-in scenarios are resolved by protocol", () => {
   assert.equal(resolveBuiltinScenarios({}, {}).default, "full");

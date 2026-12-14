@@ -2,7 +2,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { text } from "@noobot/shared/value";
+import { MIN_POSITIVE_INTEGER, text } from "@noobot/shared/value";
 import { MODEL_GENERATION_API_TYPE } from "../model/model-capabilities.js";
 
 const IMAGE_OUTPUT_TYPE = "image";
@@ -85,7 +85,7 @@ export function requireGenerationOptionKeys(source, outputType) {
 
 export const GENERATION_IMAGE_COUNT = Object.freeze({ min: 1, max: 10 });
 export const GENERATION_COMPLEXITIES = Object.freeze(["low", "medium", "high"]);
-export const GENERATION_MIN_DURATION = 1;
+export const GENERATION_MIN_DURATION = MIN_POSITIVE_INTEGER;
 
 export function isGenerationImageUrl(value) {
   return typeof value === "string" && Boolean(value.trim());

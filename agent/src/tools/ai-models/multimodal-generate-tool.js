@@ -189,7 +189,7 @@ function assertGenerationModelSupported(state, runtime) {
   if (!issue) {
     return;
   }
-  const currentModelAlias = text(resolvedModelSpec.alias || resolvedModelName);
+  const currentModelAlias = text(resolvedModelSpec.alias);
   const currentModelName = text(resolvedModelSpec.model);
   throw recoverableToolError(
     tMultimodal(runtime, "multimodalUnsupportedError", {
@@ -361,17 +361,16 @@ async function runMultimodalGeneration(input, deps) {
 
 function generationFields(runtime) {
   return {
-    generation_content: z.string().trim().min(1, tMultimodal(runtime, "generationContentRequired")),
-    model_name: z.string().optional(),
+    generation_content: () =>
+      z.string().trim().min(1, tMultimodal(runtime, "generationContentRequired")),
+    model_name: () => z.string().optional(),
     duration: (description) =>
       z.number().int().min(GENERATION_MIN_DURATION, description).optional(),
-    aspect_ratio: z
-      .string()
-      .refine(isVideoAspectRatio, tMultimodal(runtime, "invalidRatio"))
-      .optional(),
-    complexity: z.enum(GENERATION_COMPLEXITIES).optional(),
-    size: z.string().optional(),
-    resolution: z.string().optional(),
+    aspect_ratio: () =>
+      z.string().refine(isVideoAspectRatio, tMultimodal(runtime, "invalidRatio")).optional(),
+    complexity: () => z.enum(GENERATION_COMPLEXITIES).optional(),
+    size: () => z.string().optional(),
+    resolution: () => z.string().optional(),
     n: (description) =>
       z
         .number()
@@ -379,10 +378,11 @@ function generationFields(runtime) {
         .min(GENERATION_IMAGE_COUNT.min, description)
         .max(GENERATION_IMAGE_COUNT.max, description)
         .optional(),
-    quality: z.string().optional(),
-    image_urls: z
-      .array(z.string().refine(isGenerationImageUrl, tMultimodal(runtime, "invalidReference")))
-      .optional(),
+    quality: () => z.string().optional(),
+    image_urls: () =>
+      z
+        .array(z.string().refine(isGenerationImageUrl, tMultimodal(runtime, "invalidReference")))
+        .optional(),
   };
 }
 
@@ -391,8 +391,7 @@ function generationSchema(runtime, modality, fields) {
   const shape = {};
   for (const key of ["generation_content", "model_name", ...Object.keys(options)]) {
     const description = tToolParamDescription(runtime, GENERATION_TOOLS[modality], key);
-    const field = fields[key];
-    shape[key] = (typeof field === "function" ? field(description) : field).describe(description);
+    shape[key] = fields[key](description).describe(description);
   }
   return z.strictObject(shape);
 }

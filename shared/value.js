@@ -22,8 +22,10 @@ export function requireBoolean(owner, name, value) {
   return value;
 }
 
+export const MIN_POSITIVE_INTEGER = 1;
+
 export function requirePositiveInteger(owner, name, value) {
-  if (!Number.isSafeInteger(value) || value < 1) {
+  if (!Number.isSafeInteger(value) || value < MIN_POSITIVE_INTEGER) {
     throw new TypeError(`${owner} requires positive integer ${name}`);
   }
   return value;
