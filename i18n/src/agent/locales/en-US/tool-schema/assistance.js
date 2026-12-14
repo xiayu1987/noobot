@@ -82,59 +82,80 @@ export const ASSISTANCE_TOOL_SCHEMA = {
       "tools.do_search_web.userIdMissing": "runtime user ID missing",
     },
   },
-  multimodal_generate: {
+  multimodal_gen_img: {
     description: {
-      key: "tools.multimodal.description",
-      text: "Generate images or videos through native model APIs. Input generation_content and output_type (image by default). Returns media attachments.",
+      key: "tools.multimodal_gen_img.description",
+      text: "Generate image attachments from generation_content. Omit unused options and pass only parameters supported by the selected model.",
     },
     params: {
-      outputType: {
-        key: "tools.multimodal.fieldOutputType",
-        text: "Output type: image (default) or video.",
-      },
-      duration: {
-        key: "tools.multimodal.fieldDuration",
-        text: "Video duration in seconds; required by MiniMax.",
-      },
-      aspectRatio: {
-        key: "tools.multimodal.fieldAspectRatio",
-        text: "Video aspect ratio such as 16:9; image generation uses size.",
-      },
-      complexity: {
-        key: "tools.multimodal.fieldComplexity",
-        text: "OpenAI image complexity: low, medium or high.",
-      },
       generation_content: {
-        key: "tools.multimodal.fieldGenerationContent",
-        text: "Generation content description.",
-      },
-      image_urls: {
-        key: "tools.multimodal.fieldImageUrls",
-        text: "Source image URLs for editing or video generation (optional).",
+        key: "tools.multimodal_gen_img.generation_content",
+        text: "Required prompt describing the image.",
       },
       model_name: {
-        key: "tools.multimodal.fieldModelName",
-        text: "Model name.",
+        key: "tools.multimodal_gen_img.model_name",
+        text: "Optional; defaults to the configured image generation model.",
       },
-      n: {
-        key: "tools.multimodal.fieldN",
-        text: "Number of images to generate (optional, 1-10).",
-      },
-      quality: {
-        key: "tools.multimodal.fieldQuality",
-        text: "Image quality (optional).",
-      },
-      resolution: {
-        key: "tools.multimodal.fieldResolution",
-        text: "Native image or video resolution, such as 2K, 720p or 768P, depending on the model.",
+      image_urls: {
+        key: "tools.multimodal_gen_img.image_urls",
+        text: "Reference image URLs if supported. Each URL must be non-empty.",
       },
       size: {
-        key: "tools.multimodal.fieldSize",
-        text: "Image size; must follow the selected model's API contract.",
+        key: "tools.multimodal_gen_img.size",
+        text: "Image size for the selected model: auto or pixels such as 1024x1024 for OpenAI; a ratio such as 1:1 for some other models.",
+      },
+      resolution: {
+        key: "tools.multimodal_gen_img.resolution",
+        text: "Image resolution such as 2K, only if supported.",
+      },
+      n: { key: "tools.multimodal_gen_img.n", text: "Image count, integer from 1 to 10." },
+      quality: {
+        key: "tools.multimodal_gen_img.quality",
+        text: "Supported image quality, e.g. auto for OpenAI.",
+      },
+      complexity: {
+        key: "tools.multimodal_gen_img.complexity",
+        text: "OpenAI image complexity: low, medium or high.",
+      },
+    },
+  },
+  multimodal_gen_vid: {
+    description: {
+      key: "tools.multimodal_gen_vid.description",
+      text: "Generate video attachments from generation_content. Omit unused options and pass only parameters supported by the selected model.",
+    },
+    params: {
+      generation_content: {
+        key: "tools.multimodal_gen_vid.generation_content",
+        text: "Required prompt describing the video.",
+      },
+      model_name: {
+        key: "tools.multimodal_gen_vid.model_name",
+        text: "Optional; defaults to the configured video generation model.",
+      },
+      image_urls: {
+        key: "tools.multimodal_gen_vid.image_urls",
+        text: "Reference image URLs if supported. Each URL must be non-empty.",
+      },
+      duration: {
+        key: "tools.multimodal_gen_vid.duration",
+        text: "Positive integer seconds; required by MiniMax H3.",
+      },
+      aspect_ratio: {
+        key: "tools.multimodal_gen_vid.aspect_ratio",
+        text: "Video ratio, e.g. 16:9. MiniMax requires this except for a single source image, which supplies the ratio.",
+      },
+      resolution: {
+        key: "tools.multimodal_gen_vid.resolution",
+        text: "Video resolution, e.g. 720p; required by MiniMax H3, e.g. 768P.",
       },
     },
     texts: {
       "tools.multimodal.generateFailed": "multimodal generate failed",
+      "tools.multimodal.invalidRatio": "use width:height, e.g. 16:9",
+      "tools.multimodal.invalidReference": "expected a non-empty string",
+      "tools.multimodal.missingDefault": (params = {}) =>
+        `No default ${text(params.modality)} generation model. Specify model_name.`,
       "tools.multimodal.generationContentRequired": "generation_content required",
       "tools.multimodal.imagesApiNotEnabledError":
         "Current account does not have image generation enabled (403 Images API is not enabled).",
@@ -142,7 +163,7 @@ export const ASSISTANCE_TOOL_SCHEMA = {
       "tools.multimodal.modelNotFound": (params = {}) =>
         `configured multimodal generation model not found: ${text(params.model)}`,
       "tools.multimodal.multimodalUnsupportedError": (params = {}) =>
-        `Current model does not support multimodal generation: ${text(params.model)}`,
+        `${text(params.model)} does not support ${text(params.modality)} generation. Check model_name.`,
       "tools.multimodal.multimodalUnsupportedMessage":
         "Switch to a model that supports the requested generation type, or specify one via model_name.",
 

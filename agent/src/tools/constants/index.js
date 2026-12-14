@@ -25,7 +25,8 @@ export const TOOL_NAME = Object.freeze({
   USER_INTERACTION: "user_interaction",
   ACCESS_CONNECTOR: "access_connector",
   DO_SEARCH_WEB: "do_search_web",
-  MULTIMODAL_GENERATE: "multimodal_generate",
+  MULTIMODAL_GEN_IMG: "multimodal_gen_img",
+  MULTIMODAL_GEN_VID: "multimodal_gen_vid",
   MULTIMODAL_PARSE: "multimodal_parse",
   TASK_CHECK: TASK_CHECK_TOOL_NAME,
   HELP: "help",
@@ -35,7 +36,6 @@ export const CONTROL_TOOL_NAMES = Object.freeze([TOOL_NAME.TASK_CHECK]);
 export const BUILTIN_TOOL_IDS = Object.freeze(Object.values(TOOL_NAME));
 
 export const ARTIFACT_GENERATION_SOURCE = Object.freeze({
-  MULTIMODAL_GENERATE_TOOL: "multimodal_generate_tool",
   MULTIMODAL_PARSE_TOOL: "multimodal_parse_tool",
 });
 

@@ -67,56 +67,80 @@ export const ASSISTANCE_TOOL_SCHEMA = {
       "tools.do_search_web.userIdMissing": "运行时用户 ID 缺失",
     },
   },
-  multimodal_generate: {
+  multimodal_gen_img: {
     description: {
-      key: "tools.multimodal.description",
-      text: "通过模型原生接口生成图片或视频。输入 generation_content、output_type（默认 image），返回媒体附件。",
+      key: "tools.multimodal_gen_img.description",
+      text: "根据 generation_content 生成图片并返回图片附件。只传所选模型支持的参数，未使用的可选字段请省略。",
     },
     params: {
-      outputType: {
-        key: "tools.multimodal.fieldOutputType",
-        text: "输出类型：image（默认）或 video。",
-      },
-      duration: { key: "tools.multimodal.fieldDuration", text: "视频时长（秒）；MiniMax 必填。" },
-      aspectRatio: {
-        key: "tools.multimodal.fieldAspectRatio",
-        text: "视频宽高比，如 16:9；图片使用 size。",
-      },
-      complexity: {
-        key: "tools.multimodal.fieldComplexity",
-        text: "OpenAI 图片复杂度：low、medium 或 high。",
-      },
       generation_content: {
-        key: "tools.multimodal.fieldGenerationContent",
-        text: "生成内容描述。",
-      },
-      image_urls: {
-        key: "tools.multimodal.fieldImageUrls",
-        text: "编辑图片或生成视频时使用的参考图片 URL 列表（可选）。",
+        key: "tools.multimodal_gen_img.generation_content",
+        text: "必填，描述要生成的图片。",
       },
       model_name: {
-        key: "tools.multimodal.fieldModelName",
-        text: "模型名称。",
+        key: "tools.multimodal_gen_img.model_name",
+        text: "可选，省略时使用默认图片生成模型。",
       },
-      n: {
-        key: "tools.multimodal.fieldN",
-        text: "生成图片数量（可选，1-10）。",
-      },
-      quality: {
-        key: "tools.multimodal.fieldQuality",
-        text: "图片质量（可选）。",
-      },
-      resolution: {
-        key: "tools.multimodal.fieldResolution",
-        text: "模型原生图片或视频分辨率，如 2K、720p 或 768P。",
+      image_urls: {
+        key: "tools.multimodal_gen_img.image_urls",
+        text: "参考图片 URL 列表，需模型支持，每项不能为空。",
       },
       size: {
-        key: "tools.multimodal.fieldSize",
-        text: "图片尺寸，须符合所选模型的 API 契约。",
+        key: "tools.multimodal_gen_img.size",
+        text: "图片尺寸按所选模型填写：OpenAI 使用 auto 或 1024x1024 等像素尺寸，部分模型使用 1:1 等比例。",
+      },
+      resolution: {
+        key: "tools.multimodal_gen_img.resolution",
+        text: "图片分辨率，如 2K，仅限支持此参数的模型。",
+      },
+      n: { key: "tools.multimodal_gen_img.n", text: "生成图片数量，1 至 10 的整数。" },
+      quality: {
+        key: "tools.multimodal_gen_img.quality",
+        text: "模型支持的图片质量，如 OpenAI 的 auto。",
+      },
+      complexity: {
+        key: "tools.multimodal_gen_img.complexity",
+        text: "OpenAI 图片复杂度：low、medium 或 high。",
+      },
+    },
+  },
+  multimodal_gen_vid: {
+    description: {
+      key: "tools.multimodal_gen_vid.description",
+      text: "根据 generation_content 生成视频并返回视频附件。只传所选模型支持的参数，未使用的可选字段请省略。",
+    },
+    params: {
+      generation_content: {
+        key: "tools.multimodal_gen_vid.generation_content",
+        text: "必填，描述要生成的视频。",
+      },
+      model_name: {
+        key: "tools.multimodal_gen_vid.model_name",
+        text: "可选，省略时使用默认视频生成模型。",
+      },
+      image_urls: {
+        key: "tools.multimodal_gen_vid.image_urls",
+        text: "参考图片 URL 列表，需模型支持，每项不能为空。",
+      },
+      duration: {
+        key: "tools.multimodal_gen_vid.duration",
+        text: "视频时长，正整数秒；MiniMax H3 必填。",
+      },
+      aspect_ratio: {
+        key: "tools.multimodal_gen_vid.aspect_ratio",
+        text: "视频宽高比，如 16:9。MiniMax 单图输入沿用源图比例，其他模式必填。",
+      },
+      resolution: {
+        key: "tools.multimodal_gen_vid.resolution",
+        text: "视频分辨率，如 720p；MiniMax H3 必填，如 768P。",
       },
     },
     texts: {
       "tools.multimodal.generateFailed": "多模态生成失败",
+      "tools.multimodal.invalidRatio": "请使用宽:高格式，如 16:9",
+      "tools.multimodal.invalidReference": "必须为非空字符串",
+      "tools.multimodal.missingDefault": (params = {}) =>
+        `未配置默认${params.modality === "image" ? "图片" : "视频"}生成模型，请指定 model_name。`,
       "tools.multimodal.generationContentRequired": "generation_content 必填",
       "tools.multimodal.imagesApiNotEnabledError":
         "当前账号未开通图片生成能力（403 Images API is not enabled）。",
@@ -124,7 +148,7 @@ export const ASSISTANCE_TOOL_SCHEMA = {
       "tools.multimodal.modelNotFound": (params = {}) =>
         `未找到已配置的多模态生成模型：${text(params.model)}`,
       "tools.multimodal.multimodalUnsupportedError": (params = {}) =>
-        `当前模型不支持多模态生成：${text(params.model)}`,
+        `${text(params.model)} 不支持${params.modality === "image" ? "图片" : "视频"}生成，请检查 model_name。`,
       "tools.multimodal.multimodalUnsupportedMessage":
         "请切换到支持图片或视频生成的模型，或通过 model_name 指定支持生成的模型。",
 

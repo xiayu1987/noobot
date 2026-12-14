@@ -33,7 +33,7 @@ export const PERF_TOOLS = Object.freeze([
   "call_service",
   "switch_model",
   "do_search_web",
-  "multimodal_generate",
+  "multimodal_gen_img",
   "multimodal_parse",
   "access_connector",
 ]);
@@ -117,10 +117,9 @@ export function scenarioSteps(filePath, connectorId = "e2e-perf", repetition = 0
     { name: "switch_model", args: { modelName: `${MOCK_MODEL.alias}_alternate` } },
     { name: "do_search_web", args: { query: "NOOBOT-PERF-SEARCH" } },
     {
-      name: "multimodal_generate",
+      name: "multimodal_gen_img",
       args: {
         generation_content: "NOOBOT-PERF-IMAGE",
-        output_type: "image",
         model_name: MOCK_MODEL.alias,
         size: "1024x1024",
       },

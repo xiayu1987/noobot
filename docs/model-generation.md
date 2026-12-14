@@ -23,11 +23,11 @@ Some APIs also require an explicit `input_mode`; follow capability protocol vali
 Consult the capability protocol and runtime implementation for supported API types
 and native operations.
 
-Agent 的 `multimodal_generate` 工具通过模型端口 `media_generation` 操作提交请求，
+Agent 的 `multimodal_gen_img` / `multimodal_gen_vid` 工具通过模型端口 `media_generation` 操作提交请求，
 明确携带 `outputType: image | video`，返回带 MIME、文件名和内容来源的 `artifacts`，
 再沿[附件链路](attachment-fact-source-architecture.md)交付。
 
-The Agent's `multimodal_generate` tool submits a `media_generation` operation with
+The Agent's `multimodal_gen_img` / `multimodal_gen_vid` tools submit a `media_generation` operation with
 an explicit output type. Returned artifacts carry MIME type, filename, and content
 source, and are delivered through the attachment pipeline.
 

@@ -97,6 +97,7 @@ test("startup with a relative workspace root permits a healthy user's login", as
       config,
       JSON.stringify({
         workspace_root: path.relative(cwd, workspace),
+        tools: { multimodal_generate: { enabled: false } },
         partitionSessionStorage,
         super_admin: { user_id: "healthy", connect_code: connectCode },
       }),
@@ -123,6 +124,10 @@ test("startup with a relative workspace root permits a healthy user's login", as
         signal,
       }),
     ]);
+    const { tools } = JSON.parse(await fs.readFile(config, "utf8"));
+    assert.equal(Object.hasOwn(tools, "multimodal_generate"), false);
+    assert.equal(tools.multimodal_gen_img.enabled, false);
+    assert.equal(tools.multimodal_gen_vid.enabled, false);
     const preparation = events.find(
       ({ event }) => event === `${prefix}workspacePreparation.failed`,
     );

@@ -11,6 +11,8 @@ import { text } from "@noobot/shared/value";
 import { requirePlainObject, rejectUnknownKeys } from "../validation/object.js";
 import { normalizeGeneratedMediaArtifact } from "./generated-media.js";
 import {
+  GENERATION_IMAGE_COUNT,
+  GENERATION_COMPLEXITIES,
   normalizeGenerationImageUrls,
   normalizeVideoGenerationOptions,
   requireGenerationOptionKeys,
@@ -38,9 +40,15 @@ function requireText(value, path) {
 function normalizeImageOptions(input = {}) {
   const source = requirePlainObject(input, "model operation.options");
   requireGenerationOptionKeys(source, "image");
-  const count = source.n === undefined ? 1 : Number(source.n);
-  if (!Number.isInteger(count) || count < 1 || count > 10) {
-    throw new TypeError("model operation.options.n must be an integer between 1 and 10");
+  const { n: count = GENERATION_IMAGE_COUNT.min } = source;
+  const { min, max } = GENERATION_IMAGE_COUNT;
+  if (!Number.isInteger(count) || count < min || count > max) {
+    throw new TypeError(`model operation.options.n must be an integer between ${min} and ${max}`);
+  }
+  if (source.complexity !== undefined && !GENERATION_COMPLEXITIES.includes(source.complexity)) {
+    throw new TypeError(
+      `model operation.options.complexity must be one of ${GENERATION_COMPLEXITIES.join(", ")}`,
+    );
   }
   return Object.freeze({
     size: text(source.size),

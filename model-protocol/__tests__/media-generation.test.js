@@ -29,11 +29,33 @@ test("native media operation requires explicit output type and rejects mixed mod
   );
   assert.throws(() => operation("video", { n: 2 }), /unsupported video generation option: n/);
   assert.throws(() => operation("video", { duration: 1.5 }), /positive integer/);
-  assert.throws(() => operation("video", { aspectRatio: "landscape" }), /width:height/);
+  for (const aspectRatio of ["landscape", "", "  ", "0:9"]) {
+    assert.throws(() => operation("video", { aspectRatio }), /width:height/);
+  }
+  assert.equal(Object.hasOwn(operation("video").options, "aspectRatio"), false);
   assert.throws(() => operation("image", { imageUrls: [""] }), /non-empty/);
   const request = operation("video", { duration: 5, aspectRatio: "16:9" });
   assert.equal(request.options.duration, 5);
   assert.ok(Object.isFrozen(request.options.imageUrls));
+});
+
+test("generation options reject coercion and survive repeated normalization", () => {
+  for (const options of [
+    { n: true },
+    { n: "2" },
+    { size: 12 },
+    { quality: null },
+    { complexity: "bad" },
+  ]) {
+    assert.throws(() => operation("image", options), /options\./);
+  }
+  for (const options of [{ resolution: 720 }, { aspectRatio: null }, { duration: 2 ** 53 }]) {
+    assert.throws(() => operation("video", options), /options\.|positive integer/);
+  }
+  for (const type of ["image", "video"]) {
+    const request = operation(type);
+    assert.deepEqual(normalizeModelOperation(request), request);
+  }
 });
 
 test("native media results have exactly one explicit artifact source and supported MIME", () => {

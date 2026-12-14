@@ -3,11 +3,17 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { tToolDescription, tToolParamDescription } from "../core/tool-schema-i18n.js";
 import { structuredTool } from "../core/structured-tool.js";
 import { z } from "zod";
 import {
+  GENERATION_IMAGE_COUNT,
+  GENERATION_COMPLEXITIES,
+  GENERATION_MIN_DURATION,
+  isGenerationImageUrl,
+  isVideoAspectRatio,
   MODEL_CONTEXT_SEQUENCE_POLICY,
-  MODEL_GENERATION_OUTPUT_TYPES,
+  MODEL_GENERATION_OPTION_FIELDS,
 } from "@noobot/model-protocol";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { diagnoseModelReference } from "@noobot/agent-config-protocol";
@@ -20,15 +26,17 @@ import { toToolJsonResult } from "../core/tool-json-result.js";
 import { tTool } from "../core/tool-i18n.js";
 import { resolveLocaleFromRuntime } from "noobot-i18n/shared";
 import { requireRuntimeModelHost } from "../../runtime/model-port-host.js";
-import { recoverableToolError } from "../../shared/errors/index.js";
+import { NoobotError, recoverableToolError } from "../../shared/errors/index.js";
 import { ERROR_CODE } from "../../shared/errors/constants.js";
 import { buildGenerationOperation } from "./generation-operation.js";
 import { materializeGenerationAttachments } from "./generation-artifacts.js";
 import { TOOL_CALL_MODE, TOOL_NAME } from "../constants/index.js";
 import { text } from "@noobot/shared/value";
 
-const MULTIMODAL_FLOW_NAME = "agent.multimodal_generate";
-const MULTIMODAL_PURPOSE_NAME = "multimodal_generate";
+const GENERATION_TOOLS = Object.freeze({
+  image: TOOL_NAME.MULTIMODAL_GEN_IMG,
+  video: TOOL_NAME.MULTIMODAL_GEN_VID,
+});
 const MULTIMODAL_DOMAIN_NAME = "tool";
 function tMultimodal(runtime = {}, key = "", params = {}) {
   return tTool(runtime, `tools.multimodal.${text(key)}`, params);
@@ -125,14 +133,6 @@ function buildFailureDetails({
   };
 }
 
-function shouldAppendCapabilityHint(error = {}) {
-  if (error?.capabilityUnavailable === true) return true;
-  if (error?.code) {
-    return String(error.code || "") === ERROR_CODE.RECOVERABLE_MULTIMODAL_GENERATE_FAILED;
-  }
-  return Boolean(error?.status || error?.statusCode || error?.payload);
-}
-
 function appendCapabilityHint(message = "", runtime = {}) {
   const baseMessage = text(message) || tMultimodal(runtime, "generateFailed");
   const hint = tMultimodal(runtime, "capabilityUnavailable");
@@ -141,7 +141,7 @@ function appendCapabilityHint(message = "", runtime = {}) {
 
 function resolveGenerationModelSpec({
   modelName = "",
-  modality = "image",
+  modality,
   effectiveConfig = {},
   globalConfig = {},
   userConfig = {},
@@ -166,10 +166,6 @@ function resolveGenerationModelSpec({
   };
 }
 
-function trimmedText(value) {
-  return text(value);
-}
-
 function assertGenerationModelSupported(state, runtime) {
   const { resolvedModelSpec, resolvedModelName } = state;
   const issue = diagnoseModelReference({
@@ -180,21 +176,25 @@ function assertGenerationModelSupported(state, runtime) {
   });
   if (!resolvedModelSpec) {
     throw recoverableToolError(
-      tMultimodal(runtime, "modelNotFound", { model: resolvedModelName }),
+      tMultimodal(runtime, resolvedModelName ? "modelNotFound" : "missingDefault", {
+        model: resolvedModelName,
+        modality: state.modality,
+      }),
       {
         code: ERROR_CODE.RECOVERABLE_MODEL_NOT_FOUND,
-        details: { requestedModel: trimmedText(resolvedModelName), configIssues: [issue] },
+        details: { requestedModel: text(resolvedModelName), configIssues: [issue] },
       },
     );
   }
   if (!issue) {
     return;
   }
-  const currentModelAlias = trimmedText(resolvedModelSpec.alias || resolvedModelName);
-  const currentModelName = trimmedText(resolvedModelSpec.model);
+  const currentModelAlias = text(resolvedModelSpec.alias || resolvedModelName);
+  const currentModelName = text(resolvedModelSpec.model);
   throw recoverableToolError(
     tMultimodal(runtime, "multimodalUnsupportedError", {
-      model: currentModelAlias || currentModelName || "unknown_model",
+      model: currentModelAlias,
+      modality: state.modality,
     }),
     {
       code: ERROR_CODE.RECOVERABLE_MODEL_MULTIMODAL_GENERATION_UNSUPPORTED,
@@ -210,12 +210,17 @@ function assertGenerationModelSupported(state, runtime) {
 
 function buildMediaGenerationRequest({
   modelSpec,
+  modality,
   generationContent,
   input,
   runtime,
   abortSignal,
 }) {
-  const operation = buildGenerationOperation({ input, prompt: generationContent });
+  const operation = buildGenerationOperation({
+    input,
+    prompt: generationContent,
+    outputType: modality,
+  });
   return {
     model: modelSpec,
     messages: [],
@@ -225,8 +230,8 @@ function buildMediaGenerationRequest({
       locale: resolveLocaleFromRuntime(runtime),
     },
     invocation: {
-      flow: MULTIMODAL_FLOW_NAME,
-      purpose: MULTIMODAL_PURPOSE_NAME,
+      flow: `agent.${GENERATION_TOOLS[modality]}`,
+      purpose: GENERATION_TOOLS[modality],
       domain: MULTIMODAL_DOMAIN_NAME,
       contextSequencePolicy: MODEL_CONTEXT_SEQUENCE_POLICY.INDEPENDENT_REQUEST,
     },
@@ -236,8 +241,8 @@ function buildMediaGenerationRequest({
 function stateFailureDetails(state, error = {}, message = "") {
   return buildFailureDetails({
     message,
-    modelAlias: trimmedText(state.resolvedModelSpec?.alias),
-    model: trimmedText(state.resolvedModelSpec?.model),
+    modelAlias: text(state.resolvedModelSpec?.alias),
+    model: text(state.resolvedModelSpec?.model),
     requestedModel: state.resolvedModelName,
     effectiveSize: state.effectiveSize,
     modelSpec: state.resolvedModelSpec || {},
@@ -251,7 +256,11 @@ function stateFailureDetails(state, error = {}, message = "") {
 function toGenerationFailure(error, state, runtime) {
   const errorStatusCode = Number(error?.status || error?.statusCode || 0);
   const errorMessage = text(error?.message) || String(error || "");
-  if (errorStatusCode === 403 && errorMessage.toLowerCase().includes("images api is not enabled")) {
+  if (
+    state.modality === "image" &&
+    errorStatusCode === 403 &&
+    errorMessage.toLowerCase().includes("images api is not enabled")
+  ) {
     const hintMessage = appendCapabilityHint(
       tMultimodal(runtime, "imagesApiNotEnabledError"),
       runtime,
@@ -262,16 +271,9 @@ function toGenerationFailure(error, state, runtime) {
     });
   }
   const baseMessage = errorMessage || tMultimodal(runtime, "generateFailed");
-  if (!shouldAppendCapabilityHint(error)) {
-    return recoverableToolError(baseMessage, {
-      code: resolveGenerateErrorCode(error),
-      details: stateFailureDetails(state, error),
-    });
-  }
-  const hintMessage = appendCapabilityHint(baseMessage, runtime);
-  return recoverableToolError(hintMessage, {
+  return recoverableToolError(baseMessage, {
     code: resolveGenerateErrorCode(error),
-    details: stateFailureDetails(state, error, hintMessage),
+    details: stateFailureDetails(state, error),
   });
 }
 
@@ -292,11 +294,12 @@ async function generateMedia(input, deps, state) {
     ? ["model_name"]
     : ["multimodal", "generation", "default_models", state.modality];
   assertGenerationModelSupported(state, runtime);
-  state.effectiveSize = trimmedText(input.size);
+  state.effectiveSize = text(input.size);
   const { modelPort } = requireRuntimeModelHost(runtime);
   const response = await modelPort.invoke(
     buildMediaGenerationRequest({
       modelSpec: state.resolvedModelSpec,
+      modality: state.modality,
       generationContent: state.generationContent,
       input,
       runtime,
@@ -321,17 +324,17 @@ async function generateMedia(input, deps, state) {
     abortSignal,
   });
   return toToolJsonResult(
-    TOOL_NAME.MULTIMODAL_GENERATE,
+    GENERATION_TOOLS[state.modality],
     {
       ok: true,
       callMode: TOOL_CALL_MODE.MULTIMODAL_GENERATION,
-      modelAlias: trimmedText(state.resolvedModelSpec?.alias),
-      model: trimmedText(state.resolvedModelSpec?.model),
-      text: trimmedText(generationResult?.rawText),
+      modelAlias: text(state.resolvedModelSpec.alias),
+      model: text(state.resolvedModelSpec.model),
+      text: text(generationResult.rawText),
       generationContentSource: "tool_input_generation_content",
       outputArtifacts,
       summary: {
-        task_id: trimmedText(generationResult?.taskId),
+        task_id: text(generationResult.taskId),
         [`generated_${state.modality}_count`]: mediaArtifacts.length,
         saved_attachment_count: outputArtifacts.length,
       },
@@ -342,104 +345,83 @@ async function generateMedia(input, deps, state) {
 
 async function runMultimodalGeneration(input, deps) {
   const state = {
-    generationContent: trimmedText(input.generation_content),
-    modality: input.output_type,
+    generationContent: input.generation_content,
+    modality: deps.modality,
     resolvedModelSpec: null,
     resolvedModelName: "",
     effectiveSize: "",
   };
-  if (!state.generationContent) {
-    throw recoverableToolError(tMultimodal(deps.runtime, "generationContentRequired"), {
-      code: ERROR_CODE.RECOVERABLE_INPUT_MISSING,
-    });
-  }
   try {
     return await generateMedia(input, deps, state);
   } catch (error) {
+    if (error instanceof NoobotError) throw error;
     throw toGenerationFailure(error, state, deps.runtime);
   }
 }
 
-function generationSchema(runtime) {
-  const fields = {
-    duration: z
-      .number()
-      .int()
-      .positive()
-      .optional()
-      .describe(tTool(runtime, "tools.multimodal.fieldDuration")),
+function generationFields(runtime) {
+  return {
+    generation_content: z.string().trim().min(1, tMultimodal(runtime, "generationContentRequired")),
+    model_name: z.string().optional(),
+    duration: (description) =>
+      z.number().int().min(GENERATION_MIN_DURATION, description).optional(),
     aspect_ratio: z
       .string()
-      .optional()
-      .describe(tTool(runtime, "tools.multimodal.fieldAspectRatio")),
-    complexity: z
-      .enum(["low", "medium", "high"])
-      .optional()
-      .describe(tTool(runtime, "tools.multimodal.fieldComplexity")),
-    size: z.string().optional().describe(tTool(runtime, "tools.multimodal.fieldSize")),
-    resolution: z.string().optional().describe(tTool(runtime, "tools.multimodal.fieldResolution")),
-    n: z
-      .number()
-      .int()
-      .min(1)
-      .max(10)
-      .optional()
-      .describe(tTool(runtime, "tools.multimodal.fieldN")),
-    quality: z.string().optional().describe(tTool(runtime, "tools.multimodal.fieldQuality")),
+      .refine(isVideoAspectRatio, tMultimodal(runtime, "invalidRatio"))
+      .optional(),
+    complexity: z.enum(GENERATION_COMPLEXITIES).optional(),
+    size: z.string().optional(),
+    resolution: z.string().optional(),
+    n: (description) =>
+      z
+        .number()
+        .int()
+        .min(GENERATION_IMAGE_COUNT.min, description)
+        .max(GENERATION_IMAGE_COUNT.max, description)
+        .optional(),
+    quality: z.string().optional(),
     image_urls: z
-      .array(z.string())
-      .optional()
-      .describe(tTool(runtime, "tools.multimodal.fieldImageUrls")),
+      .array(z.string().refine(isGenerationImageUrl, tMultimodal(runtime, "invalidReference")))
+      .optional(),
   };
-  return z
-    .strictObject({
-      output_type: z
-        .enum(MODEL_GENERATION_OUTPUT_TYPES)
-        .default("image")
-        .describe(tTool(runtime, "tools.multimodal.fieldOutputType")),
-      generation_content: z
-        .string()
-        .describe(tTool(runtime, "tools.multimodal.fieldGenerationContent")),
-      model_name: z.string().optional().describe(tTool(runtime, "tools.multimodal.fieldModelName")),
-      ...fields,
-    })
-    .superRefine((input, context) => {
-      try {
-        buildGenerationOperation({ input, prompt: input.generation_content });
-      } catch (error) {
-        context.addIssue({ code: "custom", message: error.message });
-      }
-    });
 }
 
-export function createMultimodalGenerateTool({ agentContext }) {
-  const runtime = agentContext?.bindings?.runtime || {};
+function generationSchema(runtime, modality, fields) {
+  const options = MODEL_GENERATION_OPTION_FIELDS[modality];
+  const shape = {};
+  for (const key of ["generation_content", "model_name", ...Object.keys(options)]) {
+    const description = tToolParamDescription(runtime, GENERATION_TOOLS[modality], key);
+    const field = fields[key];
+    shape[key] = (typeof field === "function" ? field(description) : field).describe(description);
+  }
+  return z.strictObject(shape);
+}
+
+export function createMultimodalGenerationTools({ agentContext }, modalities) {
+  if (!modalities.length) return [];
+  const runtime = agentContext.bindings.runtime;
+  const fields = generationFields(runtime);
   const effectiveConfig = runtime.configSnapshot.config;
-  const toolEnabled = effectiveConfig?.tools?.[TOOL_NAME.MULTIMODAL_GENERATE]?.enabled !== false;
-  if (!toolEnabled) return [];
-
-  const globalConfig = runtime?.globalConfig || {};
-  const userConfig = runtime?.userConfig || {};
-  const sharedFetch = runtime.sharedTools.fetch;
-
-  const multimodalGenerateTool = structuredTool(
-    runtime,
-    (input, toolConfig) =>
-      runMultimodalGeneration(input, {
-        runtime,
-        effectiveConfig,
-        globalConfig,
-        userConfig,
-        sharedFetch,
-        abortSignal: toolConfig.signal,
-      }),
-    {
-      name: TOOL_NAME.MULTIMODAL_GENERATE,
-      description: tTool(runtime, "tools.multimodal.description"),
-      schema: generationSchema(runtime),
-    },
-    agentContext,
-  );
-
-  return [multimodalGenerateTool];
+  return modalities.map((modality) => {
+    const name = GENERATION_TOOLS[modality];
+    return structuredTool(
+      runtime,
+      (input, toolConfig) =>
+        runMultimodalGeneration(input, {
+          modality,
+          runtime,
+          effectiveConfig,
+          globalConfig: runtime.globalConfig,
+          userConfig: runtime.userConfig,
+          sharedFetch: runtime.sharedTools.fetch,
+          abortSignal: toolConfig.signal,
+        }),
+      {
+        name,
+        description: tToolDescription(runtime, name),
+        schema: generationSchema(runtime, modality, fields),
+      },
+      agentContext,
+    );
+  });
 }

@@ -51,6 +51,24 @@ function mountCard(overrides = {}) {
   });
 }
 
+it("keeps the generated video identity for preview and download", async () => {
+  const attachmentItem = {
+    attachmentId: "video-id",
+    sessionId: "session-id",
+    attachmentSource: "model",
+    name: "bird.mp4",
+    mimeType: "video/mp4",
+  };
+  const wrapper = mountCard({ attachmentItem, thumbnailUrl: "about:blank", showDownload: true });
+  expect(wrapper.get(".file-name").text()).toBe(attachmentItem.name);
+  expect(wrapper.get("video.file-thumb").attributes("src")).toBe("about:blank");
+  await wrapper.get(".attachment-preview-btn").trigger("click");
+  await wrapper.get(".attachment-download-btn").trigger("click");
+  expect(wrapper.emitted("preview")).toEqual([[attachmentItem]]);
+  expect(wrapper.emitted("download")).toEqual([[attachmentItem]]);
+  wrapper.unmount();
+});
+
 describe("BaseAttachmentFileCard parsed result actions", () => {
   it("renders preview and download for a canonical parsed result with user access identity", () => {
     const wrapper = mountCard();

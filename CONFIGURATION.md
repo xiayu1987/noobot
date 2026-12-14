@@ -169,7 +169,8 @@ Execution isolation is defined by the `@noobot/execution-isolation-protocol` wor
 `security.trusted_directories` is global-admin configuration and affects risk classification only; it never grants file access. When omitted, its effective value is `["*"]`, so every host directory except the platform-protected roots and `security.path_policy.roles.super_admin.host.denied_roots` is trusted. When concrete absolute paths are configured, only those directories and their descendants are trusted. An empty array trusts no host directory. Relative entries and configurations that combine `"*"` with concrete paths are rejected by the path protocol. Protected or denied roots always remain untrusted, even if `"*"` or a parent directory is configured. Trusted host file reads/searches use workspace-equivalent risk, and trusted writes/patches use `medium` risk. Arbitrary host shell execution remains `critical` because a shell command cannot be confined to the listed directories by path classification alone.
 | `tools.access_connector.enabled` | boolean | Enable connector access tool |
 | `tools.max_output_chars` | number | Unified tool output cleaning/truncation length limit |
-| `tools.multimodal_generate.enabled` | boolean | Enable multimodal generation tool |
+| `tools.multimodal_gen_img.enabled` | boolean | Enable image generation tool |
+| `tools.multimodal_gen_vid.enabled` | boolean | Enable video generation tool |
 | `tools.help.enabled` | boolean | Enable help tool |
 | `tools.do_search_web.enabled` | boolean | Enable web search tool |
 | `tools.do_search_web.mode` | enum | Search backend: `model_web_search` / `search_engine` |

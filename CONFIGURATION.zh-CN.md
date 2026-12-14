@@ -169,7 +169,8 @@ Session 日志 WebSocket：
 `security.trusted_directories` 只能由全局管理员配置，并且只影响风险等级，不授予任何文件访问权限。未配置时等效于 `["*"]`，即除平台系统保护目录和 `security.path_policy.roles.super_admin.host.denied_roots` 外，所有宿主目录均可信。配置具体绝对路径后，只信任这些目录及其子目录；配置空数组表示不信任任何宿主目录。相对路径以及同时包含 `"*"` 和具体路径的配置会被路径协议拒绝。即使配置了 `"*"` 或系统目录的父目录，系统保护目录和拒绝目录也始终不可信。可信宿主文件的读取/搜索采用与 workspace 相同的风险等级，写入/补丁为 `medium`。任意宿主 Shell 仍保持 `critical`，因为仅靠路径判定无法保证 Shell 命令只访问可信目录。
 | `tools.access_connector.enabled` | boolean | 启用连接器访问工具 |
 | `tools.max_output_chars` | number | 工具输出清洗与截断的统一长度上限 |
-| `tools.multimodal_generate.enabled` | boolean | 启用多模态生成工具 |
+| `tools.multimodal_gen_img.enabled` | boolean | 启用图片生成工具 |
+| `tools.multimodal_gen_vid.enabled` | boolean | 启用视频生成工具 |
 | `tools.help.enabled` | boolean | 启用帮助工具 |
 | `tools.do_search_web.enabled` | boolean | 启用网页搜索工具 |
 | `tools.do_search_web.mode` | enum | 搜索后端：`model_web_search` / `search_engine` |

@@ -4,29 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 
+import { generationManual } from "../../generation-manual.js";
+import { ASSISTANCE_TOOL_SCHEMA } from "../tool-schema/assistance.js";
+
 export const MULTIMODAL_MANUAL = {
-  multimodal_generate: {
-    summary: "Generate images or videos through native model APIs.",
-    usage: [
-      "{{tool:multimodal_generate}}({ generation_content, output_type: 'image', model_name, size, n })",
-      "{{tool:multimodal_generate}}({ generation_content, output_type: 'video', model_name, duration, aspect_ratio, resolution, image_urls })",
-    ],
-    params: {
-      generation_content: "Required generation prompt.",
-      output_type: "image (default) or video.",
-      model_name: "Optional; uses the configured default for the output type.",
-      image_urls: "Optional source image URLs; the model must support the input mode.",
-      size: "Image pixels or aspect ratio as defined by the model API.",
-      resolution: "Native resolution; required for MiniMax H3, e.g. 768P or 2K.",
-      duration: "Video duration in seconds; required for MiniMax H3.",
-      aspect_ratio:
-        "Video ratio, e.g. 16:9; required by MiniMax except single-image input, which uses source ratio.",
-      n: "Image count; omit for video.",
-      quality: "Native image quality.",
-      complexity: "OpenAI image complexity: low, medium or high.",
-    },
-    notes: ["Select a model declaring the requested output type and use its native parameters."],
-  },
+  ...generationManual(ASSISTANCE_TOOL_SCHEMA),
   multimodal_parse: {
     summary: "Parse images, audio, video, and binary documents, returning structured content.",
     usage: ["{{tool:multimodal_parse}}({ inputs, prompt, model_name })"],

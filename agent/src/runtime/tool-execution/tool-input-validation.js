@@ -20,6 +20,12 @@ function isMissingValue(issue) {
 
 function localizeIssue(runtime, issue) {
   const field = issueField(issue);
+  if (issue.code === "custom" && issue.message) {
+    return issue.path?.length ? `${field}: ${issue.message}` : issue.message;
+  }
+  if (issue.code === "too_small" || issue.code === "too_big") {
+    return `${field}: ${issue.message}`;
+  }
   if (isMissingValue(issue)) return tTool(runtime, "tools.input.fieldRequired", { field });
   if (issue.code === "unrecognized_keys") {
     return tTool(runtime, "tools.input.unknownFields", { keys: issue.keys.join(", ") });

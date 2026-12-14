@@ -150,10 +150,10 @@ test("executeToolCall: overflow keeps original semantic-transfer artifact and co
     size: 128,
   });
   const tool = {
-    name: "multimodal_generate",
+    name: "multimodal_gen_img",
     invoke: async () =>
       JSON.stringify({
-        toolName: "multimodal_generate",
+        toolName: "multimodal_gen_img",
         ok: true,
         status: "completed",
         text: "x".repeat(500),
@@ -162,7 +162,7 @@ test("executeToolCall: overflow keeps original semantic-transfer artifact and co
   };
 
   const result = await executeToolCall({
-    call: { id: "call_overflow_transfer", name: "multimodal_generate", args: {} },
+    call: { id: "call_overflow_transfer", name: "multimodal_gen_img", args: {} },
     tool,
     turn: 1,
     runtime: withAttachmentService({

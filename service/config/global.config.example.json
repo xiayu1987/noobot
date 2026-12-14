@@ -108,7 +108,10 @@
         }
       }
     },
-    "multimodal_generate": {
+    "multimodal_gen_img": {
+      "enabled": true
+    },
+    "multimodal_gen_vid": {
       "enabled": true
     },
     "help": {

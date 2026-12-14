@@ -3,13 +3,14 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { assertToolInputMatchesSchema } from "../../src/runtime/tool-execution/tool-input-validation.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { projectToolsForModel } from "../../src/models/tool/model-tool-definition.js";
 import { createModelRequestExecutor } from "@noobot/model-runtime";
 import { MODEL_CONTEXT_SEQUENCE_POLICY } from "@noobot/model-protocol";
 
-import { createMultimodalGenerateTool } from "../../src/tools/ai-models/multimodal-generate-tool.js";
+import { createMultimodalGenerationTools } from "../../src/tools/ai-models/multimodal-generate-tool.js";
 import { createTestModelHost } from "../helpers/test-model-host.js";
 import { refreshTestConfigSnapshot } from "../helpers/test-runtime-context.js";
 
@@ -20,7 +21,7 @@ function textResponse(body, status) {
 }
 
 async function rejectUnexpectedFetch() {
-  throw new Error("multimodal_generate must not fetch when modelPort is injected");
+  throw new Error("multimodal_gen_img must not fetch when modelPort is injected");
 }
 
 function withExecutorModelHost(runtime) {
@@ -55,17 +56,20 @@ function withExecutorModelHost(runtime) {
   return runtime;
 }
 
-function getMultimodalGenerateTool(runtime) {
+function getMultimodalGenerateTool(runtime, name = "multimodal_gen_img") {
   refreshTestConfigSnapshot(runtime);
-  const tools = createMultimodalGenerateTool({
-    agentContext: { bindings: { tools: [{ name: "multimodal_generate" }], runtime } },
-  });
-  const tool = tools.find((item) => item?.name === "multimodal_generate");
-  assert.ok(tool, "multimodal_generate tool should exist");
+  const tools = createMultimodalGenerationTools(
+    {
+      agentContext: { bindings: { tools: [{ name }], runtime } },
+    },
+    ["image", "video"],
+  );
+  const tool = tools.find((item) => item?.name === name);
+  assert.ok(tool, name);
   return tool;
 }
 
-test("multimodal_generate: failed image generation returns diagnostics and stable error code", async () => {
+test("multimodal_gen_img: failed image generation returns diagnostics and stable error code", async () => {
   const originalHttpsProxy = process.env.HTTPS_PROXY;
   process.env.HTTPS_PROXY = "http://user:secret@127.0.0.1:7890";
   const runtime = {
@@ -109,6 +113,7 @@ test("multimodal_generate: failed image generation returns diagnostics and stabl
       (error) => {
         assert.equal(error?.code, "RECOVERABLE_MULTIMODAL_GENERATE_FAILED");
         assert.match(error?.message || "", /WebSocket upgrade required/);
+        assert.doesNotMatch(error.message, /更换模型|switch models|check the model/i);
         assert.equal(error?.details?.modelAlias, "gpt_image_2");
         assert.equal(error?.details?.model, "gpt-image-2");
         assert.equal(error?.details?.callMode, "multimodal_generation");
@@ -130,7 +135,10 @@ test("multimodal_generate: failed image generation returns diagnostics and stabl
       runtime.modelHost = createTestModelHost({
         modelPort: {
           async invoke() {
-            throw Object.assign(new Error("Injected generation failure"), { requestUrl });
+            throw Object.assign(new Error("Injected generation failure"), {
+              requestUrl,
+              status: 429,
+            });
           },
         },
         modelSpec: null,
@@ -143,6 +151,7 @@ test("multimodal_generate: failed image generation returns diagnostics and stabl
         (error) => {
           assert.equal(error.code, "RECOVERABLE_MULTIMODAL_GENERATE_FAILED");
           assert.equal(error.details.requestUrl, expected);
+          assert.equal(error.message, "Injected generation failure");
           return true;
         },
       );
@@ -153,7 +162,7 @@ test("multimodal_generate: failed image generation returns diagnostics and stabl
   }
 });
 
-test("multimodal_generate: model configuration is the only image API type authority", async () => {
+test("multimodal_gen_img: model configuration is the only image API type authority", async () => {
   let modelRequest = null;
   const runtime = {
     globalConfig: {
@@ -207,23 +216,64 @@ test("multimodal_generate: model configuration is the only image API type author
     assert.equal(key in parameters, false);
   }
   assert.deepEqual(parameters.required, ["generation_content"]);
-  assert.deepEqual(parameters.properties.output_type.enum, ["image", "video"]);
-  assert.equal(tool.schema.parse({ generation_content: "draw" }).output_type, "image");
+  const videoTool = getMultimodalGenerateTool(runtime, "multimodal_gen_vid");
+  const keys = (t) =>
+    Object.keys(projectToolsForModel([t])[0].function.parameters.properties).sort();
+  assert.deepEqual(keys(tool), [
+    "complexity",
+    "generation_content",
+    "image_urls",
+    "model_name",
+    "n",
+    "quality",
+    "resolution",
+    "size",
+  ]);
+  assert.deepEqual(keys(videoTool), [
+    "aspect_ratio",
+    "duration",
+    "generation_content",
+    "image_urls",
+    "model_name",
+    "resolution",
+  ]);
+  assert.throws(
+    () =>
+      assertToolInputMatchesSchema(
+        tool,
+        { generation_content: "draw", duration: 1, aspect_ratio: "" },
+        runtime,
+      ),
+    /duration.*aspect_ratio/,
+  );
+  assert.throws(
+    () =>
+      assertToolInputMatchesSchema(
+        videoTool,
+        { generation_content: "fly", aspect_ratio: "bad" },
+        runtime,
+      ),
+    /aspect_ratio.*16:9/,
+  );
+  assert.throws(
+    () =>
+      assertToolInputMatchesSchema(tool, { generation_content: "draw", image_urls: [""] }, runtime),
+    /image_urls\.0.*(non-empty|非空)/,
+  );
   const video = {
     generation_content: "fly",
-    output_type: "video",
     duration: 5,
     aspect_ratio: "16:9",
     resolution: "720p",
   };
-  assert.deepEqual(tool.schema.parse(video), video);
+  assert.deepEqual(videoTool.schema.parse(video), video);
   for (const option of [
     { n: 2 },
     { quality: "high" },
     { complexity: "low" },
     { size: "1024x1024" },
   ]) {
-    assert.equal(tool.schema.safeParse({ ...video, ...option }).success, false);
+    assert.equal(videoTool.schema.safeParse({ ...video, ...option }).success, false);
   }
   for (const option of [{ duration: 5 }, { aspect_ratio: "16:9" }]) {
     const result = tool.schema.safeParse({ generation_content: "draw", ...option });
@@ -236,9 +286,10 @@ test("multimodal_generate: model configuration is the only image API type author
     { generation_content: "draw", n: 11 },
     { ...video, duration: 0 },
     { ...video, aspect_ratio: "invalid" },
+    { ...video, aspect_ratio: "  " },
     { generation_content: "draw", image_urls: [""] },
   ]) {
-    await assert.rejects(tool.invoke(input));
+    await assert.rejects((input.generation_content === "fly" ? videoTool : tool).invoke(input));
   }
   assert.equal(modelRequest, null);
   runtime.globalConfig.providers.chat_only = {
@@ -248,7 +299,17 @@ test("multimodal_generate: model configuration is the only image API type author
   runtime.globalConfig.multimodal = { generation: { default_models: { image: "chat_only" } } };
   for (const locale of ["zh-CN", "en-US"]) {
     runtime.runConfig = { locale };
-    const description = getMultimodalGenerateTool(runtime).schema.shape.size.description;
+    const imageTool = getMultimodalGenerateTool(runtime);
+    const description = imageTool.schema.shape.size.description;
+    assert.throws(
+      () => assertToolInputMatchesSchema(imageTool, { generation_content: "draw", n: 11 }, runtime),
+      locale === "zh-CN" ? /n: .*整数/ : /n: .*integer/,
+    );
+    const localizedVideo = getMultimodalGenerateTool(runtime, "multimodal_gen_vid");
+    assert.throws(
+      () => assertToolInputMatchesSchema(localizedVideo, { ...video, duration: 0 }, runtime),
+      locale === "zh-CN" ? /duration: .*正整数/ : /duration: .*integer/,
+    );
     assert.match(description, locale === "zh-CN" ? /所选模型/ : /selected model/);
     assert.doesNotMatch(description, /chat_only|openai_images|Configured default/);
   }
@@ -272,7 +333,7 @@ test("multimodal_generate: model configuration is the only image API type author
   );
 });
 
-test("multimodal_generate: an unknown requested model is rejected before capability resolution", async () => {
+test("multimodal_gen_img: an unknown requested model is rejected before capability resolution", async () => {
   const runtime = {
     globalConfig: {
       providers: {
@@ -312,12 +373,13 @@ test("multimodal_generate: an unknown requested model is rejected before capabil
       assert.equal(error?.code, "RECOVERABLE_MODEL_NOT_FOUND");
       assert.match(error?.message || "", /gpt-image-1/);
       assert.equal(error?.details?.requestedModel, "gpt-image-1");
+      assert.equal(error.details.configIssues.length, 1);
       return true;
     },
   );
 });
 
-test("multimodal_generate: canonical provider merge preserves Windows default image capability", async () => {
+test("multimodal_gen_img: canonical provider merge preserves Windows default image capability", async () => {
   let modelRequest = null;
   const modelAlias = ["gpt", "5", "6", "sol"].join("_");
   const runtime = {
@@ -392,7 +454,7 @@ test("multimodal_generate: canonical provider merge preserves Windows default im
   );
 });
 
-test("multimodal_generate: Native generation completion without an image artifact is a failure", async () => {
+test("multimodal_gen_img: Native generation completion without an image artifact is a failure", async () => {
   const runtime = {
     globalConfig: {
       providers: {
@@ -432,7 +494,7 @@ test("multimodal_generate: Native generation completion without an image artifac
   );
 });
 
-test("multimodal_generate: native video uses the configured video model and returns an attachment", async () => {
+test("multimodal_gen_vid: native video uses the configured video model and returns an attachment", async () => {
   const calls = [];
   const runtime = {
     globalConfig: {
@@ -466,9 +528,15 @@ test("multimodal_generate: native video uses the configured video model and retu
       },
     },
   };
-  const tool = getMultimodalGenerateTool(withExecutorModelHost(runtime));
+  const tool = getMultimodalGenerateTool(withExecutorModelHost(runtime), "multimodal_gen_vid");
   const result = JSON.parse(
-    await tool.invoke({ generation_content: "a bird flies", output_type: "video", duration: 5 }),
+    await tool.invoke({
+      generation_content: "a bird flies",
+      duration: 5,
+      aspect_ratio: "16:9",
+      resolution: "720p",
+      image_urls: ["https://cdn.example.test/bird.png"],
+    }),
   );
   assert.equal(result.ok, true);
   assert.equal(result.summary.generated_video_count, 1);
@@ -476,7 +544,14 @@ test("multimodal_generate: native video uses the configured video model and retu
   assert.equal(result.outputArtifacts[0].mimeType, "video/mp4");
   assert.equal(result.outputArtifacts[0].contentBase64, "AQI=");
   assert.equal(calls[2].headers, undefined);
-  assert.equal(JSON.parse(calls[0].body).tools, undefined);
+  assert.deepEqual(JSON.parse(calls[0].body), {
+    model: "grok-imagine-video-1.5",
+    prompt: "a bird flies",
+    duration: 5,
+    aspect_ratio: "16:9",
+    resolution: "720p",
+    image: { url: "https://cdn.example.test/bird.png" },
+  });
 });
 
 test("downloaded images without a MIME declaration use the response media type and extension", async () => {

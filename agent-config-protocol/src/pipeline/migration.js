@@ -47,9 +47,38 @@ function deletePath(root, segments) {
   }
 }
 
+const RETIRED_GENERATOR = "multimodal_generate";
+const GENERATORS = Object.freeze(["multimodal_gen_img", "multimodal_gen_vid"]);
+
+function migrateGenerationTools({ tools, scenarios }) {
+  if (isPlainObject(tools?.bindings) && Object.hasOwn(tools.bindings, RETIRED_GENERATOR)) {
+    throw new TypeError(
+      `Replace tools.bindings.${RETIRED_GENERATOR} with distinct bindings for ${GENERATORS.join(" and ")}`,
+    );
+  }
+  if (isPlainObject(tools) && Object.hasOwn(tools, RETIRED_GENERATOR)) {
+    const enabled = tools[RETIRED_GENERATOR]?.enabled;
+    if (typeof enabled !== "boolean")
+      throw new TypeError(`tools.${RETIRED_GENERATOR}.enabled must be boolean`);
+    for (const name of GENERATORS) {
+      if (!Object.hasOwn(tools, name)) tools[name] = { enabled };
+    }
+    delete tools[RETIRED_GENERATOR];
+  }
+  if (!isPlainObject(scenarios?.definitions)) return;
+  for (const scenario of Object.values(scenarios.definitions)) {
+    const names = scenario?.tools;
+    if (!Array.isArray(names) || !names.includes(RETIRED_GENERATOR)) continue;
+    scenario.tools = [
+      ...new Set(names.flatMap((name) => (name === RETIRED_GENERATOR ? GENERATORS : [name]))),
+    ];
+  }
+}
+
 export function migrateConfigFileToCurrentProtocol(config = {}) {
   if (!isPlainObject(config)) return config;
   const migrated = structuredClone(config);
+  migrateGenerationTools(migrated);
   for (const segments of RETIRED_CONFIG_PATHS) deletePath(migrated, segments);
   return migrated;
 }

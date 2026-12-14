@@ -93,6 +93,16 @@ test("tool definitions sent to models are plain root objects", async () => {
               ...provider,
               multimodal_parsing: { enabled: true, input_modalities: ["image"] },
             },
+            video_model: {
+              ...provider,
+              multimodal_generation: {
+                support_generation: {
+                  enabled: true,
+                  support_scope: ["video"],
+                  api_type: "xai_video",
+                },
+              },
+            },
             image_model: {
               ...provider,
               multimodal_generation: {

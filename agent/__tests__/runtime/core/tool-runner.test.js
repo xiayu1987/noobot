@@ -133,13 +133,13 @@ test("executeToolCall rejects a non-array outputResources declaration", async ()
 test("executeToolCall does not promote ordinary tool attachments into semantic transfer", async () => {
   const call = {
     id: "call_1",
-    name: "multimodal_generate",
+    name: "multimodal_gen_img",
     args: {},
   };
   const tool = {
-    name: "multimodal_generate",
+    name: "multimodal_gen_img",
     invoke: async () => ({
-      toolName: "multimodal_generate",
+      toolName: "multimodal_gen_img",
       ok: true,
       attachments: [
         {
@@ -152,7 +152,7 @@ test("executeToolCall does not promote ordinary tool attachments into semantic t
           path: "/tmp/a.png",
           relativePath: "runtime/attach/scoped/s1/model/a.png",
           generatedByModel: true,
-          generationSource: "multimodal_generate_tool",
+          generationSource: "multimodal_gen_img_tool",
         },
       ],
     }),
@@ -172,13 +172,13 @@ test("executeToolCall does not promote ordinary tool attachments into semantic t
 test("executeToolCall preserves strict V2 transfer envelopes from structured tool results", async () => {
   const call = {
     id: "call_transfer_result",
-    name: "multimodal_generate",
+    name: "multimodal_gen_img",
     args: {},
   };
   const tool = {
-    name: "multimodal_generate",
+    name: "multimodal_gen_img",
     invoke: async () => ({
-      toolName: "multimodal_generate",
+      toolName: "multimodal_gen_img",
       ok: true,
       transferEnvelopes: [
         attachmentEnvelope({

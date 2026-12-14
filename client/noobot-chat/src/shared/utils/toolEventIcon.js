@@ -23,6 +23,7 @@ import {
   Share,
   Switch,
   Tools,
+  VideoCamera,
 } from "@element-plus/icons-vue";
 import { text } from "@noobot/shared/value";
 
@@ -40,7 +41,8 @@ const TOOL_CALL_ICONS = Object.freeze({
   user_interaction: ChatDotRound,
   access_connector: Link,
   do_search_web: Search,
-  multimodal_generate: MagicStick,
+  multimodal_gen_img: MagicStick,
+  multimodal_gen_vid: VideoCamera,
   multimodal_parse: Picture,
   task_summary: Document,
   task_check: Finished,

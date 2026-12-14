@@ -65,7 +65,7 @@ const EXPECTED_TOOLS = Object.freeze([
 const EXTERNAL_AND_NATIVE_TOOLS = Object.freeze([
   "execute_native_script",
   "multimodal_parse",
-  "multimodal_generate",
+  "multimodal_gen_img",
   "call_service",
   "do_search_web",
   "help",
@@ -483,7 +483,7 @@ test("@full PBE-043 普通用户原生、多模态与外部工具结果闭环", 
         "严格按顺序且每种只调用一次以下七个工具；即使某个外部服务失败，也必须继续后续步骤，不得调用 switch_model：",
         '1) execute_native_script 不传输入，先 const target = await output.file(\'case036-native.svg\'); 再执行 await files.writeText(target, \'<svg xmlns="http://www.w3.org/2000/svg" width="320" height="80"><rect width="320" height="80" fill="white"/><text x="10" y="45" fill="black" font-size="24">CASE036-NATIVE</text></svg>\');；',
         `2) multimodal_parse 的 inputs[0].source 原样使用上一步返回的 attachmentRef，model_name 使用 ${noobot.modelAlias}，提示词为 Extract the exact visible text；`,
-        "3) multimodal_generate 不传 model_name，生成一张简洁的红色正方形图片，n=1；",
+        "3) multimodal_gen_img 不传 model_name，生成一张简洁的红色正方形图片，n=1；",
         "4) call_service 调用 weather_service.get_weather，queryString.city=Shanghai，custom_param=j1；",
         "5) do_search_web 搜索 Noobot GitHub；",
         "6) help 使用 command=--experience；",
@@ -546,7 +546,7 @@ test("@full PBE-043 普通用户原生、多模态与外部工具结果闭环", 
   const parseResult = results.find((event) => event.data.toolCallId === parseCall.data.toolCallId);
   expect(parseResult.data.success, parseResult.data.result).toBe(true);
   expect(JSON.parse(parseResult.data.result).text).toContain("CASE036-NATIVE");
-  const generationCall = calls.find((event) => event.data.tool === "multimodal_generate");
+  const generationCall = calls.find((event) => event.data.tool === "multimodal_gen_img");
   const generationResult = results.find(
     (event) => event.data.toolCallId === generationCall.data.toolCallId,
   );

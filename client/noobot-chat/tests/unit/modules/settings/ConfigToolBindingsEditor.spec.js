@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import ConfigToolBindingsEditor from "../../../../src/modules/settings/components/ConfigToolBindingsEditor.vue";
 import { buildConfigDocumentForSave } from "../../../../src/modules/settings/state/configDocumentState.js";
 import { useLocale } from "../../../../src/shared/i18n/useLocale.js";
+import { resolveToolEventVisual } from "../../../../src/shared/utils/toolEventIcon.js";
 import { BUILTIN_TOOL_IDS } from "noobot-agent/tools";
 
 const { locale, setLocale, translate } = useLocale();
@@ -46,6 +47,21 @@ function editor(bindings, toolSettings = settings) {
 }
 
 describe("tool binding selection", () => {
+  it("distinguishes image and video in settings and tool events in both locales", () => {
+    const ids = ["multimodal_gen_img", "multimodal_gen_vid"];
+    expect([...BUILTIN_TOOL_IDS]).toEqual(expect.arrayContaining(ids));
+    const icons = ids.map(
+      (toolName) => resolveToolEventVisual({ event: "tool_call", toolName }).icon,
+    );
+    expect(icons[0]).not.toBe(icons[1]);
+    for (const language of ["zh-CN", "en-US"]) {
+      setLocale(language);
+      for (const group of ["configFields", "toolNames"]) {
+        expect(translate(`${group}.${ids[0]}`)).toMatch(/图片|image/i);
+        expect(translate(`${group}.${ids[1]}`)).toMatch(/视频|video/i);
+      }
+    }
+  });
   it("localizes tool options and configured entries when the language changes", async () => {
     const bindings = reactive({ read_file: { bindingName: "custom_read" } });
     const toolIds = [...BUILTIN_TOOL_IDS];

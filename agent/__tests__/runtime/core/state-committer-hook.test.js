@@ -483,9 +483,9 @@ test("state-committer retains canonical results in storage and model context", a
   });
 
   await committer.pushToolResult({
-    call: { id: "call_compact", name: "multimodal_generate", args: {} },
+    call: { id: "call_compact", name: "multimodal_gen_img", args: {} },
     toolResultText: JSON.stringify({
-      toolName: "multimodal_generate",
+      toolName: "multimodal_gen_img",
       ok: true,
       empty: [],
       nullable: null,
@@ -501,7 +501,7 @@ test("state-committer retains canonical results in storage and model context", a
   assert.equal(Object.hasOwn(payload, "nullable"), true);
   assert.equal(payload.nullable, null);
   assert.deepEqual(JSON.parse(turnMessageStore.items[0].content), {
-    toolName: "multimodal_generate",
+    toolName: "multimodal_gen_img",
     ok: true,
     empty: [],
     nullable: null,
@@ -509,7 +509,7 @@ test("state-committer retains canonical results in storage and model context", a
   });
   assert.equal("transferResult" in payload, false);
   assert.equal("attachmentMetas" in payload, false);
-  assert.equal(payload.toolName, "multimodal_generate");
+  assert.equal(payload.toolName, "multimodal_gen_img");
   assert.deepEqual(payload.transferEnvelopes, [envelope]);
   assert.equal("transferEnvelopes" in turnMessageStore.items[0], true);
   assert.deepEqual(turnMessageStore.items[0].transferEnvelopes, [envelope]);

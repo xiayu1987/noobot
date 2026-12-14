@@ -23,5 +23,6 @@ const TEXT_TOOLS = [
 export function registerToolOutputPolicies(register) {
   for (const toolName of TEXT_TOOLS) register({ toolName, type: "text" });
   register({ toolName: "read_file", type: "source_reference" });
-  register({ toolName: "multimodal_generate", type: "attachment_bytes" });
+  register({ toolName: "multimodal_gen_img", type: "attachment_bytes" });
+  register({ toolName: "multimodal_gen_vid", type: "attachment_bytes" });
 }

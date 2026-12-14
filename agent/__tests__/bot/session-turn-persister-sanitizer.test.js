@@ -358,8 +358,8 @@ test("SessionTurnPersister persists tool transfer envelopes into session turns",
           role: "tool",
           type: "tool_result",
           tool_call_id: "call_1",
-          toolName: "multimodal_generate",
-          content: JSON.stringify({ toolName: "multimodal_generate", ok: true }),
+          toolName: "multimodal_gen_img",
+          content: JSON.stringify({ toolName: "multimodal_gen_img", ok: true }),
           transferEnvelopes: [
             {
               protocol: "noobot.semantic-transfer",

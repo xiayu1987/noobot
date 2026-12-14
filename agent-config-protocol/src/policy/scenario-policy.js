@@ -19,7 +19,8 @@ export const PROGRAMMING_REQUIRED_TOOL_NAMES = Object.freeze([
   "patch_file",
   "execute_script",
   "execute_native_script",
-  "multimodal_generate",
+  "multimodal_gen_img",
+  "multimodal_gen_vid",
   "multimodal_parse",
 ]);
 export const PROGRAMMING_AUXILIARY_TOOL_NAMES = Object.freeze([

@@ -262,7 +262,8 @@ const TOOLS_STRUCTURE = object({
       endpoints: object({ search: endpointStructure }),
     }),
   }),
-  multimodal_generate: toolToggle(),
+  multimodal_gen_img: toolToggle(),
+  multimodal_gen_vid: toolToggle(),
   help: toolToggle(),
 });
 

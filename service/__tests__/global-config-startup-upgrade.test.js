@@ -130,6 +130,28 @@ test("direct startup reports malformed config without writing or assigning a ver
   }
 });
 
+test("startup splits disabled generation tools once without overwriting explicit switches", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "noobot-generation-startup-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const filePath = path.join(root, "global.config.json");
+  const source = createServiceGlobalConfigSource({ filePath });
+  const original = JSON.parse(
+    await readFile(new URL("../config/global.config.example.json", import.meta.url), "utf8"),
+  );
+  original.tools.multimodal_generate = { enabled: false };
+  delete original.tools.multimodal_gen_vid;
+  await writeFile(filePath, JSON.stringify(original), { mode: 0o600 });
+  assert.equal((await upgradeGlobalConfig(source)).changed, true);
+  const { tools } = await source.loadRawConfig();
+  assert.equal(Object.hasOwn(tools, "multimodal_generate"), false);
+  assert.equal(tools.multimodal_gen_img.enabled, true);
+  assert.equal(tools.multimodal_gen_vid.enabled, false);
+  const before = await fileSnapshot(filePath);
+  assert.equal((await upgradeGlobalConfig(source)).changed, false);
+  assert.deepEqual(await fileSnapshot(filePath), before);
+  assert.equal((await readdir(root)).filter((name) => name.endsWith(".bak")).length, 1);
+});
+
 test("startup migrates an existing journal budget once and preserves other configuration", async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "noobot-partition-config-startup-"));
   t.after(() => rm(root, { recursive: true, force: true }));

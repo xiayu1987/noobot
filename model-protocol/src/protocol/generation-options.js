@@ -61,16 +61,42 @@ export const MODEL_GENERATION_OUTPUT_TYPES = Object.freeze(
   Object.keys(MODEL_GENERATION_OPTION_FIELDS),
 );
 
+const OPTION_KEYS = new Map(
+  MODEL_GENERATION_OUTPUT_TYPES.map((type) => [
+    type,
+    new Set(Object.values(MODEL_GENERATION_OPTION_FIELDS[type])),
+  ]),
+);
+
 export function requireGenerationOptionKeys(source, outputType) {
-  const allowed = new Set(Object.values(MODEL_GENERATION_OPTION_FIELDS[outputType]));
+  const allowed = OPTION_KEYS.get(outputType);
+  if (!allowed) throw new TypeError(`unsupported generation output type: ${outputType}`);
   for (const key of Object.keys(source)) {
     if (!allowed.has(key))
       throw new TypeError(`unsupported ${outputType} generation option: ${key}`);
+    if (
+      source[key] !== undefined &&
+      !["n", "duration", "imageUrls"].includes(key) &&
+      typeof source[key] !== "string"
+    )
+      throw new TypeError(`model operation.options.${key} must be a string`);
   }
 }
 
+export const GENERATION_IMAGE_COUNT = Object.freeze({ min: 1, max: 10 });
+export const GENERATION_COMPLEXITIES = Object.freeze(["low", "medium", "high"]);
+export const GENERATION_MIN_DURATION = 1;
+
+export function isGenerationImageUrl(value) {
+  return typeof value === "string" && Boolean(value.trim());
+}
+
+export function isVideoAspectRatio(value) {
+  return typeof value === "string" && ASPECT_RATIO_SIZE.pattern.test(value.trim());
+}
+
 export function normalizeGenerationImageUrls(value = []) {
-  if (!Array.isArray(value) || value.some((item) => !text(item)))
+  if (!Array.isArray(value) || !value.every(isGenerationImageUrl))
     throw new TypeError("model operation.options.imageUrls must contain non-empty strings");
   return Object.freeze(value.map((item) => text(item)));
 }
@@ -78,14 +104,17 @@ export function normalizeGenerationImageUrls(value = []) {
 export function normalizeVideoGenerationOptions(source) {
   requireGenerationOptionKeys(source, "video");
   const duration = source.duration;
-  if (duration !== undefined && (!Number.isInteger(duration) || duration < 1))
+  if (
+    duration !== undefined &&
+    (!Number.isSafeInteger(duration) || duration < GENERATION_MIN_DURATION)
+  )
     throw new TypeError("video duration must be a positive integer");
-  const aspectRatio = text(source.aspectRatio);
-  if (aspectRatio && !/^[1-9]\d*:[1-9]\d*$/.test(aspectRatio))
+  const { aspectRatio } = source;
+  if (aspectRatio !== undefined && !isVideoAspectRatio(aspectRatio))
     throw new TypeError("video aspectRatio must use width:height notation");
   return Object.freeze({
     ...(duration === undefined ? {} : { duration }),
-    aspectRatio,
+    ...(aspectRatio === undefined ? {} : { aspectRatio: aspectRatio.trim() }),
     resolution: text(source.resolution),
     imageUrls: normalizeGenerationImageUrls(source.imageUrls),
   });

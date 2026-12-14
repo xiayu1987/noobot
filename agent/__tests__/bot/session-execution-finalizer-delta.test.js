@@ -340,7 +340,7 @@ for (const checkpoint of [false, true]) {
           generatedByModel: true,
           name: "image.png",
           mimeType: "image/png",
-          generationSource: "multimodal_generate_tool",
+          generationSource: "multimodal_gen_img_tool",
           owner: { type: "plugin", id: "harness-plugin", extra: "drop" },
           raw: "drop",
         },

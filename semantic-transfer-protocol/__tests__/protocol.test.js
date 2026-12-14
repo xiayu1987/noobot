@@ -406,7 +406,8 @@ test("tool input and output policies come from the protocol registry", () => {
   assert.equal(hasToolInputPolicy("write_file"), true);
   assert.equal(getToolInputPolicy("write_file").field, "content");
   assert.equal(getToolOutputPolicy("write_file").type, "text");
-  assert.equal(getToolOutputPolicy("multimodal_generate").type, "attachment_bytes");
+  assert.equal(getToolOutputPolicy("multimodal_gen_img").type, "attachment_bytes");
+  assert.equal(getToolOutputPolicy("multimodal_gen_vid").type, "attachment_bytes");
   assert.throws(() => getToolInputPolicy("unknown"), /tool_input_policy_not_registered/);
   assert.throws(() => getToolOutputPolicy("unknown"), /tool_output_policy_not_registered/);
 });

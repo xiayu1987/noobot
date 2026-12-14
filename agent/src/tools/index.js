@@ -13,7 +13,7 @@ import { createUserInteractionTool } from "./collaboration/user-interaction-tool
 import { createMcpTool } from "./execution/mcp-tool.js";
 import { createConnectorAccessTool } from "./connectors/connector-access-tool.js";
 import { createWebSearchTool } from "./ai-models/web-search-tool.js";
-import { createMultimodalGenerateTool } from "./ai-models/multimodal-generate-tool.js";
+import { createMultimodalGenerationTools } from "./ai-models/multimodal-generate-tool.js";
 import { createMultimodalParseTool } from "./ai-models/multimodal-parse-tool.js";
 import { createTaskCheckTool } from "./collaboration/task-check-tool.js";
 import { createHelpTool } from "./collaboration/help-tool.js";
@@ -22,7 +22,7 @@ export { BUILTIN_TOOL_IDS } from "./constants/index.js";
 import { runBuildToolsAdapter } from "./adapter.js";
 import { assertToolPathContract } from "@noobot/path-resolver";
 import {
-  MODEL_MULTIMODAL_MODALITY,
+  MODEL_GENERATION_OUTPUT_TYPES,
   supportsModelMultimodalGeneration,
   supportsModelMultimodalParsing,
 } from "@noobot/model-protocol";
@@ -55,12 +55,12 @@ function filterToolsByConfigEnabled(tools = [], effectiveConfig = {}) {
   });
 }
 
-function hasEnabledMultimodalGenerationProvider(effectiveConfig = {}) {
+function hasEnabledMultimodalGenerationProvider(effectiveConfig, modality) {
   const providers = effectiveConfig?.providers || {};
   return Object.values(providers).some(
     (providerConfig) =>
       providerConfig?.enabled !== false &&
-      supportsModelMultimodalGeneration(providerConfig, [MODEL_MULTIMODAL_MODALITY.IMAGE]),
+      supportsModelMultimodalGeneration(providerConfig, [modality]),
   );
 }
 
@@ -76,7 +76,9 @@ async function buildToolsDefault(ctx) {
   const runtime = getRuntimeFromAgentContext(ctx.agentContext);
   const effectiveConfig = runtime.configSnapshot.config;
   const { allowUserInteraction } = runtime.systemRuntime.config;
-  const enableMultimodalGenerateTool = hasEnabledMultimodalGenerationProvider(effectiveConfig);
+  const generationModalities = MODEL_GENERATION_OUTPUT_TYPES.filter((modality) =>
+    hasEnabledMultimodalGenerationProvider(effectiveConfig, modality),
+  );
   const enableMultimodalParseTool = hasEnabledMultimodalParsingProvider(effectiveConfig);
   const baseTools = [
     ...createFileTool(ctx),
@@ -86,7 +88,7 @@ async function buildToolsDefault(ctx) {
     ...createServiceTool(ctx),
     ...createMcpTool(ctx),
     ...createWebSearchTool(ctx),
-    ...(enableMultimodalGenerateTool ? createMultimodalGenerateTool(ctx) : []),
+    ...createMultimodalGenerationTools(ctx, generationModalities),
     ...(enableMultimodalParseTool ? createMultimodalParseTool(ctx) : []),
     ...createConnectorAccessTool(ctx),
     ...createModelTool(ctx),
