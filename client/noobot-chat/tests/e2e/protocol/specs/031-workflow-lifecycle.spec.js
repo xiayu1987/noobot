@@ -336,7 +336,10 @@ test("@full PBE-032 Workflow 完成后普通消息再切回 Workflow", async ({
   );
   assertRootModelInvocation(ordinaryTrace, noobot.sessionId, ordinary.identity.turnScopeId);
   const workflowChildTraces = traces.filter(
-    (record) => record.parentSessionId === noobot.sessionId && isMainAgentModelInvocation(record),
+    (record) =>
+      record.turnScopeId !== ordinary.identity.turnScopeId &&
+      record.parentSessionId === noobot.sessionId &&
+      isMainAgentModelInvocation(record),
   );
   expect(
     new Set(workflowChildTraces.map((record) => record.dialogProcessId)).size,

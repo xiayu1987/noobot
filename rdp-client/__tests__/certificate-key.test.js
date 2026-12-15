@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createPublicKey, X509Certificate } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -18,6 +18,8 @@ for (const algorithm of ["rsa", "ec"]) {
     try {
       const certPath = join(directory, "cert.pem");
       const keyPath = join(directory, "key.pem");
+      const configPath = join(directory, "openssl.cnf");
+      writeFileSync(configPath, "[req]\ndistinguished_name = subject\n[subject]\n");
       const keyOptions =
         algorithm === "rsa"
           ? ["-newkey", "rsa:2048"]
@@ -32,7 +34,7 @@ for (const algorithm of ["rsa", "ec"]) {
           "-days",
           "1",
           "-config",
-          "/dev/null",
+          configPath,
           "-subj",
           "/CN=binding-test",
           "-keyout",
