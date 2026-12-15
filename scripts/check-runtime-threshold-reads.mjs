@@ -122,9 +122,13 @@ async function libraryExportFiles() {
 }
 
 const IMPORT_PROBE = `
-try { await import(process.argv[1]); process.stdout.write("null"); }
-catch (error) { process.stdout.write(JSON.stringify(String(error?.message ?? error))); }
-process.exit(0);
+let failure = null;
+try { await import(process.argv[1]); }
+catch (error) { failure = String(error?.message ?? error); }
+process.stdout.write(JSON.stringify(failure), (error) => {
+  if (error) throw error;
+  process.exit(0);
+});
 `;
 
 function importFailureInFreshProcess(file) {

@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import ssh from "ssh2";
 import { rdp } from "../src/desktop/rdp.js";
 
@@ -29,14 +29,19 @@ test(
   "SFTP publishes only completed uploads and reports failed cleanup",
   { timeout: 28000 },
   async (t) => {
-    const pair = ssh.utils.generateKeyPairSync("ed25519");
+    const { privateKey } = generateKeyPairSync("ec", {
+      namedCurve: "prime256v1",
+      privateKeyEncoding: { type: "sec1", format: "pem" },
+    });
+    const hostKey = ssh.utils.parseKey(privateKey);
+    if (hostKey instanceof Error) throw hostKey;
     const files = new Map();
     let failure;
     let controller;
     let authAttempts = 0;
     const rejectedKeys = [];
     t.after(() => assert.deepEqual(rejectedKeys, Array(3).fill("KEY_EXCHANGE_FAILED")));
-    const server = new ssh.Server({ hostKeys: [pair.private] }, (client) => {
+    const server = new ssh.Server({ hostKeys: [privateKey] }, (client) => {
       client.setNoDelay(true);
       client.on("error", (error) => rejectedKeys.push(error.message));
       client.on("authentication", () => {
@@ -114,9 +119,7 @@ test(
       sftpPort: server.address().port,
       sftpUsername: "test",
       sftpPassword: "fixture",
-      sftpHostKeySha256: createHash("sha256")
-        .update(ssh.utils.parseKey(pair.private).getPublicSSH())
-        .digest("base64"),
+      sftpHostKeySha256: createHash("sha256").update(hostKey.getPublicSSH()).digest("base64"),
     };
     const name = "sample.bin";
     const data = Buffer.from([0, 255, 128, 13, 10]);
