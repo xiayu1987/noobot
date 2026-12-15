@@ -11,7 +11,25 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { replaceJsonVersion } from "./bump-version.mjs";
+import { replaceJsonVersion, withLockVersion } from "./bump-version.mjs";
+
+test("lock versions keep npm field order on initial and repeated bumps", () => {
+  const dependencies = { dep: "1.0.0" };
+  const name = "@demo/client";
+  for (const entry of [
+    { name, dependencies },
+    { name, dependencies, version: "1.0.0" },
+  ]) {
+    const next = withLockVersion(entry, "2.0.0");
+    const expected = JSON.stringify({ name, version: "2.0.0", dependencies });
+    assert.equal(JSON.stringify(next), expected);
+    assert.equal(JSON.stringify(withLockVersion(next, "2.0.0")), expected);
+  }
+  assert.deepEqual(Object.keys(withLockVersion({ dependencies }, "2.0.0")), [
+    "version",
+    "dependencies",
+  ]);
+});
 
 test("version bump keeps the original JSON layout", () => {
   const source = [

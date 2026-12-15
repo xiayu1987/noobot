@@ -75,22 +75,23 @@ async function resolveProjectJsonFiles() {
   ];
 }
 
+export function withLockVersion(entry, version) {
+  const { name, ...fields } = entry;
+  delete fields.version;
+  return name === undefined ? { version, ...fields } : { name, version, ...fields };
+}
+
 async function updatePackageLock(version, projectJsonFiles) {
   const lockFile = "package-lock.json";
   const lock = await readJson(lockFile);
-  lock.version = version;
-  if (lock.packages?.[""]) {
-    lock.packages[""].version = version;
-  }
   for (const relativeFile of projectJsonFiles) {
-    if (relativeFile === "package.json" || relativeFile.endsWith("/manifest.json")) continue;
-    const packageDir = relativeFile.slice(0, -"package.json".length).replace(/\/$/, "");
-    const packageKey = packageDir || "";
+    if (relativeFile.endsWith("/manifest.json")) continue;
+    const packageKey = relativeFile.slice(0, -"package.json".length).replace(/\/$/, "");
     if (lock.packages?.[packageKey]) {
-      lock.packages[packageKey].version = version;
+      lock.packages[packageKey] = withLockVersion(lock.packages[packageKey], version);
     }
   }
-  await writeJson(lockFile, lock);
+  await writeJson(lockFile, withLockVersion(lock, version));
 }
 
 export function run(command, args, options = {}) {
