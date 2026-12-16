@@ -108,7 +108,7 @@ export const CHECK = defineCheck({
   },
   exemptions: [],
   baseline: {
-    complexityCount: 73,
+    complexityCount: 72,
     longFunctionCount: 49,
     maxComplexity: 33,
     nestedTernaryCount: 57,

@@ -35,36 +35,9 @@ function stripCodeFence(sourceText = "") {
   return trimmed.slice(contentStart, -3).trim();
 }
 
-function scanTokenEnd(source, cursor) {
-  const quote = source[cursor] === '"' || source[cursor] === "'" ? source[cursor] : "";
-  if (!quote) {
-    while (cursor < source.length && !/\s/.test(source[cursor])) cursor += 1;
-    return cursor;
-  }
-  const closing = source.indexOf(quote, cursor + 1);
-  return closing < 0 ? source.length : closing + 1;
-}
-
-function tokenize(line = "") {
-  const source = String(line || "");
-  const tokens = [];
-  let cursor = 0;
-  while (cursor < source.length) {
-    cursor = skipWhitespace(source, cursor);
-    if (cursor >= source.length) break;
-    const start = cursor;
-    cursor = scanTokenEnd(source, cursor);
-    tokens.push(source.slice(start, cursor));
-  }
-  return tokens;
-}
-
-function unquote(value = "") {
-  const raw = text(value);
-  if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
-    return raw.slice(1, -1);
-  }
-  return raw;
+function wordEnd(source, cursor) {
+  while (cursor < source.length && !/\s/.test(source[cursor])) cursor += 1;
+  return cursor;
 }
 
 function isAttributeKeyStart(character = "") {
@@ -83,25 +56,35 @@ function skipWhitespace(source, cursor) {
 }
 
 function readAttributeValue(source, cursor) {
-  const end = scanTokenEnd(source, cursor);
-  return { cursor: end, value: unquote(source.slice(cursor, end)) };
+  const quote = source[cursor];
+  if (quote !== '"' && quote !== "'") {
+    const end = wordEnd(source, cursor);
+    return { cursor: end, value: source.slice(cursor, end) };
+  }
+  let value = "";
+  for (cursor += 1; cursor < source.length; cursor += 1) {
+    const char = source[cursor];
+    if (char === quote) return { cursor: cursor + 1, value };
+    if (char === "\\" && [quote, "\\"].includes(source[cursor + 1])) cursor += 1;
+    value += source[cursor];
+  }
+  return null;
 }
 
-function parseAttrs(source) {
+function parseAttrs(source, cursor, lineNo, fail) {
   const attrs = {};
-  let cursor = 0;
   while (cursor < source.length) {
     cursor = skipWhitespace(source, cursor);
-    if (!isAttributeKeyStart(source[cursor])) {
-      cursor += 1;
-      continue;
-    }
+    if (!isAttributeKeyStart(source[cursor])) fail(lineNo, DSL_ERROR_MESSAGE.INVALID_ATTRIBUTE);
     const keyStart = cursor;
     while (isAttributeKeyPart(source[cursor])) cursor += 1;
     const key = source.slice(keyStart, cursor);
     cursor = skipWhitespace(source, cursor);
-    if (source[cursor] !== "=") continue;
+    if (source[cursor] !== "=" || Object.hasOwn(attrs, key))
+      fail(lineNo, DSL_ERROR_MESSAGE.INVALID_ATTRIBUTE);
     const value = readAttributeValue(source, skipWhitespace(source, cursor + 1));
+    if (!value || (value.cursor < source.length && !/\s/.test(source[value.cursor])))
+      fail(lineNo, DSL_ERROR_MESSAGE.INVALID_ATTRIBUTE);
     cursor = value.cursor;
     attrs[key] = value.value;
   }
@@ -180,15 +163,14 @@ export function parseWorkflowDslText(inputText = "", options = {}) {
   }
 
   for (const { lineNo, text: line } of lines) {
-    const tokens = tokenize(line);
-    if (!tokens.length) continue;
-    const head = text(tokens[0]).toUpperCase();
+    const end = wordEnd(line, 0);
+    const head = line.slice(0, end).toUpperCase();
     if (head === DSL_PROTOCOL.HEADER) {
       headerSeen = true;
       continue;
     }
     if (head === DSL_PROTOCOL.CMD_END) break;
-    const attrs = parseAttrs(line.slice(tokens[0].length).trim());
+    const attrs = parseAttrs(line, end, lineNo, fail);
     if (head === DSL_PROTOCOL.CMD_NODE) {
       semantic.nodes.push(parseNodeLine(attrs, { lineNo, nodeSet, fail }));
     } else if (head === DSL_PROTOCOL.CMD_EDGE) {

@@ -235,6 +235,7 @@ test("child interaction commits with its explicit scoped authority instead of ro
   assert.equal(committedRequests[0].userId, "user-1");
   assert.deepEqual(committedRequests[0].persistenceScope, persistenceScope);
   assert.equal(committedRequests[0].payload.sessionId, "child-session");
+  assert.equal(committedRequests[0].payload.parentSessionId, "root-session");
   assert.equal(committedRequests[0].payload.turnScopeId, "child-turn");
 
   const requestItem = pendingRequest(committedRequests[0]);

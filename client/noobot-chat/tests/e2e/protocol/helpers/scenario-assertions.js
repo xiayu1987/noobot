@@ -16,6 +16,7 @@ import {
   findLifecycleReceipts,
   waitForCaptured,
 } from "./websocket-capture.js";
+import { ADMISSION_RETRY_BUDGET_MS } from "./http-admission.js";
 import { PROTOCOL_TIMEOUTS } from "./protocol-timeouts.js";
 
 export function commandsForSession(capture, sessionId) {
@@ -31,10 +32,12 @@ export function lifecycleForSession(capture, sessionId) {
 }
 
 export async function waitForCommand(capture, sessionId, commandType, after = 0) {
-  return waitForCaptured(() =>
-    commandsForSession(capture, sessionId)
-      .slice(after)
-      .find((command) => command.commandType === commandType),
+  return waitForCaptured(
+    () =>
+      commandsForSession(capture, sessionId)
+        .slice(after)
+        .find((command) => command.commandType === commandType),
+    { timeoutMs: ADMISSION_RETRY_BUDGET_MS },
   );
 }
 

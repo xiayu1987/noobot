@@ -130,6 +130,7 @@ function createInteractionPayload(input, authority, requestId, effectiveTimeoutM
     dialogProcessId: authority.turn.dialogProcessId,
     requireEncryption: Boolean(input.requireEncryption),
     sessionId: authority.session.sessionId,
+    parentSessionId: authority.session.parentSessionId,
     turnScopeId: authority.turn.turnScopeId,
     toolName: text(input.toolName),
     needConnectionInfo: Boolean(input.needConnectionInfo),

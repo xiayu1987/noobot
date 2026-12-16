@@ -133,6 +133,27 @@ test("normalizeOptions keeps custom denyToolNames from workflow plugin config", 
   assert.deepEqual(options.denyToolNames, ["help"]);
 });
 
+test("parseWorkflowDslText preserves shell commands and rejects ambiguous attributes", () => {
+  const parse = (attrs) =>
+    parseWorkflowDslText(
+      [
+        "WORKFLOW_DSL/1",
+        "NODE id=start type=state stateType=start name=Start",
+        `NODE id=act type=action ${attrs}`,
+        "NODE id=end type=state stateType=end name=End",
+        "EDGE from=start to=act",
+        "EDGE from=act to=end",
+        "END",
+      ].join("\n"),
+    ).nodes[1];
+  const node = parse(String.raw`task="printf '%s\n' \"$((21 * 2))\"" name='it\'s done\\'`);
+  assert.equal(node.task, String.raw`printf '%s\n' "$((21 * 2))"`);
+  assert.equal(node.name, "it's done\\");
+  for (const attrs of ['name="open', 'name="a"junk', "name=a name=b"]) {
+    assert.throws(() => parse(attrs), /invalid attribute/);
+  }
+});
+
 test("parseWorkflowDslText keeps action node task field", () => {
   const semantic = parseWorkflowDslText(
     [
