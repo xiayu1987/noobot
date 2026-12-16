@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { vnc } from "./desktop/vnc.js";
 import { CONNECTOR_ACCESS_CANCELLATION } from "@noobot/connector-protocol";
 import {
   executeMysqlCommand,
@@ -143,4 +144,5 @@ export const BUILTIN_CONNECTOR_INSTANCES = Object.freeze([
   ssh,
   email,
   rdp,
+  vnc,
 ]);

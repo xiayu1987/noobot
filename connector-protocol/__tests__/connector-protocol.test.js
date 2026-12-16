@@ -27,6 +27,30 @@ import {
   projectSelectedConnectorContext,
 } from "../src/index.js";
 
+test("operation schemas isolate nested constraints from authors and consumers", () => {
+  const inputSchema = {
+    type: "object",
+    properties: { steps: { type: "integer", not: { const: 0 } } },
+    required: ["steps"],
+  };
+  const operation = connectorOperation("scroll", { description: "Scroll", inputSchema });
+  inputSchema.properties.steps.not.const = 1;
+  const schema = operation.inputSchema;
+  assert.equal(schema.properties.steps.not.const, 0);
+  assert.throws(() => {
+    schema.properties.steps.not.const = 2;
+  }, TypeError);
+  assert.throws(() => schema.required.pop(), TypeError);
+});
+
+test("enum validation checks the exact option snapshot including holes", () => {
+  const options = ["auto", "direct-tls"];
+  const field = connectorField("mode", { kind: "enum", options });
+  delete options[1];
+  assert.deepEqual(field.options, ["auto", "direct-tls"]);
+  assert.throws(() => connectorField("mode", { kind: "enum", options }), /Invalid connector enum/);
+});
+
 test("deferred operations use the same validation and immutable snapshot as static operations", () => {
   const identity = { instanceType: "test.local", type: "test", subType: "local" };
   const operation = { name: "read", description: "Read a value" };

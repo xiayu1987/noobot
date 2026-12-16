@@ -240,6 +240,10 @@ export default {
     },
   },
   desktop: {
+    maxFramebufferPixels: {
+      name: "Desktop framebuffer pixels",
+      description: "Maximum pixel count per remote desktop framebuffer.",
+    },
     logRetainCount: {
       name: "Desktop log retain count",
       description: "Count threshold used by desktop log retain count.",

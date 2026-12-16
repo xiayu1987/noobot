@@ -177,7 +177,20 @@ export default {
       name: "连接器状态轮询间隔",
       description: "定期查询连接器运行状态的时间间隔。",
     },
+    captureTimeoutMs: { name: "桌面截图超时", description: "等待桌面截图的默认最长时间。" },
     rdpConnectTimeoutMs: { name: "RDP 连接超时", description: "建立 RDP 桌面连接的最长等待时间。" },
+    vncBannerWaitMs: {
+      name: "VNC 版本报文等待时间",
+      description: "自动模式下等待 RFB 版本报文的时长。超时后发起直连 TLS 握手。",
+    },
+    vncFirstFrameTimeoutMs: {
+      name: "VNC 首帧超时",
+      description: "连接或调整桌面尺寸时等待完整画面的最长时间。",
+    },
+    vncIdleTimeoutMs: {
+      name: "VNC 空闲超时",
+      description: "VNC 桌面会话持续无活动时自动断开连接的等待时间。",
+    },
     rdpQualificationTimeoutMs: {
       name: "RDP 认证探测超时",
       description: "执行 RDP 认证资格探测的最长等待时间。",

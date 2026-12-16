@@ -17,10 +17,10 @@ import { removeJournalRemovalLock } from "../../partition-storage/journal-public
 import { withWorkspaceExecutionLocations } from "../../partition-storage/workspace-execution-location-store.js";
 import { retireSessionExecutionLocations } from "../../partition-storage/partition-execution-location-index.js";
 
-async function deletionDirectoryExists(directory) {
+async function sessionDirectoryExists(directory) {
   try {
     if (!(await fsLstat(directory)).isDirectory())
-      throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Deletion path is not a directory");
+      throw partitionJournalError("SESSION_STORAGE_CORRUPT", "Session path is not a directory");
     return true;
   } catch (error) {
     if (error.code === "ENOENT") return false;
@@ -158,12 +158,20 @@ class SessionCrudMethods {
     return await reader.exportSession();
   }
 
-  async readSelectedConnectorIds(userId, sessionId, { persistenceContext } = {}) {
-    return this.withSessionRead(
+  async readSelectedConnectorIds(
+    userId,
+    sessionId,
+    { persistenceContext, skipMissingDirectory } = {},
+  ) {
+    return this.withSessionMutation(
       userId,
       sessionId,
-      async ({ reader }) =>
-        this.normalizeSelectedConnectorIds((await reader.readMetadata()).selectedConnectorIds),
+      async (scope) => {
+        if (skipMissingDirectory && !(await sessionDirectoryExists(scope.sessionDir))) return [];
+        return this._readSessionScope(sessionId, scope, async ({ reader }) =>
+          this.normalizeSelectedConnectorIds((await reader.readMetadata()).selectedConnectorIds),
+        );
+      },
       { persistenceContext },
     );
   }
@@ -175,10 +183,10 @@ class SessionCrudMethods {
     );
     const sessionDir = path.join(workspacePath, ...directory);
     const parent = path.dirname(sessionDir);
-    if (!(await deletionDirectoryExists(parent))) return;
+    if (!(await sessionDirectoryExists(parent))) return;
     const staged = path.join(parent, sessionDeletionStagingName(directory.at(-1)));
-    if (await deletionDirectoryExists(sessionDir)) {
-      if (await deletionDirectoryExists(staged))
+    if (await sessionDirectoryExists(sessionDir)) {
+      if (await sessionDirectoryExists(staged))
         throw partitionJournalError(
           "SESSION_STORAGE_CORRUPT",
           "Deletion has both live and staged directories",
@@ -187,7 +195,7 @@ class SessionCrudMethods {
         this.sessionReaderAccess.withRemoval({ sessionDir }, () => fsRename(sessionDir, staged)),
       );
     }
-    if (await deletionDirectoryExists(staged)) {
+    if (await sessionDirectoryExists(staged)) {
       await syncStorageDirectory(parent);
       await fsRm(staged, { recursive: true });
     }

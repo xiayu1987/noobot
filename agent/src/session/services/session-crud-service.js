@@ -304,9 +304,10 @@ export class SessionCrudService {
     });
   }
 
-  async getRootSessionSelectedConnectorIds({ userId, sessionId }) {
+  async getRootSessionSelectedConnectorIds({ userId, sessionId, skipMissingDirectory = false }) {
     const rootSessionId = await this.sessionTreeService.getRootSessionId({ userId, sessionId });
     return this.sessionRepo.readSelectedConnectorIds(userId, rootSessionId, {
+      skipMissingDirectory,
       persistenceContext: this.sessionRepo.treePersistenceContext(userId, rootSessionId),
     });
   }

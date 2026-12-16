@@ -75,7 +75,11 @@ export const DEFAULT_TIME_THRESHOLDS = deepFreeze({
   },
   desktop: {
     connectorStatusPollIntervalMs: 5000,
+    captureTimeoutMs: 10000,
     rdpConnectTimeoutMs: 15000,
+    vncBannerWaitMs: 750,
+    vncFirstFrameTimeoutMs: 15000,
+    vncIdleTimeoutMs: 30 * 60 * 1000,
     rdpQualificationTimeoutMs: 5000,
     rdpCertificateTimeoutMs: 8000,
     sftpTrustTimeoutMs: 8000,

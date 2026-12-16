@@ -177,9 +177,25 @@ export default {
       name: "Connector status polling interval",
       description: "Time between periodic checks of connector runtime status.",
     },
+    captureTimeoutMs: {
+      name: "Desktop capture timeout",
+      description: "Default maximum wait for a desktop screenshot.",
+    },
     rdpConnectTimeoutMs: {
       name: "RDP connection timeout",
       description: "Maximum time allowed to establish an RDP desktop connection.",
+    },
+    vncBannerWaitMs: {
+      name: "VNC banner wait",
+      description: "Time to wait for an RFB banner in auto mode before initiating direct TLS.",
+    },
+    vncFirstFrameTimeoutMs: {
+      name: "VNC first frame timeout",
+      description: "Maximum wait for a complete frame when connecting or resizing the desktop.",
+    },
+    vncIdleTimeoutMs: {
+      name: "VNC idle timeout",
+      description: "Time without session activity before disconnecting the VNC desktop.",
     },
     rdpQualificationTimeoutMs: {
       name: "RDP authentication probe timeout",

@@ -170,3 +170,20 @@ export function createClickInput(userId, shareId, { x, y, button = DEFAULT_BUTTO
     event(0x8001, flag, x, y),
   ]);
 }
+
+import { validateGesture } from "@noobot/desktop-core/input-contract";
+export function createGestureInput({ userId, shareId, name, value, frame }) {
+  validateGesture(name, value, frame);
+  const { x, y, toX, toY, steps } = value;
+  const events = [event(0x8001, 0x0800, x, y)];
+  if (name === "drag")
+    events.push(
+      event(0x8001, 0x9000, x, y),
+      event(0x8001, 0x0800, toX, toY),
+      event(0x8001, 0x1000, toX, toY),
+    );
+  if (name === "scroll")
+    for (let i = 0; i < Math.abs(steps); i++)
+      events.push(event(0x8001, 0x0200 | (steps > 0 ? 120 : 0x188), x, y));
+  return input(userId, shareId, events);
+}

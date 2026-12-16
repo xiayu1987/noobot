@@ -105,9 +105,7 @@ export const DEFAULT_QUANTITY_THRESHOLDS = deepFreeze({
     textMaxLines: QUANTITY_TIERS.webTextLines,
   },
 
-  desktop: {
-    logRetainCount: 5,
-  },
+  desktop: { maxFramebufferPixels: 16 * 1024 * 1024, logRetainCount: 5 },
 
   client: {
     resendDebugLimit: 12,

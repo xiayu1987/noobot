@@ -22,7 +22,9 @@ function normalizeFingerprint(value) {
     typeof value !== "string" ||
     !/^(?:[a-f\d]{64}|(?:[a-f\d]{2}:){31}[a-f\d]{2})$/iu.test(value)
   ) {
-    throw new TypeError("SHA-256 certificate fingerprint required");
+    throw Object.assign(new TypeError("SHA-256 certificate fingerprint required"), {
+      code: "ERR_RDP_FINGERPRINT_FORMAT",
+    });
   }
   return Buffer.from(value.replaceAll(":", ""), "hex");
 }
@@ -35,7 +37,9 @@ function validateEndpoint({ host, port, timeoutMs, serverName }) {
     throw new RangeError("Invalid RDP transport timeout");
   }
   if (typeof serverName !== "string" || !serverName || /[\s\0]/u.test(serverName)) {
-    throw new TypeError("Invalid RDP server identity");
+    throw Object.assign(new TypeError("Invalid RDP server identity"), {
+      code: "ERR_RDP_SERVER_NAME",
+    });
   }
 }
 
@@ -121,18 +125,21 @@ async function openTransport(
   const subscription =
     signal && addAbortListener(signal, () => stop(new Error("RDP negotiation cancelled")));
   const timeout = setTimeout(
-    () => stop(new Error("RDP transport negotiation timed out")),
+    () => stop(new DOMException("RDP transport negotiation timed out", "TimeoutError")),
     timeoutMs,
   );
+  let phase = "tcp";
   try {
     const connected = once(raw, "connect");
     raw.connect({ host, port });
     await connected;
     signal?.throwIfAborted();
 
+    phase = "x224";
     await negotiateConnection(raw);
 
     signal?.throwIfAborted();
+    phase = "tls";
     secure = tlsConnect({
       socket: raw,
       servername: isIP(serverName) ? undefined : serverName,
@@ -144,11 +151,13 @@ async function openTransport(
     });
     await once(secure, "secureConnect");
     signal?.throwIfAborted();
+    phase = "certificate";
     if (pin && !inspection) verifyPinnedCertificate(secure, pin, serverName);
     transferred = true;
     return secure;
   } catch (error) {
     signal?.throwIfAborted();
+    error.transportPhase = phase;
     throw error;
   } finally {
     subscription?.[Symbol.dispose]();

@@ -22,11 +22,11 @@ test("RDP catalog is enumerable, immutable and serializable", () => {
   assert.deepEqual(JSON.parse(JSON.stringify(RDP_DEFINITION)), snapshot);
 });
 
-test("only file operations accept cancellation after dispatch", () => {
+test("capture and file operations accept cancellation after dispatch", () => {
   const cancellable = RDP_DEFINITION.operations
     .map(({ name }) => name)
     .filter((name) => connectorOperationCancellation(rdp, name) === "request_cancellable");
-  assert.deepEqual(cancellable.sort(), ["download", "upload"]);
+  assert.deepEqual(cancellable.sort(), ["capture", "download", "upload"]);
 });
 
 test("SFTP reports only missing configuration and checks the attachment sink for downloads", async () => {
@@ -34,6 +34,7 @@ test("SFTP reports only missing configuration and checks the attachment sink for
   const run = (operation) =>
     rdp.access({
       handle: { state: "ready" },
+      trustVerified: true,
       connector: { parameters },
       request: { operation, input: {} },
     });
@@ -84,13 +85,33 @@ test("RDP reports only live frame metadata and releases the desktop", async () =
     width: 800,
     height: 600,
     revision: 2,
+    capabilities: { capture: true },
+    capture: assert.fail,
     async disconnect() {
       this.state = "closed";
     },
   };
   assert.deepEqual(await rdp.access({ handle }), {
     ok: true,
-    output: { width: 800, height: 600, revision: 2 },
+    output: {
+      state: "ready",
+      width: 800,
+      height: 600,
+      revision: 2,
+      capabilities: {
+        capture: true,
+        keyboard: false,
+        pointer: false,
+        move: false,
+        drag: false,
+        scroll: false,
+        text: false,
+        unicodeText: false,
+        fileTransfer: false,
+        clipboard: false,
+        resize: false,
+      },
+    },
   });
   await rdp.dispose({ handle });
   assert.equal((await rdp.health({ handle })).ok, false);
@@ -104,8 +125,9 @@ test("RDP validates clicks and publishes the captured revision as a PNG", async 
     width: 800,
     height: 600,
     revision: 9,
+    capabilities: { pointer: true, capture: true },
     click: (input) => clicks.push(input),
-    capture: () => ({ revision: 8, png: Buffer.from("image") }),
+    capture: () => ({ revision: 8, width: 800, height: 600, png: Buffer.from("image") }),
   };
   const context = {
     artifactSink: ([file]) => {

@@ -229,6 +229,10 @@ export default {
     },
   },
   desktop: {
+    maxFramebufferPixels: {
+      name: "桌面画面像素上限",
+      description: "远程桌面帧缓冲区允许的最大像素总数。",
+    },
     logRetainCount: {
       name: "桌面端日志保留数量",
       description: "桌面端日志保留数量使用的数量阈值。",

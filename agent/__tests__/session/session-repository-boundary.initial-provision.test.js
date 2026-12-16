@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
-import { access, mkdtemp, rm } from "node:fs/promises";
+import { access, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { PARTITION_MESSAGE_COLLECTIONS } from "@noobot/session-protocol/partition-session-messages";
 import { PartitionTransactions } from "../../src/session/partition-storage/partition-transactions.js";
 import { PartitionJournal } from "../../src/session/partition-storage/partition-journal.js";
@@ -41,6 +41,34 @@ async function withTempWorkspace(operation) {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
 }
+
+test("connector cleanup skips only absent directories, not damaged partitions", async () => {
+  await withTempWorkspace(async (workspaceRoot) => {
+    const runtime = createTestSessionServices({ workspaceRoot });
+    const target = { userId: "u1", sessionId: "session-1" };
+    await provisionTestSession(runtime, {
+      ...target,
+      parentSessionId: "",
+      caller: SESSION_CALLER.USER,
+    });
+    const repo = runtime.repositories.sessionRepository;
+    const { sessionDir } = await repo.requireSessionScope(
+      "u1",
+      "session-1",
+      repo.treePersistenceContext("u1", "session-1"),
+    );
+    const read = (skipMissingDirectory) =>
+      runtime.sessionCrudService.getRootSessionSelectedConnectorIds({
+        ...target,
+        skipMissingDirectory,
+      });
+    await rm(sessionDir, { recursive: true });
+    assert.deepEqual(await read(true), []);
+    assert.equal(await exists(sessionDir), false);
+    await mkdir(sessionDir);
+    await assert.rejects(read(true), { code: "SESSION_STORAGE_CORRUPT" });
+  });
+});
 
 async function exists(filePath) {
   try {

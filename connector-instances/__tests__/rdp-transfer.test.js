@@ -132,7 +132,13 @@ test(
       },
     };
     const transfer = (request, context) =>
-      rdp.access({ handle, connector: { parameters: params }, request, context });
+      rdp.access({
+        handle,
+        trustVerified: true,
+        connector: { parameters: params },
+        request,
+        context,
+      });
     const upload = (contentBase64) =>
       transfer(
         { operation: "upload", input: { name, contentBase64 } },

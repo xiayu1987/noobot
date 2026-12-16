@@ -343,11 +343,13 @@ export default {
       description: "Length or capacity threshold used by display session summary array item.",
     },
   },
-  rdp: {
+  desktop: {
     maxTextChars: {
-      name: "RDP text input character limit",
-      description: "Maximum characters accepted for RDP desktop text input.",
+      name: "text input character limit",
+      description: "Maximum characters accepted for desktop text input.",
     },
+  },
+  rdp: {
     maxCredentialBytes: {
       name: "RDP credential byte limit",
       description: "Maximum UTF-8 encoded bytes allowed for RDP credentials.",

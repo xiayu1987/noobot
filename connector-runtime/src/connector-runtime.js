@@ -9,6 +9,7 @@ import {
   CONNECTOR_STATUS,
   CONNECTOR_TRUST_ACTION,
   CONNECTOR_ACCESS_CANCELLATION,
+  connectorOperationAllowed,
   connectorOperationCancellation,
   createConnectorConnectionResult,
   normalizeTrustChallenge,
@@ -200,12 +201,17 @@ export class ConnectorRuntime {
     });
   }
 
-  async _record(userId, connectorId) {
+  async _ownedRecord(userId, connectorId) {
     const record = await this.repository.get({ userId, connectorId });
     if (!record) throw callerInputError("connector not found");
     if (record.ownerUserId !== text(userId)) {
       throw callerInputError("connector does not belong to current user");
     }
+    return record;
+  }
+
+  async _record(userId, connectorId) {
+    const record = await this._ownedRecord(userId, connectorId);
     const { definition } = this.registry.require(record.instanceType);
     const parameters = this.secretStore.unseal({
       userId,
@@ -220,8 +226,15 @@ export class ConnectorRuntime {
   }
 
   async _checkConnectedTrust(key, record, handle, implementation) {
-    if (implementation.connectedTrustChallenge && this.handles.get(key)?.handle === handle) {
-      await this._inspectTrust(this.statuses.get(key), record, handle, implementation);
+    const active = this.handles.get(key);
+    if (implementation.connectedTrustChallenge && active?.handle === handle) {
+      active.trustVerified = false;
+      active.trustVerified = await this._inspectTrust(
+        this.statuses.get(key),
+        record,
+        handle,
+        implementation,
+      );
     }
     return createConnectorConnectionResult(
       this.getPublicConnector({ record }),
@@ -239,11 +252,12 @@ export class ConnectorRuntime {
       delete status.certificate;
       status.trustError =
         implementation.publicFailureMessage?.(error) ?? connectFailureMessage(error);
-      return;
+      return false;
     }
     delete status.trustError;
     if (challenge) status.certificate = challenge;
     else delete status.certificate;
+    return !challenge;
   }
 
   async connect({ userId = "", connectorId = "", context = {}, trust } = {}) {
@@ -448,7 +462,7 @@ export class ConnectorRuntime {
     const key = this._key(userId, normalized.connectorId);
     return this._withConnectorLock(key, async () => {
       if (normalizedContext.abortSignal?.aborted) return aborted();
-      const record = await this._record(userId, normalized.connectorId);
+      await this._ownedRecord(userId, normalized.connectorId);
       if (normalizedContext.abortSignal?.aborted) return aborted();
       const active = this.handles.get(key);
       if (!active) {
@@ -457,19 +471,25 @@ export class ConnectorRuntime {
           reason ? `connector is not connected: ${reason}` : "connector is not connected",
         );
       }
+      const { implementation, handle, trustVerified, record } = active;
+      const { operation } = normalized;
       if (
-        !active.implementation.definition.operations.some(
-          (operation) => operation.name === normalized.operation,
-        )
+        !implementation.definition.operations.some(({ name }) => name === operation) ||
+        !connectorOperationAllowed(implementation, operation, {
+          parameters: record.parameters,
+          handle,
+          trustVerified,
+        })
       ) {
         throw new TypeError(`connector operation is not registered: ${normalized.operation}`);
       }
       const cancellable =
-        connectorOperationCancellation(active.implementation, normalized.operation) ===
+        connectorOperationCancellation(implementation, operation) ===
         CONNECTOR_ACCESS_CANCELLATION.REQUEST_CANCELLABLE;
       const result = normalizeConnectorAccessResult(
-        await active.implementation.access({
-          handle: active.handle,
+        await implementation.access({
+          handle,
+          trustVerified,
           connector: record,
           request: normalized,
           context:
@@ -493,10 +513,21 @@ export class ConnectorRuntime {
     const implementation = this.registry.require(record.instanceType);
     const key = this._key(record.ownerUserId, record.connectorId);
     const status = this.statuses.get(key);
+    const active = this.handles.get(key);
+    const scope = {
+      parameters: active?.record.parameters,
+      handle: active?.handle,
+      trustVerified: active?.trustVerified,
+    };
     return projectPublicConnector(
       record,
-      status?.status === CONNECTOR_STATUS.CONNECTED && !this.handles.has(key) ? undefined : status,
-      implementation.definition,
+      status?.status === CONNECTOR_STATUS.CONNECTED && !active ? undefined : status,
+      {
+        ...implementation.definition,
+        operations: implementation.definition.operations.filter(({ name }) =>
+          connectorOperationAllowed(implementation, name, scope),
+        ),
+      },
     );
   }
 

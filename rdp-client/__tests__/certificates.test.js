@@ -13,8 +13,32 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createSecureContext, TLSSocket } from "node:tls";
+import { connectDesktop } from "../src/client.js";
 import { connectRdpTransport, isTrustedRdpTransport } from "../src/transport/connect.js";
 import { extractCertificatePublicKey } from "../src/security/credssp-binding.js";
+
+test("desktop distinguishes invalid TLS settings without disclosing values", async () => {
+  for (const [settings, code] of [
+    [{ serverName: "bad name" }, "ERR_RDP_SERVER_NAME"],
+    [{ certificateFingerprint256: "bad pin" }, "ERR_RDP_FINGERPRINT_FORMAT"],
+  ]) {
+    await assert.rejects(
+      connectDesktop({ host: "127.0.0.1", ...settings, getCredentials: assert.fail }),
+      { message: `RDP desktop connection failed (transport: ${code})` },
+    );
+  }
+});
+
+test("desktop distinguishes an early X.224 disconnect", async (t) => {
+  const server = createServer((socket) => socket.once("data", () => socket.end()));
+  server.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  await assert.rejects(
+    connectDesktop({ host: "127.0.0.1", port: server.address().port, getCredentials: assert.fail }),
+    { message: "RDP desktop connection failed (transport: x224-failed)" },
+  );
+});
 
 function createFixture() {
   const directory = mkdtempSync(join(tmpdir(), "rdp-test-tls-"));
@@ -158,14 +182,24 @@ test("RDP transport verifies certificate trust and endpoint identity", async (t)
         });
       });
       await once(server, "listening");
-      const connecting = connectRdpTransport({
+      const options = {
         host,
         port: server.address().port,
         ca,
         serverName,
         certificateFingerprint256,
         timeoutMs: 2000,
-      });
+      };
+      const connecting = connectRdpTransport(options);
+      if (code?.startsWith("ERR_RDP_CERTIFICATE_")) {
+        await assert.rejects(connecting, { code });
+        await assert.rejects(connectDesktop({ ...options, getCredentials: assert.fail }), {
+          code: "ERR_RDP_DESKTOP",
+          stage: "transport",
+          message: `RDP desktop connection failed (transport: ${code})`,
+        });
+        return;
+      }
       if (code) await assert.rejects(connecting, { code });
       else {
         const connection = await connecting;

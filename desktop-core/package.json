@@ -1,0 +1,17 @@
+{
+  "name": "@noobot/desktop-core",
+  "version": "4.5.5",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js",
+    "./input-contract": "./src/input-contract.js",
+    "./capture": "./src/capture.js"
+  },
+  "dependencies": {
+    "@noobot/shared": "file:../shared"
+  },
+  "scripts": {
+    "test": "node ../scripts/run-with-isolated-tmp.mjs node --test"
+  }
+}

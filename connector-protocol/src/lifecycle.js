@@ -7,7 +7,11 @@
 import { text, isFunction, isObjectLike } from "@noobot/shared/value";
 import { isConnectorPort } from "./catalog.js";
 
-export const CONNECTOR_TRUST_KIND = Object.freeze({ TLS: "tls", SSH: "ssh" });
+export const CONNECTOR_TRUST_KIND = Object.freeze({
+  TLS: "tls",
+  SSH: "ssh",
+  SSH_TUNNEL: "ssh-tunnel",
+});
 
 export const CONNECTOR_TRUST_ACTION = Object.freeze({ RETRY: "retry" });
 
@@ -32,6 +36,17 @@ export function connectorOperationCancellation(implementation, operation) {
   return value;
 }
 
+export function connectorOperationAllowed(
+  implementation,
+  name,
+  { parameters, handle, trustVerified },
+) {
+  if (implementation.allowsOperation === undefined) return true;
+  const allowed = implementation.allowsOperation(parameters, name, handle, trustVerified);
+  if (typeof allowed !== "boolean") throw new TypeError(`Invalid operation decision: ${name}`);
+  return allowed;
+}
+
 export function assertConnectorInstanceImplementation(implementation = {}) {
   const definition = implementation.definition;
   if (!definition?.instanceType) throw new TypeError("connector definition is required");
@@ -40,6 +55,8 @@ export function assertConnectorInstanceImplementation(implementation = {}) {
       throw new TypeError(`connector implementation method is required: ${method}`);
     }
   }
+  if (implementation.allowsOperation !== undefined && !isFunction(implementation.allowsOperation))
+    throw new TypeError("allowsOperation must be a function");
   const challenges = [implementation.certificateChallenge, implementation.connectedTrustChallenge];
   if (
     challenges.some((hook) => hook !== undefined && !isFunction(hook)) ||
@@ -71,7 +88,7 @@ export function normalizeTrustChallenge(value) {
   const tls = kind === CONNECTOR_TRUST_KIND.TLS;
   const validText = (field) => typeof field === "string" && field.trim().length > 0;
   if (
-    (!tls && kind !== CONNECTOR_TRUST_KIND.SSH) ||
+    !Object.values(CONNECTOR_TRUST_KIND).includes(kind) ||
     !validText(host) ||
     !isConnectorPort(port) ||
     !validText(fingerprint) ||

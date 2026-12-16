@@ -23,6 +23,7 @@ async function removeConnectorFromSessionSelections({ bot, userId, connectorId }
     const selectedConnectorIds = await bot.session.getRootSessionSelectedConnectorIds({
       userId,
       sessionId: rootSessionId,
+      skipMissingDirectory: true,
     });
     if (!selectedConnectorIds.includes(connectorId)) continue;
     await bot.session.setRootSessionSelectedConnectorIds({

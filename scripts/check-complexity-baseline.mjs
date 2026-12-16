@@ -112,7 +112,7 @@ export const CHECK = defineCheck({
     longFunctionCount: 49,
     maxComplexity: 33,
     nestedTernaryCount: 57,
-    deepNestingCount: 153,
+    deepNestingCount: 152,
     longParameterListCount: 25,
     exemptions: 0,
   },

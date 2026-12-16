@@ -26,6 +26,8 @@
     "connector-protocol",
     "connector-runtime",
     "connector-instances",
+    "desktop-core",
+    "vnc-client",
     "rdp-client",
     "timeline-runtime",
     "attachment-protocol",

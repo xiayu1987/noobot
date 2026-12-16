@@ -72,8 +72,8 @@ export const DEFAULT_LENGTH_THRESHOLDS = deepFreeze({
     initializationVectorBytes: 12,
     saltBytes: 16,
   },
+  desktop: { maxTextChars: 64 },
   rdp: {
-    maxTextChars: 64,
     maxCredentialBytes: 64 * 1024,
     maxSftpFileBytes: 1024 * 1024,
     maxSftpNameChars: 128,

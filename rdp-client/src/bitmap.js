@@ -8,16 +8,8 @@ import { decodePlanar } from "./planar.js";
 import { supportsColorDepth } from "./protocol/color-depth.js";
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 
-export function checkDimensions(width, height) {
-  const maxPixels = QUANTITY_THRESHOLDS.rdp.maxBitmapPixels;
-  if (
-    ![width, height].every((n) => Number.isInteger(n) && n > 0 && n <= 16384) ||
-    width * height > maxPixels
-  ) {
-    throw new RangeError("Invalid bitmap dimensions");
-  }
-}
-
+import { checkDimensions } from "@noobot/desktop-core";
+export { checkDimensions };
 export function checkRectangleCount(count) {
   if (count < 1 || count > 4096) {
     throw new RangeError("Invalid rectangle count");

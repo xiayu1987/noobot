@@ -85,6 +85,7 @@ const MINIMUM_OVERRIDES = Object.freeze({
 });
 
 const MAXIMUM_OVERRIDES = Object.freeze({
+  "quantity.desktop.maxFramebufferPixels": 16 * 1024 * 1024,
   "quantity.rdp.maxBitmapPixels": 16 * 1024 * 1024,
 });
 

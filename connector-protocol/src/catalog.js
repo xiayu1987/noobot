@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+import { deepFreeze } from "@noobot/shared/deep-freeze";
 import { isFunction, isPlainObject, text } from "@noobot/shared/value";
 
 export const CONNECTOR_PORT = Object.freeze({ min: 1, max: 65535 });
@@ -17,13 +18,14 @@ const CONNECTOR_FIELD_KINDS = new Set([
   "number",
   "port",
   "boolean",
+  "enum",
   "workspace_path",
 ]);
 const CONNECTOR_IDENTIFIER_PATTERN = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
 
 export const connectorField = (
   name,
-  { required = false, secret = false, kind = "text", defaultValue } = {},
+  { required = false, secret = false, kind = "text", defaultValue, options } = {},
 ) => {
   const normalizedName = text(name);
   const normalizedKind = text(kind);
@@ -31,8 +33,21 @@ export const connectorField = (
   if (!CONNECTOR_FIELD_KINDS.has(normalizedKind)) {
     throw new TypeError(`connector field kind is invalid: ${normalizedKind}`);
   }
+  let choices;
+  if (normalizedKind === "enum") {
+    if (!Array.isArray(options)) throw new TypeError(`Invalid connector enum: ${normalizedName}`);
+    choices = [...options];
+    if (
+      !choices.length ||
+      new Set(choices).size !== choices.length ||
+      choices.some((v) => typeof v !== "string" || !CONNECTOR_IDENTIFIER_PATTERN.test(v)) ||
+      (defaultValue !== undefined && !choices.includes(defaultValue))
+    )
+      throw new TypeError(`Invalid connector enum: ${normalizedName}`);
+  }
   return Object.freeze({
     name: normalizedName,
+    ...(choices ? { options: Object.freeze(choices) } : {}),
     required,
     secret,
     kind: normalizedKind,
@@ -63,7 +78,7 @@ export function connectorOperation(
   return Object.freeze({
     name: normalizedName,
     description: normalizedDescription,
-    inputSchema: Object.freeze(structuredClone(inputSchema)),
+    inputSchema: deepFreeze(structuredClone(inputSchema)),
   });
 }
 
@@ -127,32 +142,41 @@ function positiveParameter(name, value) {
   return numberValue;
 }
 
+function choiceParameter({ name, kind, options }, value) {
+  if (kind === "enum") {
+    if (!options.includes(value)) throw new TypeError(`Invalid connector option: ${name}`);
+    return value;
+  }
+  if (value === true || value === "true") return true;
+  if (value === false || value === "false") return false;
+  throw new TypeError(`Invalid connector boolean: ${name}`);
+}
+
+function normalizeField(field, supplied = field.defaultValue) {
+  const { name, kind, required, secret } = field;
+  if (kind === "enum" || kind === "boolean") {
+    if (supplied === undefined && !required) return;
+    return choiceParameter(field, supplied);
+  }
+  const raw =
+    supplied === "" && kind === "port" ? field.defaultValue : (supplied ?? field.defaultValue);
+  const value = kind === "text" && !secret && typeof raw === "string" ? raw.trim() : raw;
+  if (value === undefined || value === null || value === "") {
+    if (required) throw new TypeError(`connector parameter is required: ${name}`);
+    return;
+  }
+  if (kind === "port") return portParameter(name, value);
+  if (kind === "number") return positiveParameter(name, value);
+  return secret ? String(value) : String(value).trim();
+}
+
 export function normalizeConnectorParameters(definition, parameters = {}) {
   if (!definition) throw new TypeError("connector definition is required");
   const source = isPlainObject(parameters) ? parameters : {};
   const normalized = {};
-  for (const definitionField of definition.fields) {
-    const supplied = source[definitionField.name];
-    const rawValue =
-      supplied === "" && definitionField.kind === "port"
-        ? definitionField.defaultValue
-        : (supplied ?? definitionField.defaultValue);
-    if (rawValue === undefined || rawValue === null || rawValue === "") {
-      if (definitionField.required)
-        throw new TypeError(`connector parameter is required: ${definitionField.name}`);
-      continue;
-    }
-    if (definitionField.kind === "port") {
-      normalized[definitionField.name] = portParameter(definitionField.name, rawValue);
-    } else if (definitionField.kind === "number") {
-      normalized[definitionField.name] = positiveParameter(definitionField.name, rawValue);
-    } else if (definitionField.kind === "boolean") {
-      normalized[definitionField.name] = rawValue === true || rawValue === "true";
-    } else {
-      normalized[definitionField.name] = definitionField.secret
-        ? String(rawValue)
-        : String(rawValue).trim();
-    }
+  for (const field of definition.fields) {
+    const value = normalizeField(field, source[field.name]);
+    if (value !== undefined) normalized[field.name] = value;
   }
   return Object.freeze(normalized);
 }

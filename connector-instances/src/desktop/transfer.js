@@ -39,7 +39,7 @@ function remoteName(value) {
 function fingerprint(value) {
   const normalized = text(value).replace(/^SHA256:/iu, "");
   if (!/^[a-z0-9+/]{43}=?$/iu.test(normalized))
-    throw new TypeError("SFTP host key fingerprint required");
+    throw new TypeError("Invalid SSH host key fingerprint (SHA-256)");
   return normalized.replace(/=$/u, "");
 }
 
@@ -86,7 +86,43 @@ export async function checkSftpTrust(parameters, { signal: parentSignal } = {}) 
   }
 }
 
-function connectSftp(parameters, client, { expected, signal }) {
+export async function openDesktopTunnel(params, parentSignal) {
+  const { host, port = 5900, sshPort, sshUsername, sshPassword, sshHostKeySha256 } = params;
+  if (!sshUsername) throw Error("SSH username is required");
+  if (!sshPassword) throw Error("SSH password is required");
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw RangeError("Invalid VNC port");
+  if (!sshHostKeySha256) {
+    const challenge = await checkSftpTrust(
+      { host, sftpPort: sshPort, sftpUsername: sshUsername, sftpPassword: sshPassword },
+      { signal: parentSignal },
+    );
+    throw Object.assign(new Error("SSH tunnel host key confirmation required"), {
+      challenge: { ...challenge, kind: CONNECTOR_TRUST_KIND.SSH_TUNNEL },
+    });
+  }
+  const expected = fingerprint(sshHostKeySha256);
+  const loaded = await loadDriverModule("ssh2");
+  if (!loaded.ok) throw Error(loaded.failure.error);
+  const client = new loaded.driver.Client();
+  const signal = AbortSignal.any(
+    [parentSignal, AbortSignal.timeout(TIME_THRESHOLDS.desktop.sftpTrustTimeoutMs)].filter(Boolean),
+  );
+  try {
+    const stream = await connectSftp(
+      { host, sftpPort: sshPort, sftpUsername: sshUsername, sftpPassword: sshPassword },
+      client,
+      { expected, signal, desktopPort: port },
+    );
+    stream.once("close", () => client.destroy());
+    client.once("close", () => stream.destroy());
+    return stream;
+  } catch (error) {
+    client.destroy();
+    throw error;
+  }
+}
+
+function connectSftp(parameters, client, { expected, signal, desktopPort }) {
   const inspectOnly = expected === null;
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
@@ -105,7 +141,11 @@ function connectSftp(parameters, client, { expected, signal }) {
     signal.addEventListener("abort", cancel, { once: true });
     client.on("error", (error) => finish(error));
     client.once("close", () => finish(new Error("SFTP disconnected")));
-    if (!inspectOnly) client.once("ready", () => client.sftp(finish));
+    if (!inspectOnly)
+      client.once("ready", () => {
+        if (desktopPort) client.forwardOut("127.0.0.1", 0, "127.0.0.1", desktopPort, finish);
+        else client.sftp(finish);
+      });
     client.connect({
       ...endpoint(parameters),
       username: parameters.sftpUsername,
@@ -222,20 +262,17 @@ async function upload(remote, name, content) {
   }
 }
 
+export function missingTransferSettings(parameters) {
+  return ["sftpUsername", "sftpPassword", "sftpHostKeySha256"].filter(
+    (field) => !parameters?.[field],
+  );
+}
+
 function prepareTransfer(parameters, request, context) {
   const { operation, input = {} } = request;
   const { maxBytes, maxBase64Length } = fileLimits();
   if (operation !== "upload" && operation !== "download")
     return invalid("Unsupported transfer operation");
-  const missing = ["sftpUsername", "sftpPassword", "sftpHostKeySha256"].filter(
-    (field) => !parameters[field],
-  );
-  if (missing.length) {
-    return connectorFailure(
-      CONNECTOR_FAILURE_CODE.CONFIG_INVALID,
-      `Missing SFTP settings: ${missing.join(", ")}`,
-    );
-  }
   if (operation === "download" && !isFunction(context.artifactSink)) {
     return connectorFailure(
       CONNECTOR_FAILURE_CODE.CONFIG_INVALID,
@@ -272,12 +309,13 @@ function prepareTransfer(parameters, request, context) {
   return { operation, expected, name, content, maxBytes };
 }
 
-export async function transferFile(
+export async function transferFile({
   parameters,
   request,
   context,
-  { signal: desktopSignal, recordActivity },
-) {
+  handle: { signal: desktopSignal, recordActivity },
+  protocol,
+}) {
   const prepared = prepareTransfer(parameters, request, context);
   if (prepared.ok === false) return prepared;
   const { operation, expected, name, maxBytes } = prepared;
@@ -351,7 +389,7 @@ export async function transferFile(
         contentBase64: content.toString("base64"),
       },
     ],
-    { kind: CONNECTOR_ARTIFACT_KIND.SESSION_FILE, generationSource: "rdp_sftp_download" },
+    { kind: CONNECTOR_ARTIFACT_KIND.SESSION_FILE, generationSource: `${protocol}_sftp_download` },
   );
   if (!result.attachments.length)
     return connectorFailure(CONNECTOR_FAILURE_CODE.EXECUTION_FAILED, "File was not saved");

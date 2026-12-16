@@ -20,6 +20,8 @@
     "nodemailer": "^10.6.2",
     "pg": "^8.23.1",
     "ssh2": "^1.17.0",
-    "@noobot/shared": "file:../shared"
+    "@noobot/shared": "file:../shared",
+    "@noobot/desktop-core": "file:../desktop-core",
+    "@noobot/vnc-client": "file:../vnc-client"
   }
 }

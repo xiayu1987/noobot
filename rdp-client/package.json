@@ -8,7 +8,8 @@
     "./input-contract": "./src/input-contract.js"
   },
   "dependencies": {
-    "@noobot/shared": "file:../shared"
+    "@noobot/shared": "file:../shared",
+    "@noobot/desktop-core": "file:../desktop-core"
   },
   "scripts": {
     "test": "node ../scripts/run-with-isolated-tmp.mjs node --test",

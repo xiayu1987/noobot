@@ -8,8 +8,7 @@ import {
   connectorOperation,
   createConnectorInstanceDefinition,
 } from "@noobot/connector-protocol";
-import { MAX_KEY_LENGTH, maxTextChars, POINTER_BUTTONS } from "@noobot/rdp-client/input-contract";
-import { fileLimits } from "./desktop/file-limits.js";
+import { desktopOperations } from "./desktop/operations.js";
 
 const SSH_DEFAULT_PORT = 22;
 
@@ -93,70 +92,36 @@ export const RDP_DEFINITION = createConnectorInstanceDefinition({
     connectorField("sftpUsername"),
     connectorField("sftpPassword", { secret: true }),
   ],
-  operations() {
-    const { maxBytes, maxBase64Length, maxNameChars } = fileLimits();
-    const maxText = maxTextChars();
-    return [
-      ...["upload", "download"].map((operation) => {
-        const upload = operation === "upload";
-        return connectorOperation(operation, {
-          description: upload
-            ? `Create a new file in the configured SFTP account home on this desktop host (${maxBytes} bytes maximum).`
-            : `Save a regular file from the configured SFTP account home as a session attachment (${maxBytes} bytes maximum).`,
-          inputSchema: {
-            type: "object",
-            properties: {
-              name: { type: "string", minLength: 1, maxLength: maxNameChars },
-              ...(upload ? { contentBase64: { type: "string", maxLength: maxBase64Length } } : {}),
-            },
-            required: upload ? ["name", "contentBase64"] : ["name"],
-            additionalProperties: false,
-          },
-        });
-      }),
-      connectorOperation("status", {
-        description: "Read the connected RDP desktop dimensions and frame revision.",
-        inputSchema: { type: "object", properties: {}, additionalProperties: false },
-      }),
-      connectorOperation("capture", {
-        description: "Capture the current RDP desktop as a PNG session attachment.",
-        inputSchema: { type: "object", properties: {}, additionalProperties: false },
-      }),
-      connectorOperation("key", {
-        description: "Press and release a key or combination such as CTRL+A.",
-        inputSchema: {
-          type: "object",
-          properties: { keys: { type: "string", minLength: 1, maxLength: MAX_KEY_LENGTH } },
-          required: ["keys"],
-          additionalProperties: false,
-        },
-      }),
-      connectorOperation("type", {
-        description: `Type Unicode text (up to ${maxText} UTF-16 code units) into the focused control.`,
-        inputSchema: {
-          type: "object",
-          properties: { text: { type: "string", minLength: 1, maxLength: maxText } },
-          required: ["text"],
-          additionalProperties: false,
-        },
-      }),
-      connectorOperation("click", {
-        description: "Click a desktop pixel measured from the top left.",
-        inputSchema: {
-          type: "object",
-          properties: {
-            x: { type: "integer", minimum: 0 },
-            y: { type: "integer", minimum: 0 },
-            button: { type: "string", enum: POINTER_BUTTONS },
-          },
-          required: ["x", "y"],
-          additionalProperties: false,
-        },
-      }),
-    ];
-  },
+  operations: () => desktopOperations("RDP", "Unicode"),
 });
-
+export const VNC_DEFINITION = createConnectorInstanceDefinition({
+  instanceType: "builtin.desktop.vnc",
+  type: "desktop",
+  subType: "vnc",
+  displayName: "VNC",
+  fields: [
+    authFields()[0],
+    connectorField("port", { kind: "port", defaultValue: 5900 }),
+    connectorField("password", { secret: true, required: true }),
+    connectorField("transportMode", {
+      kind: "enum",
+      defaultValue: "auto",
+      options: ["auto", "ssh-tunnel", "vencrypt", "direct-tls", "local-tunnel"],
+    }),
+    connectorField("sshPort", { kind: "port", defaultValue: SSH_DEFAULT_PORT }),
+    connectorField("sshUsername"),
+    connectorField("sshPassword", { secret: true }),
+    connectorField("sshHostKeySha256"),
+    connectorField("viewOnly", { kind: "boolean", defaultValue: false }),
+    connectorField("shared", { kind: "boolean", defaultValue: true }),
+    connectorField("serverName"),
+    connectorField("sftpHostKeySha256"),
+    connectorField("sftpPort", { kind: "port", defaultValue: SSH_DEFAULT_PORT }),
+    connectorField("sftpUsername"),
+    connectorField("sftpPassword", { secret: true }),
+  ],
+  operations: () => desktopOperations("VNC", "Unicode keysyms (server support required)"),
+});
 export const SSH_DEFINITION = createConnectorInstanceDefinition({
   instanceType: "builtin.terminal.ssh",
   type: "terminal",

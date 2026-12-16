@@ -22,6 +22,8 @@ export const connectorMessages = {
     retryTrust: "Retry host verification",
     trustError:
       "Additional channel connection verification failed. Check host identity, authentication and service settings.",
+    trustSshTunnel:
+      "Verify this SSH host fingerprint through a trusted channel. Confirm to save it and connect the VNC tunnel.",
     rememberCertificate: "Trust and connect",
     deleteConfirm: "Delete this connector? It will be removed from all session selections.",
     empty: "No connectors",
@@ -33,7 +35,23 @@ export const connectorMessages = {
       disconnected: "Disconnected",
       error: "Error",
     },
+    options: {
+      transportMode: {
+        auto: "Automatic (SSH if configured, otherwise TLS negotiation)",
+        "ssh-tunnel": "SSH tunnel",
+        vencrypt: "VeNCrypt",
+        "direct-tls": "Direct TLS",
+        "local-tunnel": "Existing local tunnel (loopback only)",
+      },
+    },
     fields: {
+      transportMode: "Transport mode",
+      sshPort: "SSH port",
+      sshUsername: "SSH username",
+      sshPassword: "SSH password",
+      sshHostKeySha256: "SSH tunnel fingerprint (leave blank to verify on first connection)",
+      viewOnly: "View only",
+      shared: "Share desktop session",
       host: "Host",
       port: "Port",
       username: "Username",
@@ -74,13 +92,30 @@ export const connectorMessages = {
     sshPending: "桌面已连接。SSH 主机指纹尚未确认，SFTP 不可用。点击重新核验即可继续。",
     retryTrust: "重新核验主机身份",
     trustError: "附加通道连接核验失败，请检查主机身份、认证及服务配置。",
+    trustSshTunnel: "请通过可信渠道核对下方 SSH 主机指纹。确认后将保存指纹并建立 VNC 隧道。",
     rememberCertificate: "信任并连接",
     deleteConfirm: "删除此连接器？它也会从所有会话的勾选项中移除。",
     empty: "暂无连接器",
     sshAuthenticationHint:
       "填写密码或粘贴完整私钥。填写私钥时优先使用密钥登录；加密私钥还需填写私钥口令。私钥与口令会加密保存。",
     status: { connecting: "连接中…", connected: "已连接", disconnected: "未连接", error: "异常" },
+    options: {
+      transportMode: {
+        auto: "自动（已配置 SSH 时走隧道，否则协商 TLS）",
+        "ssh-tunnel": "SSH 隧道",
+        vencrypt: "VeNCrypt 加密协商",
+        "direct-tls": "TLS 直连",
+        "local-tunnel": "已有本地隧道（仅限回环地址）",
+      },
+    },
     fields: {
+      transportMode: "传输模式",
+      sshPort: "SSH 端口",
+      sshUsername: "SSH 用户名",
+      sshPassword: "SSH 密码",
+      sshHostKeySha256: "SSH 隧道主机指纹（可留空，首次连接时核验）",
+      viewOnly: "只读模式",
+      shared: "共享桌面会话",
       host: "主机",
       port: "端口",
       username: "用户名",

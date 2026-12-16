@@ -28,6 +28,7 @@ import {
   createFullRefresh,
 } from "./protocol/activation.js";
 import {
+  createGestureInput,
   createClickInput,
   createKeyInput,
   createSynchronizeInput,
@@ -481,13 +482,23 @@ function desktopApi({ receiveState, lifetime, touch, sendInput, dispose }) {
     get revision() {
       return frame.revision;
     },
-    get capabilities() {
-      return negotiation;
-    },
+    capabilities: Object.freeze({
+      capture: true,
+      keyboard: true,
+      pointer: true,
+      move: true,
+      scroll: true,
+      drag: true,
+      text: negotiation.unicodeInput,
+      unicodeText: negotiation.unicodeInput,
+    }),
     signal: lifetime.signal,
     recordActivity: touch,
     capture(options) {
       touch();
+      if (options?.afterRevision !== undefined)
+        return frame.captureAfter(options.afterRevision, options);
+      if (options?.region) return frame.captureRegion(options.region, options);
       return frame.capture(options);
     },
     captureRegion(region, options) {
@@ -498,6 +509,15 @@ function desktopApi({ receiveState, lifetime, touch, sendInput, dispose }) {
       touch();
       return frame.waitForChange(revision, options);
     },
+    ...Object.fromEntries(
+      ["move", "scroll", "drag"].map((name) => [
+        name,
+        (value) =>
+          sendInput([
+            createGestureInput({ userId, shareId: negotiation.shareId, name, value, frame }),
+          ]),
+      ]),
+    ),
     click(options) {
       const packet = createClickInput(userId, negotiation.shareId, options, frame);
       return sendInput([packet]);
@@ -518,12 +538,14 @@ function connectionFailure(error, stage, receiveState) {
   const { refreshCount, startedAt, timeoutMs, afterActivation, receivedTypes, graphicsTypes } =
     receiveState;
   const { frame, negotiation, activatedAt, logonNotification } = receiveState;
-  const termination = ["TimeoutError", "AbortError"].includes(error.name)
-    ? error.name
-    : "transport-or-protocol";
+  const phase = ["tcp", "x224", "tls", "certificate"].includes(error.transportPhase)
+    ? error.transportPhase
+    : "configuration";
+  let termination = stage === "transport" ? `${phase}-failed` : "transport-or-protocol";
+  if (["TimeoutError", "AbortError"].includes(error.name)) termination = error.name;
   const reason =
     typeof error.code === "string" &&
-    /^(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|EAI_AGAIN|EPIPE|CERT_HAS_EXPIRED|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|ERR_TLS_CERT_ALTNAME_INVALID|ERR_RDP_SESSION_SELECTION_REQUIRED)$/.test(
+    /^(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|EAI_AGAIN|EPIPE|CERT_HAS_EXPIRED|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|ERR_TLS_CERT_ALTNAME_INVALID|ERR_RDP_CERTIFICATE_PIN|ERR_RDP_CERTIFICATE_VALIDITY|ERR_RDP_SERVER_NAME|ERR_RDP_FINGERPRINT_FORMAT|ERR_RDP_SESSION_SELECTION_REQUIRED)$/.test(
       error.code,
     )
       ? error.code

@@ -191,12 +191,19 @@ function requirePendingTrust(connection, connectorId, confirmed) {
   return trust;
 }
 
+const trustPromptKeys = Object.freeze({
+  [CONNECTOR_TRUST_KIND.TLS]: "connectors.trustCertificate",
+  [CONNECTOR_TRUST_KIND.SSH]: "connectors.trustSshKey",
+  [CONNECTOR_TRUST_KIND.SSH_TUNNEL]: "connectors.trustSshTunnel",
+});
+
 function describeTrustRequest(trust) {
   const ssh = trust.kind === CONNECTOR_TRUST_KIND.SSH;
-  const prompt = translate(ssh ? "connectors.trustSshKey" : "connectors.trustCertificate");
-  const details = ssh
-    ? trust.fingerprint
-    : `${trust.serverName}\nSHA-256: ${trust.fingerprint}\n${trust.expires}`;
+  const prompt = translate(trustPromptKeys[trust.kind]);
+  const details =
+    trust.kind === CONNECTOR_TRUST_KIND.TLS
+      ? `${trust.serverName}\nSHA-256: ${trust.fingerprint}\n${trust.expires}`
+      : trust.fingerprint;
   return { ssh, prompt, message: `${prompt}\n${trust.host}:${trust.port}\n${details}` };
 }
 
@@ -514,6 +521,19 @@ watch(() => [props.connected, props.userId], refresh);
           :required="field.required"
         >
           <el-switch v-if="field.kind === 'boolean'" v-model="form.parameters[field.name]" />
+          <el-select
+            v-else-if="field.kind === 'enum'"
+            v-model="form.parameters[field.name]"
+            popper-class="noobot-select-popper"
+            class="connector-field-control"
+          >
+            <el-option
+              v-for="option in field.options"
+              :key="option"
+              :value="option"
+              :label="translate(`connectors.options.${field.name}.${option}`)"
+            />
+          </el-select>
           <el-input-number
             v-else-if="field.kind === 'number' || field.kind === 'port'"
             class="connector-field-control"

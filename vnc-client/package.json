@@ -1,0 +1,17 @@
+{
+  "name": "@noobot/vnc-client",
+  "version": "4.5.5",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.js",
+  "dependencies": {
+    "@noobot/shared": "file:../shared",
+    "@noobot/desktop-core": "file:../desktop-core"
+  },
+  "optionalDependencies": {
+    "sharp": "0.35.6"
+  },
+  "scripts": {
+    "test": "node ../scripts/run-with-isolated-tmp.mjs node --test"
+  }
+}
