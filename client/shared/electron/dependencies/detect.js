@@ -40,10 +40,10 @@ export function createDependencyDetector({
     }
   }
 
-  async function hasCommand(command) {
+  async function hasCommand(command, versionArgs = ["--version"]) {
     if (process.platform === "darwin") prependManagedDependencyPath();
     appendEarlyLog(`[dependency:probe:start] command=${command}`);
-    const result = await runProcess(command, ["--version"], {
+    const result = await runProcess(command, versionArgs, {
       timeoutMs: desktopDependencyTimeouts.commandProbeMs,
     });
     appendEarlyLog(
@@ -175,7 +175,7 @@ export function createDependencyDetector({
         mode: managedExists ? getFileMode(managedPath) : "",
       });
       if (managedExists) {
-        const versionArgs = spec.managedVersionArgs || spec.versionArgs || ["--version"];
+        const { versionArgs = ["--version"] } = spec;
         const result = await runProcess(managedPath, versionArgs, {
           timeoutMs: desktopDependencyTimeouts.commandProbeMs,
         });
@@ -220,7 +220,7 @@ export function createDependencyDetector({
     }
     for (const command of spec.checkCommands || []) {
       appendEarlyLog(`[dependency:installed:command] label=${spec.label}; command=${command}`);
-      const installed = await hasCommand(command);
+      const installed = await hasCommand(command, spec.versionArgs);
       appendEarlyLog(
         `[dependency:installed:command-result] label=${spec.label}; command=${command}; installed=${installed}`,
       );

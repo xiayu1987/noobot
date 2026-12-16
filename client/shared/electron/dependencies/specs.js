@@ -43,7 +43,7 @@ export const dependencySpecs = {
     win32WingetPackages: ["TheDocumentFoundation.LibreOffice"],
     packages: {
       win32: { winget: "TheDocumentFoundation.LibreOffice", choco: "libreoffice-fresh" },
-      darwin: { brew: "libreoffice" },
+      darwin: { brew: "libreoffice", cask: true },
       linux: {
         apt: "libreoffice",
         dnf: "libreoffice",
@@ -61,7 +61,7 @@ export const dependencySpecs = {
     label: "FFmpeg",
     checkCommands: ["ffmpeg"],
     managedCommand: "ffmpeg",
-    managedVersionArgs: ["-version"],
+    versionArgs: ["-version"],
     win32ExecutableCandidates: [
       "ffmpeg\\bin\\ffmpeg.exe",
       "Gyan\\FFmpeg\\bin\\ffmpeg.exe",

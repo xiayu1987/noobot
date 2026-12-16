@@ -14,6 +14,7 @@ import os from "node:os";
 import { RUNTIME_INSTANCE_PATH_ENV_KEYS } from "@noobot/runtime-topology-protocol/instance-paths";
 import { createDependencyDetector } from "../../electron/dependencies/detect.js";
 import { createDependencyInstaller } from "../../electron/dependencies/installer.js";
+import { dependencySpecs } from "../../electron/dependencies/specs.js";
 import { createMacDependencyInstallerTools } from "../../electron/dependencies/managed-mac.js";
 import {
   buildDependencyRuntimeEnv,
@@ -47,7 +48,73 @@ function withProcessProperty(name, value, fn) {
     });
 }
 
-test("darwin managed dependency probe uses managedVersionArgs", async () => {
+for (const [platform, manager] of [
+  ["win32", "winget"],
+  ["darwin", "brew"],
+  ["linux", "apt-get"],
+]) {
+  test(`${platform} skips installation when FFmpeg is available on PATH`, async () => {
+    await withPlatform(platform, async () => {
+      const detector = createDependencyDetector({
+        hasExistingFile: () => false,
+        runProcess: async (command, args) => {
+          assert.equal(command, "ffmpeg");
+          return { ok: args.length === 1 && args[0] === "-version" };
+        },
+      });
+      const installer = createDependencyInstaller({
+        isDependencyInstalled: detector.isDependencyInstalled,
+        findAvailableCommand: () => assert.fail("Unexpected package manager lookup"),
+      });
+
+      assert.deepEqual(await installer.ensureSelectedDependencies({ ffmpeg: true }), [
+        { key: "ffmpeg", ok: true, skipped: true },
+      ]);
+    });
+  });
+
+  test(`${platform} installs FFmpeg after a failed probe and verifies it afterwards`, async () => {
+    await withPlatform(platform, async () => {
+      const events = [];
+      const runProcess = async (command, args) => {
+        if (command === "ffmpeg") {
+          events.push("probe");
+          return { ok: events.includes("install") && args[0] === "-version" };
+        }
+        if (command === manager && args[0] === "--version") return { ok: true };
+        if (command === "winget" && args[0] === "list") return { ok: false };
+        const invocation = command === "sudo" ? args.slice(1) : [command, ...args];
+        assert.equal(invocation[0], manager);
+        assert.equal(invocation[1], "install");
+        assert.ok(invocation.includes(manager === "winget" ? "Gyan.FFmpeg" : "ffmpeg"));
+        assert.ok(!invocation.includes("--cask"));
+        events.push("install");
+        return { ok: true };
+      };
+      const detector = createDependencyDetector({ runProcess, hasExistingFile: () => false });
+      const installer = createDependencyInstaller({
+        ...detector,
+        runProcess,
+        waitForDependencyInstalled: detector.isDependencyInstalled,
+      });
+      const [result] = await installer.ensureSelectedDependencies({ ffmpeg: true });
+      assert.equal(result.installed, true);
+      assert.deepEqual(events, ["probe", "install", "probe"]);
+    });
+  });
+}
+
+test("Homebrew installs Node as a formula and LibreOffice as a cask", async () => {
+  await withPlatform("darwin", async () => {
+    const installer = createDependencyInstaller({ findAvailableCommand: async () => "brew" });
+    const node = await installer.buildDependencyInstallCommand(dependencySpecs.nodejs);
+    const office = await installer.buildDependencyInstallCommand(dependencySpecs.libreoffice);
+    assert.deepEqual(node.args, ["install", "node"]);
+    assert.deepEqual(office.args, ["install", "--cask", "libreoffice"]);
+  });
+});
+
+test("darwin managed FFmpeg probe uses the same versionArgs as PATH", async () => {
   await withPlatform("darwin", async () => {
     const calls = [];
     const detector = createDependencyDetector({
@@ -64,12 +131,7 @@ test("darwin managed dependency probe uses managedVersionArgs", async () => {
       getMacManagedCommandPath: () => "/managed/ffmpeg/bin/ffmpeg",
     });
 
-    const installed = await detector.isDependencyInstalled({
-      label: "FFmpeg",
-      managedCommand: "ffmpeg",
-      managedVersionArgs: ["-version"],
-      checkCommands: ["ffmpeg"],
-    });
+    const installed = await detector.isDependencyInstalled(dependencySpecs.ffmpeg);
 
     assert.equal(installed, true);
     assert.deepEqual(calls, [{ command: "/managed/ffmpeg/bin/ffmpeg", args: ["-version"] }]);

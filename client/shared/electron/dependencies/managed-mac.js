@@ -593,7 +593,11 @@ export function createMacDependencyInstallerTools({
       });
       prependManagedDependencyPath();
       sendStatus({ phase: "dependency", message: `Verifying ${spec.label}...` });
-      const verify = await verifyManagedCommand("ffmpeg", "ffmpeg", ["-version"]);
+      const verify = await verifyManagedCommand(
+        "ffmpeg",
+        "ffmpeg",
+        dependencySpecs.ffmpeg.versionArgs,
+      );
       if (!verify.ok)
         throw createDependencyError(
           `Managed FFmpeg verification failed at ${verify.path || targetPath}. exists=${verify.exists}; mode=${verify.mode}; ${String(verify.stderr || verify.error || "").slice(0, 1000)}`,

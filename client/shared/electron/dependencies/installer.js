@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
+import { normalizePlatform, PLATFORM } from "@noobot/platform-compatibility/platform";
 import { dependencySpecs, desktopDependencyTimeouts } from "./specs.js";
 import { createDependencyError, getDependencyErrorMeta, withTimeout } from "./process.js";
 import { getDependencyProxyEnv, maskDependencyProxyUrl } from "./proxy.js";
@@ -137,6 +138,10 @@ export function createDependencyInstaller({
     };
   }
 
+  function brewInstallArgs({ brew, cask }) {
+    return cask ? ["install", "--cask", brew] : ["install", brew];
+  }
+
   async function buildDependencyInstallCommand(spec) {
     writeDependencyLog(
       "install-command:build:start",
@@ -145,17 +150,18 @@ export function createDependencyInstaller({
     );
     if (spec.managedInstaller === "playwright") return getPlaywrightInstallCommand();
     const packages = spec.packages?.[process.platform] || {};
-    if (process.platform === "win32") {
+    const platform = normalizePlatform(process.platform);
+    if (platform === PLATFORM.WINDOWS) {
       if (packages.winget && (await findAvailableCommand(["winget"])))
         return { command: "winget", args: buildWindowsWingetInstallArgs(packages.winget) };
       if (packages.choco && (await findAvailableCommand(["choco"])))
         return { command: "choco", args: ["install", packages.choco, "-y"] };
     }
-    if (process.platform === "darwin") {
+    if (platform === PLATFORM.MACOS) {
       if (packages.brew && (await findAvailableCommand(["brew"])))
-        return { command: "brew", args: ["install", "--cask", packages.brew] };
+        return { command: "brew", args: brewInstallArgs(packages) };
     }
-    if (process.platform === "linux") {
+    if (platform === PLATFORM.LINUX) {
       if (packages.apt && (await findAvailableCommand(["apt-get"]))) {
         const isRoot = typeof process.getuid === "function" && process.getuid() === 0;
         return isRoot
@@ -262,8 +268,8 @@ export function createDependencyInstaller({
 
   function installerUnavailable(key, spec) {
     const message =
-      process.platform === "darwin"
-        ? `Cannot auto-install ${spec.label}: Homebrew was not found. Please install ${spec.label} manually or install Homebrew and run: brew install --cask ${spec.packages?.darwin?.brew || spec.label}`
+      normalizePlatform(process.platform) === PLATFORM.MACOS && spec.packages?.darwin?.brew
+        ? `Cannot auto-install ${spec.label}: Homebrew was not found. Please install ${spec.label} manually or install Homebrew and run: brew ${brewInstallArgs(spec.packages.darwin).join(" ")}`
         : `Cannot auto-install ${spec.label}: no supported package manager was found.`;
     writeDependencyLog("missing:no-installer", { key, label: spec.label, message });
     sendStatus({
@@ -277,9 +283,9 @@ export function createDependencyInstaller({
   }
 
   function installWithoutPackageManager(key, spec) {
-    if (process.platform === "darwin" && key === "libreoffice")
-      return installLibreOfficeWithoutManager(key, spec);
-    if (process.platform === "darwin" && (key === "ffmpeg" || key === "nodejs"))
+    const isMac = normalizePlatform(process.platform) === PLATFORM.MACOS;
+    if (isMac && key === "libreoffice") return installLibreOfficeWithoutManager(key, spec);
+    if (isMac && (key === "ffmpeg" || key === "nodejs"))
       return installManagedMacWithoutManager(key, spec);
     return installerUnavailable(key, spec);
   }
@@ -298,16 +304,21 @@ export function createDependencyInstaller({
       enabled: proxy.enabled,
       proxy: proxy.masked,
     });
+    const promptHint =
+      normalizePlatform(process.platform) === PLATFORM.WINDOWS
+        ? " Please accept any Windows installer prompts if they appear."
+        : "";
+    const installerName = installCommand.command;
     sendStatus({
       phase: "dependency",
-      message: `Installing ${spec.label}... This may take several minutes. Please accept any Windows installer prompts if they appear.`,
+      message: `Installing ${spec.label} via ${installerName}... This may take several minutes.${promptHint}`,
     });
     const installStartedAt = Date.now();
     const heartbeat = setInterval(() => {
       const elapsedSeconds = Math.max(1, Math.round((Date.now() - installStartedAt) / 1000));
       sendStatus({
         phase: "dependency",
-        message: `Installing ${spec.label}... still running after ${elapsedSeconds}s. Please leave Noobot open and accept any Windows installer prompts if they appear.`,
+        message: `Installing ${spec.label} via ${installerName}... still running after ${elapsedSeconds}s. Please leave Noobot open.${promptHint}`,
       });
     }, TIME_THRESHOLDS.desktop.installerProgressIntervalMs);
     let result;
