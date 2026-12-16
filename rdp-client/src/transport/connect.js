@@ -3,12 +3,17 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { addAbortListener, once } from "node:events";
+import { once } from "node:events";
 import { timingSafeEqual, X509Certificate } from "node:crypto";
-import { isIP, Socket } from "node:net";
-import { checkServerIdentity, connect as tlsConnect } from "node:tls";
-import { decodeTpkt } from "./tpkt.js";
-import { confirmConnection, createConnectionRequest } from "./x224.js";
+import { isIP } from "node:net";
+import { checkServerIdentity } from "node:tls";
+import {
+  advanceNegotiation,
+  failureOutcome,
+  interruptionStatus,
+  startNegotiation,
+} from "./negotiation-protocol.js";
+import { createTransportAttempt } from "./transport-attempt.js";
 
 export const DEFAULT_RDP_PORT = 3389;
 const pinnedTransports = new WeakSet();
@@ -62,11 +67,15 @@ function verifyPinnedCertificate(secure, pin, serverName) {
 }
 
 export async function inspectRdpCertificate(options) {
-  const socket = await openTransport(options, true);
+  let transportNegotiation;
+  const socket = await openTransport(options, true, (result) => {
+    transportNegotiation = result;
+  });
   try {
     const certificate = new X509Certificate(socket.getPeerCertificate().raw);
     return Object.freeze({
       trusted: false,
+      transportNegotiation,
       subject: certificate.subject,
       issuer: certificate.issuer,
       validFrom: certificate.validFrom,
@@ -81,24 +90,11 @@ export async function inspectRdpCertificate(options) {
   }
 }
 
-export function connectRdpTransport(options) {
-  return openTransport(options, false);
+export function connectRdpTransport(options, onResult) {
+  return openTransport(options, false, onResult);
 }
 
-async function negotiateConnection(raw) {
-  const packets = decodeTpkt(raw.iterator({ destroyOnReturn: false }));
-  try {
-    const response = packets.next();
-    raw.write(createConnectionRequest());
-    const { value, done } = await response;
-    if (done) throw new Error("RDP server closed before negotiation confirmation");
-    confirmConnection(value);
-  } finally {
-    await packets.return();
-  }
-}
-
-async function openTransport(
+function prepareTransport(
   {
     host,
     port = DEFAULT_RDP_PORT,
@@ -118,50 +114,121 @@ async function openTransport(
       : normalizeFingerprint(certificateFingerprint256);
   if (pin && ca !== undefined) throw new TypeError("Choose CA verification or certificate pinning");
 
-  const raw = new Socket();
-  let secure;
-  let transferred = false;
-  const stop = (error) => (secure ?? raw).destroy(error);
-  const subscription =
-    signal && addAbortListener(signal, () => stop(new Error("RDP negotiation cancelled")));
-  const timeout = setTimeout(
-    () => stop(new DOMException("RDP transport negotiation timed out", "TimeoutError")),
-    timeoutMs,
-  );
-  let phase = "tcp";
-  try {
-    const connected = once(raw, "connect");
-    raw.connect({ host, port });
-    await connected;
-    signal?.throwIfAborted();
-
-    phase = "x224";
-    await negotiateConnection(raw);
-
-    signal?.throwIfAborted();
-    phase = "tls";
-    secure = tlsConnect({
-      socket: raw,
+  return {
+    endpoint: { host, port },
+    tls: {
       servername: isIP(serverName) ? undefined : serverName,
       ca,
       rejectUnauthorized: !inspection && !pin,
-      minVersion: "TLSv1.2",
       checkServerIdentity: (...identityArguments) =>
         checkServerIdentity(serverName, identityArguments[1]),
+    },
+    verify(socket) {
+      if (pin && !inspection) verifyPinnedCertificate(socket, pin, serverName);
+    },
+  };
+}
+
+function createBudget({ timeoutMs, signal: parent }, started) {
+  const deadline = new AbortController();
+  const signal = parent ? AbortSignal.any([parent, deadline.signal]) : deadline.signal;
+  const expire = () =>
+    deadline.abort(new DOMException("RDP transport negotiation timed out", "TimeoutError"));
+  const timer = setTimeout(expire, Math.ceil(timeoutMs - (performance.now() - started)));
+  return {
+    signal,
+    interruption() {
+      if (!signal.aborted && performance.now() - started >= timeoutMs) expire();
+      return interruptionStatus(signal);
+    },
+    dispose: () => clearTimeout(timer),
+  };
+}
+
+async function releaseAttempt(state, attempt, budget, error) {
+  try {
+    await attempt.release();
+  } catch (releaseError) {
+    return {
+      state: advanceNegotiation(state, { type: "release_failed" }),
+      error: new AggregateError([error, releaseError], "RDP transport release failed"),
+    };
+  }
+  const interruption = budget.interruption();
+  return {
+    state: advanceNegotiation(state, { type: "released", interruption }),
+    error: interruption ? budget.signal.reason : error,
+  };
+}
+
+async function runAttempt(state, context) {
+  const { config, budget, inspection, attempts } = context;
+  const begin = performance.now();
+  const attempt = createTransportAttempt(config, state.profile, budget.signal);
+  function record(outcome) {
+    const entry = Object.freeze({
+      profile: state.profile.name,
+      phase: attempt.phase,
+      elapsedMs: performance.now() - begin,
+      outcome,
     });
-    await once(secure, "secureConnect");
-    signal?.throwIfAborted();
-    phase = "certificate";
-    if (pin && !inspection) verifyPinnedCertificate(secure, pin, serverName);
-    transferred = true;
-    return secure;
+    attempts.push(entry);
+    return entry;
+  }
+  try {
+    const socket = await attempt.run();
+    if (budget.interruption()) throw budget.signal.reason;
+    const next = advanceNegotiation(state, { type: "connected", inspection });
+    record(Object.freeze({ status: next.status, negotiatedVersion: socket.getProtocol() }));
+    return { state: next, socket, release: attempt.release };
   } catch (error) {
-    signal?.throwIfAborted();
-    error.transportPhase = phase;
+    const entry = record(failureOutcome(attempt.phase, error, budget.interruption()));
+    const releasing = advanceNegotiation(state, { type: "rejected", attempt: entry });
+    return releaseAttempt(releasing, attempt, budget, error);
+  }
+}
+
+async function openTransport(options, inspection, onResult) {
+  const started = performance.now();
+  const attempts = [];
+  function finish(status) {
+    const result = Object.freeze({
+      status,
+      attempts: Object.freeze(attempts),
+      elapsedMs: performance.now() - started,
+    });
+    onResult?.(result);
+    return result;
+  }
+  let config;
+  try {
+    config = prepareTransport(options, inspection);
+  } catch (error) {
+    finish(options.signal?.aborted ? interruptionStatus(options.signal) : "failed");
     throw error;
+  }
+  const budget = createBudget(options, started);
+  const context = { config, budget, inspection, attempts };
+  let current = { state: startNegotiation() };
+  try {
+    while (current.state.status === "negotiating") {
+      current = await runAttempt(current.state, context);
+    }
   } finally {
-    subscription?.[Symbol.dispose]();
-    clearTimeout(timeout);
-    if (!transferred) (secure ?? raw).destroy();
+    budget.dispose();
+  }
+  if ("error" in current) {
+    const transportNegotiation = finish(current.state.status);
+    if (options.signal?.aborted && current.error === options.signal.reason) throw current.error;
+    if (Object.isExtensible(current.error))
+      current.error.transportNegotiation = transportNegotiation;
+    throw current.error;
+  }
+  try {
+    finish(current.state.status);
+    return current.socket;
+  } catch (error) {
+    await current.release();
+    throw error;
   }
 }

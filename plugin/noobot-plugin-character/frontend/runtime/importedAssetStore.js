@@ -7,6 +7,7 @@ import { text, isFunction } from "@noobot/shared/value";
 
 const DB = "noobot-character-assets-v2";
 const STORE = "glb";
+const pendingLoads = new Map();
 let authenticatedRequest = null;
 
 export function configureImportedAssetStore({ request } = {}) {
@@ -43,6 +44,10 @@ async function responsePayload(response, failure) {
   return payload;
 }
 
+function assetCacheKey(asset) {
+  return `${text(asset.assetId)}:${text(asset.resource.version)}`;
+}
+
 async function cacheBlob(asset, blob) {
   const db = await database();
   try {
@@ -50,7 +55,7 @@ async function cacheBlob(asset, blob) {
       const request = db
         .transaction(STORE, "readwrite")
         .objectStore(STORE)
-        .put({ cacheKey: `${asset.assetId}:${asset.resource.version}`, blob });
+        .put({ cacheKey: assetCacheKey(asset), blob });
       request.onsuccess = resolve;
       request.onerror = () => reject(request.error);
     });
@@ -143,41 +148,33 @@ export async function loadImportedAsset(asset = {}) {
   if (!assetId || !version || !resourceUrl) {
     throw new TypeError("character asset requires canonical resource metadata");
   }
-  const cacheKey = `${assetId}:${version}`;
+  const cacheKey = assetCacheKey(asset);
+  if (pendingLoads.has(cacheKey)) return pendingLoads.get(cacheKey);
+  const load = readOrDownloadAsset(asset, cacheKey, resourceUrl);
+  pendingLoads.set(cacheKey, load);
+  try {
+    return await load;
+  } finally {
+    pendingLoads.delete(cacheKey);
+  }
+}
+
+async function readOrDownloadAsset(asset, cacheKey, resourceUrl) {
   const db = await database();
-  let value = await new Promise((resolve, reject) => {
-    const request = db.transaction(STORE).objectStore(STORE).get(cacheKey);
-    request.onsuccess = () => resolve(request.result?.blob || null);
-    request.onerror = () => reject(request.error);
-  });
-  if (value && value.size !== asset.resource.size) {
-    await new Promise((resolve, reject) => {
-      const request = db.transaction(STORE, "readwrite").objectStore(STORE).delete(cacheKey);
-      request.onsuccess = resolve;
+  try {
+    const cached = await new Promise((resolve, reject) => {
+      const request = db.transaction(STORE).objectStore(STORE).get(cacheKey);
+      request.onsuccess = () => resolve(request.result?.blob);
       request.onerror = () => reject(request.error);
     });
-    value = null;
+    if (cached && cached.size === asset.resource.size) return cached;
+  } finally {
+    db.close();
   }
-  if (!value) {
-    const response = await requireService()(resourceUrl, { method: "GET" });
-    if (!response.ok) {
-      db.close();
-      throw new Error(`character asset download failed: ${response.status}`);
-    }
-    value = await response.blob();
-    if (value.size !== asset.resource.size) {
-      db.close();
-      throw new Error("character asset download size mismatch");
-    }
-    await new Promise((resolve, reject) => {
-      const request = db
-        .transaction(STORE, "readwrite")
-        .objectStore(STORE)
-        .put({ cacheKey, blob: value });
-      request.onsuccess = resolve;
-      request.onerror = () => reject(request.error);
-    });
-  }
-  db.close();
+  const response = await requireService()(resourceUrl, { method: "GET" });
+  if (!response.ok) throw new Error(`character asset download failed: ${response.status}`);
+  const value = await response.blob();
+  if (value.size !== asset.resource.size) throw new Error("character asset download size mismatch");
+  await cacheBlob(asset, value);
   return value;
 }

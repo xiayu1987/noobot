@@ -8,13 +8,15 @@ import { execFile, execFileSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
 import { getEventListeners, once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createSecureContext, TLSSocket } from "node:tls";
+import nodeTls, { createSecureContext, TLSSocket } from "node:tls";
 import { fileURLToPath } from "node:url";
 import { probeAuthentication } from "../src/qualification/authentication.js";
+import { inspectRdpCertificate } from "../src/transport/connect.js";
 import { decodeCredssp } from "../src/transport/credssp.js";
 
 function certificate() {
@@ -93,6 +95,51 @@ async function fixture(t, handle = () => false) {
     errors,
   };
 }
+
+test("qualification records a failed handshake then a verified TLS 1.2 connection", async (t) => {
+  const f = await fixture(t);
+  const original = nodeTls.connect;
+  let released = false;
+  const code = "ERR_SSL_KEY_USAGE_BIT_INCORRECT";
+  const mock = t.mock.method(nodeTls, "connect", (options) => {
+    assert.equal(options.ca, f.options.ca);
+    assert.equal(options.rejectUnauthorized, true);
+    if (f.connections === 1) {
+      options.socket.once("close", () => {
+        released = true;
+      });
+      throw Object.assign(new Error("private handshake data"), { code });
+    }
+    assert.equal(released, true);
+    return original(options);
+  });
+  t.after(() => {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  });
+  syncBuiltinESMExports();
+  const report = await probeAuthentication(f.options);
+  assert.equal(report.tls.version, "TLSv1.2");
+  const { status, attempts } = report.transportNegotiation;
+  assert.equal(status, "verified");
+  assert.ok(Object.isFrozen(attempts));
+  assert.deepEqual(
+    attempts.map((entry) => entry.outcome),
+    [
+      { status: "failed", reason: code },
+      { status: "verified", negotiatedVersion: "TLSv1.2" },
+    ],
+  );
+  assert.doesNotMatch(JSON.stringify(report), /private handshake data/);
+});
+
+test("certificate inspection never reports a verified transport", async (t) => {
+  const f = await fixture(t);
+  const result = await inspectRdpCertificate({ ...f.options, ca: undefined });
+  assert.equal(result.trusted, false);
+  assert.equal(result.transportNegotiation.status, "inspected");
+  assert.equal(result.transportNegotiation.attempts.length, 1);
+});
 
 function provider(overrides = {}) {
   let steps = 0;
@@ -221,6 +268,8 @@ for (const [label, options, code] of [
         }),
         (error) => {
           assert.equal(error.report.stage, "transport");
+          assert.equal(error.report.transportNegotiation.status, "failed");
+          assert.equal(error.report.transportNegotiation.attempts.length, 1);
           assert.equal(error.report.code, code);
           return true;
         },

@@ -137,8 +137,10 @@ function applyPreviewSize(width, height) {
   panel.style.maxHeight = "none";
 }
 
-function finishResize() {
+function finishResize(event) {
   if (!resizeSession) return;
+  if (event && event.pointerId !== resizeSession.pointerId) return;
+  if (event?.type === "pointerup") handleResizeMove(event);
   const panel = panelRef.value;
   const { width, height } = resizeSession;
   resizeSession = null;
@@ -160,7 +162,7 @@ function finishResize() {
 }
 
 function handleResizeMove(event) {
-  if (!resizeSession) return;
+  if (!resizeSession || event.pointerId !== resizeSession.pointerId) return;
   const bounds = getResizeBounds();
   const width =
     resizeSession.edge === "left" || resizeSession.edge === "corner-left"
@@ -187,12 +189,13 @@ function handleResizeMove(event) {
 }
 
 function startResize(edge, event) {
-  if (event.button !== undefined && event.button !== 0) return;
+  if (resizeSession || event.button !== 0) return;
   const panel = panelRef.value;
   if (!panel) return;
   event.preventDefault();
   const rect = panel.getBoundingClientRect();
   resizeSession = {
+    pointerId: event.pointerId,
     edge,
     startX: event.clientX,
     startY: event.clientY,
@@ -205,8 +208,8 @@ function startResize(edge, event) {
   panel.classList.add("is-resizing");
   panel.setPointerCapture?.(event.pointerId);
   globalThis.addEventListener("pointermove", handleResizeMove);
-  globalThis.addEventListener("pointerup", finishResize, { once: true });
-  globalThis.addEventListener("pointercancel", finishResize, { once: true });
+  globalThis.addEventListener("pointerup", finishResize);
+  globalThis.addEventListener("pointercancel", finishResize);
 }
 
 function resetPanelSize() {

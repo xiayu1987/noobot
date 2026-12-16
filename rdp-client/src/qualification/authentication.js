@@ -5,26 +5,14 @@
  */
 import { addAbortListener } from "node:events";
 import { connectRdpTransport } from "../transport/connect.js";
+import { isTransportCode } from "../transport/negotiation-protocol.js";
 import { delegateRdpCredentials } from "../transport/delegate.js";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { isFunction } from "@noobot/shared/value";
 
 const FAILURE_CODES = new Set([
-  "DEPTH_ZERO_SELF_SIGNED_CERT",
-  "SELF_SIGNED_CERT_IN_CHAIN",
-  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
-  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
-  "CERT_HAS_EXPIRED",
-  "ERR_TLS_CERT_ALTNAME_INVALID",
-  "ECONNREFUSED",
-  "ECONNRESET",
-  "ENOTFOUND",
-  "EHOSTUNREACH",
-  "ENETUNREACH",
   "ERR_CREDSSP_AUTHENTICATION",
   "ERR_CREDSSP_BINDING",
-  "ERR_RDP_CERTIFICATE_PIN",
-  "ERR_RDP_CERTIFICATE_VALIDITY",
   "ERR_RDP_SECURITY_CONTEXT",
   "ERR_RDP_SECURITY_UNAVAILABLE",
 ]);
@@ -34,18 +22,19 @@ function elapsed(started) {
 }
 
 function failureCode(cause) {
-  if (FAILURE_CODES.has(cause?.code)) return cause.code;
+  if (isTransportCode(cause?.code) || FAILURE_CODES.has(cause?.code)) return cause.code;
   if (cause?.name === "TimeoutError") return "ERR_RDP_PROBE_TIMEOUT";
   if (cause?.name === "AbortError") return "ERR_RDP_PROBE_CANCELLED";
   return "ERR_RDP_PROBE_FAILED";
 }
 
 export class AuthenticationProbeError extends Error {
-  constructor(stage, cause, started) {
+  constructor(stage, cause, started, transportNegotiation) {
     super("RDP authentication qualification failed", { cause });
     this.name = "AuthenticationProbeError";
     this.report = Object.freeze({
       ok: false,
+      transportNegotiation,
       stage,
       code: failureCode(cause),
       authenticationAccepted: null,
@@ -88,6 +77,7 @@ export async function probeAuthentication({
   const lifetime = new AbortController();
   let stage = "configuration";
   let socket;
+  let transportNegotiation;
   let closed;
   let timeout;
   let parent;
@@ -112,19 +102,16 @@ export async function probeAuthentication({
       timeoutMs,
     );
     stage = "transport";
-    socket = await connectRdpTransport({
-      host,
-      port,
-      serverName,
-      ca,
-      certificateFingerprint256,
-      timeoutMs,
-      signal: lifetime.signal,
-    });
+    socket = await connectRdpTransport(
+      { host, port, serverName, ca, certificateFingerprint256, timeoutMs, signal: lifetime.signal },
+      (result) => {
+        transportNegotiation = result;
+      },
+    );
     socket.on("error", onError);
     closed = new Promise((resolve) => socket.once("close", resolve));
     const tls = Object.freeze({
-      version: socket.getProtocol(),
+      version: transportNegotiation.attempts.at(-1).outcome.negotiatedVersion,
       cipher: socket.getCipher().standardName,
       certificateFingerprint256: socket.getPeerCertificate().fingerprint256,
     });
@@ -140,6 +127,7 @@ export async function probeAuthentication({
     lifetime.signal.throwIfAborted();
     return Object.freeze({
       ok: true,
+      transportNegotiation,
       stage: factory ? "delegation-written" : "transport-verified",
       tls,
       authenticationAccepted: null,
@@ -147,7 +135,7 @@ export async function probeAuthentication({
       elapsedMs: elapsed(started),
     });
   } catch (error) {
-    throw new AuthenticationProbeError(stage, error, started);
+    throw new AuthenticationProbeError(stage, error, started, transportNegotiation);
   } finally {
     clearTimeout(timeout);
     parent?.[Symbol.dispose]();

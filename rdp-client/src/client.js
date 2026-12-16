@@ -6,6 +6,7 @@
 import { addAbortListener } from "node:events";
 import { Framebuffer } from "./framebuffer.js";
 import { connectRdpTransport } from "./transport/connect.js";
+import { isTransportCode } from "./transport/negotiation-protocol.js";
 import { delegateRdpCredentials } from "./transport/delegate.js";
 import { decodeDesktopPackets, bitmapUpdates } from "./transport/desktop-packets.js";
 import { createMcsConnectInitial, decodeMcsConnectResponse } from "./protocol/mcs.js";
@@ -298,15 +299,12 @@ export async function connectDesktop({
     throw failure;
   }
   async function establish() {
-    socket = await connectRdpTransport({
-      host,
-      port,
-      serverName,
-      ca,
-      certificateFingerprint256,
-      timeoutMs,
-      signal: lifetime.signal,
-    });
+    socket = await connectRdpTransport(
+      { host, port, serverName, ca, certificateFingerprint256, timeoutMs, signal: lifetime.signal },
+      (result) => {
+        receiveState.transportNegotiation = result;
+      },
+    );
     socketClosed = new Promise((resolve) => socket.once("close", resolve));
     socket.on("error", onError);
     socket.once("end", () => stop(new Error("RDP transport ended")));
@@ -470,6 +468,7 @@ async function startGraphics({
 function desktopApi({ receiveState, lifetime, touch, sendInput, dispose }) {
   const { frame, negotiation, userId } = receiveState;
   return Object.freeze({
+    transportNegotiation: receiveState.transportNegotiation,
     get state() {
       return lifetime.signal.aborted ? "closed" : "ready";
     },
@@ -538,16 +537,13 @@ function connectionFailure(error, stage, receiveState) {
   const { refreshCount, startedAt, timeoutMs, afterActivation, receivedTypes, graphicsTypes } =
     receiveState;
   const { frame, negotiation, activatedAt, logonNotification } = receiveState;
-  const phase = ["tcp", "x224", "tls", "certificate"].includes(error.transportPhase)
-    ? error.transportPhase
-    : "configuration";
-  let termination = stage === "transport" ? `${phase}-failed` : "transport-or-protocol";
+  const { transportNegotiation } = receiveState;
+  const last = transportNegotiation?.attempts.at(-1);
+  let termination = "transport-or-protocol";
+  if (stage === "transport") termination = last ? `${last.phase}-failed` : "configuration-failed";
   if (["TimeoutError", "AbortError"].includes(error.name)) termination = error.name;
   const reason =
-    typeof error.code === "string" &&
-    /^(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|EAI_AGAIN|EPIPE|CERT_HAS_EXPIRED|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|ERR_TLS_CERT_ALTNAME_INVALID|ERR_RDP_CERTIFICATE_PIN|ERR_RDP_CERTIFICATE_VALIDITY|ERR_RDP_SERVER_NAME|ERR_RDP_FINGERPRINT_FORMAT|ERR_RDP_SESSION_SELECTION_REQUIRED)$/.test(
-      error.code,
-    )
+    isTransportCode(error.code) || error.code === "ERR_RDP_SESSION_SELECTION_REQUIRED"
       ? error.code
       : termination;
   let message = `RDP desktop connection failed (${stage}: ${reason})`;
@@ -567,6 +563,7 @@ function connectionFailure(error, stage, receiveState) {
     }
   }
   const failure = Object.assign(new Error(message, { cause: error }), {
+    transportNegotiation,
     code: error.code === "ERR_RDP_SESSION_SELECTION_REQUIRED" ? error.code : "ERR_RDP_DESKTOP",
     stage,
     desktop: frame && { width: frame.width, height: frame.height, revision: frame.revision },
