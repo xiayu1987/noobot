@@ -3,10 +3,19 @@ const path = require("node:path");
 const root = path.dirname(__dirname);
 async function start() {
   process.env.NOOBOT_PLATFORM = "android";
+  process.env.NOOBOT_ANDROID_EXECUTION_BRIDGE = path.join(root, "execution-bridge");
   for (const [name, dir] of Object.entries(require("./links.json"))) {
     const link = path.join(__dirname, "node_modules", name);
     fs.mkdirSync(path.dirname(link), { recursive: true });
-    if (!fs.existsSync(link)) fs.symlinkSync(path.join(__dirname, dir), link);
+    const target = path.join(__dirname, dir.replaceAll("\\", "/"));
+    let existing;
+    try { existing = fs.lstatSync(link); }
+    catch (error) { if (error.code !== "ENOENT") throw error; }
+    if (existing?.isSymbolicLink() && fs.readlinkSync(link) !== target) {
+      fs.unlinkSync(link);
+      existing = undefined;
+    }
+    if (!existing) fs.symlinkSync(target, link);
   }
   process.chdir(path.join(__dirname, "service"));
   const config = path.join(root, "global.config.json");

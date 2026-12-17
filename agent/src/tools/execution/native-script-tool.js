@@ -62,6 +62,7 @@ import {
   usesDetachedProcessGroup,
 } from "@noobot/platform-compatibility/process";
 import { cleanupNativeTaskDirectory } from "./native-script-cleanup.js";
+import { resolveNativeScriptProcess } from "./native-script-process.js";
 import {
   NATIVE_SCRIPT_EXECUTION_STATUS,
   NATIVE_SCRIPT_IPC_CHANNEL,
@@ -169,9 +170,9 @@ function resolveNativeTerminationMessage({
   return undefined;
 }
 
-function runGeneratedScript({ scriptPath, cwd, env, timeoutMs, abortSignal, ipcHandlers = {} }) {
+function runGeneratedScript({ scriptPath, cwd, env, executable = process.execPath, timeoutMs, abortSignal, ipcHandlers = {} }) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [scriptPath], {
+    const child = spawn(executable, [scriptPath], {
       cwd,
       env,
       shell: false,
@@ -535,10 +536,11 @@ export function createNativeScriptTool({ agentContext }) {
           inputRoot: roots.inputRoot,
         });
         const scriptPath = path.join(taskRoot, "task.mjs");
-        const playwright = await import("playwright");
-        const browserExecutablePath = resolveBrowserExecutable({
-          playwrightExecutable: playwright.chromium.executablePath(),
-        });
+        const browserExecutablePath = process.env.NOOBOT_ANDROID_NODE_PATH
+          ? ""
+          : resolveBrowserExecutable({
+              playwrightExecutable: (await import("playwright")).chromium.executablePath(),
+            });
         const generated = buildNativeTaskScript({
           body,
           scriptArguments,
@@ -547,10 +549,14 @@ export function createNativeScriptTool({ agentContext }) {
           libreOfficeExecutable: resolveLibreOfficeExecutable(),
         });
         await writeFile(scriptPath, generated, "utf8");
+        const nativeProcess = resolveNativeScriptProcess({
+          env: buildRestrictedProcessEnv({ home: taskRoot, temp: roots.tempRoot }),
+        });
         const result = await runGeneratedScript({
           scriptPath,
           cwd: taskRoot,
-          env: buildRestrictedProcessEnv({ home: taskRoot, temp: roots.tempRoot }),
+          executable: nativeProcess.executable,
+          env: nativeProcess.env,
           timeoutMs: TIME_THRESHOLDS.tools.executeScriptTimeoutMs,
           abortSignal: toolConfig.signal,
           ipcHandlers: createNativeScriptIpcHandlers({

@@ -15,6 +15,46 @@ import {
   terminateProcessTree,
 } from "@noobot/platform-compatibility/process";
 import { cleanupNativeTaskDirectory } from "../../src/tools/execution/native-script-cleanup.js";
+import { resolveNativeScriptProcess, probeNativeScriptProcess } from "../../src/tools/execution/native-script-process.js";
+
+test("native process probe requires a successful IPC handshake", async () => {
+  assert.equal(await probeNativeScriptProcess({ runtimeEnv: {} }), false);
+  assert.equal(await probeNativeScriptProcess({ runtimeEnv: { NOOBOT_ANDROID_NODE_PATH: process.execPath } }), true);
+  assert.equal(await probeNativeScriptProcess({ runtimeEnv: { NOOBOT_ANDROID_NODE_PATH: "/missing/noobot-node" } }), false);
+});
+
+test("native script uses the packaged Android Node CLI with a restricted library search path", () => {
+  const environment = { PATH: "/system/bin", HOME: "/task" };
+  const result = resolveNativeScriptProcess({
+    env: environment,
+    runtimeEnv: {
+      NOOBOT_ANDROID_NODE_PATH: "/data/app/noobot/lib/arm64/libnoobot_node.so",
+      LD_LIBRARY_PATH: "/untrusted/inherited/path",
+      SECRET: "must-not-pass",
+    },
+    executablePath: "/embedded/node",
+  });
+
+  assert.equal(result.executable, "/data/app/noobot/lib/arm64/libnoobot_node.so");
+  assert.deepEqual(result.env, {
+    PATH: "/system/bin",
+    HOME: "/task",
+    LD_LIBRARY_PATH: "/data/app/noobot/lib/arm64",
+  });
+  assert.deepEqual(environment, { PATH: "/system/bin", HOME: "/task" });
+});
+
+test("native script keeps the embedded runtime on platforms without an Android CLI", () => {
+  const environment = { PATH: "/usr/bin", HOME: "/task" };
+  const result = resolveNativeScriptProcess({
+    env: environment,
+    runtimeEnv: { SECRET: "must-not-pass" },
+    executablePath: "/embedded/node",
+  });
+
+  assert.equal(result.executable, "/embedded/node");
+  assert.equal(result.env, environment);
+});
 
 test("native task cleanup applies the cross-platform lock retry contract", async () => {
   const calls = [];

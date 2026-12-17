@@ -6,6 +6,14 @@ client/mac/build/
 client/shared/electron/startup/
 **/.vite/
 
+# Android build outputs, local SDK settings and external Node runtime
+client/android/.gradle/
+client/android/build/
+client/android/app/build/
+client/android/app/.cxx/
+client/android/local.properties
+client/android/runtime-assets/
+
 *.log
 logs/
 .pm2/

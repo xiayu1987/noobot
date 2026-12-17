@@ -4,8 +4,13 @@
  * SPDX-License-Identifier: MIT
  */
 import { mkdir } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { runTermuxCommand } from "./runtime/termux-provider.mjs";
+import { resolveSessionGeneratedDataRoot } from "../../session/session-generated-data.js";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
-import { TOOL_PATH_CONTRACTS } from "@noobot/path-resolver";
+import { TOOL_PATH_CONTRACTS, PATH_CAPABILITIES } from "@noobot/path-resolver";
+import { resolveAuthorizedUserWorkspaceFilePath } from "../core/check-tool-input.js";
 import { resolveAgentRuntimePathContext } from "../../context/runtime-path-context.js";
 import { structuredTool } from "../core/structured-tool.js";
 import { z } from "zod";
@@ -54,7 +59,7 @@ import {
 
 export { buildExecutionWorkspaceMeta, buildScriptExecutionMeta };
 
-export function createScriptTool({ agentContext }) {
+export function createScriptTool({ agentContext, executionCapabilities = { provider: "local" } }) {
   const runtime = getRuntimeFromAgentContext(agentContext);
   const basePath = getBasePathFromAgentContext(agentContext);
   const { globalConfig } = runtime;
@@ -70,10 +75,12 @@ export function createScriptTool({ agentContext }) {
   });
   if (!executionAuthorization.allowed) return [];
   const sandboxEnabled = isSandboxExecutionView(executionPolicy.view);
+  const termuxEnabled = executionCapabilities.provider === "termux";
+  if (termuxEnabled && sandboxEnabled) return [];
   const sandboxConfig = executionPolicy.isolation.sandbox;
   const sandboxProvider = sandboxConfig.provider;
   const pathContext = resolveAgentRuntimePathContext(runtime, EXECUTE_SCRIPT_TOOL_NAME);
-  const description = buildScriptToolDescription({
+  const description = termuxEnabled ? tTool(runtime, "tools.script.termuxDescription") : buildScriptToolDescription({
     runtime,
     sandboxEnabled,
     sandboxProvider,
@@ -126,7 +133,18 @@ export function createScriptTool({ agentContext }) {
 
       if (!sandboxEnabled) {
         const runResult =
-          requestedExecutionMode === SCRIPT_EXECUTION_MODE.BACKGROUND
+          termuxEnabled
+            ? await runTermuxCommand({
+                command: normalizedCommand, cwd: basePath, timeoutMs: timeout, abortSignal,
+                outputDirectory: join(resolveSessionGeneratedDataRoot(generatedDataRoot, "executeScriptForeground"), randomUUID()),
+                mutationRoot: join(resolveSessionGeneratedDataRoot(generatedDataRoot, "fileMutations"), "execution-transfers"),
+                authorizeInput: (filename) => resolveAuthorizedUserWorkspaceFilePath({
+                  filePath: filename, agentContext, fieldName: "executionInput", mustExist: true,
+                  capability: PATH_CAPABILITIES.FILE_READ, requiredExecutionRoot: basePath,
+                }),
+                authorize: (filename) => assertScriptOutputFilesAuthorized({ agentContext, outputFiles: [filename] }),
+              })
+            : requestedExecutionMode === SCRIPT_EXECUTION_MODE.BACKGROUND
             ? await runFileBacked(normalizedCommand, basePath, timeout, abortSignal, {
                 generatedDataRoot,
               })
@@ -146,14 +164,14 @@ export function createScriptTool({ agentContext }) {
         });
         const extra = { ...buildScriptExecutionMeta({ executionPolicy }), ...publicationResult };
         if (requestedExecutionMode === SCRIPT_EXECUTION_MODE.BACKGROUND) {
-          return toolFileBackedExecResult("local", runResult, extra, {
+          return toolFileBackedExecResult(executionCapabilities.provider, runResult, extra, {
             runtime,
             identity,
             outputFileEnvelopes,
             outputResources,
           });
         }
-        return toolExecResult("local", runResult, extra, {
+        return toolExecResult(executionCapabilities.provider, runResult, extra, {
           includeLineNumbers: shouldIncludeLineNumbers,
           runtime,
           identity,

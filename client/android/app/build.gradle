@@ -1,0 +1,165 @@
+plugins {
+    id 'com.android.application'
+}
+
+def repoRoot = file('../../..').canonicalFile
+def runtimeHome = providers.gradleProperty('noobotAndroidRuntimeHome')
+        .orElse(providers.environmentVariable('NOOBOT_ANDROID_RUNTIME_HOME'))
+        .orElse(file('../runtime-assets').absolutePath)
+def runtimeRoot = file(runtimeHome.get()).canonicalFile
+def runtimeArchiveCache = layout.buildDirectory.dir('noobot-runtime-cache')
+def generatedAssets = layout.buildDirectory.dir('generated/noobot-assets')
+def generatedJni = layout.buildDirectory.dir('generated/noobot-jni')
+def nodeRuntimeLibrary = new File(runtimeRoot, 'arm64-v8a/libnode.so')
+def nodeRuntimeHeader = new File(runtimeRoot, 'include/node/node_api.h')
+
+def prepareNoobotRuntime = tasks.register('prepareNoobotRuntime') {
+    doNotTrackState('Verify the pinned archive checksum on every build and repair missing or stale extracted assets')
+    inputs.file(file('../prepare-runtime.py'))
+    outputs.file(nodeRuntimeLibrary)
+    outputs.file(nodeRuntimeHeader)
+    outputs.file(new File(runtimeRoot, 'libnode.json'))
+    doLast {
+        exec {
+            workingDir repoRoot
+            commandLine providers.gradleProperty('noobotPython').orElse('python').get(),
+                    'client/android/prepare-runtime.py', runtimeRoot.absolutePath,
+                    runtimeArchiveCache.get().asFile.absolutePath
+        }
+    }
+}
+
+// CMake consumes these inputs while configuring, before native build tasks run.
+tasks.configureEach { task ->
+    if (task.name.startsWith('configureCMake')) task.dependsOn(prepareNoobotRuntime)
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+android {
+    namespace 'dev.noobot.mobile'
+    compileSdk 35
+    ndkVersion '27.3.13750724'
+
+    defaultConfig {
+        applicationId 'dev.noobot.mobile'
+        minSdk 31
+        targetSdk 35
+        versionCode 1
+        versionName '4.5.6'
+        ndk { abiFilters 'arm64-v8a' }
+        externalNativeBuild {
+            cmake {
+                arguments "-DNOOBOT_NODE_RUNTIME_ROOT=${runtimeRoot.absolutePath}"
+                cppFlags '-std=c++17'
+            }
+        }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDir generatedAssets
+            jniLibs.srcDir generatedJni
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file('src/main/cpp/CMakeLists.txt')
+            version '3.22.1'
+        }
+    }
+
+    packaging {
+        jniLibs.useLegacyPackaging = true
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+}
+
+def registerNoobotRuntimeTasks = { String variantName, String capitalizedVariant ->
+    tasks.register("packNoobotRuntime${capitalizedVariant}") {
+        dependsOn("externalNativeBuild${capitalizedVariant}")
+        dependsOn(prepareNoobotRuntime)
+        doNotTrackState("Runtime packaging invokes git and patchelf against tracked workspace inputs")
+        inputs.dir(runtimeRoot)
+        outputs.file(generatedAssets.map { it.file('runtime.zip') })
+        doLast {
+            if (!nodeRuntimeLibrary.isFile() || !nodeRuntimeHeader.isFile()) {
+                throw new GradleException("Android Node runtime assets missing under ${runtimeRoot}; expected arm64-v8a/libnode.so and include/node/node_api.h")
+            }
+            def outputDir = generatedAssets.get().asFile
+            outputDir.mkdirs()
+            def zipFile = new File(outputDir, 'runtime.zip')
+            exec {
+                workingDir repoRoot
+                commandLine providers.gradleProperty('noobotPython').orElse('python').get(), 'client/android/pack.py', zipFile.absolutePath
+            }
+            def publishFile = file("${projectDir}/.cxx/${capitalizedVariant}/")
+            def candidates = fileTree(publishFile).matching { include '**/publish.node' }.files
+            if (candidates.size() != 1) {
+                throw new GradleException("Expected one built publish.node under ${publishFile}; found ${candidates.size()}")
+            }
+            ant.zip(destfile: zipFile, update: true) {
+                zipfileset(file: candidates.first(), fullpath: 'platform-compatibility/src/publish.node')
+            }
+        }
+    }
+
+    tasks.matching { it.name == "merge${capitalizedVariant}Assets" }.configureEach {
+        dependsOn("packNoobotRuntime${capitalizedVariant}")
+    }
+
+    tasks.register("stageNoobotJni${capitalizedVariant}") {
+        dependsOn("externalNativeBuild${capitalizedVariant}")
+        inputs.file(file('src/main/cpp/CMakeLists.txt'))
+        inputs.file(file('src/main/cpp/node-cli.c'))
+        inputs.file(nodeRuntimeLibrary)
+        outputs.dir(generatedJni)
+        doLast {
+            def destination = generatedJni.get().asFile
+            def abiDestination = new File(destination, 'arm64-v8a')
+            abiDestination.mkdirs()
+            copy {
+                from nodeRuntimeLibrary
+                into abiDestination
+            }
+            def ripgrep = new File(runtimeRoot, 'arm64-v8a/libnoobot_rg.so')
+            if (!ripgrep.isFile()) throw new GradleException("Missing verified ARM64 ripgrep under ${runtimeRoot}")
+            copy { from ripgrep; into abiDestination }
+            def launchers = fileTree(file("${projectDir}/.cxx/${capitalizedVariant}/"))
+                    .matching { include '**/noobot-runtime/libnoobot_node.so' }.files
+            if (launchers.size() != 1) throw new GradleException("Expected one Android Node CLI launcher; found ${launchers.size()}")
+            copy { from launchers.first(); into abiDestination }
+            copy { from new File(runtimeRoot, 'RIPGREP-LICENSE'); into generatedAssets.get().asFile }
+            def ndkRoot = android.ndkDirectory
+            def hostTag = org.gradle.internal.os.OperatingSystem.current().isWindows() ? 'windows-x86_64' :
+                    (org.gradle.internal.os.OperatingSystem.current().isMacOsX() ? 'darwin-x86_64' : 'linux-x86_64')
+            def libcxx = file("${ndkRoot}/toolchains/llvm/prebuilt/${hostTag}/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so")
+            if (!libcxx.isFile()) throw new GradleException("Missing NDK libc++ runtime: ${libcxx}")
+            copy { from libcxx; into abiDestination }
+        }
+    }
+
+    tasks.matching { it.name == "merge${capitalizedVariant}JniLibFolders" }.configureEach {
+        dependsOn("stageNoobotJni${capitalizedVariant}")
+    }
+}
+
+registerNoobotRuntimeTasks('debug', 'Debug')
+registerNoobotRuntimeTasks('release', 'Release')
+
+// Lint tasks are registered lazily by AGP after variants are configured.
+tasks.configureEach { task ->
+    if (task.name == 'lintAnalyzeDebug' || task.name == 'generateDebugLintReportModel') {
+        task.dependsOn(tasks.named('packNoobotRuntimeDebug'))
+    } else if (task.name == 'lintAnalyzeRelease' || task.name == 'generateReleaseLintReportModel') {
+        task.dependsOn(tasks.named('packNoobotRuntimeRelease'))
+    }
+}

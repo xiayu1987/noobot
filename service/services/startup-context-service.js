@@ -10,7 +10,7 @@ import { isPlainObject } from "@noobot/shared/value";
 
 const STARTUP_CONTEXT_ARG = "--startup-context";
 const SCHEMA_VERSION = 1;
-const APP_PLATFORMS = Object.freeze(["desktop", "web"]);
+const APP_PLATFORMS = Object.freeze(["desktop", "web", "android"]);
 const LOGGED_ENV_KEYS = Object.freeze([
   "NOOBOT_FFMPEG_PATH",
   "NOOBOT_FFPROBE_PATH",

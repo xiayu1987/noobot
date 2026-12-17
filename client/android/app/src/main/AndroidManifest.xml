@@ -1,0 +1,23 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.noobot.mobile">
+ <uses-permission android:name="android.permission.INTERNET"/>
+ <uses-permission android:name="android.permission.WAKE_LOCK"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+ <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+ <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>
+ <queries><package android:name="com.termux"/></queries>
+ <application android:label="Noobot Local" android:allowBackup="false" android:usesCleartextTraffic="true" android:extractNativeLibs="true">
+  <service android:name=".RuntimeService" android:process=":runtime" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="specialUse">
+   <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started local AI agent backend and authenticated loopback proxy supporting ongoing chat and execution tasks"/>
+  </service>
+  <receiver android:name=".TermuxResultReceiver" android:process=":runtime" android:exported="false"/>
+  <activity android:name=".Main" android:launchMode="singleTask" android:exported="true" android:enableOnBackInvokedCallback="true" android:windowSoftInputMode="adjustResize">
+   <intent-filter>
+    <action android:name="android.intent.action.SEND"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+    <data android:mimeType="text/plain"/>
+   </intent-filter>
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity>
+ </application>
+</manifest>

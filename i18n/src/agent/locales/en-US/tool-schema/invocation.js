@@ -154,6 +154,7 @@ export const INVOCATION_TOOL_SCHEMA = {
         `  - ${text(params.source)} -> ${text(params.target)}${text(params.description) ? ` (${text(params.description)})` : ""}`,
       "tools.script.localModePathHint":
         "Use relative paths under this directory for input/output files.",
+      "tools.script.termuxDescription": "Execute Bash commands in the selected and authorized Termux environment. Use paths relative to the current working directory for inputs and outputs. Working-copy changes are committed to Noobot after version and permission checks. runtime, .noobot, .git and node_modules are excluded from transfer. Scripts run with Termux application permissions. The task directory does not provide a security sandbox.",
       "tools.script.localModeTitle": "Execute script (local mode).",
       "tools.script.localModeWorkspacePrefix": "Command runs in local directory: ",
       "tools.script.workspaceSandboxTitlePrefix": "Execute script (workspace sandbox, provider=",

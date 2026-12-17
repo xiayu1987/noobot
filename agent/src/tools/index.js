@@ -18,7 +18,7 @@ import { createMultimodalParseTool } from "./ai-models/multimodal-parse-tool.js"
 import { createTaskCheckTool } from "./collaboration/task-check-tool.js";
 import { createHelpTool } from "./collaboration/help-tool.js";
 import { CONTROL_TOOL_NAMES, TOOL_NAME } from "./constants/index.js";
-import { supportsHostSubprocesses } from "@noobot/platform-compatibility/platform";
+import { getExecutionCapabilities } from "./execution/runtime/execution-runtime.mjs";
 export { BUILTIN_TOOL_IDS } from "./constants/index.js";
 import { runBuildToolsAdapter } from "./adapter.js";
 import { assertToolPathContract } from "@noobot/path-resolver";
@@ -81,14 +81,14 @@ async function buildToolsDefault(ctx) {
     hasEnabledMultimodalGenerationProvider(effectiveConfig, modality),
   );
   const enableMultimodalParseTool = hasEnabledMultimodalParsingProvider(effectiveConfig);
-  const supportsSubprocesses = supportsHostSubprocesses();
+  const executionCapabilities = await getExecutionCapabilities();
   const fileTools = createFileTool(ctx);
   const baseTools = [
-    ...(supportsSubprocesses
+    ...(executionCapabilities.search
       ? fileTools
       : fileTools.filter((tool) => tool.name !== TOOL_NAME.SEARCH)),
-    ...(supportsSubprocesses ? createScriptTool(ctx) : []),
-    ...(supportsSubprocesses ? createNativeScriptTool(ctx) : []),
+    ...(executionCapabilities.shell ? createScriptTool({ ...ctx, executionCapabilities }) : []),
+    ...(executionCapabilities.nativeScript ? createNativeScriptTool(ctx) : []),
     ...createSkillTool(ctx),
     ...createServiceTool(ctx),
     ...createMcpTool(ctx),

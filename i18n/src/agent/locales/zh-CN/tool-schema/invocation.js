@@ -146,6 +146,7 @@ export const INVOCATION_TOOL_SCHEMA = {
       "tools.script.docker.mounts.item": (params = {}) =>
         `  - ${text(params.source)} -> ${text(params.target)}${text(params.description) ? `（${text(params.description)}）` : ""}`,
       "tools.script.localModePathHint": "输入输出文件请使用该目录下相对路径。",
+      "tools.script.termuxDescription": "使用已选择并授权的 Termux 环境执行 Bash 命令。输入输出使用当前工作目录下的相对路径。工作副本中的文件变更将在版本与权限校验后提交回 Noobot。runtime、.noobot、.git 和 node_modules 不参与交换。脚本使用 Termux 应用权限，任务目录不提供安全沙箱。",
       "tools.script.localModeTitle": "执行脚本（local 模式）。",
       "tools.script.localModeWorkspacePrefix": "命令在本机目录执行：",
       "tools.script.workspaceSandboxTitlePrefix": "执行脚本（工作区沙箱，provider=",

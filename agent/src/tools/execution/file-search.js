@@ -23,7 +23,7 @@ import { isPlainObject } from "@noobot/shared/value";
 import { assertNotAborted } from "../../shared/utils/error-utils.js";
 
 async function runRipgrepSearch({ args, rootPath, maxResults, abortSignal }) {
-  const { rgPath } = await import("@vscode/ripgrep");
+  const rgPath = process.env.NOOBOT_ANDROID_RIPGREP_PATH || (await import("@vscode/ripgrep")).rgPath;
   assertNotAborted(abortSignal);
   return new Promise((resolve, reject) => {
     const child = spawn(rgPath, args, {

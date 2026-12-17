@@ -3,10 +3,10 @@ import json, os, subprocess, sys, zipfile
 from pathlib import Path
 
 def manifest(p):
-    return json.loads((p/'package.json').read_text())
+    return json.loads((p/'package.json').read_text(encoding='utf-8'))
 
 roots = [Path(p) for p in manifest(Path('.'))['workspaces'] if not p.startswith('client/')]
-links = {manifest(p)['name']:str(p) for p in roots}
+links = {manifest(p)['name']:p.as_posix() for p in roots}
 seen = set()
 def dependencies(p):
     pkg = manifest(p)
@@ -38,8 +38,8 @@ def files(root):
 for p in roots:
     dependencies(p)
 with zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED,compresslevel=2) as z:
-    for f in subprocess.check_output(['git','ls-files','-z','--',*roots,'user-template']).decode().split('\0'):
-        if f and not any(x in '/'+f for x in ('/__tests__/','/tests/','/docs/','.test.','/examples/')):
+    for f in subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z','--',*roots,'user-template']).decode().split('\0'):
+        if f and Path(f).is_file() and not any(x in '/'+f for x in ('/__tests__/','/tests/','/docs/','.test.','/examples/')):
             z.write(f)
     for dep in sorted(seen):
         for f in files(dep):
@@ -49,7 +49,12 @@ with zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED,compresslevel=2) as z:
     # Android resolves libuv through explicit DT_NEEDED edges, not the host process.
     addon = 'node_modules/fs-native-extensions/prebuilds/android-arm64/fs-native-extensions.node'
     output = Path(sys.argv[1]).parent.parent/'lock.node'
-    subprocess.run(['patchelf','--add-needed','libnode.so','--output',output,addon],check=True)
+    if os.name == 'nt':
+        def wsl_path(p):
+            return subprocess.check_output(['wsl','-d','Debian','--exec','wslpath','-a',Path(p).resolve().as_posix()],text=True).strip()
+        subprocess.run(['wsl','-d','Debian','--exec','patchelf','--add-needed','libnode.so','--output',wsl_path(output),wsl_path(addon)],check=True)
+    else:
+        subprocess.run(['patchelf','--add-needed','libnode.so','--output',output,addon],check=True)
     z.write(output,addon)
     z.writestr('links.json',json.dumps(links))
     z.write('client/android/start.cjs','start.cjs')
