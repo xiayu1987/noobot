@@ -30,7 +30,7 @@ describe("sessionMessageState", () => {
     ).toBe(true);
     expect(
       hasActiveSessionForReconnect({
-        activeSession: { id: " local ", isLocal: true },
+        activeSession: { sessionId: "local", isLocal: true, loaded: true },
       }),
     ).toBe(false);
     expect(hasActiveSessionForReconnect({ activeSession: { sessionId: "" } })).toBe(false);

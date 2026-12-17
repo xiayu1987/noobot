@@ -21,6 +21,6 @@ export function formatTime(ts) {
 }
 
 export function hasActiveSessionForReconnect({ activeSession }) {
-  if (activeSession === null) return false;
+  if (activeSession === null || activeSession.isLocal === true) return false;
   return Boolean(text(activeSession.sessionId));
 }

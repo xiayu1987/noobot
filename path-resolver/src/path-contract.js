@@ -46,6 +46,7 @@ export const PATH_ENTRY_KIND = Object.freeze({
 
 export const PLATFORM_PROTECTED_ROOTS = deepFreeze({
   [PLATFORM.LINUX]: ["/proc", "/sys", "/dev"],
+  [PLATFORM.ANDROID]: ["/proc", "/sys", "/dev", "/system", "/vendor", "/apex"],
   [PLATFORM.MACOS]: ["/dev"],
   [PLATFORM.WINDOWS]: [],
 });

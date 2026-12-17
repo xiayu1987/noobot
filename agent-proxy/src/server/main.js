@@ -335,7 +335,7 @@ function startMaintenanceTimers(runtime) {
   heartbeatTimer.unref?.();
 }
 
-export async function startAgentProxy() {
+export async function startAgentProxy({ port = config.proxyPort } = {}) {
   const sessionLogClient = createSessionLogClient({ WebSocketImpl: WebSocket });
   const channelManager = new ChannelManager(WebSocket, { sessionLogClient });
   const wsRouter = new WsRouter(channelManager);
@@ -362,10 +362,16 @@ export async function startAgentProxy() {
   websocketServer.on("connection", createConnectionHandler(runtime));
   startMaintenanceTimers(runtime);
 
-  httpServer.listen(config.proxyPort, config.proxyHost, () => {
-    void writeAgentProxyHttpServerListenStartedEvent({
-      host: config.proxyHost,
-      port: config.proxyPort,
+  await new Promise((resolve, reject) => {
+    httpServer.once("error", reject);
+    httpServer.listen(port, config.proxyHost, () => {
+      httpServer.off("error", reject);
+      resolve();
     });
   });
+  void writeAgentProxyHttpServerListenStartedEvent({
+    host: config.proxyHost,
+    port: httpServer.address().port,
+  });
+  return httpServer;
 }

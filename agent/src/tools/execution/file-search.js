@@ -12,7 +12,6 @@ import {
   decodePatchText,
 } from "@noobot/file-mutation-protocol";
 import { decodeFileText, decodeFileDocument } from "@noobot/file-mutation-protocol/text-codec-node";
-import { rgPath } from "@vscode/ripgrep";
 import { fatalSystemError } from "../../shared/errors/index.js";
 import { ERROR_CODE } from "../../shared/errors/constants.js";
 import {
@@ -23,7 +22,9 @@ import {
 import { isPlainObject } from "@noobot/shared/value";
 import { assertNotAborted } from "../../shared/utils/error-utils.js";
 
-function runRipgrepSearch({ args, rootPath, maxResults, abortSignal }) {
+async function runRipgrepSearch({ args, rootPath, maxResults, abortSignal }) {
+  const { rgPath } = await import("@vscode/ripgrep");
+  assertNotAborted(abortSignal);
   return new Promise((resolve, reject) => {
     const child = spawn(rgPath, args, {
       cwd: rootPath,

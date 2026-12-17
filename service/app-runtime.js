@@ -69,7 +69,7 @@ function stopManagedOpenVSCodeInstances() {
 }
 
 let shuttingDown = false;
-let httpServer;
+export let httpServer;
 let resourceCleanup;
 let storage;
 let workspacePreparationSettled;
@@ -120,6 +120,12 @@ try {
   });
   startupController.signal.throwIfAborted();
   registerGlobalMiddlewares(app, { resolveRequestLocale, defaultLocale });
+  if (shouldServeDesktopFrontend) {
+    app.get(
+      /^\/(?:index\.html|noobot\.svg|assets\/.*|pdf-preview\/.*)?$/,
+      express.static(desktopFrontendRoot),
+    );
+  }
   await registerHttpModules(app, {
     ...buildHttpModuleDependencies(),
     connectorRuntime,
@@ -128,7 +134,6 @@ try {
   startupController.signal.throwIfAborted();
   app.get("/health", (...[, res]) => res.json({ ok: true }));
   if (shouldServeDesktopFrontend) {
-    app.use(express.static(desktopFrontendRoot));
     app.get(/^\/(?!api\/|internal\/|agent-proxy\/ws|health$).*/, (...[, res]) => {
       res.sendFile(path.join(desktopFrontendRoot, "index.html"));
     });

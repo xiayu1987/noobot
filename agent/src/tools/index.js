@@ -17,7 +17,8 @@ import { createMultimodalGenerationTools } from "./ai-models/multimodal-generate
 import { createMultimodalParseTool } from "./ai-models/multimodal-parse-tool.js";
 import { createTaskCheckTool } from "./collaboration/task-check-tool.js";
 import { createHelpTool } from "./collaboration/help-tool.js";
-import { CONTROL_TOOL_NAMES } from "./constants/index.js";
+import { CONTROL_TOOL_NAMES, TOOL_NAME } from "./constants/index.js";
+import { supportsHostSubprocesses } from "@noobot/platform-compatibility/platform";
 export { BUILTIN_TOOL_IDS } from "./constants/index.js";
 import { runBuildToolsAdapter } from "./adapter.js";
 import { assertToolPathContract } from "@noobot/path-resolver";
@@ -80,10 +81,14 @@ async function buildToolsDefault(ctx) {
     hasEnabledMultimodalGenerationProvider(effectiveConfig, modality),
   );
   const enableMultimodalParseTool = hasEnabledMultimodalParsingProvider(effectiveConfig);
+  const supportsSubprocesses = supportsHostSubprocesses();
+  const fileTools = createFileTool(ctx);
   const baseTools = [
-    ...createFileTool(ctx),
-    ...createScriptTool(ctx),
-    ...createNativeScriptTool(ctx),
+    ...(supportsSubprocesses
+      ? fileTools
+      : fileTools.filter((tool) => tool.name !== TOOL_NAME.SEARCH)),
+    ...(supportsSubprocesses ? createScriptTool(ctx) : []),
+    ...(supportsSubprocesses ? createNativeScriptTool(ctx) : []),
     ...createSkillTool(ctx),
     ...createServiceTool(ctx),
     ...createMcpTool(ctx),

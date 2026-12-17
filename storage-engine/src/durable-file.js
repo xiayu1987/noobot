@@ -5,7 +5,10 @@
  */
 import { randomUUID } from "node:crypto";
 import { filePath as path } from "@noobot/path-resolver";
-import { renameFileAtomic } from "@noobot/platform-compatibility/atomic-file-write";
+import {
+  publishFileExclusive,
+  renameFileAtomic,
+} from "@noobot/platform-compatibility/atomic-file-write";
 import { createdDirectoryDepth } from "@noobot/platform-compatibility/file-system";
 import { requireStorageFileBatch } from "@noobot/storage-protocol";
 import {
@@ -144,10 +147,7 @@ export function createDurableFilePublisher(temporaryFile, { exclusiveStage = fal
     await installSyncedFile(
       file,
       (handle) => handle.writeFile(bytes),
-      async (source, target) => {
-        await fsLink(source, target);
-        await fsRm(source);
-      },
+      (source, target) => publishFileExclusive(source, target, { link: fsLink, remove: fsRm }),
     );
     return syncStorageDirectory(path.dirname(file));
   }

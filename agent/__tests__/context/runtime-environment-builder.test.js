@@ -92,6 +92,24 @@ test("buildStaticInfo exposes host default directories", () => {
   assert.deepEqual(staticInfo.directories?.allowedRoots, ["/host/workspaces/u1"]);
 });
 
+test("buildStaticInfo reports the runtime platform selected by the Android host", () => {
+  const originalPlatform = process.env.NOOBOT_PLATFORM;
+  process.env.NOOBOT_PLATFORM = "android";
+  try {
+    const staticInfo = buildStaticInfoFor({
+      runtimeBasePath: "/data/user/0/dev.noobot.mobile/files/workspace/admin",
+      userId: "admin",
+      globalConfig: {
+        workspaceRoot: "/data/user/0/dev.noobot.mobile/files/workspace",
+      },
+    });
+    assert.equal(staticInfo.platform, "android");
+  } finally {
+    if (originalPlatform === undefined) delete process.env.NOOBOT_PLATFORM;
+    else process.env.NOOBOT_PLATFORM = originalPlatform;
+  }
+});
+
 test("buildStaticInfo exposes only the sandbox workspace view when isolation is enabled", () => {
   const staticInfo = buildStaticInfoFor({
     runtimeBasePath: "/host/workspaces/admin",

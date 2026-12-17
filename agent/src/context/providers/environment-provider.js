@@ -11,6 +11,7 @@ import { isConfiguredSuperUser } from "../../shared/utils/super-user.js";
 import { resolveConfiguredPathPolicy } from "../../config/core/path-policy-adapter.js";
 import { MODEL_PATH_VIEW_TOOL_NAME } from "../runtime-path-context.js";
 import { isCanonicalText, text } from "@noobot/shared/value";
+import { resolveRuntimePlatform } from "@noobot/platform-compatibility/platform";
 
 export function resolveRuntimeBasePath({ userId, globalConfig }) {
   if (!text(userId) || !text(globalConfig.workspaceRoot)) {
@@ -46,7 +47,7 @@ export function buildStaticInfo({ runtimeBasePath, identity, globalConfig }) {
     cwd: directories.currentDirectory,
     userId: identity.userId,
     basePath: directories.rootDirectory,
-    platform: process.platform,
+    platform: resolveRuntimePlatform(),
     arch: process.arch,
     nodeVersion: process.version,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
