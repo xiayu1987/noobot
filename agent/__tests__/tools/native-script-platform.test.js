@@ -15,12 +15,30 @@ import {
   terminateProcessTree,
 } from "@noobot/platform-compatibility/process";
 import { cleanupNativeTaskDirectory } from "../../src/tools/execution/native-script-cleanup.js";
-import { resolveNativeScriptProcess, probeNativeScriptProcess } from "../../src/tools/execution/native-script-process.js";
+import {
+  resolveNativeScriptProcess,
+  probeNativeScriptProcess,
+} from "../../src/tools/execution/native-script-process.js";
+import { getExecutionCapabilities } from "../../src/tools/execution/runtime/execution-runtime.js";
+
+test("host registration reports native core independently of optional extensions", async () => {
+  const capabilities = await getExecutionCapabilities();
+  assert.equal(capabilities.nativeScript, true);
+  assert.equal(Object.hasOwn(capabilities, "nativeExtensions"), false);
+});
 
 test("native process probe requires a successful IPC handshake", async () => {
   assert.equal(await probeNativeScriptProcess({ runtimeEnv: {} }), false);
-  assert.equal(await probeNativeScriptProcess({ runtimeEnv: { NOOBOT_ANDROID_NODE_PATH: process.execPath } }), true);
-  assert.equal(await probeNativeScriptProcess({ runtimeEnv: { NOOBOT_ANDROID_NODE_PATH: "/missing/noobot-node" } }), false);
+  assert.equal(
+    await probeNativeScriptProcess({ runtimeEnv: { NOOBOT_ANDROID_NODE_PATH: process.execPath } }),
+    true,
+  );
+  assert.equal(
+    await probeNativeScriptProcess({
+      runtimeEnv: { NOOBOT_ANDROID_NODE_PATH: "/missing/noobot-node" },
+    }),
+    false,
+  );
 });
 
 test("native script uses the packaged Android Node CLI with a restricted library search path", () => {

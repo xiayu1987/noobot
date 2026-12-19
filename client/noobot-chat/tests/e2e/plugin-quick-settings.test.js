@@ -12,10 +12,12 @@ import { readRegisteredPluginQuickSettings } from "@noobot/plugin-runtime";
 import { createTestViteServer } from "./helpers/vite-server.js";
 
 const param = "plugin:harness:analysisTurns";
-const fixture = () => `<!doctype html><div id="app"></div><script type="module">
+const catalog = readRegisteredPluginQuickSettings();
+const fixture = (catalog) => `<!doctype html><div id="app"></div><script type="module">
   import { createApp, h, provide, ref } from 'vue';
   import ElementPlus from 'element-plus';
   import 'element-plus/dist/index.css';
+  import '/@fs/${fileURLToPath(new URL("../../../shared/styles/integrations/element-plus.css", import.meta.url))}';
   import { AGENT_COMMAND, ROOT_PARENT_SESSION_ID } from '@noobot/agent-transport-protocol';
   import ComposerMoreOptions from '/src/modules/composer/components/ComposerMoreOptions.vue';
   import { COMPOSER_QUICK_SETTINGS, useComposerQuickSettings } from '/src/modules/composer/model/pluginQuickSettings.js';
@@ -26,7 +28,7 @@ const fixture = () => `<!doctype html><div id="app"></div><script type="module">
   const scenario = ref('programming');
   const selectedPlugins = ref(['harness']);
   const settings = useComposerQuickSettings({
-    catalog: ref(${JSON.stringify(readRegisteredPluginQuickSettings())}), scenario, selectedPlugins,
+    catalog: ref(${JSON.stringify(catalog)}), scenario, selectedPlugins,
     load: () => loadPluginPreferences().quickSettings ?? {}, persist: persistPluginQuickSettings,
   });
   const more = ref(false);
@@ -60,7 +62,7 @@ const fixture = () => `<!doctype html><div id="app"></div><script type="module">
   } }).use(ElementPlus).mount('#app');
 </script>`;
 
-async function serveComposer(t) {
+async function serveComposer(t, catalog) {
   const url = "/__plugin-quick-settings";
   const server = await createTestViteServer(t, {
     configFile: false,
@@ -76,7 +78,7 @@ async function serveComposer(t) {
   });
   server.middlewares.use(url, async (_request, response) => {
     response.setHeader("Content-Type", "text/html");
-    response.end(await server.transformIndexHtml(url, fixture()));
+    response.end(await server.transformIndexHtml(url, fixture(catalog)));
   });
   await server.listen();
   return new URL(url, server.resolvedUrls.local[0]).href;
@@ -86,10 +88,11 @@ test(
   "Guidance has the only analysis intensity slider and applies it to the next command only",
   { timeout: 60000 },
   async (t) => {
-    const url = await serveComposer(t);
+    const url = await serveComposer(t, catalog);
     const browser = await chromium.launch();
     t.after(() => browser.close());
     const page = await browser.newPage();
+    page.on("pageerror", (error) => t.diagnostic(error.stack));
     const more = page.getByRole("button", { name: "More", exact: true });
     const send = page.getByRole("button", { name: "Send", exact: true });
     const control = `[data-quick-setting="${param}"]`;
@@ -140,5 +143,69 @@ test(
     await expect(slider).toHaveAttribute("aria-valuenow", "3");
     await send.click();
     assert.deepEqual(selection((await commands())[0]), { [param]: 8 });
+  },
+);
+
+test(
+  "first slider tooltip stays inside the popup viewport without blocking the page",
+  { timeout: 60000 },
+  async (t) => {
+    const url = await serveComposer(t, catalog);
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    for (const width of [360, 1280]) {
+      const context = await browser.newContext({
+        viewport: { width, height: 680 },
+        hasTouch: true,
+      });
+      const page = await context.newPage();
+      page.on("pageerror", (error) => t.diagnostic(error.stack));
+      await page.goto(url);
+      await page.addStyleTag({
+        content:
+          "html,body { margin:0; width:100%; height:100%; overflow:hidden } #app { height:100%; overflow:auto }",
+      });
+      await page.getByRole("button", { name: "More", exact: true }).click();
+      const slider = page.locator(`[data-quick-setting="${param}"]`).getByRole("slider");
+      await expect(slider).toHaveAttribute("aria-valuenow", "10");
+      await slider.scrollIntoViewIfNeeded();
+      await slider.tap();
+      const tooltip = page
+        .locator('.el-popper[role="tooltip"][aria-hidden="false"]')
+        .filter({ hasText: /^10$/ });
+      await expect(tooltip).toBeVisible();
+      const metrics = await tooltip.evaluate((element) => {
+        const container = element.parentElement;
+        const style = getComputedStyle(container);
+        const rect = element.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        const probe = document.createElement("div");
+        probe.style.cssText = "position:absolute;left:200vw;top:200vh;width:40px;height:40px";
+        container.append(probe);
+        const result = {
+          width: innerWidth,
+          height: innerHeight,
+          scrollWidth: document.documentElement.scrollWidth,
+          position: style.position,
+          overflow: style.overflow,
+          zIndex: style.zIndex,
+          visibleOnTop: element.contains(hit),
+        };
+        probe.remove();
+        return result;
+      });
+      assert.deepEqual(metrics, {
+        width,
+        height: 680,
+        scrollWidth: width,
+        position: "absolute",
+        overflow: "clip",
+        zIndex: "auto",
+        visibleOnTop: true,
+      });
+      await page.getByRole("button", { name: "More", exact: true }).click();
+      await expect(slider).toHaveCount(0);
+      await context.close();
+    }
   },
 );

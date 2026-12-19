@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 xiayu
+ * Contact: 126240622+xiayu1987@users.noreply.github.com
+ * SPDX-License-Identifier: MIT
+ */
 package dev.noobot.mobile;
 
 import android.app.PendingIntent;
@@ -10,7 +15,6 @@ import java.nio.file.StandardCopyOption;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Private application mailbox for the embedded Node runtime. */
 public final class ExecutionBridge {
     public static final String PERMISSION = "com.termux.permission.RUN_COMMAND";
     private static boolean started;
@@ -33,25 +37,103 @@ public final class ExecutionBridge {
         write(new File(directory, id + ".state.json"), value);
     }
 
+    private static JSONObject read(File file) throws Exception {
+        return new JSONObject(new String(Files.readAllBytes(file.toPath()), java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private static boolean hasError(JSONObject result, String key) throws org.json.JSONException {
+        return !result.isNull(key) && !"".equals(result.get(key));
+    }
+
+    private static void finish(File directory, String id, JSONObject result) throws Exception {
+        boolean failed = hasError(result, "error") || hasError(result, "errmsg")
+                || !Integer.valueOf(0).equals(result.opt("exitCode"));
+        writeState(directory, id, failed ? "failed" : "completed", null);
+    }
+
+    static synchronized void complete(File directory, String id, JSONObject result) throws Exception {
+        write(new File(directory, id + ".result.json"), result);
+        finish(directory, id, result);
+    }
+
+    private static synchronized void recover(File directory, File state) throws Exception {
+        JSONObject value = read(state);
+        if (!"running".equals(value.getString("state"))) return;
+        String id = value.getString("id");
+        if (!state.getName().equals(id + ".state.json")) throw new IllegalArgumentException("state id mismatch");
+        File result = new File(directory, id + ".result.json");
+        if (result.isFile()) finish(directory, id, read(result));
+        else writeState(directory, id, "unknown", "app_process_restarted");
+    }
+
     private static void markOrphanedExecutions(File directory) {
         File[] states = directory.listFiles((parent, name) -> name.endsWith(".state.json"));
         if (states == null) return;
         for (File state : states) {
             try {
-                JSONObject value = new JSONObject(new String(Files.readAllBytes(state.toPath()),
-                        java.nio.charset.StandardCharsets.UTF_8));
-                if ("running".equals(value.optString("state"))) {
-                    value.put("state", "unknown").put("detail", "app_process_restarted")
-                            .put("updatedAt", System.currentTimeMillis());
-                    write(state, value);
-                }
+                recover(directory, state);
             } catch (Exception failure) {
                 android.util.Log.e("NoobotExecution", "cannot recover execution state", failure);
             }
         }
     }
 
-    public static synchronized void start(Context source) {
+    private static final String REQUEST = ".request.json";
+
+    private static void consume(Context context, File directory, File request, boolean installed) throws Exception {
+        String name = request.getName();
+        String id = name.substring(0, name.length() - REQUEST.length());
+        if (!id.matches("[a-f0-9-]{36}")) {
+            Files.move(request.toPath(), new File(directory, name + ".invalid").toPath(), StandardCopyOption.REPLACE_EXISTING);
+            throw new IllegalArgumentException("invalid execution filename");
+        }
+        if (new File(directory, id + ".state.json").isFile() || new File(directory, id + ".result.json").isFile()) {
+            Files.deleteIfExists(request.toPath());
+            return;
+        }
+        JSONObject value;
+        String executable;
+        String[] args;
+        try {
+            value = read(request);
+            if (!id.equals(value.getString("id"))) throw new IllegalArgumentException("request id mismatch");
+            Object target = value.get("target");
+            if ("adb".equals(target)) {
+                writeState(directory, id, "running", "adb_confirmation");
+                Files.delete(request.toPath());
+                AdbSession.request(context, id, value);
+                return;
+            }
+            if (!"termux".equals(target)) throw new IllegalArgumentException("invalid execution target");
+            executable = value.getString("executable");
+            JSONArray arguments = value.getJSONArray("arguments");
+            args = new String[arguments.length()];
+            for (int index = 0; index < args.length; index++) args[index] = arguments.getString(index);
+            if (!(value.get("expiresAt") instanceof Long)) throw new IllegalArgumentException("invalid request expiry");
+        } catch (org.json.JSONException | IllegalArgumentException invalid) {
+            complete(directory, id, new JSONObject().put("error", invalid.toString()));
+            Files.deleteIfExists(request.toPath());
+            return;
+        }
+        writeState(directory, id, "running", null);
+        Files.delete(request.toPath());
+        synchronized (ExecutionBridge.class) {
+            try {
+                if (!installed || ExecutionSelection.current(context) != ExecutionSelection.TERMUX
+                        || context.checkSelfPermission(PERMISSION) != PackageManager.PERMISSION_GRANTED)
+                    throw new SecurityException("Termux is unavailable or not authorized");
+                if (value.getLong("expiresAt") <= System.currentTimeMillis())
+                    throw new IllegalArgumentException("Termux request expired");
+                launchTermux(context, id, executable, args);
+            } catch (RuntimeException failure) {
+                complete(directory, id, new JSONObject().put("error", failure.toString()));
+                return;
+            }
+            writeState(directory, id, "running", "termux_service_started");
+        }
+    }
+
+    static synchronized void start(Context source, Thread runtime) {
         if (started) return;
         started = true;
         Context context = source.getApplicationContext();
@@ -59,6 +141,8 @@ public final class ExecutionBridge {
             File directory = root(context);
             directory.mkdirs();
             markOrphanedExecutions(directory);
+            boolean published = false;
+            File startupFailure = new File(context.getFilesDir(), "failure");
             while (!Thread.currentThread().isInterrupted()) {
                 try {
                     boolean installed;
@@ -68,56 +152,29 @@ public final class ExecutionBridge {
                     } catch (PackageManager.NameNotFoundException missing) {
                         installed = false;
                     }
+                    ExecutionSelection provider = ExecutionSelection.current(context);
+                    String adbSession = AdbSession.connectedSession();
                     write(new File(directory, "status.json"), new JSONObject()
+                            .put("adbReady", !adbSession.isEmpty())
+                            .put("adbSession", adbSession)
                             .put("installed", installed)
-                            .put("provider", context.getSharedPreferences("execution", Context.MODE_PRIVATE)
-                                    .getString("provider", "android"))
+                            .put("provider", provider.id)
+                            .put("ubuntuReady", provider == ExecutionSelection.UBUNTU && Ubuntu.ready(context))
                             .put("authorized", context.checkSelfPermission(PERMISSION)
                                     == PackageManager.PERMISSION_GRANTED)
                             .put("updatedAt", System.currentTimeMillis()));
-                    File[] requests = directory.listFiles((parent, name) -> name.endsWith(".request.json"));
-                    if (requests != null) for (File request : requests) {
-                        JSONObject value = new JSONObject(new String(Files.readAllBytes(request.toPath()),
-                                java.nio.charset.StandardCharsets.UTF_8));
-                        String id = value.getString("id");
-                        if (!id.matches("[a-f0-9-]{36}")) throw new IllegalArgumentException("invalid execution id");
-                        // A persisted state means dispatch may already have happened before a crash.
-                        if (new File(directory, id + ".state.json").isFile()
-                                || new File(directory, id + ".result.json").isFile()) {
-                            Files.delete(request.toPath());
-                            continue;
-                        }
-                        writeState(directory, id, "running", null);
-                        Files.delete(request.toPath());
+                    if (!published) {
+                        Files.deleteIfExists(startupFailure.toPath());
+                        runtime.start();
+                        published = true;
+                    }
+                    File[] requests = directory.listFiles((parent, name) -> name.endsWith(REQUEST));
+                    if (requests == null) throw new java.io.IOException("Cannot read execution queue");
+                    for (File request : requests) {
                         try {
-                            if (!"termux".equals(context.getSharedPreferences("execution", Context.MODE_PRIVATE).getString("provider", "android"))
-                                    || value.optLong("expiresAt", 0) < System.currentTimeMillis()
-                                    || !installed || context.checkSelfPermission(PERMISSION)
-                                    != PackageManager.PERMISSION_GRANTED) {
-                                throw new SecurityException("Termux is unavailable or not authorized");
-                            }
-                            Intent callback = new Intent(context, TermuxResultReceiver.class)
-                                    .setAction("dev.noobot.mobile.EXECUTION_RESULT." + id)
-                                    .putExtra("executionId", id);
-                            PendingIntent pending = PendingIntent.getBroadcast(context, 0, callback,
-                                    PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_MUTABLE);
-                            JSONArray arguments = value.getJSONArray("arguments");
-                            String[] commandArguments = new String[arguments.length()];
-                            for (int index = 0; index < arguments.length(); index++) {
-                                commandArguments[index] = arguments.getString(index);
-                            }
-                            Intent command = new Intent("com.termux.RUN_COMMAND")
-                                    .setClassName("com.termux", "com.termux.app.RunCommandService")
-                                    .putExtra("com.termux.RUN_COMMAND_PATH", value.getString("executable"))
-                                    .putExtra("com.termux.RUN_COMMAND_ARGUMENTS", commandArguments)
-                                    .putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
-                                    .putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pending);
-                            writeState(directory, id, "running", "termux_service_started");
-                            context.startService(command);
+                            consume(context, directory, request, installed);
                         } catch (Exception failure) {
-                            write(new File(directory, id + ".result.json"),
-                                    new JSONObject().put("error", failure.toString()));
-                            writeState(directory, id, "failed", failure.toString());
+                            android.util.Log.e("NoobotExecution", "cannot consume " + request.getName(), failure);
                         }
                     }
                     Thread.sleep(250);
@@ -125,10 +182,38 @@ public final class ExecutionBridge {
                     Thread.currentThread().interrupt();
                 } catch (Exception failure) {
                     android.util.Log.e("NoobotExecution", "bridge failure", failure);
+                    if (!published && !startupFailure.exists()) {
+                        try {
+                            write(startupFailure,
+                                    new JSONObject().put("error", failure.toString()));
+                        } catch (Exception persistence) {
+                            android.util.Log.e("NoobotExecution", "failure persistence", persistence);
+                        }
+                    }
                     try { Thread.sleep(1000); }
                     catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
                 }
             }
         }, "execution-bridge").start();
+    }
+
+    static PendingIntent launchTermux(Context context, String id, String executable, String[] args) {
+        Intent callback = new Intent(context, TermuxResultReceiver.class)
+                .setAction("dev.noobot.mobile.EXECUTION_RESULT." + id).putExtra("executionId", id);
+        PendingIntent pending = PendingIntent.getBroadcast(context, 0, callback,
+                PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_MUTABLE);
+        Intent command = new Intent("com.termux.RUN_COMMAND")
+                .setClassName("com.termux", "com.termux.app.RunCommandService")
+                .putExtra("com.termux.RUN_COMMAND_PATH", executable)
+                .putExtra("com.termux.RUN_COMMAND_ARGUMENTS", args)
+                .putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+                .putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pending);
+        try {
+            if (context.startService(command) == null) throw new IllegalStateException("Termux service unavailable");
+            return pending;
+        } catch (RuntimeException e) {
+            pending.cancel();
+            throw e;
+        }
     }
 }

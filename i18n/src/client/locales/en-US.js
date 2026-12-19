@@ -266,6 +266,7 @@ export const enUSMessages = {
     search: "Search files",
     patch_file: "Apply file patch",
     execute_script: "Execute script",
+    execute_adb_shell: "Execute ADB shell",
     execute_native_script: "Execute native script",
     list_skills: "List skills",
     call_service: "Call service",

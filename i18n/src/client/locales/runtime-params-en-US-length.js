@@ -4,6 +4,16 @@
  * SPDX-License-Identifier: MIT
  */
 export default {
+  androidExecution: {
+    fileBytes: {
+      name: "Maximum bytes per file",
+      description: "Maximum bytes per file for Android execution.",
+    },
+    totalBytes: {
+      name: "Maximum bytes per transfer",
+      description: "Maximum bytes per transfer for Android execution.",
+    },
+  },
   sessionStorage: {
     partitionEntityCacheBytes: {
       name: "Partition entity read cache",

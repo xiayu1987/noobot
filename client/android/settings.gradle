@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 xiayu
+ * Contact: 126240622+xiayu1987@users.noreply.github.com
+ * SPDX-License-Identifier: MIT
+ */
 pluginManagement {
     repositories {
         google()
@@ -11,6 +16,12 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        exclusiveContent {
+            forRepository { maven { url = uri('https://jitpack.io') } }
+            filter {
+                includeModule('com.github.MuntashirAkon', 'libadb-android')
+            }
+        }
     }
 }
 

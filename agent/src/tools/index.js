@@ -5,6 +5,7 @@
  */
 import { createFileTool } from "./execution/file-tools.js";
 import { createScriptTool } from "./execution/script-tool.js";
+import { createAdbShellTool } from "./execution/adb-shell-tool.js";
 import { createNativeScriptTool } from "./execution/native-script-tool.js";
 import { createSkillTool } from "./execution/skill-tool.js";
 import { createServiceTool } from "./execution/service-tool.js";
@@ -18,7 +19,7 @@ import { createMultimodalParseTool } from "./ai-models/multimodal-parse-tool.js"
 import { createTaskCheckTool } from "./collaboration/task-check-tool.js";
 import { createHelpTool } from "./collaboration/help-tool.js";
 import { CONTROL_TOOL_NAMES, TOOL_NAME } from "./constants/index.js";
-import { getExecutionCapabilities } from "./execution/runtime/execution-runtime.mjs";
+import { getExecutionCapabilities } from "./execution/runtime/execution-runtime.js";
 export { BUILTIN_TOOL_IDS } from "./constants/index.js";
 import { runBuildToolsAdapter } from "./adapter.js";
 import { assertToolPathContract } from "@noobot/path-resolver";
@@ -88,6 +89,7 @@ async function buildToolsDefault(ctx) {
       ? fileTools
       : fileTools.filter((tool) => tool.name !== TOOL_NAME.SEARCH)),
     ...(executionCapabilities.shell ? createScriptTool({ ...ctx, executionCapabilities }) : []),
+    ...(executionCapabilities.adbShell ? createAdbShellTool(ctx, executionCapabilities) : []),
     ...(executionCapabilities.nativeScript ? createNativeScriptTool(ctx) : []),
     ...createSkillTool(ctx),
     ...createServiceTool(ctx),

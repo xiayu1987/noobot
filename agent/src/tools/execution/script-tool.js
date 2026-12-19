@@ -5,21 +5,23 @@
  */
 import { mkdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
-import { runTermuxCommand } from "./runtime/termux-provider.mjs";
+
+import { resolveScriptPlan } from "./runtime/script-plan.js";
 import { resolveSessionGeneratedDataRoot } from "../../session/session-generated-data.js";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
-import { TOOL_PATH_CONTRACTS, PATH_CAPABILITIES } from "@noobot/path-resolver";
+import { filePath as path, TOOL_PATH_CONTRACTS, PATH_CAPABILITIES } from "@noobot/path-resolver";
 import { resolveAuthorizedUserWorkspaceFilePath } from "../core/check-tool-input.js";
 import { resolveAgentRuntimePathContext } from "../../context/runtime-path-context.js";
 import { structuredTool } from "../core/structured-tool.js";
 import { z } from "zod";
 import {
-  isSandboxExecutionView,
   resolveSandboxProviderExecutable,
   resolveToolExecutionPolicy,
 } from "../../config/index.js";
-import { resolveToolExecutionAuthorization } from "@noobot/execution-isolation-protocol";
+import {
+  resolveToolExecutionAuthorization,
+  WORKSPACE_ACCESS,
+} from "@noobot/execution-isolation-protocol";
 import {
   getBasePathFromAgentContext,
   getRuntimeFromAgentContext,
@@ -52,14 +54,11 @@ import {
 import { runDockerCommand } from "./script-tool/docker-runner.js";
 import { buildScriptToolDescription } from "./script-tool/description.js";
 import { text, isObjectLike } from "@noobot/shared/value";
-import {
-  assertScriptOutputFilesAuthorized,
-  persistScriptOutputFiles,
-} from "./script-tool/output-files.js";
+import { planScriptOutputs } from "./script-tool/output-files.js";
 
 export { buildExecutionWorkspaceMeta, buildScriptExecutionMeta };
 
-export function createScriptTool({ agentContext, executionCapabilities = { provider: "local" } }) {
+export function createScriptTool({ agentContext, executionCapabilities }) {
   const runtime = getRuntimeFromAgentContext(agentContext);
   const basePath = getBasePathFromAgentContext(agentContext);
   const { globalConfig } = runtime;
@@ -74,20 +73,24 @@ export function createScriptTool({ agentContext, executionCapabilities = { provi
     isSuperAdmin: isSuperUserAgentContext(agentContext),
   });
   if (!executionAuthorization.allowed) return [];
-  const sandboxEnabled = isSandboxExecutionView(executionPolicy.view);
-  const termuxEnabled = executionCapabilities.provider === "termux";
-  if (termuxEnabled && sandboxEnabled) return [];
+  const plan = resolveScriptPlan(executionPolicy, executionCapabilities);
+  const sandboxEnabled = plan.workspaceAccess === WORKSPACE_ACCESS.MOUNTED;
+  const transfer = plan.workspaceAccess === WORKSPACE_ACCESS.TRANSFER;
+  const outputHint = transfer ? tTool(runtime, "tools.script.transferOutputPath") : "";
   const sandboxConfig = executionPolicy.isolation.sandbox;
   const sandboxProvider = sandboxConfig.provider;
   const pathContext = resolveAgentRuntimePathContext(runtime, EXECUTE_SCRIPT_TOOL_NAME);
-  const description = termuxEnabled ? tTool(runtime, "tools.script.termuxDescription") : buildScriptToolDescription({
-    runtime,
-    sandboxEnabled,
-    sandboxProvider,
-    basePath,
-    pathContext,
-    executionView: executionPolicy.view,
-  });
+  let description;
+  if (transfer) description = [tTool(runtime, plan.description), outputHint].join("\n");
+  else
+    description = buildScriptToolDescription({
+      runtime,
+      sandboxEnabled,
+      sandboxProvider,
+      basePath,
+      pathContext,
+      executionView: executionPolicy.view,
+    });
 
   const execute_script = structuredTool(
     runtime,
@@ -129,83 +132,78 @@ export function createScriptTool({ agentContext, executionCapabilities = { provi
         operation: "execute script",
         reason: "The command may make destructive or security-sensitive changes.",
       });
-      await assertScriptOutputFilesAuthorized({ agentContext, outputFiles });
-
-      if (!sandboxEnabled) {
-        const runResult =
-          termuxEnabled
-            ? await runTermuxCommand({
-                command: normalizedCommand, cwd: basePath, timeoutMs: timeout, abortSignal,
-                outputDirectory: join(resolveSessionGeneratedDataRoot(generatedDataRoot, "executeScriptForeground"), randomUUID()),
-                mutationRoot: join(resolveSessionGeneratedDataRoot(generatedDataRoot, "fileMutations"), "execution-transfers"),
-                authorizeInput: (filename) => resolveAuthorizedUserWorkspaceFilePath({
-                  filePath: filename, agentContext, fieldName: "executionInput", mustExist: true,
-                  capability: PATH_CAPABILITIES.FILE_READ, requiredExecutionRoot: basePath,
-                }),
-                authorize: (filename) => assertScriptOutputFilesAuthorized({ agentContext, outputFiles: [filename] }),
-              })
-            : requestedExecutionMode === SCRIPT_EXECUTION_MODE.BACKGROUND
-            ? await runFileBacked(normalizedCommand, basePath, timeout, abortSignal, {
-                generatedDataRoot,
-              })
-            : await run(normalizedCommand, basePath, timeout, abortSignal, {
-                generatedDataRoot,
-              });
-        const {
-          transferEnvelopes: outputFileEnvelopes,
-          outputResources,
-          publicationResult,
-        } = await persistScriptOutputFiles({
-          agentContext,
-          runtime,
-          identity,
-          outputFiles,
-          runResult,
-        });
-        const extra = { ...buildScriptExecutionMeta({ executionPolicy }), ...publicationResult };
-        if (requestedExecutionMode === SCRIPT_EXECUTION_MODE.BACKGROUND) {
-          return toolFileBackedExecResult(executionCapabilities.provider, runResult, extra, {
-            runtime,
-            identity,
-            outputFileEnvelopes,
-            outputResources,
-          });
-        }
-        return toolExecResult(executionCapabilities.provider, runResult, extra, {
-          includeLineNumbers: shouldIncludeLineNumbers,
-          runtime,
-          identity,
-          outputFileEnvelopes,
-          outputResources,
-        });
-      }
-
-      const mode = SANDBOX_PROVIDER_NAME.DOCKER;
-      const sandboxExecutable = resolveSandboxProviderExecutable(sandboxProvider);
-      const dockerInstalled = await hasCommand(sandboxExecutable);
-      if (!dockerInstalled) {
-        throw missingCommandError(SANDBOX_PROVIDER_NAME.DOCKER, sandboxExecutable, runtime);
-      }
-      const runResult = await runDockerCommand({
-        basePath,
-        userId,
-        command: normalizedCommand,
-        timeout,
-        isolation: executionPolicy.isolation,
-        workdir: pathContext.directories.currentDirectory,
-        abortSignal,
-        runnerOptions: { generatedDataRoot },
-        runner: requestedExecutionMode === SCRIPT_EXECUTION_MODE.BACKGROUND ? runFileBacked : run,
+      const outputs = await planScriptOutputs({
+        agentContext,
+        outputFiles,
+        workspaceAccess: plan.workspaceAccess,
       });
+      const runner =
+        requestedExecutionMode === SCRIPT_EXECUTION_MODE.BACKGROUND ? runFileBacked : run;
+      let runResult;
+      if (transfer) {
+        runResult = await plan.run({
+          prepareOutputs: outputs.prepareOutputs,
+          command: normalizedCommand,
+          cwd: basePath,
+          timeoutMs: timeout,
+          abortSignal,
+          outputDirectory: path.join(
+            resolveSessionGeneratedDataRoot(generatedDataRoot, "executeScriptForeground"),
+            randomUUID(),
+          ),
+          mutationRoot: path.join(
+            resolveSessionGeneratedDataRoot(generatedDataRoot, "fileMutations"),
+            "execution-transfers",
+          ),
+          authorizeInput: (filename) =>
+            resolveAuthorizedUserWorkspaceFilePath({
+              filePath: filename,
+              agentContext,
+              fieldName: "executionInput",
+              mustExist: true,
+              capability: PATH_CAPABILITIES.FILE_READ,
+              requiredExecutionRoot: basePath,
+            }),
+          authorize: (filename) =>
+            resolveAuthorizedUserWorkspaceFilePath({
+              agentContext,
+              filePath: filename,
+              fieldName: "executionMutation",
+              mustExist: false,
+              capability: PATH_CAPABILITIES.FILE_WRITE,
+              requiredExecutionRoot: basePath,
+            }),
+        });
+      } else if (sandboxEnabled) {
+        const sandboxExecutable = resolveSandboxProviderExecutable(sandboxProvider);
+        const dockerInstalled = await hasCommand(sandboxExecutable);
+        if (!dockerInstalled) {
+          throw missingCommandError(SANDBOX_PROVIDER_NAME.DOCKER, sandboxExecutable, runtime);
+        }
+        runResult = await runDockerCommand({
+          basePath,
+          userId,
+          command: normalizedCommand,
+          timeout,
+          isolation: executionPolicy.isolation,
+          workdir: pathContext.directories.currentDirectory,
+          abortSignal,
+          runnerOptions: { generatedDataRoot },
+          runner,
+        });
+      } else {
+        runResult = await runner(normalizedCommand, basePath, timeout, abortSignal, {
+          generatedDataRoot,
+        });
+      }
+      const mode = plan.provider;
       const {
         transferEnvelopes: outputFileEnvelopes,
         outputResources,
         publicationResult,
-      } = await persistScriptOutputFiles({
-        agentContext,
+      } = await outputs.publish({
         runtime,
         identity,
-        outputFiles,
         runResult,
       });
       const extra = { ...buildScriptExecutionMeta({ executionPolicy }), ...publicationResult };
@@ -227,7 +225,11 @@ export function createScriptTool({ agentContext, executionCapabilities = { provi
     },
     {
       name: EXECUTE_SCRIPT_TOOL_NAME,
-      metadata: { pathContract: TOOL_PATH_CONTRACTS.scriptOutput },
+      manualSchemaParams: ["outputFiles"],
+      metadata: {
+        pathContract: TOOL_PATH_CONTRACTS.scriptOutput,
+        workspaceAccess: plan.workspaceAccess,
+      },
       description,
       schema: z.strictObject({
         command: z.string().describe(tTool(runtime, "tools.script.fieldCommand")),
@@ -246,7 +248,9 @@ export function createScriptTool({ agentContext, executionCapabilities = { provi
           .array(z.string())
           .optional()
           .default([])
-          .describe(tTool(runtime, "tools.script.fieldOutputFiles")),
+          .describe(
+            [outputHint, tTool(runtime, "tools.script.fieldOutputFiles")].filter(Boolean).join(" "),
+          ),
       }),
     },
     agentContext,

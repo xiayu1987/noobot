@@ -1,6 +1,36 @@
+/*
+ * Copyright (c) 2026 xiayu
+ * Contact: 126240622+xiayu1987@users.noreply.github.com
+ * SPDX-License-Identifier: MIT
+ */
 plugins {
     id 'com.android.application'
+    id 'org.jetbrains.kotlin.android' version '2.1.21'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.1.21'
 }
+
+configurations { adbSources { transitive = false } }
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    adbSources 'com.github.MuntashirAkon:libadb-android:3.1.1:sources@jar'
+    implementation 'org.bouncycastle:bcprov-jdk15to18:1.87'
+    implementation 'org.conscrypt:conscrypt-android:2.5.3'
+    implementation 'androidx.activity:activity-compose:1.10.1'
+    implementation 'androidx.compose.material3:material3:1.3.2'
+}
+
+def adbJava = layout.buildDirectory.dir('generated/adb/java')
+def prepareAdb = tasks.register('prepareAdb', Exec) {
+    inputs.files(configurations.adbSources)
+    inputs.file('../prepare-adb.py')
+    outputs.dir(adbJava)
+    doFirst {
+        commandLine providers.gradleProperty('noobotPython').orElse('python3').get(),
+                file('../prepare-adb.py'), configurations.adbSources.singleFile, adbJava.get().asFile
+    }
+}
+android.sourceSets.main.java.srcDir(adbJava)
+tasks.named('preBuild').configure { dependsOn(prepareAdb) }
 
 def repoRoot = file('../../..').canonicalFile
 def runtimeHome = providers.gradleProperty('noobotAndroidRuntimeHome')
@@ -8,8 +38,6 @@ def runtimeHome = providers.gradleProperty('noobotAndroidRuntimeHome')
         .orElse(file('../runtime-assets').absolutePath)
 def runtimeRoot = file(runtimeHome.get()).canonicalFile
 def runtimeArchiveCache = layout.buildDirectory.dir('noobot-runtime-cache')
-def generatedAssets = layout.buildDirectory.dir('generated/noobot-assets')
-def generatedJni = layout.buildDirectory.dir('generated/noobot-jni')
 def nodeRuntimeLibrary = new File(runtimeRoot, 'arm64-v8a/libnode.so')
 def nodeRuntimeHeader = new File(runtimeRoot, 'include/node/node_api.h')
 
@@ -22,16 +50,22 @@ def prepareNoobotRuntime = tasks.register('prepareNoobotRuntime') {
     doLast {
         exec {
             workingDir repoRoot
-            commandLine providers.gradleProperty('noobotPython').orElse('python').get(),
+            commandLine providers.gradleProperty('noobotPython').orElse('python3').get(),
                     'client/android/prepare-runtime.py', runtimeRoot.absolutePath,
                     runtimeArchiveCache.get().asFile.absolutePath
         }
     }
 }
 
-// CMake consumes these inputs while configuring, before native build tasks run.
+def boringRoot = layout.buildDirectory.dir('generated/boringssl')
+def prepareCrypto = tasks.register('preparePairingCrypto', Exec) {
+    inputs.file('../pairing_crypto.py')
+    outputs.dir(boringRoot)
+    commandLine providers.gradleProperty('noobotPython').orElse('python3').get(),
+            file('../pairing_crypto.py'), boringRoot.get().asFile
+}
 tasks.configureEach { task ->
-    if (task.name.startsWith('configureCMake')) task.dependsOn(prepareNoobotRuntime)
+    if (task.name.startsWith('configureCMake')) task.dependsOn(prepareNoobotRuntime, prepareCrypto)
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -42,9 +76,16 @@ android {
     namespace 'dev.noobot.mobile'
     compileSdk 35
     ndkVersion '27.3.13750724'
+    buildFeatures { compose true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
 
     defaultConfig {
         applicationId 'dev.noobot.mobile'
+        testInstrumentationRunner 'dev.noobot.mobile.UbuntuLifecycle'
         minSdk 31
         targetSdk 35
         versionCode 1
@@ -52,16 +93,12 @@ android {
         ndk { abiFilters 'arm64-v8a' }
         externalNativeBuild {
             cmake {
-                arguments "-DNOOBOT_NODE_RUNTIME_ROOT=${runtimeRoot.absolutePath}"
+                arguments "-DNOOBOT_NODE_RUNTIME_ROOT=${runtimeRoot.absolutePath}",
+                        "-DNOOBOT_OUTPUT_ROOT=${layout.buildDirectory.get().asFile.absolutePath}/noobot-native"
+                arguments "-DNOOBOT_BORINGSSL=${boringRoot.get().asFile.absolutePath}"
+                targets 'noobot_bridge', 'noobot_node', 'noobot_publish', 'noobot_adb_pairing'
                 cppFlags '-std=c++17'
             }
-        }
-    }
-
-    sourceSets {
-        main {
-            assets.srcDir generatedAssets
-            jniLibs.srcDir generatedJni
         }
     }
 
@@ -74,17 +111,46 @@ android {
 
     packaging {
         jniLibs.useLegacyPackaging = true
+        jniLibs.keepDebugSymbols += ['**/libproot.so', '**/libloader.so', '**/libtalloc.so', '**/libandroid-shmem.so']
     }
 
     buildTypes {
+        debug {
+            def suffix = providers.gradleProperty('noobotApplicationIdSuffix').orNull
+            if (suffix) applicationIdSuffix suffix
+        }
         release {
             minifyEnabled false
         }
     }
 }
 
+def verifyUnitTests = tasks.register('verifyDebugUnitTests') {
+    doLast {
+        def test = tasks.named('testDebugUnitTest', Test).get()
+        if (test.state.noSource) throw new GradleException('Missing Android unit test sources')
+        def reports = test.reports.junitXml.outputLocation.get().asFileTree.matching { include 'TEST-*.xml' }
+        def executed = 0
+        reports.each { report ->
+            def suite = new groovy.xml.XmlSlurper().parse(report)
+            executed += suite.@tests.toInteger() - suite.@skipped.toInteger()
+        }
+        if (!executed) throw new GradleException('No Android unit tests executed')
+        logger.lifecycle("Android unit tests executed: ${executed}")
+    }
+}
+tasks.withType(Test).configureEach {
+    if (name == 'testDebugUnitTest') finalizedBy(verifyUnitTests)
+}
+
 def registerNoobotRuntimeTasks = { String variantName, String capitalizedVariant ->
-    tasks.register("packNoobotRuntime${capitalizedVariant}") {
+    def nativeOutput = layout.buildDirectory.dir("noobot-native/${capitalizedVariant}/arm64-v8a")
+    def generatedAssets = layout.buildDirectory.dir("generated/noobot/${variantName}/assets")
+    def generatedJni = layout.buildDirectory.dir("generated/noobot/${variantName}/jni")
+    def sourceSet = android.sourceSets.getByName(variantName)
+    sourceSet.assets.srcDir generatedAssets
+    sourceSet.jniLibs.srcDir generatedJni
+    def packRuntime = tasks.register("packNoobotRuntime${capitalizedVariant}") {
         dependsOn("externalNativeBuild${capitalizedVariant}")
         dependsOn(prepareNoobotRuntime)
         doNotTrackState("Runtime packaging invokes git and patchelf against tracked workspace inputs")
@@ -99,30 +165,32 @@ def registerNoobotRuntimeTasks = { String variantName, String capitalizedVariant
             def zipFile = new File(outputDir, 'runtime.zip')
             exec {
                 workingDir repoRoot
-                commandLine providers.gradleProperty('noobotPython').orElse('python').get(), 'client/android/pack.py', zipFile.absolutePath
+                commandLine providers.gradleProperty('noobotPython').orElse('python3').get(), '-B', 'client/android/pack.py', zipFile.absolutePath
             }
-            def publishFile = file("${projectDir}/.cxx/${capitalizedVariant}/")
-            def candidates = fileTree(publishFile).matching { include '**/publish.node' }.files
-            if (candidates.size() != 1) {
-                throw new GradleException("Expected one built publish.node under ${publishFile}; found ${candidates.size()}")
-            }
+            def publishFile = nativeOutput.get().file('publish.node').asFile
+            if (!publishFile.isFile()) throw new GradleException("Missing ${publishFile}")
             ant.zip(destfile: zipFile, update: true) {
-                zipfileset(file: candidates.first(), fullpath: 'platform-compatibility/src/publish.node')
+                zipfileset(file: publishFile, fullpath: 'platform-compatibility/src/publish.node')
             }
         }
     }
 
-    tasks.matching { it.name == "merge${capitalizedVariant}Assets" }.configureEach {
-        dependsOn("packNoobotRuntime${capitalizedVariant}")
-    }
-
-    tasks.register("stageNoobotJni${capitalizedVariant}") {
+    def stageJni = tasks.register("stageNoobotJni${capitalizedVariant}") {
         dependsOn("externalNativeBuild${capitalizedVariant}")
+        dependsOn(prepareNoobotRuntime)
         inputs.file(file('src/main/cpp/CMakeLists.txt'))
         inputs.file(file('src/main/cpp/node-cli.c'))
+        inputs.file(file('../prepare-search.py'))
         inputs.file(nodeRuntimeLibrary)
         outputs.dir(generatedJni)
+        outputs.file(generatedAssets.map { it.file('RIPGREP-LICENSE') })
         doLast {
+            exec {
+                workingDir repoRoot
+                commandLine providers.gradleProperty('noobotPython').orElse('python3').get(),
+                        'client/android/prepare-search.py', runtimeRoot.absolutePath,
+                        runtimeArchiveCache.get().asFile.absolutePath, android.ndkDirectory.absolutePath
+            }
             def destination = generatedJni.get().asFile
             def abiDestination = new File(destination, 'arm64-v8a')
             abiDestination.mkdirs()
@@ -133,10 +201,10 @@ def registerNoobotRuntimeTasks = { String variantName, String capitalizedVariant
             def ripgrep = new File(runtimeRoot, 'arm64-v8a/libnoobot_rg.so')
             if (!ripgrep.isFile()) throw new GradleException("Missing verified ARM64 ripgrep under ${runtimeRoot}")
             copy { from ripgrep; into abiDestination }
-            def launchers = fileTree(file("${projectDir}/.cxx/${capitalizedVariant}/"))
-                    .matching { include '**/noobot-runtime/libnoobot_node.so' }.files
-            if (launchers.size() != 1) throw new GradleException("Expected one Android Node CLI launcher; found ${launchers.size()}")
-            copy { from launchers.first(); into abiDestination }
+            copy { from new File(runtimeRoot, 'arm64-v8a/libpcre2-8.so'); into abiDestination }
+            def launcher = nativeOutput.get().file('libnoobot_node.so').asFile
+            if (!launcher.isFile()) throw new GradleException("Missing ${launcher}")
+            copy { from launcher; into abiDestination }
             copy { from new File(runtimeRoot, 'RIPGREP-LICENSE'); into generatedAssets.get().asFile }
             def ndkRoot = android.ndkDirectory
             def hostTag = org.gradle.internal.os.OperatingSystem.current().isWindows() ? 'windows-x86_64' :
@@ -147,19 +215,60 @@ def registerNoobotRuntimeTasks = { String variantName, String capitalizedVariant
         }
     }
 
-    tasks.matching { it.name == "merge${capitalizedVariant}JniLibFolders" }.configureEach {
-        dependsOn("stageNoobotJni${capitalizedVariant}")
+    def assetConsumers = ["merge${capitalizedVariant}Assets", "lintAnalyze${capitalizedVariant}",
+                          "generate${capitalizedVariant}LintReportModel"]*.toString()
+    tasks.configureEach { task ->
+        if (task.name in assetConsumers) task.dependsOn(packRuntime, stageJni)
+        if (task.name == "merge${capitalizedVariant}JniLibFolders") task.dependsOn(stageJni)
     }
 }
 
 registerNoobotRuntimeTasks('debug', 'Debug')
 registerNoobotRuntimeTasks('release', 'Release')
 
-// Lint tasks are registered lazily by AGP after variants are configured.
-tasks.configureEach { task ->
-    if (task.name == 'lintAnalyzeDebug' || task.name == 'generateDebugLintReportModel') {
-        task.dependsOn(tasks.named('packNoobotRuntimeDebug'))
-    } else if (task.name == 'lintAnalyzeRelease' || task.name == 'generateReleaseLintReportModel') {
-        task.dependsOn(tasks.named('packNoobotRuntimeRelease'))
+def ubuntu = providers.environmentVariable('NOOBOT_UBUNTU_HOME').map { file(it) }.orNull
+def trustKey = providers.environmentVariable('NOOBOT_UBUNTU_PUBLIC_KEY').map { file(it) }.orNull
+if ((ubuntu == null) != (trustKey == null)) {
+    throw new GradleException('NOOBOT_UBUNTU_HOME and NOOBOT_UBUNTU_PUBLIC_KEY must be supplied together')
+}
+if (ubuntu != null) {
+    def staged = layout.buildDirectory.dir('generated/ubuntu-debug')
+    def signatureFile = new File(ubuntu, 'ubuntu.sha256.sig')
+    def stageUbuntu = tasks.register('stageUbuntuDebug') {
+        inputs.file(trustKey)
+        inputs.file(signatureFile)
+        inputs.file(file('../ubuntu.sha256'))
+        inputs.file(file('../ubuntu-resources.json'))
+        inputs.dir(ubuntu)
+        outputs.dir(staged)
+        doLast {
+            def destination = staged.get().asFile
+            def verifier = java.security.Signature.getInstance('Ed25519')
+            def key = new java.security.spec.X509EncodedKeySpec(trustKey.bytes)
+            verifier.initVerify(java.security.KeyFactory.getInstance('Ed25519').generatePublic(key))
+            def manifest = file('../ubuntu.sha256').bytes
+            verifier.update(manifest)
+            if (!verifier.verify(signatureFile.bytes)) throw new GradleException('Invalid Ubuntu manifest signature')
+            def spec = new groovy.json.JsonSlurper().parse(file('../ubuntu-resources.json'))
+            def pending = (spec.libraries + [spec.archive]).toSet()
+            delete destination
+            new String(manifest, 'US-ASCII').eachLine { line ->
+                if (!(line ==~ /[0-9a-f]{64}\s+\S+/)) throw new GradleException('Invalid Ubuntu digest entry')
+                def (expected, name) = line.tokenize()
+                if (!pending.remove(name)) throw new GradleException("Unexpected or duplicate Ubuntu resource: ${name}")
+                def target = new File(destination, name == spec.archive ? spec.asset : name)
+                target.parentFile.mkdirs()
+                java.nio.file.Files.copy(new File(ubuntu, name).toPath(), target.toPath())
+                def digest = java.security.MessageDigest.getInstance('SHA-256')
+                target.eachByte(65536) { buffer, count -> digest.update(buffer, 0, count) }
+                def hash = digest.digest().encodeHex().toString()
+                if (hash != expected) throw new GradleException("Ubuntu resource mismatch: ${name}")
+                if (name == spec.archive) new File(destination, spec.marker).setText(expected, 'US-ASCII')
+            }
+            if (pending) throw new GradleException("Missing Ubuntu resources: ${pending}")
+        }
     }
+    android.sourceSets.debug.assets.srcDir(staged.map { it.dir('assets') })
+    android.sourceSets.debug.jniLibs.srcDir(staged.map { it.dir('lib') })
+    tasks.matching { it.name == 'preDebugBuild' }.configureEach { dependsOn stageUbuntu }
 }

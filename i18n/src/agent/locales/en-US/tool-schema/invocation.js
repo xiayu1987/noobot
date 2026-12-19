@@ -119,7 +119,7 @@ export const INVOCATION_TOOL_SCHEMA = {
       },
       outputFiles: {
         key: "tools.script.fieldOutputFiles",
-        text: "Absolute paths of deliverable output files, written in this tool's execution view. After the command runs they are registered as attachment snapshots and the result returns attachment references; link the file in your reply by copying the returned attachment reference verbatim, since undeclared files cannot be downloaded.",
+        text: "List deliverables. Prefer workspace-relative paths; other paths must follow the active tool's rules. Successful commands publish declared files as attachment snapshots. Copy returned attachment references verbatim.",
       },
       riskLevel: {
         key: "tools.script.fieldRiskLevel",
@@ -153,24 +153,34 @@ export const INVOCATION_TOOL_SCHEMA = {
       "tools.script.docker.mounts.item": (params = {}) =>
         `  - ${text(params.source)} -> ${text(params.target)}${text(params.description) ? ` (${text(params.description)})` : ""}`,
       "tools.script.localModePathHint":
-        "Use relative paths under this directory for input/output files.",
-      "tools.script.termuxDescription": "Execute Bash commands in the selected and authorized Termux environment. Use paths relative to the current working directory for inputs and outputs. Working-copy changes are committed to Noobot after version and permission checks. runtime, .noobot, .git and node_modules are excluded from transfer. Scripts run with Termux application permissions. The task directory does not provide a security sandbox.",
+        "Direct host access. Prefer workspace-relative paths; authorized absolute host paths are also supported.",
+      "tools.script.transferOutputPath":
+        "The working directory is a workspace copy. Changes commit after successful execution, permission and version checks. Use the same workspace-relative path, e.g. report.docx, in the command and outputFiles. Declare only transferable workspace files, not guest /tmp or sandbox paths.",
+      "tools.script.ubuntuDescription":
+        "Execute /bin/bash commands in Ubuntu ARM64 (PRoot). PRoot does not provide a security sandbox.",
+      "tools.script.termuxDescription":
+        "Run Bash with the authorized Termux application's permissions. The task directory is not a security sandbox.",
       "tools.script.localModeTitle": "Execute script (local mode).",
-      "tools.script.localModeWorkspacePrefix": "Command runs in local directory: ",
       "tools.script.workspaceSandboxTitlePrefix": "Execute script (workspace sandbox, provider=",
       "tools.script.workspaceSandboxTitleSuffix": ").",
-      "tools.script.workdir.commonPathHint":
-        "Use relative paths under this directory or paths under /workspace for input/output files.",
-      "tools.script.workdir.docker.global.line1":
-        "- Default working directory: /workspace/<userId>/runtime/ops_workdir",
-      "tools.script.workdir.docker.user.line1":
-        "- Default working directory: /workspace/runtime/ops_workdir",
+    },
+  },
+  execute_adb_shell: {
+    description: {
+      key: "tools.adb.description",
+      text: "Run a command as Android Shell on this phone after local approval. No workspace mapping. Returns stdout, stderr and exitCode. Never retry an unknown result.",
+    },
+    params: {
+      command: {
+        key: "tools.adb.command",
+        text: "Local command without the adb shell prefix. Omit credentials.",
+      },
     },
   },
   execute_native_script: {
     description: {
       key: "tools.nativeScript.description",
-      text: "Run a Node.js function with browser, document, media, and file capabilities; query {{tool:help}} for {{tool:execute_native_script}} for detailed usage.",
+      text: "Run an isolated Node.js function for computation, authorized files and attachments. Query {{tool:help}} for {{tool:execute_native_script}} for available extensions.",
     },
     params: {
       script_body: {

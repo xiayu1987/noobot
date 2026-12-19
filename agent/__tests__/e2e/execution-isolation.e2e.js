@@ -83,7 +83,10 @@ function buildAgentContext({
     },
   );
   agentContext.bindings.tools.push(
-    ...createScriptTool({ agentContext }),
+    ...createScriptTool({
+      agentContext,
+      executionCapabilities: { provider: "local", shell: true },
+    }),
     ...createFileTool({ agentContext }),
   );
   return agentContext;

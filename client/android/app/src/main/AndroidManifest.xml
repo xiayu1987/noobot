@@ -1,17 +1,29 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.noobot.mobile">
+<!--
+Copyright (c) 2026 xiayu
+Contact: 126240622+xiayu1987@users.noreply.github.com
+SPDX-License-Identifier: MIT
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
  <uses-permission android:name="android.permission.INTERNET"/>
+ <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
  <uses-permission android:name="android.permission.WAKE_LOCK"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
  <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>
  <queries><package android:name="com.termux"/></queries>
- <application android:label="Noobot Local" android:allowBackup="false" android:usesCleartextTraffic="true" android:extractNativeLibs="true">
+ <application android:name=".NoobotApplication" android:label="@string/app_name" android:icon="@drawable/ic_noobot" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:fullBackupContent="@xml/backup_rules" android:usesCleartextTraffic="true">
   <service android:name=".RuntimeService" android:process=":runtime" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="specialUse">
    <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started local AI agent backend and authenticated loopback proxy supporting ongoing chat and execution tasks"/>
   </service>
+  <provider android:name=".AdbProof" android:authorities="${applicationId}.adbproof" android:process=":runtime" android:exported="true" android:permission="android.permission.DUMP"/>
+  <receiver android:name=".AdbReply" android:process=":runtime" android:exported="false"/>
+  <activity android:name=".AdbActivity" android:process=":runtime" android:exported="false" android:launchMode="singleTop" android:theme="@android:style/Theme.Material.Light.NoActionBar"/>
   <receiver android:name=".TermuxResultReceiver" android:process=":runtime" android:exported="false"/>
-  <activity android:name=".Main" android:launchMode="singleTask" android:exported="true" android:enableOnBackInvokedCallback="true" android:windowSoftInputMode="adjustResize">
+  <activity android:name=".UbuntuActivity" android:process=":runtime" android:exported="false" android:theme="@android:style/Theme.Material.Light.NoActionBar"/>
+  <activity android:name=".Main" android:launchMode="singleTask" android:exported="true"
+   android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
+   android:windowSoftInputMode="adjustResize" android:theme="@android:style/Theme.Material.Light.NoActionBar">
    <intent-filter>
     <action android:name="android.intent.action.SEND"/>
     <category android:name="android.intent.category.DEFAULT"/>

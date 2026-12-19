@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 xiayu
+ * Contact: 126240622+xiayu1987@users.noreply.github.com
+ * SPDX-License-Identifier: MIT
+ */
 #include "jni.h"
 extern int start(int,char**) __asm__("_ZN4node5StartEiPPc");
 JNIEXPORT jint JNICALL Java_dev_noobot_mobile_Main_boot(JNIEnv *env,jclass cls,jstring path){

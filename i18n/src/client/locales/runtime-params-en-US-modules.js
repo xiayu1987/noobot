@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 export default {
+  androidExecution: "Android execution",
   installers: "Installers",
   modelProxy: "Model proxy",
   modelMeasurement: "Model request measurements",

@@ -7,6 +7,7 @@ export const QUALITY_STEPS = Object.freeze([
   "lint",
   "test:quality-config",
   "check:client-shared-source",
+  "check:android-contracts",
   "check:source-license-headers",
   "check:source-comments",
   "format:check",

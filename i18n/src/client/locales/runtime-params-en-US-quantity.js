@@ -4,6 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 export default {
+  androidExecution: {
+    maxFiles: {
+      name: "Maximum files per transfer",
+      description: "Maximum files per transfer for Android execution.",
+    },
+  },
   sessionPageSnapshots: {
     readers: {
       name: "Session page snapshot reader limit",

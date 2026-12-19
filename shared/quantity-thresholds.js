@@ -19,6 +19,7 @@ const QUANTITY_TIERS = deepFreeze({
 export const CHARACTER_ANIMATION_QUANTITIES = Object.freeze({ colliderSampleBlockSize: 32 });
 
 export const DEFAULT_QUANTITY_THRESHOLDS = deepFreeze({
+  androidExecution: { maxFiles: 4096 },
   service: {
     httpConnectionLimit: 120,
     httpMutationLimit: 120,

@@ -4,8 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 
+import { androidDownloads } from "./androidDownloads.js";
+
 export async function saveFileBlob(blob, fileName) {
   const name = String(fileName || "download");
+  if (androidDownloads) return androidDownloads(blob, name);
   const desktop = globalThis.noobotDesktop;
   if (desktop) {
     const result = await desktop.saveDownload({ fileName: name, bytes: await blob.arrayBuffer() });

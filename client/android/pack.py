@@ -1,5 +1,11 @@
-"""Run from the repo root. Preserve ESM package scopes and workspace links."""
-import json, os, subprocess, sys, zipfile
+# Copyright (c) 2026 xiayu
+# Contact: 126240622+xiayu1987@users.noreply.github.com
+# SPDX-License-Identifier: MIT
+import json
+import os
+import subprocess
+import sys
+import zipfile
 from pathlib import Path
 
 def manifest(p):
@@ -11,7 +17,6 @@ seen = set()
 def dependencies(p):
     pkg = manifest(p)
     required = set(pkg.get('dependencies', {}))
-    # Agent imports these at module load, not only when invoking web tools.
     required.update({'@mozilla/readability','jsdom'}.intersection(pkg.get('optionalDependencies', {})))
     for name in required:
         if name in links:
@@ -46,7 +51,6 @@ with zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED,compresslevel=2) as z:
             z.write(f)
     for f in files('client/noobot-chat/dist'):
         z.write(f,Path('web')/f.relative_to('client/noobot-chat/dist'))
-    # Android resolves libuv through explicit DT_NEEDED edges, not the host process.
     addon = 'node_modules/fs-native-extensions/prebuilds/android-arm64/fs-native-extensions.node'
     output = Path(sys.argv[1]).parent.parent/'lock.node'
     if os.name == 'nt':
@@ -58,3 +62,4 @@ with zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED,compresslevel=2) as z:
     z.write(output,addon)
     z.writestr('links.json',json.dumps(links))
     z.write('client/android/start.cjs','start.cjs')
+    z.write('client/android/first-run.mjs', 'first-run.mjs')

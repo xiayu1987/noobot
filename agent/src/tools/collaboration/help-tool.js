@@ -10,6 +10,7 @@ import { toToolJsonResult } from "../core/tool-json-result.js";
 import { tTool, tToolTemplate } from "../core/tool-i18n.js";
 import { tToolManual } from "../core/tool-schema-i18n.js";
 import { TOOL_NAME } from "../constants/index.js";
+import { nativeFeatures } from "../execution/runtime/native-features.js";
 import { ERROR_CODE } from "../../shared/errors/constants.js";
 import { HELP_COMMAND, HELP_COMMAND_NAMES, HELP_COMMAND_OPTIONS } from "./help-command-contract.js";
 import { parseHelpCommand } from "./help-command-parser.js";
@@ -107,7 +108,7 @@ function buildCommandIndex(runtime) {
   });
 }
 
-function buildToolsResult({ runtime, availableTools, options }) {
+async function buildToolsResult({ runtime, availableTools, options }) {
   const { toolNames, source } = availableTools;
   const toolName = normalizeName(options.name);
   const capabilityName = normalizeName(options.capability);
@@ -129,10 +130,21 @@ function buildToolsResult({ runtime, availableTools, options }) {
         manual: null,
         manualStatus: help.status,
       });
+    let manual = help.manual;
+    if (toolName === TOOL_NAME.EXECUTE_NATIVE_SCRIPT) {
+      const features = await nativeFeatures();
+      manual = {
+        ...manual,
+        summary: tTool(runtime, "tools.nativeScript.description"),
+        capabilities: Object.fromEntries(
+          Object.entries(manual.capabilities).filter(([key]) => features[key] === true),
+        ),
+      };
+    }
     return buildToolManualResult({
       runtime,
       toolName,
-      manual: help.manual,
+      manual,
       capabilityName,
     });
   }

@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
+import { INVOCATION_TOOL_SCHEMA } from "../tool-schema/invocation.js";
+
 export const EXECUTE_SCRIPT_MANUAL = {
   execute_script: {
     summary: "在当前执行隔离视角下运行 shell 脚本，用于必须命令行完成的操作。",
@@ -17,12 +19,11 @@ export const EXECUTE_SCRIPT_MANUAL = {
       executionMode:
         "foreground 返回 stdout/stderr；超长输出和 background 输出通过 transfers 返回附件，均等待命令结束。",
       includeLineNumbers: "输出是否按 cat -n 格式（行号\\t原文）带行号，默认关闭。",
-      outputFiles:
-        "交付文件的绝对路径列表。命令成功后作为附件快照发布到会话产物；查看 artifactPublication.status，回复时原样使用返回的附件引用。",
+      outputFiles: INVOCATION_TOOL_SCHEMA.execute_script.params.outputFiles.text,
     },
     notes: [
       "有专用工具时不要用命令替代：读文件用 {{tool:read_file}}，改文件用 {{tool:patch_file}}，搜索用 {{tool:search}}。",
-      "输入输出使用当前工作目录下的相对路径，具体解释器与工作目录见运行时环境说明。",
+      "解释器、工作目录和可用路径以当前工具声明为准。检查 artifactPublication.status 确认交付结果。",
       "background 不会提前返回，也不要在命令里再使用后台符号、nohup 或 disown。",
       "overflowed 表示内联输出超限；用 transfers 中的 attachmentRef 读取完整结果。",
       "ok 只表示进程正常退出；命令成败以 exitCode 判定，非 0 即命令失败。",

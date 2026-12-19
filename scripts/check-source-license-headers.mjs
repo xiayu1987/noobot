@@ -11,9 +11,42 @@ import {
   emptyRuleMeasurements,
   runCheckWhenMain,
 } from "./quality/check-protocol.mjs";
-import { repositoryRoot } from "./quality/repository-files.mjs";
+import { listRepositoryFiles, repositoryRoot } from "./quality/repository-files.mjs";
 import { getFirstPartyCodeFiles } from "./quality/source-inventory.mjs";
 
+import { isAndroidSource } from "./quality/android/comments.mjs";
+export async function licenseFiles(root) {
+  const code = await getFirstPartyCodeFiles({ repositoryRoot: root, includeTests: true });
+  return [...new Set([...code, ...listRepositoryFiles(root, { test: isAndroidSource })])];
+}
+export function androidHeader(file, eol) {
+  if (/\.(?:py|sh|properties|txt)$/u.test(file))
+    return REQUIRED_HEADER_LINES.map((line) => "# " + line).join(eol) + eol;
+  if (/\.(?:xml|html)$/u.test(file)) return ["<!--", ...REQUIRED_HEADER_LINES, "-->", ""].join(eol);
+  return ["/*", ...REQUIRED_HEADER_LINES.map((line) => " * " + line), " */", ""].join(eol);
+}
+function androidLayout(source, file) {
+  const eol = source.includes("\r\n") ? "\r\n" : "\n";
+  const [prefix, directive] = source.match(
+    /^\uFEFF?(?:(#![^\r\n]*|<\?xml\s[^>]*\?>|<!doctype\s+html>)(?:\r?\n)?)?/iu,
+  );
+  const separator = directive && !prefix.endsWith("\n") ? eol : "";
+  return { offset: prefix.length, header: separator + androidHeader(file, eol) };
+}
+
+export function androidHeaderEnd(source, file) {
+  const { offset, header } = androidLayout(source, file);
+  return source.startsWith(header, offset) ? offset + header.length : 0;
+}
+
+export function withAndroidHeader(source, file) {
+  const { offset, header } = androidLayout(source, file);
+  if (source.startsWith(header, offset)) return source;
+  const body = source.slice(offset);
+  if (/Copyright|SPDX-License-Identifier/iu.test(body.slice(0, 400)))
+    throw new Error(file + ": review existing license");
+  return source.slice(0, offset) + header + body;
+}
 export const CANONICAL_CONTACT = "Contact: 126240622+xiayu1987@users.noreply.github.com";
 const REQUIRED_HEADER_LINES = Object.freeze([
   "Copyright (c) 2026 xiayu",
@@ -36,7 +69,10 @@ function leadingComment(source) {
   return commentEnd === -1 ? "" : source.slice(0, commentEnd + closers[opener].length);
 }
 
-export function licenseHeaderViolation(source) {
+export function licenseHeaderViolation(source, file = "") {
+  if (isAndroidSource(file)) {
+    return androidHeaderEnd(source, file) ? "" : "missing or invalid Android license header";
+  }
   const header = leadingComment(sourceWithoutInterpreterDirective(source));
   if (!header) return "license header must be the first syntax element (after an optional shebang)";
   const missingLines = REQUIRED_HEADER_LINES.filter((line) => !header.includes(line));
@@ -46,17 +82,14 @@ export function licenseHeaderViolation(source) {
 export function measureLicenseHeaders(root, files) {
   const measured = emptyRuleMeasurements(CHECK);
   for (const file of files) {
-    const message = licenseHeaderViolation(fs.readFileSync(path.join(root, file), "utf8"));
+    const message = licenseHeaderViolation(fs.readFileSync(path.join(root, file), "utf8"), file);
     if (message) addHit(measured.missingHeader, { file, line: 1, message });
   }
   return measured;
 }
 
 async function measure() {
-  return measureLicenseHeaders(
-    repositoryRoot,
-    await getFirstPartyCodeFiles({ repositoryRoot, includeTests: true }),
-  );
+  return measureLicenseHeaders(repositoryRoot, await licenseFiles(repositoryRoot));
 }
 
 export const CHECK = defineCheck({

@@ -20,6 +20,24 @@ import {
 import { createTestAgentExecutionScope } from "../helpers/agent-execution-scope.js";
 import { createRuntime } from "./native-script-tool.fixtures.js";
 
+test("native runtime exposes only explicitly enabled extensions", async () => {
+  for (const features of [{}, { browser: true }, { document: true }, { media: true }]) {
+    const runtime = await createNativeScriptRuntime({
+      inputRoot: os.tmpdir(),
+      outputRoot: os.tmpdir(),
+      tempRoot: os.tmpdir(),
+      features,
+    });
+    const bindings = runtime.capabilities;
+    assert.ok(bindings.files && bindings.output);
+    assert.equal("browser" in bindings, Boolean(features.browser));
+    assert.equal("libreoffice" in bindings, Boolean(features.document));
+    assert.equal("ffmpeg" in bindings, Boolean(features.media));
+    assert.equal("ffprobe" in bindings, Boolean(features.media));
+    await runtime.close();
+  }
+});
+
 test("native LibreOffice profile uses an encoded file URL", () => {
   const value = buildLibreOfficeUserInstallationUrl(
     path.join(os.tmpdir(), "Noobot Native Profile #1"),
@@ -68,6 +86,7 @@ test("LibreOffice success cannot publish a missing or empty converted artifact",
     inputMap: { 0: "0" },
     timeoutMs: 30000,
     libreOfficeExecutable: "office-test-command",
+    features: { document: true },
   });
   for (const emptyFile of [false, true]) {
     if (emptyFile) await fs.writeFile(path.join(outputRoot, "0.pdf"), "");

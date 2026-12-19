@@ -3,7 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { readFile } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import { resolveMimeTypeFromFileName } from "@noobot/attachment-protocol/mime";
 import { resolveAttachmentPolicy } from "@noobot/agent-config-protocol";
 import { canPublishScriptOutputs } from "@noobot/execution-isolation-protocol/script-outcome";
@@ -14,6 +14,13 @@ import { tSystem } from "noobot-i18n/agent/system-text";
 import { recoverableToolError } from "../../../shared/errors/index.js";
 import { ERROR_CODE } from "../../../shared/errors/constants.js";
 import { publishToolFileOutputs } from "../../core/session-file-publication.js";
+import { isTransferPath } from "../runtime/transfer-workspace.js";
+import { tTool } from "../../core/tool-i18n.js";
+import {
+  getBasePathFromAgentContext,
+  getRuntimeFromAgentContext,
+} from "../../../context/agent-context-accessor.js";
+import { WORKSPACE_ACCESS } from "@noobot/execution-isolation-protocol";
 import { TOOL_NAME } from "../../constants/index.js";
 import { resolveAuthorizedUserWorkspaceFilePath } from "../../core/check-tool-input.js";
 import { registerTransferAttachmentResources } from "../../core/resource-broker.js";
@@ -23,28 +30,35 @@ function assertWithinLimit({ value, limit, code, message, details }) {
   throw recoverableToolError(message, { code, details });
 }
 
-export async function assertScriptOutputFilesAuthorized({ agentContext, outputFiles = [] } = {}) {
-  for (const declaredPath of outputFiles) {
-    await resolveAuthorizedUserWorkspaceFilePath({
-      filePath: declaredPath,
-      agentContext,
-      fieldName: "outputFiles",
-      mustExist: false,
-      capability: PATH_CAPABILITIES.SCRIPT_OUTPUT,
+async function resolveOutput(agentContext, filePath, transferRoot, mustExist) {
+  const resolution = await resolveAuthorizedUserWorkspaceFilePath({
+    filePath,
+    agentContext,
+    fieldName: "outputFiles",
+    mustExist,
+    capability: PATH_CAPABILITIES.SCRIPT_OUTPUT,
+    requiredExecutionRoot: transferRoot,
+  });
+  if (transferRoot && !isTransferPath(path.relative(transferRoot, resolution.executionPath))) {
+    const hint = tTool(getRuntimeFromAgentContext(agentContext), "tools.script.transferOutputPath");
+    throw recoverableToolError(hint, {
+      code: ERROR_CODE.RECOVERABLE_PATH_OUT_OF_SCOPE,
+      details: { field: "outputFiles", filePath, hint },
     });
   }
+  return resolution;
 }
 
-export async function persistScriptOutputFiles({
-  agentContext,
-  runtime,
-  identity,
-  outputFiles,
-  runResult,
-}) {
-  if (!canPublishScriptOutputs(runResult) || !outputFiles.length)
-    return { transferEnvelopes: [], outputResources: [] };
-  const policy = resolveAttachmentPolicy(runtime.globalConfig);
+export async function planScriptOutputs({ agentContext, outputFiles, workspaceAccess }) {
+  const transfer = workspaceAccess === WORKSPACE_ACCESS.TRANSFER;
+  if (
+    !transfer &&
+    workspaceAccess !== WORKSPACE_ACCESS.DIRECT &&
+    workspaceAccess !== WORKSPACE_ACCESS.MOUNTED
+  )
+    throw new Error("execution_output_access_invalid");
+  const transferRoot = transfer ? getBasePathFromAgentContext(agentContext) : undefined;
+  const policy = resolveAttachmentPolicy(getRuntimeFromAgentContext(agentContext).globalConfig);
   assertWithinLimit({
     value: outputFiles.length,
     limit: policy.maxFileCount,
@@ -52,32 +66,69 @@ export async function persistScriptOutputFiles({
     message: `${tSystem("attach.countExceedsLimit")}: ${outputFiles.length} > ${policy.maxFileCount}`,
     details: { receivedCount: outputFiles.length, maxFileCount: policy.maxFileCount },
   });
+  const targets = new Map();
+  for (const declaredPath of outputFiles) {
+    const resolution = await resolveOutput(agentContext, declaredPath, transferRoot, false);
+    if (targets.has(resolution.executionPath)) {
+      throw recoverableToolError(`outputFiles: duplicate target ${declaredPath}`, {
+        code: ERROR_CODE.RECOVERABLE_INVALID_INPUT,
+      });
+    }
+    targets.set(resolution.executionPath, declaredPath);
+  }
+  const source = { agentContext, targets, policy, transferRoot, transfer };
+  let snapshots;
+  return {
+    async prepareOutputs(manifest) {
+      if (!transfer || !(manifest instanceof Map))
+        throw new Error("execution_output_source_mismatch");
+      snapshots = await snapshotOutputs(source, manifest);
+    },
+    async publish({ runtime, identity, runResult }) {
+      if (!canPublishScriptOutputs(runResult) || !targets.size)
+        return { transferEnvelopes: [], outputResources: [] };
+      if (!transfer) snapshots = await snapshotOutputs(source);
+      if (!snapshots) throw new Error("execution_output_snapshot_required");
+      return persistScriptOutputFiles({ agentContext, runtime, identity, artifacts: snapshots });
+    },
+  };
+}
+
+async function snapshotOutputs(
+  { agentContext, targets, policy, transferRoot, transfer },
+  manifest,
+) {
   const artifacts = [];
   let totalBytes = 0;
-  for (const declaredPath of outputFiles) {
-    const resolution = await resolveAuthorizedUserWorkspaceFilePath({
-      filePath: declaredPath,
-      agentContext,
-      fieldName: "outputFiles",
-      mustExist: true,
-      capability: PATH_CAPABILITIES.SCRIPT_OUTPUT,
-    });
-
+  for (const [target, declaredPath] of targets) {
+    const resolution = await resolveOutput(agentContext, declaredPath, transferRoot, !transfer);
+    if (resolution.executionPath !== target) throw new Error("execution_output_target_changed");
     const origin = createLocator(resolution.pathRef);
-    const bytes = await readFile(resolution.resourcePath);
-    const name = path.basename(resolution.executionPath);
+    const name = path.basename(target);
+    const file = transfer ? manifest.get(path.relative(transferRoot, target)) : null;
+    if (transfer && !file)
+      throw recoverableToolError(`outputFiles: ${declaredPath} not found in returned workspace`, {
+        code: ERROR_CODE.RECOVERABLE_FILE_NOT_FOUND,
+      });
+    await using handle = transfer ? null : await open(resolution.resourcePath, "r");
+    const info = await handle?.stat();
+    if (info && !info.isFile())
+      throw recoverableToolError(`outputFiles: ${declaredPath} is not a regular file`, {
+        code: ERROR_CODE.RECOVERABLE_INVALID_INPUT,
+      });
+    const size = transfer ? Buffer.byteLength(file.data, "base64") : info.size;
     assertWithinLimit({
-      value: bytes.length,
+      value: size,
       limit: policy.maxFileSizeBytes,
       code: ERROR_CODE.RECOVERABLE_ATTACHMENT_FILE_SIZE_LIMIT_EXCEEDED,
-      message: `${tSystem("attach.fileTooLarge")}: ${name}, ${bytes.length} > ${policy.maxFileSizeBytes}`,
+      message: `${tSystem("attach.fileTooLarge")}: ${name}, ${size} > ${policy.maxFileSizeBytes}`,
       details: {
         fileName: name,
-        fileSizeBytes: bytes.length,
+        fileSizeBytes: size,
         maxFileSizeBytes: policy.maxFileSizeBytes,
       },
     });
-    totalBytes += bytes.length;
+    totalBytes += size;
     assertWithinLimit({
       value: totalBytes,
       limit: policy.maxTotalSizeBytes,
@@ -85,14 +136,24 @@ export async function persistScriptOutputFiles({
       message: `${tSystem("attach.totalSizeExceedsLimit")}: ${totalBytes} > ${policy.maxTotalSizeBytes}`,
       details: { totalSizeBytes: totalBytes, maxTotalSizeBytes: policy.maxTotalSizeBytes },
     });
+    const contentBase64 = transfer ? file.data : await handle.readFile("base64");
+    if (handle) {
+      const current = await handle.stat();
+      if (current.ctimeMs !== info.ctimeMs || Buffer.byteLength(contentBase64, "base64") !== size)
+        throw new Error("execution_output_version_changed");
+    }
     artifacts.push({
       name,
       mimeType: resolveMimeTypeFromFileName(name),
-      contentBase64: bytes.toString("base64"),
+      contentBase64,
       origin,
       meta: { role: "output_file" },
     });
   }
+  return artifacts;
+}
+
+async function persistScriptOutputFiles({ agentContext, runtime, identity, artifacts }) {
   const persisted = await publishToolFileOutputs({
     runtime,
     artifacts,

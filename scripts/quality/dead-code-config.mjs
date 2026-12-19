@@ -15,6 +15,18 @@ import {
 
 const RUNTIME_ENTRIES = Object.freeze({
   ".": [
+    "scripts/quality/android/inventory.mjs",
+    "client/android/check-recovery.mjs",
+    "client/android/termux-command.mjs",
+    "client/android/verify-agent.mjs",
+    "client/android/verify-background.mjs",
+    "client/android/verify-capabilities.mjs",
+    "client/android/check-capabilities.mjs",
+    "client/android/check-termux.mjs",
+    "client/android/verify-recovery.mjs",
+    "client/android/verify-runtime.mjs",
+    "client/android/verify-termux.mjs",
+    "client/android/verify-ubuntu.mjs",
     "scripts/analyze-log-duplicates.mjs",
     "scripts/capture-character-animation-runtime.mjs",
     "scripts/generate-character-animation-demo.mjs",
@@ -27,6 +39,7 @@ const RUNTIME_ENTRIES = Object.freeze({
 
 const PRODUCTION_ENTRIES = Object.freeze({
   ".": [
+    "client/android/start.cjs",
     "ecosystem.noobot.config.cjs",
     "scripts/lib/runtime-topology-cli.mjs",
     "scripts/validate-pm2-processes.mjs",

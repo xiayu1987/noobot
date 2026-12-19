@@ -15,12 +15,16 @@ import {
   LENGTH_THRESHOLDS,
   buildExecutionWorkspaceMeta,
   buildScriptExecutionMeta,
-  createScriptTool,
+  createScriptTool as createTool,
   buildAgentContext,
   toolCallScope,
   parseToolResult,
   buildAttachmentService,
 } from "./helpers/file-script-length-guards-helper.js";
+
+function createScriptTool({ agentContext }) {
+  return createTool({ agentContext, executionCapabilities: { provider: "local", shell: true } });
+}
 
 function buildHostScriptAgentContext(basePath, userId, { identity, runtime }) {
   return buildAgentContext(basePath, userId, {

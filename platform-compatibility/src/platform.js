@@ -38,7 +38,9 @@ export function resolveRuntimePlatform(platform = process.env.NOOBOT_PLATFORM ||
   return normalized;
 }
 
-export function supportsHostSubprocesses(platform = process.env.NOOBOT_PLATFORM || process.platform) {
+export function supportsHostSubprocesses(
+  platform = process.env.NOOBOT_PLATFORM || process.platform,
+) {
   return resolveRuntimePlatform(platform) !== PLATFORM.ANDROID;
 }
 

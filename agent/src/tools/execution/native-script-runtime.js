@@ -394,6 +394,7 @@ export async function createNativeScriptRuntime({
   args,
   timeoutMs,
   libreOfficeExecutable,
+  features = {},
 }) {
   const pathRoots = { inputRoot, outputRoot, tempRoot };
   const taskRoots = { input: inputRoot, output: outputRoot, temp: tempRoot };
@@ -722,39 +723,45 @@ export async function createNativeScriptRuntime({
       tempDirectory,
       directory: createTaskPath({ kind: TASK_PATH_KINDS.OUTPUT, allowRoot: true }),
     }),
-    libreoffice,
-    ffmpeg,
-    ffprobe,
-    browser: opaqueFacade({
-      newPage: async (pageOptions = {}) => {
-        const source = pageOptions && typeof pageOptions === "object" ? pageOptions : {};
-        const headed = source.headed === true;
-        const { connection } = await connectProfileSession({ headed, profile: source.profile });
-        const context = connection.contexts()[0];
-        if (!context) throw new Error("browser profile session has no persistent context");
-        const page = await context.newPage();
-        if (!headed) {
-          await page.route("**/*", async (route) => {
-            if (isAllowedBrowserResource(route.request().url())) await route.continue();
-            else await route.abort("blockedbyclient");
-          });
+    ...(features.document ? { libreoffice } : {}),
+    ...(features.media ? { ffmpeg, ffprobe } : {}),
+    ...(features.browser
+      ? {
+          browser: opaqueFacade({
+            newPage: async (pageOptions = {}) => {
+              const source = pageOptions && typeof pageOptions === "object" ? pageOptions : {};
+              const headed = source.headed === true;
+              const { connection } = await connectProfileSession({
+                headed,
+                profile: source.profile,
+              });
+              const context = connection.contexts()[0];
+              if (!context) throw new Error("browser profile session has no persistent context");
+              const page = await context.newPage();
+              if (!headed) {
+                await page.route("**/*", async (route) => {
+                  if (isAllowedBrowserResource(route.request().url())) await route.continue();
+                  else await route.abort("blockedbyclient");
+                });
+              }
+              if (isObjectLike(source.viewport)) {
+                await page.setViewportSize({
+                  width: Number(source.viewport.width || 0),
+                  height: Number(source.viewport.height || 0),
+                });
+              }
+              if (!headed) ownedPages.push(page);
+              return createPageFacade(page, { resolveInput, resolveOutput });
+            },
+            closeProfile: async (options = {}) => {
+              const source = options && typeof options === "object" ? options : {};
+              return callHost(NATIVE_SCRIPT_IPC_CHANNEL.BROWSER_SESSION_CLOSE_REQUEST, {
+                profile: source.profile,
+              });
+            },
+          }),
         }
-        if (isObjectLike(source.viewport)) {
-          await page.setViewportSize({
-            width: Number(source.viewport.width || 0),
-            height: Number(source.viewport.height || 0),
-          });
-        }
-        if (!headed) ownedPages.push(page);
-        return createPageFacade(page, { resolveInput, resolveOutput });
-      },
-      closeProfile: async (options = {}) => {
-        const source = options && typeof options === "object" ? options : {};
-        return callHost(NATIVE_SCRIPT_IPC_CHANNEL.BROWSER_SESSION_CLOSE_REQUEST, {
-          profile: source.profile,
-        });
-      },
-    }),
+      : {}),
     ui: opaqueFacade({
       waitForUser: async (options = {}) => {
         const source = options && typeof options === "object" ? options : {};

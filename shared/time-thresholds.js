@@ -33,7 +33,45 @@ const TIME_TIERS = deepFreeze({
   micDurationSeconds: 60,
 });
 
+export const ADB_EXECUTION_TIME = deepFreeze({
+  reviewMs: 10 * MINUTE_MS,
+  commandMs: 30 * SECOND_MS,
+});
+
+export const ANDROID_VERIFICATION_TIME = deepFreeze({
+  pollMs: 250,
+  retryMs: 500,
+  callbackMs: 1000,
+  cancelMs: 1200,
+  reapMs: 1800,
+  heartbeatMs: 2000,
+  probeMs: 3000,
+  bridgeMs: 5000,
+  transportMs: 15000,
+  commandMs: 20000,
+  readyMs: 45000,
+  batterySampleMs: 60000,
+  backgroundMs: 300000,
+  halfHourMs: 1800000,
+  twoHoursMs: 7200000,
+  overnightMs: 28800000,
+  startupMs: 90000,
+  agentMs: 240000,
+  networkMs: 100000,
+  resultMs: 600000,
+});
+
 export const DEFAULT_TIME_THRESHOLDS = deepFreeze({
+  androidExecution: {
+    probeMs: 3000,
+    bridgeMs: 5000,
+    inspectMs: 100,
+    monitorMs: 250,
+    cancelMs: 500,
+    killMs: 1000,
+    shutdownMs: 1500,
+    transportMs: 15000,
+  },
   installers: {
     versionCheckTimeoutMs: 15000,
   },

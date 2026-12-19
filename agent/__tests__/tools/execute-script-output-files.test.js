@@ -4,8 +4,14 @@
  * SPDX-License-Identifier: MIT
  */
 import { createLocator } from "@noobot/shared/locator";
+import { TOOL_MANUAL_PROVIDER } from "@noobot/model-protocol";
+import { runWithToolNameBinding } from "@noobot/model-protocol/tool-binding-scope-node";
+import { resolveDirectToolNameBinding } from "../../src/tools/core/structured-tool.js";
 import { mergeTransferEnvelopes } from "@noobot/semantic-transfer-protocol";
 import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
+import { planScriptOutputs } from "../../src/tools/execution/script-tool/output-files.js";
+import { commitWorkspaceChanges } from "../../src/tools/execution/runtime/transfer-commit.js";
+import { snapshotWorkspace } from "../../src/tools/execution/runtime/transfer-workspace.js";
 import { ERROR_CODE } from "../../src/shared/errors/constants.js";
 import {
   test,
@@ -30,8 +36,10 @@ const TEST_TRANSFER_IDENTITY = Object.freeze({
   producer: { type: "tool", id: "call:test-output-files" },
 });
 
-function buildHostTool(basePath, attachmentService) {
+const localCapabilities = { provider: "local", shell: true };
+function buildHostTool(basePath, attachmentService, executionCapabilities = localCapabilities) {
   const tools = createScriptTool({
+    executionCapabilities,
     agentContext: buildAgentContext(basePath, "primary-user", {
       identity: {
         sessionId: TEST_TRANSFER_IDENTITY.sessionId,
@@ -53,6 +61,76 @@ function buildHostTool(basePath, attachmentService) {
   assert.ok(tool);
   return tool;
 }
+
+for (const provider of ["ubuntu", "termux"]) {
+  test(`execute_script: ${provider} validates transfer paths before running`, async (t) => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-output-"));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    const agentContext = buildAgentContext(root, "primary-user", {
+      runtime: { systemRuntime: { isSuperUser: true, config: { safeConfirm: false } } },
+    });
+    const [tool] = createScriptTool({
+      agentContext,
+      executionCapabilities: { provider, shell: true },
+    });
+    const binding = resolveDirectToolNameBinding(agentContext.bindings.runtime, tool);
+    const manual = runWithToolNameBinding(binding, () => tool[TOOL_MANUAL_PROVIDER]());
+    assert.equal(manual.params.outputFiles, tool.schema.shape.outputFiles.description);
+    assert.match(tool.schema.shape.outputFiles.description, /report\.docx/);
+    for (const file of ["/tmp/产品介绍.docx", "/workspace/report.docx", "../a", "runtime/a"]) {
+      await assert.rejects(
+        () => invokeScript(tool, { command: "true", riskLevel: "low", outputFiles: [file] }),
+        (error) => error.code === ERROR_CODE.RECOVERABLE_PATH_OUT_OF_SCOPE,
+      );
+    }
+  });
+}
+
+test("execute_script: transfer preserves workspace and authorized host paths", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-host-output-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const { captured, service } = buildCapturingAttachmentService();
+  const agentContext = buildAgentContext(root, "primary-user", {
+    identity: {
+      sessionId: TEST_TRANSFER_IDENTITY.sessionId,
+      turnScopeId: TEST_TRANSFER_IDENTITY.turnScopeId,
+    },
+    runtime: {
+      attachmentService: service,
+      sessionManager: {
+        async commitAuthorityEvent() {
+          return { committed: true };
+        },
+      },
+      systemRuntime: { isSuperUser: true },
+    },
+  });
+  const plan = (...outputFiles) =>
+    planScriptOutputs({ agentContext, workspaceAccess: "transfer", outputFiles });
+  const name = "产品介绍.docx";
+  const filename = path.join(root, name);
+  await assert.rejects(plan(name, filename), { code: ERROR_CODE.RECOVERABLE_INVALID_INPUT });
+  await fs.writeFile(filename, "existing");
+  const before = await snapshotWorkspace(root);
+  const outputs = await plan(filename);
+  const commit = (after) =>
+    commitWorkspaceChanges({
+      root,
+      before,
+      after,
+      prepareOutputs: outputs.prepareOutputs,
+      authorize: () => assert.fail("unexpected mutation"),
+    });
+  await assert.rejects(commit([]), { code: ERROR_CODE.RECOVERABLE_FILE_NOT_FOUND });
+  assert.deepEqual(await commit(before), []);
+  await fs.writeFile(filename, "subsequent version");
+  await outputs.publish({
+    runtime: agentContext.bindings.runtime,
+    identity: TEST_TRANSFER_IDENTITY,
+    runResult: { termination: "exited", exitCode: 0 },
+  });
+  assert.equal(Buffer.from(captured[0].contentBase64, "base64").toString(), "existing");
+});
 
 function buildCapturingAttachmentService() {
   const captured = [];
@@ -235,6 +313,7 @@ test("execute_script: outputFiles 单文件超出附件策略时明确失败且�
   const basePath = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-script-output-limit-"));
   const { captured, service } = buildCapturingAttachmentService();
   const tools = createScriptTool({
+    executionCapabilities: localCapabilities,
     agentContext: buildAgentContext(basePath, "primary-user", {
       runtime: {
         globalConfig: {
@@ -276,6 +355,7 @@ test("execute_script: 非超管 host 路径 outputFiles 被拒且不登记", asy
   await fs.writeFile(outsideFile, "secret");
   const { captured, service } = buildCapturingAttachmentService();
   const tools = createScriptTool({
+    executionCapabilities: localCapabilities,
     agentContext: buildAgentContext(basePath, "regular-user", {
       runtime: {
         globalConfig: { security: { executionIsolation: { mode: "sandbox" } } },
@@ -299,6 +379,7 @@ test("execute_script: 越权 outputFiles 在命令执行前被拒，命令不产
   const marker = path.join(basePath, "command-ran.marker");
   const { captured, service } = buildCapturingAttachmentService();
   const tools = createScriptTool({
+    executionCapabilities: localCapabilities,
     agentContext: buildAgentContext(basePath, "regular-user", {
       runtime: {
         globalConfig: { security: { executionIsolation: { mode: "sandbox" } } },

@@ -1,25 +1,29 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 xiayu
+# Contact: 126240622+xiayu1987@users.noreply.github.com
+# SPDX-License-Identifier: MIT
 """Fetch and verify the pinned Android ARM64 Node.js runtime before CMake configures."""
 import hashlib
 import json
-import os
 import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
-import urllib.request
 from pathlib import Path, PurePosixPath
 
 VERSION = "24.20.0"
-ASSET = f"libnode_android_arm64.tar.gz"
-SHA256 = "c11b570621a67cadc718bc42376d9482a09336159b3dc5bcb43cc9634a12a97f"
-BASE = f"https://github.com/lakutata/libnode/releases/download/v{VERSION}"
+ASSET = "libnode_android_arm64.tar.gz"
+SHA256 = "a8f7e1929ed71170a054dc9dfc38f6cea8b36fcaf21b0049c3f11bbed9e0076d"
+REPOSITORY = "xiayu1987/android-node"
+RELEASE = "v24.20.0-android.2"
 
 
-def download(url: str, destination: Path) -> None:
-    request = urllib.request.Request(url, headers={"User-Agent": "Noobot-Android-Build"})
-    with urllib.request.urlopen(request, timeout=60) as response, destination.open("wb") as output:
-        shutil.copyfileobj(response, output)
+def download(destination: Path) -> None:
+    subprocess.run([
+        "gh", "release", "download", RELEASE, "--repo", REPOSITORY,
+        "--pattern", ASSET, "--output", str(destination),
+    ], check=True, timeout=300)
 
 
 def digest(path: Path) -> str:
@@ -35,12 +39,12 @@ def main() -> None:
         raise SystemExit("usage: prepare-runtime.py <runtime-root> <cache-dir>")
     runtime_root, cache_dir = map(lambda item: Path(item).resolve(), sys.argv[1:])
     cache_dir.mkdir(parents=True, exist_ok=True)
-    archive = cache_dir / f"node-{VERSION}-{ASSET}"
+    archive = cache_dir / f"node-{RELEASE}-{ASSET}"
     if not archive.is_file() or digest(archive) != SHA256:
         partial = archive.with_suffix(archive.suffix + ".part")
         partial.unlink(missing_ok=True)
         try:
-            download(f"{BASE}/{ASSET}", partial)
+            download(partial)
             if digest(partial) != SHA256:
                 raise RuntimeError(f"SHA-256 mismatch for {ASSET}; refusing unverified runtime")
             partial.replace(archive)
@@ -63,17 +67,23 @@ def main() -> None:
         extracted = temp / "libnode_android_arm64"
         metadata = json.loads((extracted / "libnode.json").read_text(encoding="utf-8"))
         if (metadata.get("version") != VERSION or metadata.get("platform") != "android"
-                or metadata.get("abi") != "arm64-v8a" or metadata.get("arch") != "arm64"):
+                or metadata.get("abi") != "arm64-v8a" or metadata.get("arch") != "arm64"
+                or metadata.get("release") != RELEASE or metadata.get("minApi") != 31
+                or metadata.get("source") != "nodejs.org"):
             raise RuntimeError("Runtime metadata does not match pinned Node.js Android ARM64 target")
         required = [extracted / "lib" / "libnode.so", extracted / "include" / "node" / "node_api.h"]
         if any(not path.is_file() for path in required):
             raise RuntimeError("Verified Node.js archive is missing required library or headers")
-        # Preserve separately managed ripgrep and license assets in runtimeRoot.
+        for path in required:
+            relative = path.relative_to(extracted).as_posix()
+            if digest(path) != metadata.get("files", {}).get(relative):
+                raise RuntimeError(f"Runtime file checksum mismatch: {relative}")
         runtime_root.mkdir(parents=True, exist_ok=True)
         shutil.copytree(extracted / "include", runtime_root / "include", dirs_exist_ok=True)
         (runtime_root / "arm64-v8a").mkdir(parents=True, exist_ok=True)
         shutil.copy2(required[0], runtime_root / "arm64-v8a" / "libnode.so")
         shutil.copy2(extracted / "libnode.json", runtime_root / "libnode.json")
+        shutil.copy2(extracted / "NODE-LICENSE", runtime_root / "NODE-LICENSE")
     print(f"Verified Node.js {VERSION} Android arm64 runtime ({SHA256}) at {runtime_root}")
 
 

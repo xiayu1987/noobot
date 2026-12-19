@@ -132,6 +132,7 @@ test("resolveScenarioRunConfig should use builtin programming shape and only acc
     "multimodal_gen_img",
     "multimodal_gen_vid",
     "multimodal_parse",
+    "execute_adb_shell",
     "access_connector",
     "user_interaction",
     "task_check",

@@ -17,6 +17,7 @@ export const TOOL_NAME = Object.freeze({
   SEARCH: "search",
   PATCH_FILE: "patch_file",
   EXECUTE_SCRIPT: "execute_script",
+  EXECUTE_ADB_SHELL: "execute_adb_shell",
   EXECUTE_NATIVE_SCRIPT: "execute_native_script",
   LIST_SKILLS: "list_skills",
   CALL_SERVICE: "call_service",

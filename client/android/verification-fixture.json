@@ -1,0 +1,9 @@
+{
+  "input": "输入.txt",
+  "content": "中文",
+  "adb": "请首先仅调用一次 execute_adb_shell，命令严格为 printf noobot-agent，等待手机用户确认，不重试。随后按以下要求使用主环境处理工作空间文件。",
+  "builtin": "请实际使用 write_file 在工作空间创建 ${fileName}，内容严格为 ${expectedContent}，不要换行，指定 publish=true。",
+  "shell": "请实际使用 execute_script 用 printf 在工作空间创建 ${fileName}，内容严格为 ${expectedContent}，不要换行，将该文件声明为 outputFiles 产物。",
+  "task": "再用 read_file 读取确认，用 search 搜索该文件中的 hello。返回产物下载链接，不访问外部服务，不修改其他文件。",
+  "native": " 另外实际调用 execute_native_script，以 ${fileName} 为 inputs，脚本使用 const src = await files.input(0); const text = await files.readText(src); const dest = await output.file('native-result.txt'); await files.writeText(dest, text); return { verified: (await files.readText(dest)) === text }; 仅验证基础文件能力。"
+}

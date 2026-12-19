@@ -6,20 +6,22 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { CANONICAL_CONTACT } from "./check-source-license-headers.mjs";
+import {
+  CANONICAL_CONTACT,
+  androidHeaderEnd,
+  licenseFiles,
+  withAndroidHeader,
+} from "./check-source-license-headers.mjs";
 import { repositoryRoot } from "./quality/repository-files.mjs";
-import { getFirstPartyCodeFiles } from "./quality/source-inventory.mjs";
+import { isAndroidSource } from "./quality/android/comments.mjs";
 
-const HEADER_REGION_LENGTH = 1024;
-const MASKED_CONTACT_LINE = /^([ \t]*(?:\*|\/\/)?[ \t]*)Contact:[^\r\n]*x{3,}[^\r\n]*$/gim;
+const MASKED_CONTACT_LINE = /^([ \t]*(?:#|\*)?[ \t]*)Contact:[^\r\n]*x{3,}[^\r\n]*$/im;
 
-export function repairMaskedContact(source) {
-  const region = source.slice(0, HEADER_REGION_LENGTH);
-  const repaired = region.replace(
-    MASKED_CONTACT_LINE,
-    (...[, linePrefix]) => `${linePrefix}${CANONICAL_CONTACT}`,
-  );
-  return repaired + source.slice(HEADER_REGION_LENGTH);
+export function repairMaskedContact(source, file = "") {
+  const match = MASKED_CONTACT_LINE.exec(source);
+  if (!match) return source;
+  const repaired = source.replace(MASKED_CONTACT_LINE, `$1${CANONICAL_CONTACT}`);
+  return match.index < androidHeaderEnd(repaired, file) ? repaired : source;
 }
 
 export function fixSourceLicenseHeaders(root, files) {
@@ -27,7 +29,8 @@ export function fixSourceLicenseHeaders(root, files) {
   for (const file of files) {
     const absolute = path.join(root, file);
     const source = fs.readFileSync(absolute, "utf8");
-    const result = repairMaskedContact(source);
+    const repairedSource = repairMaskedContact(source, file);
+    const result = isAndroidSource(file) ? withAndroidHeader(repairedSource, file) : repairedSource;
     if (result === source) continue;
     fs.writeFileSync(absolute, result, "utf8");
     repaired += 1;
@@ -36,9 +39,7 @@ export function fixSourceLicenseHeaders(root, files) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const files = await getFirstPartyCodeFiles({ repositoryRoot, includeTests: true });
+  const files = await licenseFiles(repositoryRoot);
   const repaired = fixSourceLicenseHeaders(repositoryRoot, files);
-  process.stdout.write(
-    `[fix-source-license-headers] repaired ${repaired} masked contact header(s)\n`,
-  );
+  process.stdout.write(`[fix-source-license-headers] repaired ${repaired} license header(s)\n`);
 }

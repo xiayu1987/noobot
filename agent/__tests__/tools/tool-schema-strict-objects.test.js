@@ -73,6 +73,8 @@ test("tool schema rejects unknown top-level field", async () => {
   assert.equal(result.error.issues[0].code, "unrecognized_keys");
 });
 
+import { createAdbShellTool } from "../../src/tools/execution/adb-shell-tool.js";
+
 test("tool definitions sent to models are plain root objects", async () => {
   const provider = {
     enabled: true,
@@ -80,7 +82,7 @@ test("tool definitions sent to models are plain root objects", async () => {
     reasoning_effort_parameter: "reasoning_effort",
     reasoning_effort_options: ["none"],
   };
-  const tools = await buildTools({
+  const context = {
     agentContext: createTestAgentExecutionScope(
       createTestRuntimeContext({
         basePath: "/tmp/noobot-test-workspace",
@@ -119,7 +121,17 @@ test("tool definitions sent to models are plain root objects", async () => {
         },
       }),
     ),
-  });
+  };
+  const local = await buildTools(context);
+  assert.ok(!local.some((tool) => tool.name === TOOL_NAME.EXECUTE_ADB_SHELL));
+  const connected = { provider: "ubuntu", adbShell: true, adbSession: crypto.randomUUID() };
+  assert.deepEqual(createAdbShellTool(context, { ...connected, adbShell: false }), []);
+  const adb = createAdbShellTool(context, connected);
+  assert.deepEqual(
+    adb.map((tool) => tool.name),
+    [TOOL_NAME.EXECUTE_ADB_SHELL],
+  );
+  const tools = [...local, ...adb];
   const names = tools.map((tool) => tool.name);
   for (const name of Object.values(TOOL_NAME)) assert.ok(names.includes(name), name);
   const violations = projectToolsForModel(tools).flatMap(({ function: definition }) => {

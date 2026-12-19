@@ -1,6 +1,10 @@
+/*
+ * Copyright (c) 2026 xiayu
+ * Contact: 126240622+xiayu1987@users.noreply.github.com
+ * SPDX-License-Identifier: MIT
+ */
 #include <node_api.h>
 
-// Bionic API 30+, built alongside the JNI bridge without an NDK sysroot.
 extern int renameat2(int, const char *, int, const char *, unsigned);
 extern int *__errno(void);
 enum { AT_FDCWD = -100, RENAME_NOREPLACE = 1 };

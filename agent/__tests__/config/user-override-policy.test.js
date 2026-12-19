@@ -437,6 +437,7 @@ test("mergeConfig: full/programming/text 为内置情景且用户只能覆盖内
     "multimodal_gen_img",
     "multimodal_gen_vid",
     "multimodal_parse",
+    "execute_adb_shell",
     "access_connector",
     "user_interaction",
     "task_check",

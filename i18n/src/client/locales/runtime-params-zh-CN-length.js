@@ -4,6 +4,10 @@
  * SPDX-License-Identifier: MIT
  */
 export default {
+  androidExecution: {
+    fileBytes: { name: "单个文件字节上限", description: "Android 执行环境的单个文件字节上限。" },
+    totalBytes: { name: "全部文件字节上限", description: "Android 执行环境的全部文件字节上限。" },
+  },
   sessionStorage: {
     partitionEntityCacheBytes: {
       name: "分区实体读取缓存",

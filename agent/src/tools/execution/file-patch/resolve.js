@@ -161,8 +161,8 @@ function buildPathAttemptDetails({
     basePath: toDiagnosticPath(workspacePath),
     attemptedPaths: [
       {
-        path: candidate.displayPath || candidate.candidatePath,
-        inputPath: toDiagnosticPath(candidate.inputPath || candidate.candidatePath),
+        path: candidate.displayPath,
+        inputPath: toDiagnosticPath(candidate.inputPath),
         rootPath: toDiagnosticPath(candidate.rootPath || workspacePath),
         reason: candidate.reason,
       },
@@ -197,7 +197,7 @@ async function resolveWorkspacePatchPath({
 } = {}) {
   const candidate = await buildPatchPathCandidate(filePath, agentContext, { root });
   const resolution = await resolveAuthorizedUserWorkspaceFilePath({
-    filePath: candidate.inputPath || candidate.candidatePath,
+    filePath: candidate.inputPath,
     agentContext,
     fieldName,
     capability: PATH_CAPABILITIES.FILE_PATCH,

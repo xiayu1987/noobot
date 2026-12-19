@@ -4,13 +4,17 @@
  * SPDX-License-Identifier: MIT
  */
 import vueParser from "vue-eslint-parser";
+import { androidHeaderEnd } from "../check-source-license-headers.mjs";
+import { androidComments, isAndroidSource } from "./android/comments.mjs";
 import { listRepositoryFiles } from "./repository-files.mjs";
 
 const sourcePattern = /\.(?:[cm]?js|jsx|ts|tsx|vue|css|scss|sh)$/i;
 const licensePattern = /Copyright \(c\) 2026 xiayu[\s\S]*SPDX-License-Identifier: MIT/;
 
 export function listSourceFiles(root) {
-  return listRepositoryFiles(root, sourcePattern);
+  return listRepositoryFiles(root, {
+    test: (file) => sourcePattern.test(file) || isAndroidSource(file),
+  });
 }
 
 function lineAt(source, offset) {
@@ -36,6 +40,9 @@ function shellComments(source) {
 }
 
 function parseSourceComments(source, relativeFile) {
+  if (isAndroidSource(relativeFile) && !/\.(?:[cm]?js|ts)$/u.test(relativeFile)) {
+    return androidComments(source, relativeFile);
+  }
   if (/\.(?:css|scss)$/i.test(relativeFile)) {
     return Array.from(source.matchAll(/\/\*[\s\S]*?\*\//g), (match) => ({
       type: "Block",
@@ -61,11 +68,9 @@ function parseSourceComments(source, relativeFile) {
 }
 
 function isLicenseHeader(source, comment) {
-  if (comment.type === "Line" && /Copyright|Contact:|SPDX-License-Identifier/.test(comment.value))
-    return true;
   if (!licensePattern.test(comment.value)) return false;
   const prefix = source.slice(0, comment.range[0]).replace(/^#![^\r\n]*(?:\r?\n|$)/, "");
-  return /^\s*$/.test(prefix);
+  return /^\uFEFF?(?:<\?xml[^>]*\?>|<!doctype html>)?\s*$/iu.test(prefix);
 }
 
 function isForbiddenComment(source, comment) {
@@ -74,7 +79,10 @@ function isForbiddenComment(source, comment) {
 }
 
 export function findForbiddenComments(source, relativeFile) {
-  return parseSourceComments(source, relativeFile).filter((comment) =>
-    isForbiddenComment(source, comment),
-  );
+  const comments = parseSourceComments(source, relativeFile);
+  if (isAndroidSource(relativeFile) || relativeFile.endsWith(".sh")) {
+    const end = androidHeaderEnd(source, relativeFile);
+    return comments.filter((comment) => comment.range[1] > end);
+  }
+  return comments.filter((comment) => isForbiddenComment(source, comment));
 }

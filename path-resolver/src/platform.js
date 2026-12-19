@@ -3,7 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import nodePath from "node:path";
+import { filePath } from "./file-path.js";
 import { isAbsolutePathForPlatform, normalizePathForPlatform } from "./path-syntax.js";
 
 export {
@@ -15,20 +15,8 @@ import { text } from "@noobot/shared/value";
 
 export { PLATFORM as PATH_PLATFORMS } from "@noobot/platform-compatibility/platform";
 
-export const filePath = Object.freeze({
-  basename: (...args) => nodePath.basename(...args),
-  dirname: (...args) => nodePath.dirname(...args),
-  extname: (...args) => nodePath.extname(...args),
-  format: (...args) => nodePath.format(...args),
-  isAbsolute: (...args) => nodePath.isAbsolute(...args),
-  join: (...args) => nodePath.join(...args),
-  normalize: (...args) => nodePath.normalize(...args),
-  parse: (...args) => nodePath.parse(...args),
-  relative: (...args) => nodePath.relative(...args),
-  resolve: (...args) => nodePath.resolve(...args),
-  delimiter: nodePath.delimiter,
-  sep: nodePath.sep,
-});
+export { filePath };
+export const filePathModuleUrl = new URL("./file-path.js", import.meta.url).href;
 export const PATH_VIEWS = Object.freeze({
   HOST: "host",
   SANDBOX: "sandbox",
@@ -43,7 +31,7 @@ export const TOOL_PATH_VIEWS = Object.freeze({
   EMPTY: "",
 });
 export function isAbsolutePathAnyPlatform(value = "", platform = "") {
-  return nodePath.isAbsolute(String(value || "")) || isAbsolutePathForPlatform(value, platform);
+  return filePath.isAbsolute(String(value || "")) || isAbsolutePathForPlatform(value, platform);
 }
 
 export function joinPathForPlatform(basePath = "", ...segments) {

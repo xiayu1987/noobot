@@ -7,7 +7,9 @@ import { activateRuntimeParams, RUNTIME_PARAMS_SNAPSHOT_API } from "@noobot/shar
 import { fetchWithHttpAdmission } from "@noobot/shared/request-error";
 import { DEFAULT_TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { DEFAULT_TURN_THRESHOLDS } from "@noobot/shared/turn-thresholds";
+import { connectAndroidDownloads } from "./infrastructure/downloads/androidDownloads.js";
 
+connectAndroidDownloads();
 try {
   const response = await fetchWithHttpAdmission(
     () => fetch(`/api${RUNTIME_PARAMS_SNAPSHOT_API}`, { cache: "no-store" }),

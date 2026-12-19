@@ -108,6 +108,7 @@ export async function toolFileBackedExecResult(mode, r, extra, options) {
     mode,
     executionMode: SCRIPT_EXECUTION_MODE.BACKGROUND,
     ...extra,
+    ...(r.workspaceChanges !== undefined ? { workspaceChanges: r.workspaceChanges } : {}),
     termination,
     ...(exitCode !== undefined ? { exitCode } : {}),
     ...(signal !== undefined ? { signal } : {}),

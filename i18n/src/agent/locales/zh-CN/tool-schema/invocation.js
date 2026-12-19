@@ -114,7 +114,7 @@ export const INVOCATION_TOOL_SCHEMA = {
       },
       outputFiles: {
         key: "tools.script.fieldOutputFiles",
-        text: "需要交付给用户的产物文件绝对路径列表（按本工具的执行视角书写）。命令执行后这些文件会登记为附件快照，结果返回附件引用；回复中照抄结果里的附件引用来链接文件，未声明的文件无法下载。",
+        text: "交付文件列表。优先使用工作区相对路径，其他路径须符合当前工具声明。命令成功后按声明发布附件快照；回复时原样引用返回的附件链接。",
       },
       riskLevel: {
         key: "tools.script.fieldRiskLevel",
@@ -145,24 +145,35 @@ export const INVOCATION_TOOL_SCHEMA = {
       "tools.script.docker.mounts.none": "- 未配置额外挂载目录。",
       "tools.script.docker.mounts.item": (params = {}) =>
         `  - ${text(params.source)} -> ${text(params.target)}${text(params.description) ? `（${text(params.description)}）` : ""}`,
-      "tools.script.localModePathHint": "输入输出文件请使用该目录下相对路径。",
-      "tools.script.termuxDescription": "使用已选择并授权的 Termux 环境执行 Bash 命令。输入输出使用当前工作目录下的相对路径。工作副本中的文件变更将在版本与权限校验后提交回 Noobot。runtime、.noobot、.git 和 node_modules 不参与交换。脚本使用 Termux 应用权限，任务目录不提供安全沙箱。",
+      "tools.script.localModePathHint":
+        "直接访问宿主文件系统。优先使用工作区相对路径，也可使用已授权的宿主绝对路径。",
+      "tools.script.transferOutputPath":
+        "当前目录为工作区副本。命令成功且权限和版本校验通过后提交变更。脚本与 outputFiles 建议同写工作区相对路径，如 report.docx；仅交付可回传的工作区文件，不要声明副本 /tmp 或沙箱路径。",
+      "tools.script.ubuntuDescription":
+        "在 Ubuntu ARM64（PRoot）中使用 /bin/bash 执行命令。PRoot 不提供安全沙箱。",
+      "tools.script.termuxDescription":
+        "使用已授权的 Termux 应用权限执行 Bash 命令。任务目录不提供安全沙箱。",
       "tools.script.localModeTitle": "执行脚本（local 模式）。",
-      "tools.script.localModeWorkspacePrefix": "命令在本机目录执行：",
       "tools.script.workspaceSandboxTitlePrefix": "执行脚本（工作区沙箱，provider=",
       "tools.script.workspaceSandboxTitleSuffix": "）。",
-      "tools.script.workdir.commonPathHint":
-        "输入输出文件请使用该目录相对路径或 /workspace 下路径。",
-      "tools.script.workdir.docker.global.line1":
-        "- 命令默认工作目录为 /workspace/<userId>/runtime/ops_workdir",
-      "tools.script.workdir.docker.user.line1":
-        "- 命令默认工作目录为 /workspace/runtime/ops_workdir",
+    },
+  },
+  execute_adb_shell: {
+    description: {
+      key: "tools.adb.description",
+      text: "以本机 Android Shell 身份执行命令，需要在手机端逐条确认。无工作区映射。返回 stdout、stderr 和 exitCode。结果 unknown 时禁止重试。",
+    },
+    params: {
+      command: {
+        key: "tools.adb.command",
+        text: "本机 Shell 命令，不含 adb shell 前缀，不要输入凭据。",
+      },
     },
   },
   execute_native_script: {
     description: {
       key: "tools.nativeScript.description",
-      text: "执行具备浏览器、文档、媒体和文件能力的 Node.js 函数；具体用法请通过 {{tool:help}} 查询 {{tool:execute_native_script}}。",
+      text: "执行隔离的 Node.js 函数，支持计算、授权文件处理和附件生成。可用扩展请通过 {{tool:help}} 查询 {{tool:execute_native_script}}。",
     },
     params: {
       script_body: {

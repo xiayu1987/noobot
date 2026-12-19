@@ -4,6 +4,25 @@
  * SPDX-License-Identifier: MIT
  */
 export default {
+  androidExecution: {
+    probeMs: { name: "进程探测超时", description: "Android 执行环境的进程探测超时（毫秒）。" },
+    bridgeMs: { name: "桥接消息有效期", description: "Android 执行环境的桥接消息有效期（毫秒）。" },
+    inspectMs: { name: "能力检测间隔", description: "Android 执行环境的能力检测间隔（毫秒）。" },
+    monitorMs: { name: "进程监测间隔", description: "Android 执行环境的进程监测间隔（毫秒）。" },
+    cancelMs: {
+      name: "取消请求轮询间隔",
+      description: "Android 执行环境的取消请求轮询间隔（毫秒）。",
+    },
+    killMs: {
+      name: "进程强制退出等待时间",
+      description: "Android 执行环境的进程强制退出等待时间（毫秒）。",
+    },
+    shutdownMs: {
+      name: "Ubuntu 关闭等待时间",
+      description: "Android 执行环境的Ubuntu 关闭等待时间（毫秒）。",
+    },
+    transportMs: { name: "传输超时余量", description: "Android 执行环境的传输超时余量（毫秒）。" },
+  },
   sessionPageSnapshots: {
     idleMs: {
       name: "会话分页快照空闲超时",

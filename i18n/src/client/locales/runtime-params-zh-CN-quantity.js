@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 export default {
+  androidExecution: {
+    maxFiles: { name: "传输文件数量上限", description: "Android 执行环境的传输文件数量上限。" },
+  },
   sessionPageSnapshots: {
     readers: {
       name: "会话分页快照读取器上限",

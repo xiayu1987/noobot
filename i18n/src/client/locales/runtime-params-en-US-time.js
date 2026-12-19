@@ -4,6 +4,40 @@
  * SPDX-License-Identifier: MIT
  */
 export default {
+  androidExecution: {
+    probeMs: {
+      name: "Process probe timeout",
+      description: "Process probe timeout for Android execution in milliseconds.",
+    },
+    bridgeMs: {
+      name: "Bridge message lifetime",
+      description: "Bridge message lifetime for Android execution in milliseconds.",
+    },
+    inspectMs: {
+      name: "Capability check interval",
+      description: "Capability check interval for Android execution in milliseconds.",
+    },
+    monitorMs: {
+      name: "Process monitor interval",
+      description: "Process monitor interval for Android execution in milliseconds.",
+    },
+    cancelMs: {
+      name: "Cancellation polling interval",
+      description: "Cancellation polling interval for Android execution in milliseconds.",
+    },
+    killMs: {
+      name: "Process termination grace period",
+      description: "Process termination grace period for Android execution in milliseconds.",
+    },
+    shutdownMs: {
+      name: "Ubuntu shutdown grace period",
+      description: "Ubuntu shutdown grace period for Android execution in milliseconds.",
+    },
+    transportMs: {
+      name: "Transfer timeout allowance",
+      description: "Transfer timeout allowance for Android execution in milliseconds.",
+    },
+  },
   sessionPageSnapshots: {
     idleMs: {
       name: "Session page snapshot idle timeout",

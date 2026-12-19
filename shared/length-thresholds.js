@@ -52,6 +52,7 @@ const LENGTH_TIERS = deepFreeze({
 });
 
 export const DEFAULT_LENGTH_THRESHOLDS = deepFreeze({
+  androidExecution: { fileBytes: 16 * 1024 * 1024, totalBytes: 64 * 1024 * 1024 },
   modelMeasurement: {
     prefixCompareBlockBytes: 4 * KiB,
   },

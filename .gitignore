@@ -8,6 +8,7 @@ client/shared/electron/startup/
 
 # Android build outputs, local SDK settings and external Node runtime
 client/android/.gradle/
+client/android/__pycache__/*.pyc
 client/android/build/
 client/android/app/build/
 client/android/app/.cxx/

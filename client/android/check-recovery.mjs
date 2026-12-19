@@ -1,23 +1,27 @@
-import { execFileSync } from "node:child_process";
+/*
+ * Copyright (c) 2026 xiayu
+ * Contact: 126240622+xiayu1987@users.noreply.github.com
+ * SPDX-License-Identifier: MIT
+ */
+import { ANDROID_VERIFICATION_TIME as timing } from "@noobot/shared/time-thresholds";
+import { appId as pkg, invoke as adb } from "./device-tools.mjs";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 
-const adb = (...args) => execFileSync(process.env.ADB || "adb", args, { encoding: "utf8" }).trim();
-const pkg = "dev.noobot.mobile";
 const pid = adb("shell", "pidof", pkg);
 assert.match(pid, /^\d+$/);
 const port = adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`);
 let socket;
 try {
   const pages = await (
-    await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(5000) })
+    await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(timing.bridgeMs) })
   ).json();
   const page = pages.find((p) => /^http:\/\/127\.0\.0\.1:\d+\/(?:[?#]|$)/.test(p.url));
   assert.ok(page, "Open the local chat page");
   const endpoint = new URL(page.webSocketDebuggerUrl);
   socket = new WebSocket(`ws://127.0.0.1:${port}${endpoint.pathname}`);
   const result = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("WebView timed out")), 5000);
+    const timer = setTimeout(() => reject(new Error("WebView timed out")), timing.bridgeMs);
     timer.unref();
     socket.onerror = () => reject(new Error("WebView connection failed"));
     socket.onopen = () =>

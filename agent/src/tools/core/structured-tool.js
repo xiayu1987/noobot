@@ -47,7 +47,7 @@ export function boundTool(run, fields, resolveBinding) {
   return result;
 }
 
-export function structuredTool(runtime, run, fields, agentContext) {
+export function structuredTool(runtime, run, { manualSchemaParams, ...fields }, agentContext) {
   const result = boundTool(
     run,
     fields,
@@ -55,6 +55,12 @@ export function structuredTool(runtime, run, fields, agentContext) {
   );
   result[DIRECT_TOOL_CONTEXT] = agentContext;
   result[TOOL_DEFINITION_TEMPLATE] = true;
-  result[TOOL_MANUAL_PROVIDER] = () => tToolManual(runtime, fields.name);
+  result[TOOL_MANUAL_PROVIDER] = () => {
+    const manual = tToolManual(runtime, fields.name);
+    if (!manualSchemaParams) return manual;
+    const params = { ...manual.params };
+    for (const key of manualSchemaParams) params[key] = fields.schema.shape[key].description;
+    return { ...manual, params };
+  };
   return result;
 }

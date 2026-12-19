@@ -259,6 +259,7 @@ export const zhCNMessages = {
     search: "搜索文件",
     patch_file: "应用文件补丁",
     execute_script: "执行脚本",
+    execute_adb_shell: "执行 ADB Shell",
     execute_native_script: "执行原生脚本",
     list_skills: "列出技能",
     call_service: "调用服务",

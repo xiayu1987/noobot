@@ -1,30 +1,23 @@
+/*
+ * Copyright (c) 2026 xiayu
+ * Contact: 126240622+xiayu1987@users.noreply.github.com
+ * SPDX-License-Identifier: MIT
+ */
 const fs = require("node:fs");
-const path = require("node:path");
-const root = path.dirname(__dirname);
+const { fileURLToPath, pathToFileURL } = require("node:url");
+const home = pathToFileURL(__dirname + "/");
+const root = fileURLToPath(new URL("../", home));
 async function start() {
   process.env.NOOBOT_PLATFORM = "android";
-  process.env.NOOBOT_ANDROID_EXECUTION_BRIDGE = path.join(root, "execution-bridge");
+
   for (const [name, dir] of Object.entries(require("./links.json"))) {
-    const link = path.join(__dirname, "node_modules", name);
-    fs.mkdirSync(path.dirname(link), { recursive: true });
-    const target = path.join(__dirname, dir.replaceAll("\\", "/"));
-    let existing;
-    try { existing = fs.lstatSync(link); }
-    catch (error) { if (error.code !== "ENOENT") throw error; }
-    if (existing?.isSymbolicLink() && fs.readlinkSync(link) !== target) {
-      fs.unlinkSync(link);
-      existing = undefined;
-    }
-    if (!existing) fs.symlinkSync(target, link);
+    linkWorkspace(name, dir);
   }
+  const path = require("@noobot/path-resolver").default;
+  process.env.NOOBOT_ANDROID_EXECUTION_BRIDGE = path.join(root, "execution-bridge");
   process.chdir(path.join(__dirname, "service"));
-  const config = path.join(root, "global.config.json");
-  if (!fs.existsSync(config)) {
-    const example = require("./service/config/global.config.example.json");
-    example.super_admin.connect_code = require("node:crypto").randomBytes(24).toString("hex");
-    example.workspace_root = path.join(root, "workspace");
-    fs.writeFileSync(config, JSON.stringify(example));
-  }
+  const { firstRun } = await import("./first-run.mjs");
+  const config = await firstRun(root, () => require("./service/config/global.config.example.json"));
   process.env.NOOBOT_GLOBAL_CONFIG_PATH = config;
   const { createDefaultStartupContext } =
     await import("./service/services/startup-context-service.js");
@@ -64,7 +57,25 @@ async function start() {
   fs.renameSync(path.join(root, "ready.tmp"), path.join(root, "ready"));
 }
 start().catch((e) => {
-  fs.writeFileSync(path.join(root, "failure"), e.stack);
+  fs.writeFileSync(new URL("../failure", home), e.stack);
   console.error(e);
   process.exitCode = 1;
 });
+
+function linkWorkspace(name, dir) {
+  const location = new URL("node_modules/" + name, home);
+  const link = fileURLToPath(location);
+  fs.mkdirSync(new URL(".", location), { recursive: true });
+  const target = fileURLToPath(new URL(dir.replaceAll("\\", "/"), home));
+  let existing;
+  try {
+    existing = fs.lstatSync(link);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  if (existing?.isSymbolicLink() && fs.readlinkSync(link) !== target) {
+    fs.unlinkSync(link);
+    existing = undefined;
+  }
+  if (!existing) fs.symlinkSync(target, link);
+}

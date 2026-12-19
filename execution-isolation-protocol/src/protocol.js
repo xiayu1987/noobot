@@ -93,6 +93,7 @@ export const TOOL_EXECUTION_REGISTRY = Object.freeze({
   patch_file: TOOL_EXECUTION_CLASS.WORKSPACE_IO,
   search: TOOL_EXECUTION_CLASS.WORKSPACE_IO,
   execute_script: TOOL_EXECUTION_CLASS.WORKSPACE_COMPUTE,
+  execute_adb_shell: TOOL_EXECUTION_CLASS.WORKSPACE_COMPUTE,
   execute_native_script: TOOL_EXECUTION_CLASS.NATIVE_HOST,
 
   multimodal_parse: TOOL_EXECUTION_CLASS.SERVICE_CONTROL,
@@ -387,6 +388,39 @@ export function resolveToolExecutionPolicy({ toolName = "", globalConfig = {} } 
   const executionClass = resolveToolExecutionClass(toolName);
   const view = resolveExecutionView({ executionClass, isolation });
   return Object.freeze({ executionClass, view, isolation });
+}
+
+export const WORKSPACE_ACCESS = Object.freeze({
+  DIRECT: "direct",
+  MOUNTED: "mounted",
+  TRANSFER: "transfer",
+  EXPLICIT_INPUTS: "explicit_inputs",
+  NONE: "none",
+});
+
+export function resolveWorkspaceAccess({ toolName, policy, capabilities }) {
+  const { view, executionClass } = assertToolExecutionPolicy(policy);
+  if (resolveToolExecutionClass(toolName) !== executionClass)
+    throw new Error("execution_tool_policy_mismatch");
+  if (toolName === "execute_native_script") return WORKSPACE_ACCESS.EXPLICIT_INPUTS;
+  if (toolName === "execute_adb_shell") return WORKSPACE_ACCESS.NONE;
+  const mounted = isSandboxExecutionView(view);
+  if (toolName === "execute_script") {
+    if (capabilities?.shell !== true) throw new Error("execution_shell_required");
+    switch (capabilities.provider) {
+      case "local":
+        break;
+      case "ubuntu":
+      case "termux":
+        if (mounted) throw new Error("execution_transfer_mount_conflict");
+        return WORKSPACE_ACCESS.TRANSFER;
+      default:
+        throw new Error("execution_provider_invalid");
+    }
+  } else if (executionClass !== TOOL_EXECUTION_CLASS.WORKSPACE_IO) {
+    throw new Error("execution_workspace_tool_required");
+  }
+  return mounted ? WORKSPACE_ACCESS.MOUNTED : WORKSPACE_ACCESS.DIRECT;
 }
 
 export function projectToolExecutionMeta({ policy } = {}) {

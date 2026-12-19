@@ -1,3 +1,15 @@
+
+body > [id^="el-popper-container-"] {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+
+body > [id^="el-popper-container-"] > * {
+  pointer-events: auto;
+}
+
 .el-input__wrapper,
 .el-textarea__inner,
 .el-select__wrapper,

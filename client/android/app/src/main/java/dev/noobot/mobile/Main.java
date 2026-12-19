@@ -1,19 +1,25 @@
+/*
+ * Copyright (c) 2026 xiayu
+ * Contact: 126240622+xiayu1987@users.noreply.github.com
+ * SPDX-License-Identifier: MIT
+ */
 package dev.noobot.mobile;
-import android.app.Activity;
+import androidx.activity.ComponentActivity;
 import android.content.Intent;
 import android.net.Uri;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import android.os.Bundle;
 import android.webkit.*;
-import android.widget.TextView;
 import java.io.*;
 import java.util.zip.*;
 
-public class Main extends Activity {
+public class Main extends ComponentActivity {
  static native int boot(String path);
  private String error;
  WebView web;
+ private DownloadChannel downloads;
+ private void disconnectDownloads(){if(downloads!=null){downloads.close();downloads=null;}}
  static boolean cleaning;
  ValueCallback<Uri[]> selection;
  private static void cleanRuntimes(File dir){
@@ -29,7 +35,6 @@ public class Main extends Activity {
       || !new File(f,"links.json").isFile() || new File(f,"workspace").exists()) continue;
     p=Files.move(p,p.resolveSibling(".runtime-trash-"+name));
    }else if(!name.matches("[.]runtime-trash-old-[0-9]{13}")) continue;
-   // Never follow node_modules symlinks into the live installation.
    Files.walkFileTree(p,new SimpleFileVisitor<Path>(){
     public FileVisitResult visitFile(Path file,BasicFileAttributes a)throws IOException{
      Files.delete(file);return FileVisitResult.CONTINUE;
@@ -78,29 +83,33 @@ public class Main extends Activity {
  private String origin;
  private String draft;
  private boolean loaded;
+ MainCompose.Controller compose;
  private void receive(Intent intent){
   if(!Intent.ACTION_SEND.equals(intent.getAction()) || !"text/plain".equals(intent.getType())) return;
   CharSequence text=intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
   if(text==null || text.length()==0) return;
   if(text.length()>65536 || draft!=null){
-   android.widget.Toast.makeText(this,"分享内容过长或仍有分享待处理",android.widget.Toast.LENGTH_LONG).show();return;
+   android.widget.Toast.makeText(this,Strings.text(R.string.share_pending),android.widget.Toast.LENGTH_LONG).show();return;
   }
   draft=text.toString();
   if(loaded) insertDraft(0);
  }
  private void insertDraft(int attempt){
-  if(draft==null || isDestroyed()) return;
+  WebView target=web;
+  String pending=draft;
+  if(pending==null || target==null || isDestroyed()) return;
   if(attempt>=40){
-   draft=null;
-   android.widget.Toast.makeText(this,"请打开聊天输入框后重新分享",android.widget.Toast.LENGTH_LONG).show();return;
+   if(draft==pending) draft=null;
+   android.widget.Toast.makeText(this,Strings.text(R.string.share_retry),android.widget.Toast.LENGTH_LONG).show();return;
   }
   String js="(()=>{if(location.origin+location.pathname!=="+org.json.JSONObject.quote(origin)+")return false;"+
    "const el=document.querySelector('.chat-input textarea');if(!el||el.disabled||el.readOnly||!el.offsetWidth)return false;"+
-   "el.value+=(el.value?'\\n':'')+"+org.json.JSONObject.quote(draft)+";"+
+   "el.value+=(el.value?'\\n':'')+"+org.json.JSONObject.quote(pending)+";"+
    "el.dispatchEvent(new Event('input',{bubbles:true}));return true})()";
-  web.evaluateJavascript(js,result->{
+  target.evaluateJavascript(js,result->{
+   if(isDestroyed() || target!=web || draft!=pending) return;
    if("true".equals(result)) draft=null;
-   else if(!isDestroyed()) web.postDelayed(()->insertDraft(attempt+1),250);
+   else target.postDelayed(()->insertDraft(attempt+1),250);
   });
  }
  @Override protected void onNewIntent(Intent intent){
@@ -114,12 +123,17 @@ public class Main extends Activity {
    if(isDestroyed()) return;
    try {
     File ready=new File(getFilesDir(),"ready");
-    if(web!=null && ready.isFile()){
+    if(origin!=null && ready.isFile()){
      String value=new String(Files.readAllBytes(ready.toPath()),java.nio.charset.StandardCharsets.UTF_8);
      String nextOrigin=value.split("\n",2)[0];
-     if(!nextOrigin.equals(origin)){
-      web.destroy();loaded=false;error=null;show(value);
+     if(!nextOrigin.equals(origin) || (web==null && !value.equals(setupReady))){
+      disconnectDownloads();
+      WebView previous=web;web=null;compose.updateWeb(null);
+      if(previous!=null) previous.destroy();
+      loaded=false;error=null;show(value);
      }
+    }else if(setupReady!=null && new File(getFilesDir(),"failure").isFile()){
+     compose.showFailure();
     }
    }catch(IOException failure){android.util.Log.w("NoobotLocal","runtime reconnect pending",failure);}
    runtimeHandler.postDelayed(this,1000);
@@ -137,99 +151,96 @@ public class Main extends Activity {
  @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("draft",draft);}
  public void onCreate(Bundle b){
   super.onCreate(b);
+  getWindow().setDecorFitsSystemWindows(false);
   startForegroundService(new Intent(this,RuntimeService.class));
   if(android.os.Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
     !=android.content.pm.PackageManager.PERMISSION_GRANTED)
    requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},103);
   if(b!=null) draft=b.getString("draft");
   else if((getIntent().getFlags()&Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)==0) receive(getIntent());
-  if(android.os.Build.VERSION.SDK_INT>=33){
-   getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::navigateBack);
-  }
-  TextView info=new TextView(this); info.setGravity(17);info.setText("Noobot · 正在启动本地服务…"); setContentView(info);
+  compose=MainCompose.install(this);
   File dir=getFilesDir(), ready=new File(dir,"ready"),failure=new File(dir,"failure");
-  info.post(new Runnable(){int n; public void run(){
+  runtimeHandler.post(new Runnable(){int n; public void run(){
    if(isDestroyed()) return;
    try{
-    if(error==null && ready.exists()){show(new String(Files.readAllBytes(ready.toPath()),"UTF-8"));return;}
-    if(failure.exists()) error="后端初始化失败";
+    if(ready.exists()){error=null;show(new String(Files.readAllBytes(ready.toPath()),"UTF-8"));return;}
+    if(failure.exists() && error==null){
+     error=Strings.text(R.string.startup_backend);
+     compose.updateStartupError(error);
+    }else if(error!=null && !failure.exists()){
+     error=null;
+     compose.updateStartupError(null);
+    }
    }catch(Exception e){error=e.toString();}
-   if(error!=null || ++n>900) info.setText("Noobot · "+(error==null?"启动超时":error));
-   else info.postDelayed(this,100);
+   if(++n>900) compose.updateStartupError(error==null?Strings.text(R.string.startup_timeout):error);
+   else runtimeHandler.postDelayed(this,100);
   }});
  }
- @Override public void onBackPressed(){navigateBack();}
- @Override public boolean onCreateOptionsMenu(android.view.Menu menu){
-  menu.add("执行环境").setOnMenuItemClickListener(item->{selectExecutionEnvironment();return true;});
-  return true;
- }
- private void selectExecutionEnvironment(){
-  android.content.SharedPreferences preferences=getSharedPreferences("execution",MODE_PRIVATE);
-  int selected="termux".equals(preferences.getString("provider","android"))?1:0;
-  new android.app.AlertDialog.Builder(this).setTitle("执行环境")
-   .setSingleChoiceItems(new String[]{"Android 内置环境","Termux 开发环境"},selected,(dialog,choice)->{
-    dialog.dismiss();
-    if(choice==0){preferences.edit().putString("provider","android").apply();return;}
-    new android.app.AlertDialog.Builder(this).setTitle("启用 Termux")
-     .setMessage("授权的脚本将使用 Termux 的应用权限，可访问其中的文件和网络资源。请在 Termux 中开启 allow-external-apps 并安装 Node.js 和 Bash。切换将在下一次工具构建时生效，运行中的任务保持原环境。")
-     .setNegativeButton("取消",null).setPositiveButton("启用",(confirmation,button)->{
-      try{getPackageManager().getPackageInfo("com.termux",0);}
-      catch(android.content.pm.PackageManager.NameNotFoundException missing){
-       android.widget.Toast.makeText(this,"请先安装 Termux",android.widget.Toast.LENGTH_LONG).show();return;
-      }
-      preferences.edit().putString("provider","termux").apply();
-      if(checkSelfPermission(ExecutionBridge.PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
-       requestPermissions(new String[]{ExecutionBridge.PERMISSION},102);
-     }).show();
-   }).setNegativeButton("关闭",null).show();
- }
+ void handleBack(){navigateBack();}
  private void navigateBack(){
-  if(web==null){moveTaskToBack(true);return;}
-  // Chromium's native back can skip pushState entries without user activation.
-  web.evaluateJavascript("(()=>{if(!window.navigation)return null;"+
+  WebView target=web;
+  if(target==null){moveTaskToBack(true);return;}
+  target.evaluateJavascript("(()=>{if(!window.navigation)return null;"+
    "if(!navigation.canGoBack)return false;history.back();return true})()",handled->{
-   if(isDestroyed() || isFinishing() || "true".equals(handled)) return;
-   if(!"false".equals(handled) && web.canGoBack()) web.goBack();
+   if(isDestroyed() || isFinishing() || target!=web || "true".equals(handled)) return;
+   if(!"false".equals(handled) && target.canGoBack()) target.goBack();
    else moveTaskToBack(true);
   });
  }
+ private String setupReady;
  void show(String url){
   String[] parts=url.split("\n",2);
   if(parts.length!=2 || !parts[0].matches("http://127[.]0[.]0[.]1:[0-9]+/")) throw new IllegalArgumentException();
   String base=parts[0];
   origin=base;
+  if(parts[1].startsWith("setup:")){
+   setupReady=url;
+   compose.showSetup(base,parts[1].substring(6));
+   return;
+  }
+  setupReady=null;
+  compose.clearSetup();
+  android.util.Log.i("NoobotWebView","show bootstrap for "+Uri.parse(base).getHost()+":"+Uri.parse(base).getPort());
   web=new WebView(this);
-  android.widget.FrameLayout host=new android.widget.FrameLayout(this);
-  host.addView(web);
-  host.setOnApplyWindowInsetsListener((view,insets)->{
-   android.graphics.Insets safe=insets.getInsets(android.view.WindowInsets.Type.systemBars()
-    |android.view.WindowInsets.Type.displayCutout()|android.view.WindowInsets.Type.ime());
-   view.setPadding(safe.left,safe.top,safe.right,safe.bottom);
-   return android.view.WindowInsets.CONSUMED;
-  });
-  getWindow().setDecorFitsSystemWindows(false);
-  setContentView(host);
   web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);
   web.getSettings().setAllowFileAccess(false);web.getSettings().setAllowContentAccess(false);
   web.setWebViewClient(new WebViewClient(){
+   public void onPageStarted(WebView w,String s,android.graphics.Bitmap icon){
+    if(w==Main.this.web) disconnectDownloads();
+    if(w==Main.this.web) android.util.Log.d("NoobotWebView","page start "+Uri.parse(s).getPath());
+   }
    public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return !r.getUrl().toString().startsWith(base);}
+   public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e){
+    if(w==Main.this.web) android.util.Log.e("NoobotWebView","load error main="+r.isForMainFrame()+" code="+e.getErrorCode()+" path="+r.getUrl().getPath());
+   }
+   public void onReceivedHttpError(WebView w,WebResourceRequest r,WebResourceResponse response){
+    if(w==Main.this.web && response.getStatusCode()>=400)
+     android.util.Log.e("NoobotWebView","HTTP "+response.getStatusCode()+" main="+r.isForMainFrame()+" path="+r.getUrl().getPath());
+   }
    public void onPageFinished(WebView w,String s){
+    if(w!=Main.this.web || isDestroyed()) return;
+    android.util.Log.d("NoobotWebView","page finished "+Uri.parse(s).getPath());
     if(!base.equals(Uri.parse(s).buildUpon().clearQuery().fragment(null).build().toString())) return;
+    if(downloads==null) downloads=new DownloadChannel(w,base);
     if(!loaded){loaded=true;insertDraft(0);}
     if(!cleaning) w.postDelayed(new Runnable(){int attempts;
      public void run(){
-     if(isDestroyed() || cleaning || error!=null) return;
+     if(w!=Main.this.web || isDestroyed() || cleaning || error!=null) return;
      w.evaluateJavascript("performance.getEntriesByType('resource').some(r=>r.responseStatus===200 && r.name.startsWith(location.origin+'/api/internal/sessions/'))",v->{
-      if(!cleaning && error==null && "true".equals(v)){
+      if(w==Main.this.web && !isDestroyed() && !cleaning && error==null && "true".equals(v)){
        cleaning=true;File dir=getFilesDir();
        new Thread(()->cleanRuntimes(dir),"runtime-cleanup").start();
-      }else if(++attempts<30) w.postDelayed(this,1000);
+      }else if(w==Main.this.web && !isDestroyed() && ++attempts<30) w.postDelayed(this,1000);
      });
     }},1000);
    }
   });
   web.setWebChromeClient(new WebChromeClient(){
+   public boolean onConsoleMessage(ConsoleMessage m){
+    if(m.messageLevel()==ConsoleMessage.MessageLevel.ERROR)
+     android.util.Log.e("NoobotWebView","JS error at "+Uri.parse(m.sourceId()).getPath()+":"+m.lineNumber());
+    return true;
+   }
    public boolean onShowFileChooser(WebView w,ValueCallback<Uri[]> cb,FileChooserParams params){
     if(selection!=null || w.getUrl()==null || !w.getUrl().startsWith(base)) return false;
     Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
@@ -240,6 +251,7 @@ public class Main extends Activity {
    }
   });
   web.loadDataWithBaseURL(base+"bootstrap",parts[1],"text/html","UTF-8",null);
+  compose.updateWeb(web);
  }
  protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
@@ -255,5 +267,11 @@ public class Main extends Activity {
   }
   cb.onReceiveValue(uris.isEmpty()?null:uris.toArray(new Uri[0]));
  }
- protected void onDestroy(){if(selection!=null)selection.onReceiveValue(null);if(web!=null)web.destroy();super.onDestroy();}
+ protected void onDestroy(){
+  disconnectDownloads();
+  runtimeHandler.removeCallbacksAndMessages(null);
+  if(selection!=null){selection.onReceiveValue(null);selection=null;}
+  if(web!=null){WebView previous=web;web=null;if(compose!=null)compose.updateWeb(null);previous.destroy();}
+  super.onDestroy();
+ }
 }

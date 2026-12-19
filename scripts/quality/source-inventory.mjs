@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 const GIT_CHECK_IGNORE_NONE_MATCHED = 1;
-const FIRST_PARTY_AUXILIARY_ROOTS = Object.freeze(["scripts", "user-template"]);
+const FIRST_PARTY_AUXILIARY_ROOTS = Object.freeze(["client/android", "scripts", "user-template"]);
 
 const FIRST_PARTY_IGNORED_DIRECTORIES = Object.freeze([
   ".git",
@@ -32,6 +32,7 @@ const FIRST_PARTY_IGNORED_DIRECTORIES = Object.freeze([
 ]);
 
 export const FIRST_PARTY_IGNORED_GLOBS = Object.freeze([
+  "client/android/**/{.gradle,.cxx,runtime-assets,gradle/wrapper}/**",
   ...FIRST_PARTY_IGNORED_DIRECTORIES.map((directory) => `**/${directory}/**`),
   "**/*.test.{js,mjs,cjs,jsx,ts,tsx}",
   "**/*.spec.{js,mjs,cjs,jsx,ts,tsx}",

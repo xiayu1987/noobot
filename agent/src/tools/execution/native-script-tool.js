@@ -39,6 +39,7 @@ import {
 import {
   projectScriptOutcome,
   projectToolExecutionMeta,
+  resolveWorkspaceAccess,
   resolveScriptTermination,
   resolveToolExecutionPolicy,
 } from "@noobot/execution-isolation-protocol";
@@ -56,12 +57,12 @@ import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 import {
   buildRestrictedProcessEnv,
   createProcessTreeTerminator,
-  resolveBrowserExecutable,
   resolveBrowserProfileRoot,
   resolveLibreOfficeExecutable,
   usesDetachedProcessGroup,
 } from "@noobot/platform-compatibility/process";
 import { cleanupNativeTaskDirectory } from "./native-script-cleanup.js";
+import { browserPath, nativeFeatures } from "./runtime/native-features.js";
 import { resolveNativeScriptProcess } from "./native-script-process.js";
 import {
   NATIVE_SCRIPT_EXECUTION_STATUS,
@@ -170,7 +171,15 @@ function resolveNativeTerminationMessage({
   return undefined;
 }
 
-function runGeneratedScript({ scriptPath, cwd, env, executable = process.execPath, timeoutMs, abortSignal, ipcHandlers = {} }) {
+function runGeneratedScript({
+  scriptPath,
+  cwd,
+  env,
+  executable = process.execPath,
+  timeoutMs,
+  abortSignal,
+  ipcHandlers = {},
+}) {
   return new Promise((resolve, reject) => {
     const child = spawn(executable, [scriptPath], {
       cwd,
@@ -404,12 +413,27 @@ function buildNativeTaskScript({
   scriptArguments,
   inputMap,
   roots: { inputRoot, outputRoot, tempRoot },
-  libreOfficeExecutable,
+  features,
 }) {
   const timeoutMs = TIME_THRESHOLDS.tools.executeScriptTimeoutMs;
   const { schemaVersion, revision, overrides } = activeRuntimeParams();
   const snapshot = { schemaVersion, revision, overrides: coreRuntimeParamOverrides(overrides) };
-  return `import { activateRuntimeParams } from ${JSON.stringify(import.meta.resolve("@noobot/shared/runtime-params"))};\nactivateRuntimeParams(${JSON.stringify(snapshot)});\nconst { createNativeScriptRuntime, executeNativeScriptBody } = await import(${JSON.stringify(new URL("./native-script-runtime.js", import.meta.url).href)});\nimport { publishNativeScriptFailure, publishNativeScriptResult } from ${JSON.stringify(new URL("./native-script-result.js", import.meta.url).href)};\nconst runtime = await createNativeScriptRuntime({ inputRoot: ${JSON.stringify(inputRoot)}, outputRoot: ${JSON.stringify(outputRoot)}, tempRoot: ${JSON.stringify(tempRoot)}, inputMap: ${JSON.stringify(inputMap)}, args: ${JSON.stringify(scriptArguments)}, timeoutMs: ${timeoutMs}, libreOfficeExecutable: ${JSON.stringify(libreOfficeExecutable)} });\ntry { const scriptResult = await executeNativeScriptBody({ body: ${JSON.stringify(body)}, capabilities: runtime.capabilities, timeoutMs: ${timeoutMs} }); await publishNativeScriptResult(scriptResult); } catch (error) { await publishNativeScriptFailure(error); } finally { await runtime.close(); }`;
+  const options = {
+    inputRoot,
+    outputRoot,
+    tempRoot,
+    inputMap,
+    args: scriptArguments,
+    timeoutMs,
+    features,
+    libreOfficeExecutable: features.document ? resolveLibreOfficeExecutable() : undefined,
+  };
+  return `import { activateRuntimeParams } from ${JSON.stringify(import.meta.resolve("@noobot/shared/runtime-params"))};
+activateRuntimeParams(${JSON.stringify(snapshot)});
+const { createNativeScriptRuntime, executeNativeScriptBody } = await import(${JSON.stringify(new URL("./native-script-runtime.js", import.meta.url).href)});
+import { publishNativeScriptFailure, publishNativeScriptResult } from ${JSON.stringify(new URL("./native-script-result.js", import.meta.url).href)};
+const runtime = await createNativeScriptRuntime(${JSON.stringify(options)});
+try { const scriptResult = await executeNativeScriptBody({ body: ${JSON.stringify(body)}, capabilities: runtime.capabilities, timeoutMs: ${timeoutMs} }); await publishNativeScriptResult(scriptResult); } catch (error) { await publishNativeScriptFailure(error); } finally { await runtime.close(); }`;
 }
 
 async function measureNativeOutputs(outputRoot, succeeded) {
@@ -514,7 +538,7 @@ export function createNativeScriptTool({ agentContext }) {
         },
         toolName: TOOL_NAME.EXECUTE_NATIVE_SCRIPT,
         operation: "execute native capability script",
-        reason: "The script can invoke browser, LibreOffice, and FFmpeg capabilities.",
+        reason: "The script can process authorized inputs and produce attachments.",
       });
       const taskRoot = path.join(runtime.basePath, WORKSPACE_LAYOUT.NATIVE_TASKS_DIR, randomUUID());
       const roots = {
@@ -536,17 +560,14 @@ export function createNativeScriptTool({ agentContext }) {
           inputRoot: roots.inputRoot,
         });
         const scriptPath = path.join(taskRoot, "task.mjs");
-        const browserExecutablePath = process.env.NOOBOT_ANDROID_NODE_PATH
-          ? ""
-          : resolveBrowserExecutable({
-              playwrightExecutable: (await import("playwright")).chromium.executablePath(),
-            });
+        const features = await nativeFeatures();
+        const browserExecutablePath = features.browser ? await browserPath() : "";
         const generated = buildNativeTaskScript({
           body,
           scriptArguments,
           inputMap,
           roots,
-          libreOfficeExecutable: resolveLibreOfficeExecutable(),
+          features,
         });
         await writeFile(scriptPath, generated, "utf8");
         const nativeProcess = resolveNativeScriptProcess({
@@ -597,7 +618,13 @@ export function createNativeScriptTool({ agentContext }) {
     },
     {
       name: TOOL_NAME.EXECUTE_NATIVE_SCRIPT,
-      metadata: { pathContract: TOOL_PATH_CONTRACTS.nativeInput },
+      metadata: {
+        pathContract: TOOL_PATH_CONTRACTS.nativeInput,
+        workspaceAccess: resolveWorkspaceAccess({
+          toolName: TOOL_NAME.EXECUTE_NATIVE_SCRIPT,
+          policy: executionPolicy,
+        }),
+      },
       description: tToolTemplate(runtime, "tools.nativeScript.description"),
       schema: z.strictObject({
         script_body: z
