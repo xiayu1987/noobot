@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -197,47 +196,23 @@ private fun setupDialog(
         text = { setupMessage(state, refresh) },
         confirmButton = {
             when (step) {
-                Step.INSTALL ->
-                    Button(
-                        onClick = {
-                            open(
-                                Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("https://f-droid.org/packages/com.termux/"),
-                                )
-                            )
-                        }
-                    ) {
-                        Text(Strings.text(R.string.get_termux))
+                Step.INSTALL -> primaryAction(Strings.text(R.string.get_termux)) {
+                    open(Intent(Intent.ACTION_VIEW, Uri.parse("https://f-droid.org/packages/com.termux/")))
+                }
+                Step.GRANT -> primaryAction(Strings.text(if (denied) R.string.app_settings else R.string.grant)) {
+                    if (denied) {
+                        open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+                    } else {
+                        grant()
                     }
-                Step.GRANT ->
-                    Button(
-                        onClick = {
-                            if (denied)
-                                open(
-                                    Intent(
-                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        Uri.parse("package:${context.packageName}"),
-                                    )
-                                )
-                            else grant()
-                        }
-                    ) {
-                        Text(if (denied) Strings.text(R.string.app_settings) else Strings.text(R.string.grant))
-                    }
-                Step.REPAIR ->
-                    Button(
-                        onClick = {
-                            context
-                                .getSystemService(ClipboardManager::class.java)
-                                .setPrimaryClip(ClipData.newPlainText("Termux", command))
-                            open(context.packageManager.getLaunchIntentForPackage("com.termux"))
-                        }
-                    ) {
-                        Text(Strings.text(R.string.copy_open))
-                    }
-                Step.READY -> Button(onClick = { refresh(true) }) { Text(Strings.text(R.string.enable_termux)) }
-                Step.POLICY -> Button(onClick = { refresh(false) }) { Text(Strings.text(R.string.recheck)) }
+                }
+                Step.REPAIR -> primaryAction(Strings.text(R.string.copy_open)) {
+                    context.getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("Termux", command))
+                    open(context.packageManager.getLaunchIntentForPackage("com.termux"))
+                }
+                Step.READY -> primaryAction(Strings.text(R.string.enable_termux)) { refresh(true) }
+                Step.POLICY -> primaryAction(Strings.text(R.string.recheck)) { refresh(false) }
                 Step.CHECK -> Unit
             }
         },

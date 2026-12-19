@@ -18,7 +18,10 @@ import { createServiceGlobalConfigSource } from "../services/global-config-sourc
 import { upgradeGlobalConfig } from "./upgrade-global-config.js";
 import { ConnectorSecretVault } from "../security/connector-secret-vault.js";
 import { safeStartupContextForLog } from "../services/startup-context-service.js";
-import { readInitializedStartupContext } from "./initialize-runtime-params.js";
+import {
+  readInitializedStartupContext,
+  readRuntimeParamsStartupIssue,
+} from "./initialize-runtime-params.js";
 import { buildWorkspaceTree } from "../services/workspace-tree-service.js";
 
 function createConnectorRuntime({ serviceBotAccess, workspaceRootPath, connectorSecretVault }) {
@@ -59,7 +62,10 @@ export async function createHeadlessRuntime({
   const globalConfigSource = createServiceGlobalConfigSource({ cwd });
   const globalConfigPath = globalConfigSource.getResolvedPath();
   const upgradeReport = await upgradeGlobalConfig(globalConfigSource);
-  for (const issue of upgradeReport.issues) {
+  const diagnostics = upgradeReport.issues.map((issue) => ({ filePath: globalConfigPath, issue }));
+  const paramsIssue = readRuntimeParamsStartupIssue();
+  if (paramsIssue) diagnostics.push(paramsIssue);
+  for (const data of diagnostics) {
     await writeRuntimeEvent({
       scope: RUNTIME_EVENT_SCOPES.STARTUP,
       source: startupSource,
@@ -67,7 +73,7 @@ export async function createHeadlessRuntime({
       category: RUNTIME_EVENT_CATEGORIES.CONFIG,
       level: "warn",
       event: SERVICE_STARTUP_EVENTS.CONFIG_DIAGNOSTIC,
-      data: { filePath: globalConfigPath, issue },
+      data,
     });
   }
   const globalConfigBuilder = createGlobalConfigBuilder({

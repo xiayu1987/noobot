@@ -4,12 +4,14 @@
  * SPDX-License-Identifier: MIT
  */
 import fs from "node:fs/promises";
+import { RUNTIME_PARAMS_COMMIT_DEFERRED } from "@noobot/shared/runtime-params-node";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { RUNTIME_EVENT_CATEGORIES, RUNTIME_EVENT_SCOPES } from "./constants.js";
 import { resolveRuntimeEventFile, resolveRuntimeEventsConfig } from "./paths.js";
 import { listJsonLineFilesNewestFirst } from "./transports/jsonl.js";
 
 export const SERVICE_STARTUP_SOURCE = "service";
+export const CONFIG_COMMIT_DEFERRED = "CONFIG_COMMIT_DEFERRED";
 
 export const SERVICE_STARTUP_EVENTS = Object.freeze({
   CONTEXT_LOADED: "service.startup.context.loaded",
@@ -37,6 +39,46 @@ export const SERVICE_STARTUP_PROGRESS_STAGES = Object.freeze({
   LAYOUT_UPGRADE: "layoutUpgrade",
   TURN_RECOVERY: "turnRecovery",
 });
+
+export function createServiceStartupProjection(publish) {
+  const state = {
+    phase: "config",
+    issues: 0,
+    configCommitDeferred: false,
+    runtimeParamsCommitDeferred: false,
+  };
+  return ({ event, data, time }) => {
+    switch (event) {
+      case SERVICE_STARTUP_EVENTS.CONTEXT_LOADED:
+      case SERVICE_STARTUP_EVENTS.HEARTBEAT:
+        break;
+      case SERVICE_STARTUP_EVENTS.CONFIG_DIAGNOSTIC:
+        if (data.issue.code === CONFIG_COMMIT_DEFERRED) state.configCommitDeferred = true;
+        else if (data.issue.code === RUNTIME_PARAMS_COMMIT_DEFERRED)
+          state.runtimeParamsCommitDeferred = true;
+        else state.issues++;
+        break;
+      case SERVICE_STARTUP_EVENTS.WORKSPACE_PREPARATION_PROGRESS: {
+        const recovery = data.stage === SERVICE_STARTUP_PROGRESS_STAGES.TURN_RECOVERY;
+        state.phase = recovery ? "recovery" : "workspace";
+        state.index = recovery ? data.sessionIndex : data.userIndex;
+        state.count = recovery ? data.sessionCount : data.userCount;
+        break;
+      }
+      case SERVICE_STARTUP_EVENTS.WORKSPACE_PREPARATION_FAILED:
+      case SERVICE_STARTUP_EVENTS.WORKSPACE_PREPARATION_COMPLETED:
+        state.issues += data.failures.length;
+        state.phase = "service";
+        delete state.index;
+        delete state.count;
+        break;
+      default:
+        return;
+    }
+    const expiresAt = Date.parse(time) + TIME_THRESHOLDS.service.startupUnresponsiveTimeoutMs;
+    publish({ ...state, expiresAt });
+  };
+}
 
 export const SERVICE_STARTUP_LIVENESS = Object.freeze({
   ACTIVE: "active",

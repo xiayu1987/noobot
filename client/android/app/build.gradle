@@ -33,6 +33,35 @@ android.sourceSets.main.java.srcDir(adbJava)
 tasks.named('preBuild').configure { dependsOn(prepareAdb) }
 
 def repoRoot = file('../../..').canonicalFile
+def brandResources = layout.buildDirectory.dir('generated/brand/vectorRes')
+def brandSvg = new File(repoRoot, 'noobot.svg')
+def brandVector = brandResources.map { it.file('drawable/noobot.xml') }
+def prepareBrand = tasks.register('prepareBrand') {
+    inputs.file(brandSvg)
+    outputs.file(brandVector)
+    doLast {
+        def svg = new groovy.xml.XmlParser(false, false).parse(brandSvg)
+        def box = svg.@viewBox.tokenize()
+        if (box.size() != 4 || box.take(2) != ['0', '0'] || box[2] != box[3] || !svg.path.size()) {
+            throw new GradleException('Expected square noobot.svg with paths')
+        }
+        brandVector.get().asFile.withWriter('UTF-8') { writer ->
+            new groovy.xml.MarkupBuilder(writer).vector('xmlns:android': 'http://schemas.android.com/apk/res/android',
+                    'android:width': '120dp', 'android:height': '120dp',
+                    'android:viewportWidth': box[2], 'android:viewportHeight': box[3]) {
+                svg.children().each { node ->
+                    if (node.name().toString() != 'path' || node.attributes().keySet() != ['fill', 'd'].toSet()) {
+                        throw new GradleException('Unsupported noobot.svg element or path attributes')
+                    }
+                    path('android:fillColor': node.@fill, 'android:pathData': node.@d.trim())
+                }
+            }
+        }
+    }
+}
+android.sourceSets.main.res.srcDir(brandResources)
+tasks.named('preBuild').configure { dependsOn(prepareBrand) }
+
 def runtimeHome = providers.gradleProperty('noobotAndroidRuntimeHome')
         .orElse(providers.environmentVariable('NOOBOT_ANDROID_RUNTIME_HOME'))
         .orElse(file('../runtime-assets').absolutePath)
@@ -76,7 +105,7 @@ android {
     namespace 'dev.noobot.mobile'
     compileSdk 35
     ndkVersion '27.3.13750724'
-    buildFeatures { compose true }
+    buildFeatures { compose true; buildConfig true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -84,6 +113,9 @@ android {
     kotlinOptions { jvmTarget = '17' }
 
     defaultConfig {
+        new groovy.json.JsonSlurper().parse(file('../startup-contract.json')).each { name, value ->
+            buildConfigField 'String', name, groovy.json.JsonOutput.toJson(value)
+        }
         applicationId 'dev.noobot.mobile'
         testInstrumentationRunner 'dev.noobot.mobile.UbuntuLifecycle'
         minSdk 31
@@ -156,6 +188,7 @@ def registerNoobotRuntimeTasks = { String variantName, String capitalizedVariant
         doNotTrackState("Runtime packaging invokes git and patchelf against tracked workspace inputs")
         inputs.dir(runtimeRoot)
         outputs.file(generatedAssets.map { it.file('runtime.zip') })
+        outputs.file(generatedAssets.map { it.file('runtime.zip.sha256') })
         doLast {
             if (!nodeRuntimeLibrary.isFile() || !nodeRuntimeHeader.isFile()) {
                 throw new GradleException("Android Node runtime assets missing under ${runtimeRoot}; expected arm64-v8a/libnode.so and include/node/node_api.h")
@@ -163,15 +196,14 @@ def registerNoobotRuntimeTasks = { String variantName, String capitalizedVariant
             def outputDir = generatedAssets.get().asFile
             outputDir.mkdirs()
             def zipFile = new File(outputDir, 'runtime.zip')
-            exec {
-                workingDir repoRoot
-                commandLine providers.gradleProperty('noobotPython').orElse('python3').get(), '-B', 'client/android/pack.py', zipFile.absolutePath
-            }
             def publishFile = nativeOutput.get().file('publish.node').asFile
             if (!publishFile.isFile()) throw new GradleException("Missing ${publishFile}")
-            ant.zip(destfile: zipFile, update: true) {
-                zipfileset(file: publishFile, fullpath: 'platform-compatibility/src/publish.node')
+            exec {
+                workingDir repoRoot
+                commandLine providers.gradleProperty('noobotPython').orElse('python3').get(), '-B',
+                        'client/android/pack.py', zipFile.absolutePath, publishFile.absolutePath
             }
+            ant.checksum(file: zipFile, algorithm: 'SHA-256', fileext: '.sha256', forceOverwrite: true)
         }
     }
 

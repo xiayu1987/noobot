@@ -4,6 +4,9 @@ Contact: 126240622+xiayu1987@users.noreply.github.com
 SPDX-License-Identifier: MIT
 -->
 <resources>
+    <string name="startup_params_deferred">Runtime parameters are read-only because the upgrade could not be saved. Check storage and restart the service to retry.</string>
+    <string name="startup_both_deferred">Global settings and runtime parameters are read-only because the upgrade could not be saved. Check storage and restart the service to retry.</string>
+    <string name="startup_deferred">Upgraded settings could not be saved. Global settings are read-only. Check storage and restart the service to retry.</string>
     <string name="download_saved">Saved to Downloads: %1$s</string>
     <string name="download_failed">Could not save the download</string>
     <string name="adb_forgotten">Local key deleted. Forget the old entry in Wireless debugging. Pair again to generate a new key.</string>
@@ -82,12 +85,27 @@ SPDX-License-Identifier: MIT
     <string name="share_pending">The shared text is too long or another share is pending.</string>
     <string name="share_retry">Open the chat input and share again.</string>
     <string name="startup_backend">Backend initialization failed</string>
-    <string name="startup_timeout">Startup timed out</string>
+    <string name="startup_damaged">Configuration missing or damaged. The latest upgrade backup is unavailable. Workspace access is paused until the configuration is repaired.</string>
+    <string name="startup_backup">Configuration missing or damaged. Workspace access is paused. Restore keeps any damaged file and reverts account, model and permission settings to the last pre-upgrade backup. Sessions are not rolled back.</string>
+    <string name="startup_restore">Confirm restore and start</string>
+    <string name="startup_config">Checking configuration and model library</string>
+    <string name="startup_workspace">Preparing workspaces</string>
+    <string name="startup_recovery">Recovering sessions</string>
+    <string name="startup_position">%1$s · %2$d / %3$d</string>
+    <string name="startup_issues">Startup checks found %1$d issues. Review settings and quarantined sessions.</string>
+    <string name="startup_storage">Free up device storage and retry.</string>
+    <string name="startup_idle">No recent startup updates. Still waiting for the service.</string>
+    <string name="startup_unavailable">Startup status unavailable. Still waiting for the service.</string>
     <string name="environment">Execution environment</string>
     <string name="starting">Starting local service</string>
-    <string name="startup_failed">Local service failed to start</string>
+    <string name="startup_maintenance">Local maintenance · Chat unavailable</string>
+    <string name="maintenance_details">Noobot %1$s · %2$s available</string>
+    <string name="maintenance_copy">Copy diagnostic summary</string>
+    <string name="maintenance_storage">Manage device storage</string>
+    <string name="startup_model">Invalid or incompatible model library. Check the configuration or install a compatible app version.</string>
+    <string name="startup_params">Runtime parameter initialization failed. Check configuration and available storage before retrying.</string>
     <string name="startup_hint">Chat will open when the service is ready.</string>
-    <string name="startup_retry">Reopen Noobot. If the problem persists, check the available storage on your device.</string>
+    <string name="startup_retry">Retry service startup</string>
     <string name="termux_env">Termux development environment</string>
     <string name="android_env">Built-in Android environment</string>
     <string name="current_env">Current environment</string>

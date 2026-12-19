@@ -11,6 +11,7 @@ import {
   executionProjectionReceiptName,
 } from "@noobot/session-protocol/execution-log-projection-output";
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
+import { isFunction } from "@noobot/shared/value";
 import { attachRuntimeEventPayload, normalizeRuntimeEventEnvelope } from "./schema.js";
 import { resolveRuntimeEventFile, resolveRuntimeEventsConfig } from "./paths.js";
 import { appendJsonLine, flushJsonLineBatches } from "./transports/jsonl.js";
@@ -18,6 +19,25 @@ import { isSessionLogDebugEvent, shouldRecordSessionLog } from "./session-log-pr
 import { resolveWorkspaceSessionLocation } from "./session-location.js";
 import { reportRuntimeEventFailure } from "./failure-report.js";
 import { withSessionEventPublications } from "./session-publication.js";
+import { SERVICE_STARTUP_SOURCE } from "./startup-protocol.js";
+
+const startupObservers = new Set();
+
+export function observeServiceStartup(observer) {
+  if (!isFunction(observer)) throw new TypeError("Expected a startup observer");
+  startupObservers.add(observer);
+  return () => startupObservers.delete(observer);
+}
+
+function notifyStartupObservers(record) {
+  for (const observer of startupObservers) {
+    try {
+      observer(structuredClone(record));
+    } catch (error) {
+      reportRuntimeEventFailure("startup observer failed", { event: record.event }, error);
+    }
+  }
+}
 
 const pendingWrites = new Set();
 const flushBarriers = new Set();
@@ -173,6 +193,9 @@ function prepareRecord(event, config) {
     return { ok: true, skipped: true, record };
   }
   attachRuntimeEventPayload(record, event);
+  if (record.scope === RUNTIME_EVENT_SCOPES.STARTUP && record.source === SERVICE_STARTUP_SOURCE) {
+    notifyStartupObservers(record);
+  }
   return { record };
 }
 

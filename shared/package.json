@@ -10,6 +10,7 @@
     "./testing/http-test-server": "./testing/http-test-server.js",
     "./testing/runtime-params": "./testing/runtime-params.js",
     "./runtime-params": "./runtime-params.js",
+    "./exclusive-publication": "./exclusive-publication.js",
     "./runtime-params-node": "./runtime-params-node.js",
     "./best-effort": "./best-effort.js",
     "./config-file": "./config-file.js",

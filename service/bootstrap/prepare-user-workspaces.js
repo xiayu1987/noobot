@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { SERVICE_STARTUP_PROGRESS_STAGES } from "@noobot/runtime-events";
+import { withMutationRecovery } from "@noobot/shared/file-mutation-coordinator";
 import {
   isWorkspaceLayoutUpgradeFailure,
   listWorkspaceLayoutQuarantines,
@@ -19,13 +20,11 @@ function describeFailure(userId, stage, error) {
   };
 }
 
-export async function prepareUserWorkspaces({
-  userIds,
-  bot,
-  reportProgress,
-  startupStorage,
-  signal,
-}) {
+export function prepareUserWorkspaces(options) {
+  return withMutationRecovery(() => prepareWorkspaces(options));
+}
+
+async function prepareWorkspaces({ userIds, bot, reportProgress, startupStorage, signal }) {
   const failures = [];
   let recoveredTurnCount = 0;
   for (const [index, userId] of userIds.entries()) {

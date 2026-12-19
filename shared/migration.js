@@ -7,6 +7,12 @@ import { isFunction, text } from "./value.js";
 
 export const MIGRATION_UNMAPPABLE_CODE = "MIGRATION_UNMAPPABLE";
 
+const commitErrors = new Set(["EACCES", "EPERM", "EROFS", "ENOSPC", "EDQUOT", "EIO", "EBUSY"]);
+
+export function isMigrationCommitError(error) {
+  return commitErrors.has(error.code) && !error.cause;
+}
+
 export function createMigrationError({ kind = "", fromVersion, reason = "", details = {} } = {}) {
   const source = Number.isInteger(fromVersion) ? `v${fromVersion}` : "unknown version";
   const error = new Error(`${kind} migration from ${source} is unmappable: ${reason}`);

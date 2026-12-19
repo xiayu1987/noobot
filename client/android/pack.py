@@ -34,23 +34,28 @@ def dependencies(p):
 
 def files(root):
     for base, dirs, names in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in ('node_modules','.git','test','__tests__')]
-        for n in names:
-            p = Path(base)/n
-            if not p.is_symlink() and p.suffix not in ('.node','.map','.exe','.dll','.so','.dylib'):
-                yield p
+        dirs[:] = sorted(name for name in dirs if name not in ('node_modules','.git','test','__tests__'))
+        for name in sorted(names):
+            source = Path(base)/name
+            if not source.is_symlink() and source.suffix not in ('.node','.map','.exe','.dll','.so','.dylib'):
+                yield source
 
 for p in roots:
     dependencies(p)
-with zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED,compresslevel=2) as z:
-    for f in subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z','--',*roots,'user-template']).decode().split('\0'):
-        if f and Path(f).is_file() and not any(x in '/'+f for x in ('/__tests__/','/tests/','/docs/','.test.','/examples/')):
-            z.write(f)
+with zipfile.ZipFile(sys.argv[1], 'w') as archive:
+    def write_entry(name, content):
+        entry = zipfile.ZipInfo(Path(name).as_posix())
+        archive.writestr(entry, content, compress_type=zipfile.ZIP_DEFLATED, compresslevel=2)
+
+    sources = subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z','--',*roots,'user-template']).decode().split('\0')
+    for name in sorted(sources):
+        if name and Path(name).is_file() and not any(part in '/'+name for part in ('/__tests__/','/tests/','/docs/','.test.','/examples/')):
+            write_entry(name, Path(name).read_bytes())
     for dep in sorted(seen):
-        for f in files(dep):
-            z.write(f)
-    for f in files('client/noobot-chat/dist'):
-        z.write(f,Path('web')/f.relative_to('client/noobot-chat/dist'))
+        for source in files(dep):
+            write_entry(source, source.read_bytes())
+    for source in files('client/noobot-chat/dist'):
+        write_entry(Path('web')/source.relative_to('client/noobot-chat/dist'), source.read_bytes())
     addon = 'node_modules/fs-native-extensions/prebuilds/android-arm64/fs-native-extensions.node'
     output = Path(sys.argv[1]).parent.parent/'lock.node'
     if os.name == 'nt':
@@ -59,7 +64,8 @@ with zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED,compresslevel=2) as z:
         subprocess.run(['wsl','-d','Debian','--exec','patchelf','--add-needed','libnode.so','--output',wsl_path(output),wsl_path(addon)],check=True)
     else:
         subprocess.run(['patchelf','--add-needed','libnode.so','--output',output,addon],check=True)
-    z.write(output,addon)
-    z.writestr('links.json',json.dumps(links))
-    z.write('client/android/start.cjs','start.cjs')
-    z.write('client/android/first-run.mjs', 'first-run.mjs')
+    write_entry(addon, output.read_bytes())
+    write_entry('shared/publish.node', Path(sys.argv[2]).read_bytes())
+    write_entry('links.json', json.dumps(links, sort_keys=True))
+    for name in ('start.cjs', 'first-run.mjs', 'startup.mjs', 'startup-contract.json'):
+        write_entry(name, (Path('client/android')/name).read_bytes())

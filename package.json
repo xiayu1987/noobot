@@ -111,6 +111,7 @@
     "test:android-termux": "node client/android/verify-termux.mjs && node client/android/verify-agent.mjs termux",
     "test:android-background": "node client/android/verify-background.mjs",
     "test:android-recovery": "node client/android/verify-recovery.mjs",
+    "test:android-upgrade": "node client/android/verify-upgrade.mjs",
     "check:android": "npm run check:android-source && npm run check:android-native && npm run check:android-package",
     "check:client-shared-source": "node client/shared/scripts/check-source.js",
     "list:migration-quarantine": "node ./scripts/list-migration-quarantine.mjs .",

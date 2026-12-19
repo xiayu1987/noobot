@@ -70,6 +70,7 @@ function stopManagedOpenVSCodeInstances() {
 
 let shuttingDown = false;
 export let httpServer;
+export const { getGlobalConfig } = appDependencies;
 let resourceCleanup;
 let storage;
 let workspacePreparationSettled;

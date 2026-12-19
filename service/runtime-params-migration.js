@@ -17,26 +17,27 @@ import { WORKSPACE_LAYOUT, WORKSPACE_ROOT_LAYOUT } from "@noobot/workspace-proto
 import { transformLegacyRuntimeParams } from "./bootstrap/legacy-runtime-params.js";
 
 function scopedConflicts(plugins, manifests) {
+  if (plugins == null) return [];
   return manifests.flatMap((manifest) =>
-    Array.from(
-      configuredPluginOptionIssues(manifest, plugins?.[manifest.id]),
-      ({ paths, message }) =>
-        paths.map((key) => `${manifest.id}.${key}${message ? `: ${message}` : ""}`),
+    Array.from(configuredPluginOptionIssues(manifest, plugins[manifest.id]), ({ paths, message }) =>
+      paths.map((key) => `${manifest.id}.${key}${message ? `: ${message}` : ""}`),
     ).flat(),
   );
 }
 
-async function readConfig(file, optional) {
-  let content;
+async function readConfig(file, optional, commitBlockers) {
   try {
-    content = await readFile(file, "utf8");
+    const source = JSON.parse(await readFile(file, "utf8"));
+    if (!isPlainObject(source)) throw new SyntaxError(`Expected a configuration object: ${file}`);
+    return source;
   } catch (error) {
-    if (optional && ["ENOENT", "ENOTDIR"].includes(error.code)) return null;
-    throw error;
+    if (!optional) throw error;
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
+    const code = error instanceof SyntaxError ? "INVALID_USER_CONFIG" : error.code;
+    if (!commitBlockers || !code) throw error;
+    commitBlockers.push({ filePath: file, code });
+    return null;
   }
-  const source = JSON.parse(content);
-  if (!isPlainObject(source)) throw new Error(`Expected a configuration object: ${file}`);
-  return source;
 }
 
 export async function migrateServiceRuntimeParams({
@@ -46,6 +47,7 @@ export async function migrateServiceRuntimeParams({
   externalConfigs = [],
   write = false,
   startup = false,
+  onDeferred,
 }) {
   const filePath = path.join(workspaceRoot, WORKSPACE_ROOT_LAYOUT.RUNTIME_PARAMS_FILE);
   if (startup && readRuntimeParamsSchemaVersion(filePath) === RUNTIME_PARAMS_SCHEMA_VERSION) {
@@ -61,8 +63,10 @@ export async function migrateServiceRuntimeParams({
   const configPaths = new Set([...requiredConfigs, ...userConfigs]);
   const checkedSources = [];
   const conflicts = [];
+  const deferCommit = startup ? onDeferred : undefined;
+  const commitBlockers = deferCommit ? [] : undefined;
   for (const configPath of configPaths) {
-    const source = await readConfig(configPath, !requiredConfigs.has(configPath));
+    const source = await readConfig(configPath, !requiredConfigs.has(configPath), commitBlockers);
     if (source === null) continue;
     checkedSources.push(configPath);
     conflicts.push(
@@ -80,7 +84,9 @@ export async function migrateServiceRuntimeParams({
   const report = migrateRuntimeParamsFile(filePath, {
     catalog,
     transform: transformLegacyRuntimeParams,
+    commitBlockers,
     write: write || startup,
+    onDeferred: deferCommit,
   });
   return { checkedSources: checkedSources.sort(), ...report };
 }

@@ -4,6 +4,9 @@ Contact: 126240622+xiayu1987@users.noreply.github.com
 SPDX-License-Identifier: MIT
 -->
 <resources>
+    <string name="startup_params_deferred">升级后的运行参数未能保存，运行参数暂时只读。请检查存储空间，重启服务后将自动重试。</string>
+    <string name="startup_both_deferred">升级结果未能保存，全局配置和运行参数暂时只读。请检查存储空间，重启服务后将自动重试。</string>
+    <string name="startup_deferred">升级后的配置未能保存，全局配置暂时只读。请检查存储空间，重启服务后将自动重试。</string>
     <string name="download_saved">已保存到系统下载目录：%1$s</string>
     <string name="download_failed">下载保存失败</string>
     <string name="adb_forgotten">本地密钥已删除。请在系统无线调试中取消旧配对。再次配对会生成新密钥。</string>
@@ -82,12 +85,27 @@ SPDX-License-Identifier: MIT
     <string name="share_pending">分享内容过长或仍有分享待处理</string>
     <string name="share_retry">请打开聊天输入框后重新分享</string>
     <string name="startup_backend">后端初始化失败</string>
-    <string name="startup_timeout">启动超时</string>
+    <string name="startup_damaged">全局配置缺失或损坏，无法使用最近的升级备份。已暂停访问工作区，请修复配置后重试。</string>
+    <string name="startup_backup">全局配置缺失或损坏，已暂停访问工作区。恢复会保留现有损坏文件，并将账户、模型和权限设置恢复到最近一次升级前。不会回退会话。</string>
+    <string name="startup_restore">确认恢复配置并启动</string>
+    <string name="startup_config">正在检查配置与模型库</string>
+    <string name="startup_workspace">正在准备工作区</string>
+    <string name="startup_recovery">正在恢复会话</string>
+    <string name="startup_position">%1$s · %2$d / %3$d</string>
+    <string name="startup_issues">启动检查发现 %1$d 项异常，请检查配置与隔离会话。</string>
+    <string name="startup_storage">存储空间不足，请释放空间后重试。</string>
+    <string name="startup_idle">暂未收到新的启动消息，仍在等待服务就绪。</string>
+    <string name="startup_unavailable">无法读取启动状态，仍在等待服务就绪。</string>
     <string name="environment">执行环境</string>
     <string name="starting">正在启动本地服务</string>
-    <string name="startup_failed">本地服务启动失败</string>
+    <string name="startup_maintenance">本地维护 · 聊天暂不可用</string>
+    <string name="maintenance_details">Noobot %1$s · 可用空间 %2$s</string>
+    <string name="maintenance_copy">复制诊断摘要</string>
+    <string name="maintenance_storage">管理设备存储空间</string>
+    <string name="startup_model">模型库配置无效或版本不兼容。请检查配置或安装匹配的应用版本。</string>
+    <string name="startup_params">无法初始化运行参数。请检查配置与存储空间后重试。</string>
     <string name="startup_hint">服务就绪后将自动进入会话</string>
-    <string name="startup_retry">请重新打开 Noobot。若问题持续，请检查设备剩余存储空间。</string>
+    <string name="startup_retry">重试启动服务</string>
     <string name="termux_env">Termux 开发环境</string>
     <string name="android_env">Android 内置环境</string>
     <string name="current_env">当前环境</string>

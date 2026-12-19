@@ -133,7 +133,7 @@ public final class ExecutionBridge {
         }
     }
 
-    static synchronized void start(Context source, Thread runtime) {
+    static synchronized void start(Context source, Thread runtime, java.util.function.Consumer<Throwable> startupError) {
         if (started) return;
         started = true;
         Context context = source.getApplicationContext();
@@ -142,7 +142,6 @@ public final class ExecutionBridge {
             directory.mkdirs();
             markOrphanedExecutions(directory);
             boolean published = false;
-            File startupFailure = new File(context.getFilesDir(), "failure");
             while (!Thread.currentThread().isInterrupted()) {
                 try {
                     boolean installed;
@@ -164,7 +163,6 @@ public final class ExecutionBridge {
                                     == PackageManager.PERMISSION_GRANTED)
                             .put("updatedAt", System.currentTimeMillis()));
                     if (!published) {
-                        Files.deleteIfExists(startupFailure.toPath());
                         runtime.start();
                         published = true;
                     }
@@ -182,13 +180,9 @@ public final class ExecutionBridge {
                     Thread.currentThread().interrupt();
                 } catch (Exception failure) {
                     android.util.Log.e("NoobotExecution", "bridge failure", failure);
-                    if (!published && !startupFailure.exists()) {
-                        try {
-                            write(startupFailure,
-                                    new JSONObject().put("error", failure.toString()));
-                        } catch (Exception persistence) {
-                            android.util.Log.e("NoobotExecution", "failure persistence", persistence);
-                        }
+                    if (!published) {
+                        startupError.accept(failure);
+                        return;
                     }
                     try { Thread.sleep(1000); }
                     catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }

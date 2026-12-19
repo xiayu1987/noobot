@@ -320,7 +320,11 @@ export function createFileMutationCoordinator(filesystem, path = nodePath) {
       const key = path.resolve(lockPath);
       const heldLocks = this.asyncHeldLocks.getStore();
       if (heldLocks?.get(key)?.released === false) return operation();
-      const deadline = performance.now() + this.timeoutMs;
+      const now = performance.now();
+      const recoveryStart = recoveryPassStart.getStore();
+      const deadline =
+        this.timeoutMs +
+        (recoveryStart === undefined ? now : Math.max(now, recoveryStart + this.staleMs));
       const previous = this.localQueues.get(key) ?? Promise.resolve();
       const released = Promise.withResolvers();
       const tail = previous.then(() => released.promise);
@@ -471,6 +475,12 @@ export function createFileMutationCoordinator(filesystem, path = nodePath) {
       return failure;
     }
   };
+}
+
+const recoveryPassStart = new AsyncLocalStorage();
+
+export function withMutationRecovery(operation) {
+  return recoveryPassStart.run(recoveryPassStart.getStore() ?? performance.now(), operation);
 }
 
 export const FileMutationCoordinator = createFileMutationCoordinator(fs);

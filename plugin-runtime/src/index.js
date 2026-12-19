@@ -137,9 +137,9 @@ export async function readPluginRuntimeParamMigrationSources(pluginRootDir) {
   return { catalog, manifests: items.map(({ manifest }) => manifest) };
 }
 
-export async function initializePluginRuntimeParams({ pluginRootDir, filePath }) {
+export async function initializePluginRuntimeParams({ pluginRootDir, filePath, pendingCommit }) {
   const { root, items, definitions, catalog } = await preparePluginRuntimeParams(pluginRootDir);
-  const document = initializeRuntimeParams(filePath, { catalog });
+  const document = initializeRuntimeParams(filePath, { catalog, pendingCommit });
   const values = new Map(
     definitions.map((definition) => [definition.key, runtimeParamValue(document, definition)]),
   );

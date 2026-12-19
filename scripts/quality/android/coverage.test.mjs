@@ -17,8 +17,9 @@ import { execFileSync } from "node:child_process";
 import { verifyManifest } from "./contracts.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
-import { firstRun } from "../../../client/android/first-run.mjs";
+import { firstRun, androidProfile } from "../../../client/android/first-run.mjs";
+import { consumeRestoreRequest } from "../../../client/android/startup.mjs";
+import contract from "../../../client/android/startup-contract.json" with { type: "json" };
 import { checkContinuity } from "../../../client/android/heartbeat.mjs";
 import { repairMaskedContact } from "../../fix-source-license-headers.mjs";
 import {
@@ -29,6 +30,25 @@ import {
 import { findForbiddenComments, listSourceFiles } from "../source-comments.mjs";
 import { repositoryRoot, listRepositoryFiles } from "../repository-files.mjs";
 import { isAndroidSource } from "./comments.mjs";
+
+test("Android retains restore approval until commit and never replays a completed request", async (context) => {
+  const root = mkdtempSync(join(tmpdir(), "noobot-restore-"));
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const request = join(root, contract.RESTORE_REQUEST);
+  const action = contract.RESTORE_PREFIX + "fingerprint";
+  writeFileSync(request, action);
+  await assert.rejects(
+    consumeRestoreRequest(request, () => {
+      throw Object.assign(new Error("storage full"), { code: "ENOSPC" });
+    }),
+    { code: "ENOSPC" },
+  );
+  assert.equal(readFileSync(request, "utf8"), action);
+  await consumeRestoreRequest(request, (approval) => assert.equal(approval, "fingerprint"));
+  assert.equal(existsSync(request), false);
+  await consumeRestoreRequest(request, (approval) => assert.equal(approval, undefined));
+});
+
 test("device checks pin synchronous and streamed commands to the resolved ADB device", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "noobot-device-tools-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -152,9 +172,10 @@ test("native setup rejects incomplete input, persists once and skips later launc
   const root = mkdtempSync(join(tmpdir(), "noobot-setup-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const template = JSON.parse(readFileSync("service/config/global.config.example.json", "utf8"));
-  const pending = firstRun(root, () => template);
+  const published = Promise.withResolvers();
+  const pending = firstRun(root, () => template, published.resolve);
   const ready = join(root, "ready");
-  for (let n = 0; n < 100 && !existsSync(ready); n++) await delay(10);
+  await Promise.race([published.promise, pending]);
   const [base, payload] = readFileSync(ready, "utf8").split("\nsetup:");
   const { models, nonce } = JSON.parse(payload);
   const send = (data) =>
@@ -244,30 +265,44 @@ test("interrupted setup restores previous parameters before loading the template
   for (const previous of [null, "{}\n"]) {
     writeFileSync(journal, JSON.stringify(previous));
     writeFileSync(params, "partial");
-    await assert.rejects(
-      firstRun(root, () => {
-        throw new Error("template load");
-      }),
-      /template load/u,
-    );
+    const launch = firstRun(root, () => {
+      throw new Error("template load");
+    });
+    if (previous === null) await assert.rejects(launch, /template load/u);
+    else assert.equal(await launch, join(root, "global.config.json"));
     assert(!existsSync(journal));
     if (previous === null) assert(!existsSync(params));
     else assert.equal(readFileSync(params, "utf8"), previous);
   }
 });
 
-test("invalid persisted setup is rejected without overwriting user data", async (t) => {
+test("lost configuration never reinitializes an existing user workspace", async (context) => {
+  const root = mkdtempSync(join(tmpdir(), "noobot-existing-"));
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "workspace", "existing"), { recursive: true });
+  const config = await firstRun(root, () => assert.fail("unexpected setup"));
+  assert.equal(config, join(root, "global.config.json"));
+  assert(!existsSync(config));
+  assert(!existsSync(join(root, "ready")));
+});
+
+test("existing config reaches standard upgrades before Android validates the login profile", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "noobot-invalid-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const config = join(root, "global.config.json");
   for (const text of ["{", "{}", '{"super_admin":{"user_id":"test","connect_code":""}}']) {
     writeFileSync(config, text);
-    await assert.rejects(
-      firstRun(root, () => assert.fail("unexpected template load")),
-      /JSON|administrator/u,
-    );
+    assert.equal(await firstRun(root, () => assert.fail("unexpected template load")), config);
+    assert.throws(() => androidProfile(JSON.parse(text)), /JSON|administrator/u);
     assert.equal(readFileSync(config, "utf8"), text);
   }
+  const { normalizeKnownConfigKeys } = await import("@noobot/agent-config-protocol");
+  const document = { super_admin: { user_id: "test", connect_code: "live" } };
+  assert.throws(() => androidProfile(document), /administrator/u);
+  assert.deepEqual(androidProfile(normalizeKnownConfigKeys(document)), {
+    userId: "test",
+    connectCode: "live",
+  });
 });
 
 test("Android first party files reach both global checks", async () => {

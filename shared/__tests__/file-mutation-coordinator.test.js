@@ -8,7 +8,10 @@ import test from "node:test";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createFileMutationCoordinator } from "../file-mutation-coordinator.js";
+import {
+  createFileMutationCoordinator,
+  withMutationRecovery,
+} from "../file-mutation-coordinator.js";
 
 async function fixture(t, overrides) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "shared-mutation-cleanup-"));
@@ -20,6 +23,30 @@ async function fixture(t, overrides) {
   });
   return { root, lock, coordinator };
 }
+
+test("restart reclaims abandoned lock and ticket without shortening the lease", async (t) => {
+  const { root, lock, coordinator } = await fixture(t, () => ({}));
+  coordinator.readTiming = () => ({ timeoutMs: 100, staleMs: 300, pollMs: 5 });
+  await fs.writeFile(lock, "interrupted");
+  await fs.writeFile(`${lock}.wait-choosing-interrupted`, "interrupted");
+  await assert.rejects(coordinator.run(lock, assert.fail), { code: "FILE_MUTATION_BUSY" });
+  assert.equal(await fs.readFile(lock, "utf8"), "interrupted");
+  await withMutationRecovery(() => coordinator.run(lock, () => {}));
+  assert.deepEqual(await fs.readdir(root), []);
+});
+
+test("restart cannot reclaim a lock with a live heartbeat", async (t) => {
+  const { lock, coordinator } = await fixture(t, () => ({}));
+  const timing = () => ({ timeoutMs: 100, staleMs: 300, pollMs: 5 });
+  coordinator.readTiming = timing;
+  const peer = new coordinator.constructor({ readTiming: timing });
+  await coordinator.run(lock, async () => {
+    const owner = await fs.readFile(lock, "utf8");
+    const attempt = withMutationRecovery(() => peer.run(lock, assert.fail));
+    await assert.rejects(attempt, { code: "FILE_MUTATION_BUSY" });
+    assert.equal(await fs.readFile(lock, "utf8"), owner);
+  });
+});
 
 test("lock release failure rejects an otherwise successful mutation", async (t) => {
   const failure = new Error("remove lock failed");

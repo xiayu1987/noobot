@@ -4,9 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { randomUUID } from "node:crypto";
-import { createRequire } from "node:module";
-import { getSystemErrorName } from "node:util";
-import { PLATFORM } from "./platform.js";
+import { publishExclusive } from "@noobot/shared/exclusive-publication";
 import path from "node:path";
 import { isTransientAtomicRenameError } from "./file-system.js";
 import { isFunction } from "@noobot/shared/value";
@@ -28,24 +26,10 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-let renameNoReplace;
-
 export async function publishFileExclusive(source, target, { link, remove }) {
-  if (process.platform !== PLATFORM.ANDROID) {
+  return publishExclusive(source, target, async () => {
     await link(source, target);
     await remove(source);
-    return;
-  }
-  renameNoReplace ??= createRequire(import.meta.url)("./publish.node");
-  const errno = renameNoReplace(source, target);
-  if (errno === 0) return;
-  const code = getSystemErrorName(-errno);
-  throw Object.assign(new Error(`${code}: renameat2 '${source}' -> '${target}'`), {
-    code,
-    errno: -errno,
-    syscall: "renameat2",
-    path: source,
-    dest: target,
   });
 }
 

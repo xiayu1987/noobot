@@ -10,20 +10,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -103,8 +96,8 @@ class UbuntuActivity : ComponentActivity() {
         return try {
             ExecutionSelection.current(this) == ExecutionSelection.UBUNTU
         } catch (failure: java.io.UncheckedIOException) {
-            TextButton(onClick = { finish() }) {
-                Text(Strings.text(R.string.ubuntu_env_error, failure.message))
+            environmentPage(Strings.text(R.string.ubuntu_title), back = { finish() }) {
+                Text(Strings.text(R.string.ubuntu_env_error, failure.message), color = MaterialTheme.colorScheme.error)
             }
             null
         }
@@ -121,14 +114,6 @@ class UbuntuActivity : ComponentActivity() {
 
     @Composable
     private fun manager() {
-        Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            pageHeader(Strings.text(R.string.ubuntu_title), back = { finish() })
-            managerContent()
-        }
-    }
-
-    @Composable
-    private fun managerContent() {
         val enabled = ubuntuEnabled() ?: return
         val active by Maintenance.active.collectAsState()
         val message by Maintenance.message.collectAsState()
@@ -141,13 +126,10 @@ class UbuntuActivity : ComponentActivity() {
         val extensions by extensionState(ready && active == null, refresh)
         keepAwake(active != null)
         val state = status(active, ready, enabled, installed)
-        Column(
-            Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Spacing.inset),
-            verticalArrangement = Arrangement.spacedBy(Spacing.item),
-        ) {
-            infoPanel {
+        environmentPage(Strings.text(R.string.ubuntu_title), back = { finish() }) {
+            infoPanel(highlight = true) {
                 Text("24.04 LTS  ·  ARM64  ·  PRoot", style = MaterialTheme.typography.labelLarge)
-                Text(state, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                statusTitle(state)
                 if (active != null) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text(Strings.text(R.string.foreground))

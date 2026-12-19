@@ -10,8 +10,119 @@ import path from "node:path";
 import { MODEL_LIBRARY_VERSION, listModelLibraryOptions } from "@noobot/model-protocol";
 import { requireConfigDocumentValues } from "@noobot/agent-config-protocol";
 import { partitionCollectionReadMinimumBytes } from "@noobot/session-protocol/partition-journal-budget";
-import { upgradeGlobalConfig } from "../bootstrap/upgrade-global-config.js";
+import {
+  recoverUnreadableConfig,
+  upgradeGlobalConfig,
+} from "../bootstrap/upgrade-global-config.js";
 import { createServiceGlobalConfigSource } from "../services/global-config-source.js";
+import { CONFIG_COMMIT_DEFERRED } from "@noobot/runtime-events";
+
+test("failed upgrade commit exposes only the migrated snapshot until a clean restart", async (context) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "noobot-deferred-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const filePath = path.join(root, "global.config.json");
+  const original = JSON.stringify({ model_library_version: MODEL_LIBRARY_VERSION - 1 });
+  await writeFile(filePath, original);
+  const source = createServiceGlobalConfigSource({ filePath });
+  const failed = {
+    ...source,
+    async saveRawConfig() {
+      throw Object.assign(new Error("read only"), { code: "EROFS" });
+    },
+  };
+  const report = await upgradeGlobalConfig(failed);
+  assert.equal(report.changed, false);
+  assert.deepEqual(report.issues.at(-1), { code: CONFIG_COMMIT_DEFERRED, cause: "EROFS" });
+  assert.equal(await readFile(filePath, "utf8"), original);
+  const snapshot = await source.loadRawConfig();
+  assert.equal(snapshot.model_library_version, MODEL_LIBRARY_VERSION);
+  snapshot.model_library_version = -1;
+  assert.equal((await source.loadRawConfig()).model_library_version, MODEL_LIBRARY_VERSION);
+  await assert.rejects(source.saveRawConfig({}), { code: CONFIG_COMMIT_DEFERRED });
+  const restarted = createServiceGlobalConfigSource({ filePath });
+  assert.equal((await upgradeGlobalConfig(restarted)).changed, true);
+  assert.deepEqual(await restarted.loadRawConfig(), await source.loadRawConfig());
+  assert.equal((await upgradeGlobalConfig(restarted)).changed, false);
+  assert.equal((await readdir(root)).filter((name) => name.endsWith(".bak")).length, 1);
+});
+
+test("a concurrent edit after backup is never replaced by a planned upgrade", async (context) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "noobot-upgrade-edit-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const filePath = path.join(root, "global.config.json");
+  await writeFile(filePath, JSON.stringify({ model_library_version: MODEL_LIBRARY_VERSION - 1 }));
+  const source = createServiceGlobalConfigSource({ filePath });
+  const save = source.saveRawConfig;
+  source.saveRawConfig = async (...args) => {
+    await writeFile(filePath, "{}");
+    await save(...args);
+  };
+  await assert.rejects(upgradeGlobalConfig(source), /changed before publication/);
+  assert.equal(await readFile(filePath, "utf8"), "{}");
+  assert.equal((await readdir(root)).length, 2);
+});
+
+test("a repair during backup validation invalidates an approved restore", async (context) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "noobot-concurrent-restore-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const filePath = path.join(root, "global.config.json");
+  const source = createServiceGlobalConfigSource({ filePath });
+  await writeFile(filePath, "broken");
+  await writeFile(`${filePath}.config-repair-1.bak`, "{}");
+  const { fingerprint } = await recoverUnreadableConfig(source, undefined, assert.ok);
+  await assert.rejects(
+    recoverUnreadableConfig(source, fingerprint, () => writeFile(filePath, "{}")),
+    /changed during recovery/,
+  );
+  assert.deepEqual(await source.loadRawConfig(), {});
+});
+
+test("missing configuration requires confirmation and cannot replace a concurrent repair", async (context) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "noobot-missing-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const filePath = path.join(root, "global.config.json");
+  const source = createServiceGlobalConfigSource({ filePath });
+  await writeFile(`${filePath}.config-repair-1.bak`, "{}");
+  const { fingerprint } = await recoverUnreadableConfig(source, undefined, assert.ok);
+  assert.match(fingerprint, /^[a-f0-9]{64}$/);
+  await assert.rejects(stat(filePath), { code: "ENOENT" });
+  await assert.rejects(
+    recoverUnreadableConfig(source, fingerprint, () => writeFile(filePath, "{}")),
+    { code: "EEXIST" },
+  );
+  assert.equal(await readFile(filePath, "utf8"), "{}");
+  await rm(filePath);
+  assert.deepEqual(await recoverUnreadableConfig(source, fingerprint, assert.ok), {
+    restored: true,
+  });
+  assert.equal((await source.loadRawConfig()).model_library_version, MODEL_LIBRARY_VERSION);
+  assert.equal(await recoverUnreadableConfig(source, fingerprint, assert.ok), null);
+});
+
+test("restore binds approval to damaged data and backup", async (context) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "noobot-restore-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const filePath = path.join(root, "global.config.json");
+  const source = createServiceGlobalConfigSource({ filePath });
+  const recover = (approval) => recoverUnreadableConfig(source, approval, assert.ok);
+  await writeFile(filePath, "bad");
+  assert.deepEqual(await recover(), { restored: false });
+  await writeFile(`${filePath}.model-library-1.bak`, "{}");
+  const first = await recover();
+  assert.match(first.fingerprint, /^[a-f0-9]{64}$/);
+  await writeFile(filePath, "broken");
+  const second = await recover(first.fingerprint);
+  assert.notEqual(first.fingerprint, second.fingerprint);
+  await writeFile(`${filePath}.model-library-1.bak`, "{ }");
+  const changed = await recover(second.fingerprint);
+  assert.notEqual(changed.fingerprint, second.fingerprint);
+  assert.equal(await readFile(filePath, "utf8"), "broken");
+  assert.equal((await recover(changed.fingerprint)).restored, true);
+  assert.equal((await source.loadRawConfig()).model_library_version, MODEL_LIBRARY_VERSION);
+  assert.equal(await recover(changed.fingerprint), null);
+  const archived = (await readdir(root)).find((name) => name.includes(".damaged-"));
+  assert.equal(await readFile(path.join(root, archived), "utf8"), "broken");
+});
 
 async function fileSnapshot(filePath) {
   const handle = await open(filePath, "r");

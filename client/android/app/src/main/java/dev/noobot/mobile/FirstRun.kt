@@ -34,7 +34,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -56,9 +55,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -161,7 +157,7 @@ private fun SetupForm.content(complete: () -> Unit) {
         contentAlignment = Alignment.Center) {
         Column(
             Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Spacing.inset),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            verticalArrangement = Arrangement.spacedBy(Spacing.inset),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Image(painterResource(R.drawable.ic_noobot), null, Modifier.size(44.dp))
@@ -179,10 +175,10 @@ private fun SetupForm.content(complete: () -> Unit) {
                 step(Modifier.weight(1f), Strings.text(R.string.model), "2", second)
             }
             Surface(
-                shape = MaterialTheme.shapes.extraLarge, color = colors.surface,
-                border = BorderStroke(1.dp, colors.outlineVariant), shadowElevation = 2.dp,
+                shape = MaterialTheme.shapes.large, color = colors.surface,
+                border = BorderStroke(1.dp, colors.outlineVariant),
             ) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(Spacing.inset)) {
+                Column(Modifier.padding(Spacing.inset), verticalArrangement = Arrangement.spacedBy(Spacing.inset)) {
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
                         Text(
                             if (second) Strings.text(R.string.setup_model)
@@ -199,13 +195,7 @@ private fun SetupForm.content(complete: () -> Unit) {
                         setupField(Strings.text(R.string.username), user, true) { user = it; error = "" }
                         setupField(Strings.text(R.string.connection_code), code, true, true) { code = it; error = "" }
                     }
-                    if (error.isNotEmpty()) {
-                        Text(
-                            error, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
-                                .background(colors.errorContainer, MaterialTheme.shapes.medium).padding(Spacing.group),
-                            color = colors.onErrorContainer, style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
+                    if (error.isNotEmpty()) errorNotice(error)
                     actions(complete)
                 }
             }
@@ -257,7 +247,12 @@ private fun SetupForm.modelFields() {
 @Composable
 private fun SetupForm.actions(complete: () -> Unit) {
     val scope = rememberCoroutineScope()
-    Button(onClick = {
+    val label = when {
+        busy -> R.string.saving
+        second -> R.string.finish_setup
+        else -> R.string.next
+    }
+    primaryAction(Strings.text(label), enabled = !busy && (!second || model != null)) {
         error = validate()
         if (error.isEmpty() && !busy) {
             if (!second) second = true else {
@@ -265,14 +260,6 @@ private fun SetupForm.actions(complete: () -> Unit) {
                 scope.launch { save(complete) }
             }
         }
-    }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        shape = MaterialTheme.shapes.medium, enabled = !busy && (!second || model != null),
-    ) {
-        Text(when {
-            busy -> Strings.text(R.string.saving)
-            second -> Strings.text(R.string.finish_setup)
-            else -> Strings.text(R.string.next)
-        }, style = MaterialTheme.typography.titleMedium)
     }
     if (second) TextButton(back, Modifier.fillMaxWidth(), enabled = !busy) { Text(Strings.text(R.string.back)) }
 }

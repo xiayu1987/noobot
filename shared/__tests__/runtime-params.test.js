@@ -18,6 +18,7 @@ import {
 } from "../runtime-params.js";
 import {
   createRuntimeParamsStore,
+  migrateRuntimeParamsFile,
   readRuntimeParamsDocument,
   assertRuntimeParamsFileWriteAllowed,
 } from "../runtime-params-node.js";
@@ -34,6 +35,61 @@ function fixture(t) {
     store: createRuntimeParamsStore(file),
   };
 }
+
+test("deferred store serves the validated snapshot and refuses edits until restart", (t) => {
+  const { file } = fixture(t);
+  const moduleUrl = new URL("../runtime-params-node.js", import.meta.url).href;
+  const document = createDefaultRuntimeParamsDocument();
+  const script = `import assert from 'node:assert/strict';
+    import { initializeRuntimeParams, createRuntimeParamsStore } from ${JSON.stringify(moduleUrl)};
+    const file = ${JSON.stringify(file)};
+    const pendingCommit = ${JSON.stringify(document)};
+    initializeRuntimeParams(file, { pendingCommit });
+    const store = createRuntimeParamsStore(file);
+    const state = store.read();
+    assert.equal(state.readOnlyReason, 'RUNTIME_PARAMS_COMMIT_DEFERRED');
+    assert.equal(state.activeRevision, pendingCommit.revision);
+    assert.equal(state.restartRequired, true);
+    assert.throws(() => store.save({}, 'admin'), { code: state.readOnlyReason, statusCode: 409 });`;
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ ...document, schemaVersion: document.schemaVersion - 1 }),
+  );
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", script]);
+  assert.equal(child.status, 0, String(child.stderr));
+});
+
+test("deferred migration preserves the source and retries only a validated plan", (t) => {
+  const { file } = fixture(t);
+  const current = createDefaultRuntimeParamsDocument();
+  const original = JSON.stringify({ ...current, schemaVersion: current.schemaVersion - 1 });
+  fs.writeFileSync(file, original);
+  const deferred = [];
+  const options = {
+    write: true,
+    transform: (stored) => ({
+      document: { ...stored, schemaVersion: current.schemaVersion },
+    }),
+    onDeferred: (document, code) => deferred.push({ document, code }),
+  };
+  const rename = t.mock.method(fs, "renameSync", () => {
+    throw Object.assign(new Error("no space"), { code: "ENOSPC" });
+  });
+  migrateRuntimeParamsFile(file, options);
+  assert.deepEqual(deferred, [{ document: current, code: "ENOSPC" }]);
+  assert.equal(fs.readFileSync(file, "utf8"), original);
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), [path.basename(file)]);
+  rename.mock.mockImplementation(() => {
+    fs.writeFileSync(file, JSON.stringify(current));
+    throw Object.assign(new Error("changed"), { code: "EIO" });
+  });
+  assert.throws(() => migrateRuntimeParamsFile(file, options), { code: "EIO" });
+  rename.mock.restore();
+  fs.writeFileSync(file, original);
+  migrateRuntimeParamsFile(file, options);
+  assert.deepEqual(readRuntimeParamsDocument(file), current);
+  assert.equal(deferred.length, 1);
+});
 
 test("catalog has unique keys, valid defaults, and translated names and descriptions", () => {
   assert.equal(

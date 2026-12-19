@@ -66,18 +66,13 @@ function allowedModels(template, builtins) {
   });
 }
 
-export async function firstRun(root, loadTemplate) {
+export async function firstRun(root, loadTemplate, notifySetup) {
   const config = path.join(root, "global.config.json");
   const workspace = path.join(root, "workspace");
   const params = path.join(workspace, "config-params.json");
   const journal = path.join(root, ".setup-rollback");
   recoverSetup(journal, params, config);
-  if (present(config)) {
-    const saved = JSON.parse(fs.readFileSync(config, "utf8"));
-    if (!validAccount(saved?.super_admin?.user_id, saved?.super_admin?.connect_code))
-      throw new Error("Invalid Android administrator configuration");
-    return config;
-  }
+  if (present(config) || (present(workspace) && fs.readdirSync(workspace).length)) return config;
   const template = loadTemplate();
   const builtins = listBuiltinConfigParams();
   const models = allowedModels(template, builtins);
@@ -160,11 +155,20 @@ export async function firstRun(root, loadTemplate) {
       resolve();
     });
     publish(path.join(root, "ready"), `${origin}/\nsetup:${setup}`);
+    notifySetup();
   }).finally(() => {
     server.close();
     fs.rmSync(path.join(root, "ready"), { force: true });
   });
   return config;
+}
+
+export function androidProfile(config) {
+  const userId = config?.superAdmin?.userId;
+  const connectCode = config?.superAdmin?.connectCode;
+  if (!validAccount(userId, connectCode))
+    throw new Error("Invalid Android administrator configuration");
+  return { userId, connectCode };
 }
 
 function validAccount(user, code) {

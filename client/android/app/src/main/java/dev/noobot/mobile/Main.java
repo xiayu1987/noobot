@@ -16,11 +16,9 @@ import java.util.zip.*;
 
 public class Main extends ComponentActivity {
  static native int boot(String path);
- private String error;
  WebView web;
  private DownloadChannel downloads;
  private void disconnectDownloads(){if(downloads!=null){downloads.close();downloads=null;}}
- static boolean cleaning;
  ValueCallback<Uri[]> selection;
  private static void cleanRuntimes(File dir){
   File[] files=dir.listFiles();
@@ -29,12 +27,7 @@ public class Main extends ComponentActivity {
    Path p=f.toPath();
    if(!Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS)) continue;
    String name=f.getName();
-   if(name.matches("old-[0-9]{13}")){
-    String[] markers=f.list((d,n)->n.matches("[.]installed-[0-9]{13}"));
-    if(markers==null || markers.length!=1 || !new File(f,"start.cjs").isFile()
-      || !new File(f,"links.json").isFile() || new File(f,"workspace").exists()) continue;
-    p=Files.move(p,p.resolveSibling(".runtime-trash-"+name));
-   }else if(!name.matches("[.]runtime-trash-old-[0-9]{13}")) continue;
+   if(!name.matches("[.]runtime-(stage|trash)-[0-9a-f-]+") || new File(f,"workspace").exists()) continue;
    Files.walkFileTree(p,new SimpleFileVisitor<Path>(){
     public FileVisitResult visitFile(Path file,BasicFileAttributes a)throws IOException{
      Files.delete(file);return FileVisitResult.CONTINUE;
@@ -46,12 +39,21 @@ public class Main extends ComponentActivity {
    });
   }catch(IOException e){android.util.Log.w("NoobotLocal","cleanup deferred",e);}
  }
- static void launch(File dir,android.content.res.AssetManager assets,long version){
-  try {
+ static void launch(File dir,android.content.res.AssetManager assets,java.util.function.Consumer<String> publish)throws Exception{
+   String version;
+   try(BufferedReader in=new BufferedReader(new InputStreamReader(assets.open("runtime.zip.sha256")))){
+    version=in.readLine();
+    if(version==null || !version.matches("[0-9a-f]{64}")) throw new IOException("Invalid runtime digest");
+   }
+   cleanRuntimes(dir);
    File app=new File(dir,"app"), marker=new File(app,".installed-"+version);
-   if(!marker.exists()){
-    File stage=Files.createTempDirectory(dir.toPath(),"stage").toFile();
-    try(ZipInputStream zip=new ZipInputStream(new BufferedInputStream(assets.open("runtime.zip")))){
+   if(!marker.isFile()){
+    File stage=Files.createTempDirectory(dir.toPath(),".runtime-stage-").toFile();
+    java.security.MessageDigest digest=java.security.MessageDigest.getInstance("SHA-256");
+    byte[] buffer=new byte[32768];
+    try(java.security.DigestInputStream input=new java.security.DigestInputStream(
+         new BufferedInputStream(assets.open("runtime.zip")),digest);
+        ZipInputStream zip=new ZipInputStream(input)){
      ZipEntry entry;
      while((entry=zip.getNextEntry())!=null){
       File dest=new File(stage,entry.getName());
@@ -59,26 +61,49 @@ public class Main extends ComponentActivity {
       if(entry.isDirectory()){Files.createDirectories(dest.toPath());continue;}
       Files.createDirectories(dest.toPath().getParent());
       try(FileOutputStream out=new FileOutputStream(dest)){
-       byte[] buffer=new byte[32768];
        int count;
        while((count=zip.read(buffer))!=-1) out.write(buffer,0,count);
       }
      }
+     while(input.read(buffer)!=-1) {}
     }
+    if(!new java.math.BigInteger(version,16).equals(new java.math.BigInteger(1,digest.digest())))
+     throw new IOException("Runtime digest mismatch");
     Files.createFile(stage.toPath().resolve(marker.getName()));
-    Path backup=new File(dir,"old-"+version).toPath();
+    Path backup=dir.toPath().resolve(".runtime-trash-"+java.util.UUID.randomUUID());
     boolean replacing=app.exists();
     if(replacing) Files.move(app.toPath(),backup);
     try { Files.move(stage.toPath(),app.toPath()); }
     catch(IOException e){if(replacing) Files.move(backup,app.toPath());throw e;}
+    if(replacing) new Thread(()->cleanRuntimes(dir),"runtime-cleanup").start();
    }
    System.loadLibrary("bridge");
-   throw new IOException("Node exit "+boot(new File(app,"start.cjs").toString()));
-  } catch(Throwable t){
-   try { Files.write(new File(dir,"failure").toPath(),t.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
-   catch(IOException failure){android.util.Log.e("NoobotLocal","failure persistence",failure);}
-   android.util.Log.e("NoobotLocal","boot",t);
-  }
+   android.os.ParcelFileDescriptor[] pipe=android.os.ParcelFileDescriptor.createPipe();
+   java.util.concurrent.FutureTask<Boolean> result=new java.util.concurrent.FutureTask<>(()->{
+     try(BufferedReader reader=new BufferedReader(new InputStreamReader(
+         new android.os.ParcelFileDescriptor.AutoCloseInputStream(pipe[0]),java.nio.charset.StandardCharsets.UTF_8))){
+      String frame;
+      while((frame=reader.readLine())!=null){
+       if(frame.isEmpty()) throw new IOException("Empty startup frame");
+       publish.accept(frame);
+       if(frame.startsWith(BuildConfig.STARTUP_PROGRESS) || BuildConfig.STARTUP_SETUP.equals(frame)) continue;
+       pipe[1].close();
+       return BuildConfig.STARTUP_READY.equals(frame);
+      }
+      throw new EOFException("Missing startup result");
+     }catch(IOException failure){
+      android.util.Log.e("NoobotLocal","Startup result",failure);
+      publish.accept(BuildConfig.STARTUP_BACKEND);
+      return false;
+     }
+   });
+   int exitCode;
+   try(android.os.ParcelFileDescriptor writer=pipe[1]){
+    new Thread(result,"startup-result").start();
+    android.system.Os.setenv(BuildConfig.STARTUP_PIPE,Integer.toString(writer.getFd()),true);
+    exitCode=boot(new File(app,"start.cjs").toString());
+   }
+   if(result.get()) throw new IOException("Node exit "+exitCode);
  }
  private String origin;
  private String draft;
@@ -118,27 +143,108 @@ public class Main extends ComponentActivity {
   receive(intent);
  }
  private final android.os.Handler runtimeHandler=new android.os.Handler(android.os.Looper.getMainLooper());
- private final Runnable runtimeMonitor=new Runnable(){
-  public void run(){
-   if(isDestroyed()) return;
-   try {
-    File ready=new File(getFilesDir(),"ready");
-    if(origin!=null && ready.isFile()){
-     String value=new String(Files.readAllBytes(ready.toPath()),java.nio.charset.StandardCharsets.UTF_8);
-     String nextOrigin=value.split("\n",2)[0];
-     if(!nextOrigin.equals(origin) || (web==null && !value.equals(setupReady))){
-      disconnectDownloads();
-      WebView previous=web;web=null;compose.updateWeb(null);
-      if(previous!=null) previous.destroy();
-      loaded=false;error=null;show(value);
-     }
-    }else if(setupReady!=null && new File(getFilesDir(),"failure").isFile()){
-     compose.showFailure();
+ private boolean retrying, bound;
+ private android.os.IBinder runtimeBinder;
+ private String startupProblem, startupProgress;
+ private String publishedPayload;
+ private final Runnable runtimeMonitor=this::refreshRuntime;
+ private final android.content.ServiceConnection runtimeConnection=new android.content.ServiceConnection(){
+  public void onServiceConnected(android.content.ComponentName name,android.os.IBinder binder){
+   runtimeBinder=binder;retrying=false;startupProblem=null;startupProgress=null;publishedPayload=null;
+   android.os.Message request=android.os.Message.obtain();
+   request.replyTo=new android.os.Messenger(new android.os.Handler(getMainLooper(),message->{
+    if(!isDestroyed() && runtimeBinder==binder && !retrying){
+     startupProblem=message.getData().getString(RuntimeService.STARTUP_PROBLEM);
+     startupProgress=message.getData().getString(BuildConfig.STARTUP_PROGRESS);
+     publishedPayload=message.getData().getString(BuildConfig.STARTUP_READY);
+     refreshRuntime();
     }
-   }catch(IOException failure){android.util.Log.w("NoobotLocal","runtime reconnect pending",failure);}
-   runtimeHandler.postDelayed(this,1000);
+    return true;
+   }));
+   try { new android.os.Messenger(binder).send(request); }
+   catch(android.os.RemoteException failure){
+    android.util.Log.e("NoobotLocal","Cannot subscribe to startup",failure);
+    startupProblem=BuildConfig.STARTUP_BACKEND;
+   }
+   refreshRuntime();
+  }
+  public void onNullBinding(android.content.ComponentName name){retrying=false;compose.showFailure(BuildConfig.STARTUP_BACKEND);}
+  public void onServiceDisconnected(android.content.ComponentName name){
+   runtimeBinder=null;
+   resetRuntime();
+   if(retrying) reconnectRuntime();
+   else compose.showFailure(BuildConfig.STARTUP_BACKEND);
   }
  };
+ private void resetRuntime(){
+  disconnectDownloads();
+  WebView previous=web;web=null;compose.updateWeb(null);
+  if(previous!=null) previous.destroy();
+  loaded=false;origin=null;setupReady=null;compose.clearSetup();compose.updateProgress(null);
+ }
+ void retryStartup(boolean restore){
+  if(retrying) return;
+  if(restore){
+   Path dir=getFilesDir().toPath();
+   if(startupProblem==null || !startupProblem.startsWith(BuildConfig.RESTORE_PREFIX)) return;
+   try {
+    Path temporary=dir.resolve(BuildConfig.RESTORE_REQUEST+".tmp");
+    Files.write(temporary,startupProblem.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    Files.move(temporary,dir.resolve(BuildConfig.RESTORE_REQUEST),StandardCopyOption.ATOMIC_MOVE);
+   }
+   catch(IOException error){android.util.Log.e("NoobotLocal","Cannot request restore",error);compose.showFailure(BuildConfig.STARTUP_BACKEND);return;}
+  }
+  retrying=true;resetRuntime();
+  if(runtimeBinder==null){reconnectRuntime();return;}
+  startForegroundService(new Intent(this,RuntimeService.class).setAction(RuntimeService.RETRY));
+ }
+ private String read(File file)throws IOException{
+  return new String(Files.readAllBytes(file.toPath()),java.nio.charset.StandardCharsets.UTF_8);
+ }
+ private void refreshRuntime(){
+  runtimeHandler.removeCallbacks(runtimeMonitor);
+  if(isDestroyed() || runtimeBinder==null || retrying) return;
+  File ready=new File(getFilesDir(),"ready");
+  try {
+   if(startupProblem!=null){
+    resetRuntime();compose.showFailure(startupProblem);return;
+   }
+   if(web!=null) return;
+   if(publishedPayload!=null){
+    if(setupReady!=null && BuildConfig.STARTUP_SETUP.equals(publishedPayload)) return;
+    show(read(ready));
+   }
+   if(startupProgress==null) return;
+   org.json.JSONObject state=new org.json.JSONObject(startupProgress);
+   if(web!=null){
+    compose.updateDeferredCommits(state.getBoolean("configCommitDeferred"),
+            state.getBoolean("runtimeParamsCommitDeferred"));
+    int issues=state.getInt("issues");
+    if(issues>0) android.widget.Toast.makeText(this,Strings.text(R.string.startup_issues,issues),android.widget.Toast.LENGTH_LONG).show();
+    return;
+   }
+   long remaining=state.getLong("expiresAt")-System.currentTimeMillis();
+   if(remaining<=0){compose.updateProgress(Strings.text(R.string.startup_idle));return;}
+   runtimeHandler.postDelayed(runtimeMonitor,remaining);
+   int label;
+   switch(state.getString("phase")){
+    case "config": label=R.string.startup_config;break;
+    case "workspace": label=R.string.startup_workspace;break;
+    case "recovery": label=R.string.startup_recovery;break;
+    case "service": label=R.string.starting;break;
+    default: throw new org.json.JSONException("Unknown startup phase");
+   }
+   String message=Strings.text(label);
+   if(state.has("count")) message=Strings.text(R.string.startup_position,message,state.getInt("index"),state.getInt("count"));
+   compose.updateProgress(message);
+  }catch(IOException | org.json.JSONException | IllegalArgumentException exception){
+   android.util.Log.e("NoobotLocal","Invalid runtime state",exception);
+   if(web==null){
+    if(publishedPayload==null) compose.updateProgress(Strings.text(R.string.startup_unavailable));
+    else compose.showFailure(BuildConfig.STARTUP_BACKEND);
+   }
+  }
+ }
  @Override protected void onResume(){
   super.onResume();
   startForegroundService(new Intent(this,RuntimeService.class));
@@ -152,29 +258,23 @@ public class Main extends ComponentActivity {
  public void onCreate(Bundle b){
   super.onCreate(b);
   getWindow().setDecorFitsSystemWindows(false);
-  startForegroundService(new Intent(this,RuntimeService.class));
   if(android.os.Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
     !=android.content.pm.PackageManager.PERMISSION_GRANTED)
    requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},103);
   if(b!=null) draft=b.getString("draft");
   else if((getIntent().getFlags()&Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)==0) receive(getIntent());
   compose=MainCompose.install(this);
-  File dir=getFilesDir(), ready=new File(dir,"ready"),failure=new File(dir,"failure");
-  runtimeHandler.post(new Runnable(){int n; public void run(){
-   if(isDestroyed()) return;
-   try{
-    if(ready.exists()){error=null;show(new String(Files.readAllBytes(ready.toPath()),"UTF-8"));return;}
-    if(failure.exists() && error==null){
-     error=Strings.text(R.string.startup_backend);
-     compose.updateStartupError(error);
-    }else if(error!=null && !failure.exists()){
-     error=null;
-     compose.updateStartupError(null);
-    }
-   }catch(Exception e){error=e.toString();}
-   if(++n>900) compose.updateStartupError(error==null?Strings.text(R.string.startup_timeout):error);
-   else runtimeHandler.postDelayed(this,100);
-  }});
+  connectRuntime();
+ }
+ private void reconnectRuntime(){
+  if(bound) unbindService(runtimeConnection);
+  connectRuntime();
+ }
+ private void connectRuntime(){
+  Intent runtime=new Intent(this,RuntimeService.class);
+  startForegroundService(runtime);
+  bound=bindService(runtime,runtimeConnection,0);
+  if(!bound){retrying=false;compose.showFailure(BuildConfig.STARTUP_BACKEND);}
  }
  void handleBack(){navigateBack();}
  private void navigateBack(){
@@ -192,12 +292,14 @@ public class Main extends ComponentActivity {
   String[] parts=url.split("\n",2);
   if(parts.length!=2 || !parts[0].matches("http://127[.]0[.]0[.]1:[0-9]+/")) throw new IllegalArgumentException();
   String base=parts[0];
-  origin=base;
-  if(parts[1].startsWith("setup:")){
+  if(BuildConfig.STARTUP_SETUP.equals(publishedPayload)){
+   if(!parts[1].startsWith("setup:")) throw new IllegalArgumentException();
    setupReady=url;
    compose.showSetup(base,parts[1].substring(6));
    return;
   }
+  if(!BuildConfig.STARTUP_READY.equals(publishedPayload)) throw new IllegalArgumentException();
+  origin=base;
   setupReady=null;
   compose.clearSetup();
   android.util.Log.i("NoobotWebView","show bootstrap for "+Uri.parse(base).getHost()+":"+Uri.parse(base).getPort());
@@ -223,16 +325,6 @@ public class Main extends ComponentActivity {
     if(!base.equals(Uri.parse(s).buildUpon().clearQuery().fragment(null).build().toString())) return;
     if(downloads==null) downloads=new DownloadChannel(w,base);
     if(!loaded){loaded=true;insertDraft(0);}
-    if(!cleaning) w.postDelayed(new Runnable(){int attempts;
-     public void run(){
-     if(w!=Main.this.web || isDestroyed() || cleaning || error!=null) return;
-     w.evaluateJavascript("performance.getEntriesByType('resource').some(r=>r.responseStatus===200 && r.name.startsWith(location.origin+'/api/internal/sessions/'))",v->{
-      if(w==Main.this.web && !isDestroyed() && !cleaning && error==null && "true".equals(v)){
-       cleaning=true;File dir=getFilesDir();
-       new Thread(()->cleanRuntimes(dir),"runtime-cleanup").start();
-      }else if(w==Main.this.web && !isDestroyed() && ++attempts<30) w.postDelayed(this,1000);
-     });
-    }},1000);
    }
   });
   web.setWebChromeClient(new WebChromeClient(){
@@ -268,6 +360,7 @@ public class Main extends ComponentActivity {
   cb.onReceiveValue(uris.isEmpty()?null:uris.toArray(new Uri[0]));
  }
  protected void onDestroy(){
+  if(bound) unbindService(runtimeConnection);
   disconnectDownloads();
   runtimeHandler.removeCallbacksAndMessages(null);
   if(selection!=null){selection.onReceiveValue(null);selection=null;}

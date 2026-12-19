@@ -27,7 +27,7 @@ def verify_runtime(runtime):
     unique_entries(runtime)
     if 'first-run.html' in runtime.NameToInfo:
         raise ValueError('Obsolete HTML onboarding page')
-    for name in ('links.json', 'web/index.html', 'platform-compatibility/src/publish.node',
+    for name in ('links.json', 'web/index.html', 'shared/publish.node',
                  'node_modules/fs-native-extensions/prebuilds/android-arm64/fs-native-extensions.node',
                  'service/config/global.config.example.json', 'service/app-runtime.js',
                  'agent-proxy/src/server/main.js'):

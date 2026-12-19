@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 import fs from "node:fs";
+import { isMigrationCommitError } from "./migration.js";
+import { isDeepStrictEqual } from "node:util";
+import { publishExclusive } from "./exclusive-publication.js";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { isPlainObject } from "./value.js";
@@ -50,35 +53,56 @@ const lockStaleDefinition = RUNTIME_PARAM_CATALOG.find(
   ({ key }) => key === "time.fileMutation.lockStaleMs",
 );
 
-export function migrateRuntimeParamsFile(filePath, { catalog, transform, write }) {
+export function migrateRuntimeParamsFile(
+  filePath,
+  { catalog, transform, write, onDeferred, commitBlockers = [] },
+) {
   function prepare() {
     const stored = parseRuntimeParamsDocument(filePath);
     const { document, report } = transform(stored);
     const next = validateRuntimeParamsDocument(document, catalog);
-    return { next, changed: document !== stored, report };
+    return { stored, next, changed: document !== stored, report };
   }
   if (!write) return prepare().report;
-  return withStoreLock(
-    `${filePath}.lock`,
-    () => runtimeParamValue(prepare().next, lockStaleDefinition),
-    () => {
-      const { next, changed, report } = prepare();
-      if (changed) publishRuntimeParamsDocument(filePath, next);
-      return report;
-    },
-  );
+  if (commitBlockers.length) {
+    const snapshot = prepare();
+    onDeferred(snapshot.next, "RUNTIME_PARAMS_PREFLIGHT_BLOCKED", commitBlockers);
+    return snapshot.report;
+  }
+  let plan;
+  try {
+    return withStoreLock(
+      `${filePath}.lock`,
+      () => runtimeParamValue(prepare().next, lockStaleDefinition),
+      () => {
+        plan = prepare();
+        if (plan.changed) publishRuntimeParamsDocument(filePath, plan.next);
+        return plan.report;
+      },
+    );
+  } catch (error) {
+    if (!onDeferred || !isMigrationCommitError(error)) throw error;
+    plan ??= prepare();
+    if (!plan.changed || !isDeepStrictEqual(plan.stored, parseRuntimeParamsDocument(filePath)))
+      throw error;
+    onDeferred(plan.next, error.code);
+    return plan.report;
+  }
 }
 
+export const RUNTIME_PARAMS_COMMIT_DEFERRED = "RUNTIME_PARAMS_COMMIT_DEFERRED";
 let managedCatalog = RUNTIME_PARAM_CATALOG;
+let deferredMigration;
 
-export function initializeRuntimeParams(filePath, { catalog } = {}) {
+export function initializeRuntimeParams(filePath, { catalog, pendingCommit } = {}) {
   if (!path.isAbsolute(filePath)) throw new TypeError("runtime params path must be absolute");
-  const stored = parseRuntimeParamsDocument(filePath);
+  const stored = pendingCommit ?? parseRuntimeParamsDocument(filePath);
   const document = validateRuntimeParamsDocument(
     catalog ? stored : { ...stored, overrides: coreRuntimeParamOverrides(stored?.overrides) },
     catalog,
   );
   activateRuntimeParams(document, catalog);
+  deferredMigration = pendingCommit ? { filePath, document } : undefined;
   if (catalog) managedCatalog = catalog;
   return document;
 }
@@ -109,9 +133,14 @@ function busyError(lockFile) {
   );
 }
 
+function publishLockByLink(source, target) {
+  fs.linkSync(source, target);
+  fs.unlinkSync(source);
+}
+
 function publishLock(candidate, lockPath) {
   try {
-    fs.linkSync(candidate, lockPath);
+    publishExclusive(candidate, lockPath, publishLockByLink);
     return true;
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
@@ -121,12 +150,10 @@ function publishLock(candidate, lockPath) {
 
 function restoreReplacedLock(claimed, lockPath) {
   try {
-    fs.linkSync(claimed, lockPath);
+    publishExclusive(claimed, lockPath, publishLockByLink);
   } catch (error) {
     if (error.code === "EEXIST") throw lockCorrupted(lockPath, "was replaced concurrently");
     throw error;
-  } finally {
-    fs.unlinkSync(claimed);
   }
 }
 
@@ -158,8 +185,9 @@ function acquireStoreLock(lockPath, readStaleMs) {
       reclaimStaleLock(lockPath, owner);
     }
     return record;
-  } finally {
-    fs.unlinkSync(candidate);
+  } catch (error) {
+    fs.rmSync(candidate, { force: true });
+    throw error;
   }
 }
 
@@ -226,10 +254,24 @@ export function createRuntimeParamsStore(
   }
 
   function read() {
+    if (deferredMigration?.filePath === filePath) {
+      return {
+        ...project(deferredMigration.document),
+        readOnlyReason: RUNTIME_PARAMS_COMMIT_DEFERRED,
+        restartRequired: true,
+      };
+    }
     return project(readRuntimeParamsDocument(filePath, catalog));
   }
 
   function save(request, actor) {
+    if (deferredMigration?.filePath === filePath) {
+      throw runtimeParamsError(
+        RUNTIME_PARAMS_COMMIT_DEFERRED,
+        "Runtime parameter migration is read-only until restart",
+        409,
+      );
+    }
     if (
       !isPlainObject(request) ||
       Object.keys(request).some(

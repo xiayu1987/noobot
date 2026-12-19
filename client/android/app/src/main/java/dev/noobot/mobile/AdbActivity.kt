@@ -18,14 +18,6 @@ import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,7 +26,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 
 internal object AdbNotice {
     const val PAIRING_MS = 600_000L
@@ -113,8 +104,8 @@ class AdbReply : BroadcastReceiver() {
 }
 
 class AdbActivity : ComponentActivity() {
-    override fun onCreate(state: Bundle?) {
-        super.onCreate(state)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent { noobotTheme { screen() } }
     }
@@ -123,43 +114,34 @@ class AdbActivity : ComponentActivity() {
     private fun screen() {
         val status by AdbSession.status.collectAsState()
         val pending by AdbSession.review.collectAsState()
-        Column(
-            Modifier.fillMaxSize()
-                .safeDrawingPadding()
-                .padding(Spacing.inset)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(Spacing.group),
-        ) {
-            Text(Strings.text(R.string.adb_env), style = MaterialTheme.typography.titleLarge)
-            Text(Strings.text(status))
+        environmentPage(Strings.text(R.string.adb_env), back = { finish() }) {
+            infoPanel(highlight = true) {
+                statusTitle(Strings.text(status))
+                notificationSettings(status)
+            }
             pending?.let { review(it) }
-            Text(Strings.text(R.string.adb_guide))
-            notificationSettings(status)
+            Text(Strings.text(R.string.adb_guide), style = MaterialTheme.typography.bodyMedium)
             if (
                 status != R.string.adb_wait &&
                     status != R.string.adb_busy &&
                     status != R.string.adb_ready
             ) {
-                Button(onClick = { AdbSession.begin(this@AdbActivity) }) {
-                    Text(Strings.text(R.string.adb_pair))
-                }
+                primaryAction(Strings.text(R.string.adb_pair)) { AdbSession.begin(this@AdbActivity) }
                 if (remember(status) { AdbTransport.hasIdentity() }) {
                     if (remember(status) { AdbTransport.hasPeerPin(this@AdbActivity) }) {
-                        Text(Strings.text(R.string.adb_saved))
-                        Button(onClick = { AdbSession.connect(this@AdbActivity) }) {
-                            Text(Strings.text(R.string.adb_connect))
+                        caption(Strings.text(R.string.adb_saved))
+                        environmentAction(Strings.text(R.string.adb_connect)) {
+                            AdbSession.connect(this@AdbActivity)
                         }
                     } else {
                         Text(Strings.text(R.string.adb_incomplete))
                     }
-                    TextButton(onClick = { AdbSession.forget(this@AdbActivity) }) {
-                        Text(Strings.text(R.string.adb_forget))
+                    environmentAction(Strings.text(R.string.adb_forget), destructive = true) {
+                        AdbSession.forget(this@AdbActivity)
                     }
                 }
             } else {
-                TextButton(onClick = { AdbSession.disconnect() }) {
-                    Text(Strings.text(R.string.adb_disconnect))
-                }
+                environmentAction(Strings.text(R.string.adb_disconnect)) { AdbSession.disconnect() }
             }
             developmentSettings()
         }
@@ -167,13 +149,11 @@ class AdbActivity : ComponentActivity() {
     @Composable
     private fun review(item: Review) {
         key(item.id) {
-            Text(Strings.text(R.string.adb_review))
-            Text(item.command, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-            Button(onClick = { AdbSession.approve(this@AdbActivity, item) }) {
-                Text(Strings.text(R.string.adb_allow))
-            }
-            TextButton(onClick = { AdbSession.reject(this@AdbActivity, item) }) {
-                Text(getString(android.R.string.cancel))
+            infoPanel {
+                Text(Strings.text(R.string.adb_review), style = MaterialTheme.typography.titleMedium)
+                Text(item.command, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                environmentAction(Strings.text(R.string.adb_allow)) { AdbSession.approve(this@AdbActivity, item) }
+                environmentAction(getString(android.R.string.cancel)) { AdbSession.reject(this@AdbActivity, item) }
             }
         }
     }
@@ -196,16 +176,12 @@ class AdbActivity : ComponentActivity() {
 
     @Composable
     private fun developmentSettings() {
-        TextButton(
-            onClick = {
-                val settings = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
-                startActivity(
-                    if (settings.resolveActivity(packageManager) != null) settings
-                    else Intent(Settings.ACTION_SETTINGS)
-                )
-            }
-        ) {
-            Text(Strings.text(R.string.adb_settings))
+        environmentAction(Strings.text(R.string.adb_settings)) {
+            val settings = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+            startActivity(
+                if (settings.resolveActivity(packageManager) != null) settings
+                else Intent(Settings.ACTION_SETTINGS)
+            )
         }
     }
 }

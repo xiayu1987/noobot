@@ -1,0 +1,13 @@
+{
+  "STARTUP_PIPE": "NOOBOT_ANDROID_STARTUP_FD",
+  "STARTUP_PROGRESS": "progress:",
+  "STARTUP_SETUP": "setup",
+  "STARTUP_READY": "ready",
+  "STARTUP_BACKEND": "backend",
+  "STARTUP_CONFIG": "config",
+  "STARTUP_MODEL": "model",
+  "STARTUP_PARAMS": "params",
+  "STARTUP_STORAGE": "storage",
+  "RESTORE_PREFIX": "restore:",
+  "RESTORE_REQUEST": "restore-request"
+}

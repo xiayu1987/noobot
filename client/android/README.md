@@ -1,5 +1,13 @@
 # Android runtime assets and execution status
 
+## Upgrade verification
+
+Build with `./gradlew -PnoobotApplicationIdSuffix=.upgradecheck assembleDebug`, install that disposable build and complete setup with test data only. From the repository root run `npm run test:android-upgrade`. Keep the matching APK and metadata together (`NOOBOT_ANDROID_APK_METADATA` selects the metadata). The check verifies the installed APK digest and requires untouched default runtime parameters. It stops only the upgrade test package, stages a version 4 fixture and an invalid user configuration, then verifies HTTP availability, deferred publication, retry and a stable subsequent restart. A failed check retains the disposable package for inspection. Never point it at real user data.
+
+The Service owns configuration, model and workspace migrations. A validated snapshot with a deferred commit is read-only until restart. Invalid global identity or unsupported input requires explicit maintenance, not replacement with a new profile. Retired session formats follow the [session storage policy](../../docs/session-storage-architecture.md); retained sources must not be moved into the active tree.
+
+## Execution environments
+
 Select Android, Termux or Ubuntu as the primary execution environment. ADB Shell is an independent device capability. Connecting or disconnecting it preserves the selection. Enter pairing codes only through the Noobot notification. Upgrades migrate the legacy `adb` selection to `android` and retain the pairing identity.
 
 Run `node verify-capabilities.mjs <android|termux|ubuntu> <online|offline>` for the selected environment and the expected ADB connection state. Use `node verify-agent.mjs <android|termux|ubuntu> adb` to include a confirmed device command in an Agent test.

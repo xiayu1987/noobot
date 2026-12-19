@@ -9,6 +9,7 @@ import path from "node:path";
 import test from "node:test";
 
 import {
+  CONFIG_COMMIT_DEFERRED,
   RUNTIME_EVENT_CATEGORIES,
   RUNTIME_EVENT_SCOPES,
   SERVICE_STARTUP_EVENTS,
@@ -16,15 +17,76 @@ import {
   SERVICE_STARTUP_SOURCE,
   SERVICE_STARTUP_STATES,
   assessServiceStartupLiveness,
+  createServiceStartupProjection,
+  observeServiceStartup,
+  writeRuntimeEvent,
   readServiceStartupState,
   resolveRuntimeEventFile,
   resolveRuntimeEventsConfig,
 } from "../src/index.js";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
+import { RUNTIME_PARAMS_COMMIT_DEFERRED } from "@noobot/shared/runtime-params-node";
 import { tempRoot } from "./runtime-events-test-fixtures.js";
 
 const T0 = "2026-01-01T00:00:00.000Z";
 const EMPTY_PENDING = { progress: null, progressAt: "", heartbeatAt: "" };
+
+test("deferred commits survive workspace failures without blocking subsequent startup phases", () => {
+  const states = [];
+  const project = createServiceStartupProjection((state) => states.push(state));
+  for (const code of [RUNTIME_PARAMS_COMMIT_DEFERRED, CONFIG_COMMIT_DEFERRED]) {
+    project({
+      event: SERVICE_STARTUP_EVENTS.CONFIG_DIAGNOSTIC,
+      time: T0,
+      data: { issue: { code } },
+    });
+  }
+  project({
+    event: SERVICE_STARTUP_EVENTS.WORKSPACE_PREPARATION_FAILED,
+    time: T0,
+    data: { failures: [{ userId: "isolated" }] },
+  });
+  project({ event: SERVICE_STARTUP_EVENTS.HEARTBEAT, time: T0 });
+  assert.equal(states[0].configCommitDeferred, false);
+  assert.equal(states[0].runtimeParamsCommitDeferred, true);
+  assert.deepEqual(states.at(-1), {
+    phase: "service",
+    issues: 1,
+    configCommitDeferred: true,
+    runtimeParamsCommitDeferred: true,
+    expiresAt: Date.parse(T0) + TIME_THRESHOLDS.service.startupUnresponsiveTimeoutMs,
+  });
+});
+
+test("startup observer projects heartbeat without advancing stage and detaches", async () => {
+  await tempRoot();
+  const states = [];
+  const project = createServiceStartupProjection((state) => states.push(state));
+  const detachBroken = observeServiceStartup((record) => {
+    record.event = "modified";
+    throw new Error("Observer unavailable");
+  });
+  const unsubscribe = observeServiceStartup(project);
+  const heartbeat = () =>
+    writeRuntimeEvent({
+      scope: RUNTIME_EVENT_SCOPES.STARTUP,
+      source: SERVICE_STARTUP_SOURCE,
+      category: RUNTIME_EVENT_CATEGORIES.STATE,
+      event: SERVICE_STARTUP_EVENTS.HEARTBEAT,
+      level: "info",
+      data: {},
+    });
+  try {
+    assert.equal((await heartbeat()).ok, true);
+  } finally {
+    detachBroken();
+    unsubscribe();
+  }
+  await heartbeat();
+  assert.equal(states.length, 1);
+  assert.equal(states[0].phase, "config");
+  assert.ok(Number.isFinite(states[0].expiresAt));
+});
 
 function startupStateFile() {
   return resolveRuntimeEventFile(
