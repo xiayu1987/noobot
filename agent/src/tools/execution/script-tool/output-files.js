@@ -31,22 +31,32 @@ function assertWithinLimit({ value, limit, code, message, details }) {
 }
 
 async function resolveOutput(agentContext, filePath, transferRoot, mustExist) {
-  const resolution = await resolveAuthorizedUserWorkspaceFilePath({
-    filePath,
-    agentContext,
-    fieldName: "outputFiles",
-    mustExist,
-    capability: PATH_CAPABILITIES.SCRIPT_OUTPUT,
-    requiredExecutionRoot: transferRoot,
-  });
-  if (transferRoot && !isTransferPath(path.relative(transferRoot, resolution.executionPath))) {
-    const hint = tTool(getRuntimeFromAgentContext(agentContext), "tools.script.transferOutputPath");
-    throw recoverableToolError(hint, {
-      code: ERROR_CODE.RECOVERABLE_PATH_OUT_OF_SCOPE,
-      details: { field: "outputFiles", filePath, hint },
+  let resolution;
+  try {
+    resolution = await resolveAuthorizedUserWorkspaceFilePath({
+      filePath,
+      agentContext,
+      fieldName: "outputFiles",
+      mustExist,
+      capability: PATH_CAPABILITIES.SCRIPT_OUTPUT,
+      requiredExecutionRoot: transferRoot,
     });
+  } catch (error) {
+    if (!transferRoot || error.code !== ERROR_CODE.RECOVERABLE_PATH_OUT_OF_SCOPE) throw error;
+    throw transferScopeError(agentContext, filePath, error);
   }
+  if (transferRoot && !isTransferPath(path.relative(transferRoot, resolution.executionPath)))
+    throw transferScopeError(agentContext, filePath);
   return resolution;
+}
+
+function transferScopeError(agentContext, filePath, cause) {
+  const hint = tTool(getRuntimeFromAgentContext(agentContext), "tools.script.transferOutputPath");
+  return recoverableToolError(cause ? `${cause.message} ${hint}` : hint, {
+    code: ERROR_CODE.RECOVERABLE_PATH_OUT_OF_SCOPE,
+    details: { ...cause?.details, field: "outputFiles", filePath, hint },
+    cause,
+  });
 }
 
 export async function planScriptOutputs({ agentContext, outputFiles, workspaceAccess }) {
@@ -137,11 +147,7 @@ async function snapshotOutputs(
       details: { totalSizeBytes: totalBytes, maxTotalSizeBytes: policy.maxTotalSizeBytes },
     });
     const contentBase64 = transfer ? file.data : await handle.readFile("base64");
-    if (handle) {
-      const current = await handle.stat();
-      if (current.ctimeMs !== info.ctimeMs || Buffer.byteLength(contentBase64, "base64") !== size)
-        throw new Error("execution_output_version_changed");
-    }
+    if (handle) await assertOutputVersion(handle, info, contentBase64);
     artifacts.push({
       name,
       mimeType: resolveMimeTypeFromFileName(name),
@@ -151,6 +157,12 @@ async function snapshotOutputs(
     });
   }
   return artifacts;
+}
+
+async function assertOutputVersion(handle, info, contentBase64) {
+  const current = await handle.stat();
+  if (current.ctimeMs !== info.ctimeMs || Buffer.byteLength(contentBase64, "base64") !== info.size)
+    throw new Error("execution_output_version_changed");
 }
 
 async function persistScriptOutputFiles({ agentContext, runtime, identity, artifacts }) {

@@ -3,7 +3,6 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-// Shared by all working-copy providers.
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { spawn } from "node:child_process";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
@@ -35,7 +34,8 @@ export async function runWorker({ endpoint, token }) {
   let control;
   let timeout;
   try {
-    for (const file of validateManifest(job.files)) {
+    const originals = validateManifest(job.files);
+    for (const file of originals.values()) {
       const filename = path.join(directory, file.path);
       await mkdir(path.dirname(filename), { recursive: true });
       await writeFile(filename, Buffer.from(file.data, "base64"), { flag: "wx" });
@@ -111,7 +111,10 @@ export async function runWorker({ endpoint, token }) {
     child = undefined;
     clearTimeout(control);
     clearTimeout(timeout);
-    const files = !stopReason && result.exitCode === 0 ? await snapshotWorkspace(directory) : [];
+    const files =
+      !stopReason && result.exitCode === 0
+        ? await snapshotWorkspace(directory, undefined, originals)
+        : [];
 
     await rm(directory, { recursive: true, force: true });
     await send({ type: "result", ...result, termination: stopReason || "exited", files });

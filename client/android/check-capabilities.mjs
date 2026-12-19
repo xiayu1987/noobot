@@ -8,8 +8,11 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { ANDROID_VERIFICATION_TIME as timing } from "@noobot/shared/time-thresholds";
-import { runUbuntuCommand } from "./agent/src/tools/execution/runtime/ubuntu-provider.js";
-import { runTermuxCommand } from "./agent/src/tools/execution/runtime/termux-provider.js";
+import {
+  EXECUTION_PROVIDER,
+  resolveToolExecutionPolicy,
+} from "@noobot/execution-isolation-protocol";
+import { bindScriptPlan } from "./agent/src/tools/execution/runtime/script-plan.js";
 import path from "@noobot/path-resolver";
 import {
   activateRuntimeParams,
@@ -22,7 +25,7 @@ activateRuntimeParams(createDefaultRuntimeParamsDocument());
 process.env.NOOBOT_ANDROID_EXECUTION_BRIDGE = await realpath("../execution-bridge");
 const capabilities = await getExecutionCapabilities();
 assert.equal(capabilities.provider, process.argv[2]);
-assert.equal(capabilities.shell, ["termux", "ubuntu"].includes(capabilities.provider));
+assert.equal(capabilities.shell, capabilities.provider !== EXECUTION_PROVIDER.ANDROID);
 if (process.argv[4]) assert.equal(capabilities.adbShell, process.argv[4] === "online");
 assert.equal(Boolean(capabilities.adbSession), capabilities.adbShell);
 delete capabilities.adbSession;
@@ -47,7 +50,11 @@ async function backgroundTask() {
   const cwd = path.join(root, "work");
   await mkdir(cwd);
   const authorize = async (file) => assert(file.startsWith(cwd + "/"));
-  const run = { ubuntu: runUbuntuCommand, termux: runTermuxCommand }[capabilities.provider];
+  const policy = resolveToolExecutionPolicy({
+    toolName: "execute_script",
+    globalConfig: { security: { executionIsolation: { mode: "host" } } },
+  });
+  const { run } = bindScriptPlan(policy, capabilities);
   const result = await run({
     command: `echo started; sleep ${seconds} && echo finished`,
     cwd,

@@ -438,6 +438,10 @@ export default {
     },
   },
   client: {
+    androidDownloadFrameTimeoutMs: {
+      name: "Android 下载帧超时",
+      description: "等待 Android 确认单个下载帧的最长时间。",
+    },
     sessionLongPressDelayMs: {
       name: "会话长按延迟",
       description: "触屏设备上长按会话后显示操作菜单所需的持续时间。",

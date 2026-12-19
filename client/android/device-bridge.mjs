@@ -7,8 +7,8 @@ import {
   createTermuxRequest,
   TERMUX_BASH,
   termuxReady,
-} from "../../agent/src/tools/execution/runtime/termux-bridge.js";
-import { parseBridgeStatus } from "../../agent/src/tools/execution/runtime/android-bridge.js";
+  parseBridgeStatus,
+} from "@noobot/execution-isolation-protocol/android-bridge";
 import "@noobot/shared/testing/runtime-params";
 import { appId, deviceTime, runAdb, shell } from "./device-tools.mjs";
 

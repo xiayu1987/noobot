@@ -3,9 +3,11 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { EXECUTION_PROVIDER } from "@noobot/execution-isolation-protocol";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { supportsHostSubprocesses } from "@noobot/platform-compatibility/platform";
-import { probeTermux, termuxReady } from "./termux-bridge.js";
+import { termuxReady } from "@noobot/execution-isolation-protocol/android-bridge";
+import { probeTermux } from "./termux-bridge.js";
 import { readBridgeStatus } from "./android-bridge.js";
 import { ubuntuAvailable } from "./ubuntu-provider.js";
 import { execFile } from "node:child_process";
@@ -31,7 +33,7 @@ export async function getExecutionCapabilities() {
   const shell = supportsHostSubprocesses();
   if (shell)
     return {
-      provider: "local",
+      provider: EXECUTION_PROVIDER.LOCAL,
       shell,
       adbShell: false,
       search: true,

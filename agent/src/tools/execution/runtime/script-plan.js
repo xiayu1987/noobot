@@ -3,29 +3,20 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { resolveWorkspaceAccess, WORKSPACE_ACCESS } from "@noobot/execution-isolation-protocol";
-import { EXECUTE_SCRIPT_TOOL_NAME } from "../script-tool/constants.js";
-import { runTermuxCommand } from "./termux-provider.js";
-import { runUbuntuCommand } from "./ubuntu-provider.js";
+import { resolveScriptExecutionPlan, WORKSPACE_ACCESS } from "@noobot/execution-isolation-protocol";
+import { termuxAdapter } from "./termux-provider.js";
+import { ubuntuAdapter } from "./ubuntu-provider.js";
 
-const transferProviders = new Map([
-  ["ubuntu", { run: runUbuntuCommand, description: "tools.script.ubuntuDescription" }],
-  ["termux", { run: runTermuxCommand, description: "tools.script.termuxDescription" }],
-]);
+const transferProviders = new Map();
+for (const adapter of [ubuntuAdapter, termuxAdapter]) {
+  if (transferProviders.has(adapter.provider)) throw new Error("execution_provider_duplicate");
+  transferProviders.set(adapter.provider, adapter);
+}
 
-export function resolveScriptPlan(policy, capabilities) {
-  const workspaceAccess = resolveWorkspaceAccess({
-    toolName: EXECUTE_SCRIPT_TOOL_NAME,
-    policy,
-    capabilities,
-  });
-  const provider =
-    workspaceAccess === WORKSPACE_ACCESS.MOUNTED
-      ? policy.isolation.sandbox.provider
-      : capabilities.provider;
-  if (workspaceAccess !== WORKSPACE_ACCESS.TRANSFER)
-    return Object.freeze({ provider, workspaceAccess });
-  const adapter = transferProviders.get(provider);
+export function bindScriptPlan(policy, capabilities) {
+  const plan = resolveScriptExecutionPlan({ policy, capabilities });
+  if (plan.workspaceAccess !== WORKSPACE_ACCESS.TRANSFER) return plan;
+  const adapter = transferProviders.get(plan.provider);
   if (!adapter) throw new Error("execution_transfer_provider_required");
-  return Object.freeze({ provider, workspaceAccess, ...adapter });
+  return Object.freeze({ ...plan, run: adapter.run, description: adapter.description });
 }

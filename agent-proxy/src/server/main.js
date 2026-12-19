@@ -124,6 +124,8 @@ function createHttpRequestHandler(runtime) {
       });
       return;
     }
+    if (tryServeFrontend(request, response, pathname)) return;
+
     const isIdePath = config.httpRateLimitEnabled && isIdeProxyPath(pathname);
     if (config.httpRateLimitEnabled && (!isIdePath || config.ideHttpRateLimitEnabled)) {
       const limiter = isIdePath ? ideHttpRateLimiter : httpRateLimiter;
@@ -146,8 +148,6 @@ function createHttpRequestHandler(runtime) {
       );
       return;
     }
-
-    if (tryServeFrontend(request, response, pathname)) return;
 
     if (config.connectPaths.includes(pathname)) {
       interceptConnectRequest(request, response, channelManager).catch((error) => {

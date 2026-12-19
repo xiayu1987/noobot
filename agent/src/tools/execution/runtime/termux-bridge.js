@@ -3,31 +3,17 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import {
+  TERMUX_BASH,
+  createTermuxRequest,
+  termuxReady,
+} from "@noobot/execution-isolation-protocol/android-bridge";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
-import { randomUUID } from "node:crypto";
 import { enqueueExecution, readBridgeStatus } from "./android-bridge.js";
 import { setTimeout as delay } from "node:timers/promises";
 
-export const TERMUX_BASH = "/data/data/com.termux/files/usr/bin/bash";
-
-export function termuxReady(status) {
-  return status.provider === "termux" && status.installed && status.authorized;
-}
-
 export async function bridgeStatus() {
   return termuxReady(await readBridgeStatus());
-}
-
-export function createTermuxRequest(executable, argumentsList, issuedAt) {
-  if (!Number.isSafeInteger(issuedAt) || issuedAt <= 0)
-    throw new Error("execution_bridge_invalid_clock");
-  return {
-    id: randomUUID(),
-    target: "termux",
-    executable,
-    arguments: argumentsList,
-    expiresAt: issuedAt + TIME_THRESHOLDS.androidExecution.bridgeMs,
-  };
 }
 
 export async function launchTermux(executable, argumentsList) {

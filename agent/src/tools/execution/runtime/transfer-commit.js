@@ -29,10 +29,8 @@ export async function commitWorkspaceChanges({
   publish = publishFileMutation,
 }) {
   abortSignal?.throwIfAborted();
-  validateManifest(before);
-  validateManifest(after);
-  const originals = new Map(before.map((file) => [file.path, file]));
-  const updated = new Map(after.map((file) => [file.path, file]));
+  const originals = validateManifest(before);
+  const updated = validateManifest(after, originals);
   await prepareOutputs?.(updated);
   abortSignal?.throwIfAborted();
   const changed = [...new Set([...originals.keys(), ...updated.keys()])].filter(
@@ -80,6 +78,7 @@ export async function commitWorkspaceChanges({
         await publish(publication);
         committed.push(publication);
       }
+      abortSignal?.throwIfAborted();
     } catch (error) {
       await rollback(committed, publish, error);
       throw error;

@@ -6,6 +6,7 @@
   "main": "src/index.js",
   "exports": {
     ".": "./src/index.js",
+    "./android-bridge": "./src/android-bridge.js",
     "./execution-views": "./src/execution-views.js",
     "./modes": "./src/modes.js",
     "./native-script": "./src/native-script.js",

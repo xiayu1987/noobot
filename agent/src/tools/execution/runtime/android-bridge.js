@@ -3,7 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
+import { parseBridgeStatus } from "@noobot/execution-isolation-protocol/android-bridge";
 import { readFile, writeFile, rename, rm, mkdir } from "node:fs/promises";
 import { filePath as path } from "@noobot/path-resolver";
 
@@ -16,31 +16,6 @@ export function bridgeDirectory() {
 export async function readBridgeStatus() {
   const file = path.join(bridgeDirectory(), "status.json");
   return parseBridgeStatus(await readFile(file, "utf8"), Date.now());
-}
-
-export function parseBridgeStatus(content, observedAt) {
-  if (!Number.isSafeInteger(observedAt) || observedAt <= 0)
-    throw new Error("execution_bridge_invalid_clock");
-  const status = JSON.parse(content);
-  if (
-    !["termux", "ubuntu", "android"].includes(status?.provider) ||
-    typeof status.adbReady !== "boolean" ||
-    typeof status.adbSession !== "string" ||
-    (status.adbReady
-      ? !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
-          status.adbSession,
-        )
-      : status.adbSession !== "") ||
-    typeof status.ubuntuReady !== "boolean" ||
-    (status.ubuntuReady && status.provider !== "ubuntu") ||
-    typeof status.installed !== "boolean" ||
-    typeof status.authorized !== "boolean" ||
-    !Number.isSafeInteger(status.updatedAt)
-  )
-    throw new Error("execution_bridge_invalid_status");
-  if (Math.abs(observedAt - status.updatedAt) >= TIME_THRESHOLDS.androidExecution.bridgeMs)
-    throw new Error("execution_bridge_stale_status");
-  return status;
 }
 
 export async function enqueueExecution(payload) {

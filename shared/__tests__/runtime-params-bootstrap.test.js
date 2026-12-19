@@ -118,6 +118,7 @@ test("snapshot-owning entries install the persisted revision before loading busi
     const script = `
       ${hookScript({ replacements })}
       process.argv.push(...${JSON.stringify(argv)});
+      globalThis.location = { hostname: 'localhost' };
       const {readFileSync} = await import('node:fs');
       globalThis.fetch = async (url, options) => {
         if (url !== '/api/internal/runtime-params/snapshot' || options.cache !== 'no-store') throw new Error('invalid snapshot request');

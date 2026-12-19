@@ -6,13 +6,14 @@
 import { mkdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 
-import { resolveScriptPlan } from "./runtime/script-plan.js";
+import { bindScriptPlan } from "./runtime/script-plan.js";
 import { resolveSessionGeneratedDataRoot } from "../../session/session-generated-data.js";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { filePath as path, TOOL_PATH_CONTRACTS, PATH_CAPABILITIES } from "@noobot/path-resolver";
 import { resolveAuthorizedUserWorkspaceFilePath } from "../core/check-tool-input.js";
 import { resolveAgentRuntimePathContext } from "../../context/runtime-path-context.js";
 import { structuredTool } from "../core/structured-tool.js";
+import { assertSessionFilePublisher } from "../core/session-file-publication.js";
 import { z } from "zod";
 import {
   resolveSandboxProviderExecutable,
@@ -73,12 +74,10 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
     isSuperAdmin: isSuperUserAgentContext(agentContext),
   });
   if (!executionAuthorization.allowed) return [];
-  const plan = resolveScriptPlan(executionPolicy, executionCapabilities);
+  const plan = bindScriptPlan(executionPolicy, executionCapabilities);
   const sandboxEnabled = plan.workspaceAccess === WORKSPACE_ACCESS.MOUNTED;
   const transfer = plan.workspaceAccess === WORKSPACE_ACCESS.TRANSFER;
   const outputHint = transfer ? tTool(runtime, "tools.script.transferOutputPath") : "";
-  const sandboxConfig = executionPolicy.isolation.sandbox;
-  const sandboxProvider = sandboxConfig.provider;
   const pathContext = resolveAgentRuntimePathContext(runtime, EXECUTE_SCRIPT_TOOL_NAME);
   let description;
   if (transfer) description = [tTool(runtime, plan.description), outputHint].join("\n");
@@ -86,10 +85,10 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
     description = buildScriptToolDescription({
       runtime,
       sandboxEnabled,
-      sandboxProvider,
+      sandboxProvider: plan.provider,
       basePath,
       pathContext,
-      executionView: executionPolicy.view,
+      executionView: plan.executionView,
     });
 
   const execute_script = structuredTool(
@@ -125,7 +124,7 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
           source: SECURITY_EVIDENCE_SOURCE.EXECUTION_VIEW,
           riskLevel: classifyToolExecutionRisk({
             toolName: EXECUTE_SCRIPT_TOOL_NAME,
-            executionView: executionPolicy.view,
+            executionView: plan.executionView,
           }),
         },
         toolName: EXECUTE_SCRIPT_TOOL_NAME,
@@ -137,6 +136,7 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
         outputFiles,
         workspaceAccess: plan.workspaceAccess,
       });
+      if (outputFiles.length) assertSessionFilePublisher(runtime, identity);
       const runner =
         requestedExecutionMode === SCRIPT_EXECUTION_MODE.BACKGROUND ? runFileBacked : run;
       let runResult;
@@ -175,7 +175,7 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
             }),
         });
       } else if (sandboxEnabled) {
-        const sandboxExecutable = resolveSandboxProviderExecutable(sandboxProvider);
+        const sandboxExecutable = resolveSandboxProviderExecutable(plan.provider);
         const dockerInstalled = await hasCommand(sandboxExecutable);
         if (!dockerInstalled) {
           throw missingCommandError(SANDBOX_PROVIDER_NAME.DOCKER, sandboxExecutable, runtime);

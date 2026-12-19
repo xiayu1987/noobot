@@ -11,7 +11,10 @@ import { mergeTransferEnvelopes } from "@noobot/semantic-transfer-protocol";
 import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 import { planScriptOutputs } from "../../src/tools/execution/script-tool/output-files.js";
 import { commitWorkspaceChanges } from "../../src/tools/execution/runtime/transfer-commit.js";
-import { snapshotWorkspace } from "../../src/tools/execution/runtime/transfer-workspace.js";
+import {
+  snapshotWorkspace,
+  validateManifest,
+} from "../../src/tools/execution/runtime/transfer-workspace.js";
 import { ERROR_CODE } from "../../src/shared/errors/constants.js";
 import {
   test,
@@ -37,9 +40,9 @@ const TEST_TRANSFER_IDENTITY = Object.freeze({
 });
 
 const localCapabilities = { provider: "local", shell: true };
-function buildHostTool(basePath, attachmentService, executionCapabilities = localCapabilities) {
+function buildHostTool(basePath, attachmentService, attachments) {
   const tools = createScriptTool({
-    executionCapabilities,
+    executionCapabilities: localCapabilities,
     agentContext: buildAgentContext(basePath, "primary-user", {
       identity: {
         sessionId: TEST_TRANSFER_IDENTITY.sessionId,
@@ -51,7 +54,10 @@ function buildHostTool(basePath, attachmentService, executionCapabilities = loca
             return { committed: true };
           },
         },
-        globalConfig: { security: { executionIsolation: { mode: "host" } } },
+        globalConfig: {
+          security: { executionIsolation: { mode: "host" } },
+          ...(attachments ? { attachments } : {}),
+        },
         attachmentService,
         systemRuntime: { config: { safeConfirm: false }, isSuperUser: true },
       },
@@ -80,7 +86,12 @@ for (const provider of ["ubuntu", "termux"]) {
     for (const file of ["/tmp/产品介绍.docx", "/workspace/report.docx", "../a", "runtime/a"]) {
       await assert.rejects(
         () => invokeScript(tool, { command: "true", riskLevel: "low", outputFiles: [file] }),
-        (error) => error.code === ERROR_CODE.RECOVERABLE_PATH_OUT_OF_SCOPE,
+        (error) => {
+          assert.equal(error.code, ERROR_CODE.RECOVERABLE_PATH_OUT_OF_SCOPE);
+          assert.match(error.message, /report\.docx/u);
+          assert.ok(manual.params.outputFiles.includes(error.details.hint));
+          return true;
+        },
       );
     }
   });
@@ -122,7 +133,8 @@ test("execute_script: transfer preserves workspace and authorized host paths", a
       authorize: () => assert.fail("unexpected mutation"),
     });
   await assert.rejects(commit([]), { code: ERROR_CODE.RECOVERABLE_FILE_NOT_FOUND });
-  assert.deepEqual(await commit(before), []);
+  const after = await snapshotWorkspace(root, undefined, validateManifest(before));
+  assert.deepEqual(await commit(after), []);
   await fs.writeFile(filename, "subsequent version");
   await outputs.publish({
     runtime: agentContext.bindings.runtime,
@@ -309,24 +321,30 @@ test("execute_script: outputFiles 声明不存在的文件时明确失败且不�
   assert.equal(captured.length, 0);
 });
 
+test("output publication authority is required before a command can write", async (context) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-output-authority-"));
+  context.after(() => fs.rm(root, { recursive: true, force: true }));
+  const { service } = buildCapturingAttachmentService();
+  const tool = buildHostTool(root, service);
+  const command = await nodeScriptCommand(
+    root,
+    "import { writeFile } from 'node:fs/promises'; await writeFile('output', 'data');",
+  );
+  const transferIdentity = { ...TEST_TRANSFER_IDENTITY, sessionId: "different-session" };
+  await assert.rejects(
+    tool.invoke(
+      { command, riskLevel: "low", outputFiles: ["output"] },
+      { configurable: { transferIdentity } },
+    ),
+    /Session file delivery requires/,
+  );
+  await assert.rejects(fs.stat(path.join(root, "output")), { code: "ENOENT" });
+});
+
 test("execute_script: outputFiles 单文件超出附件策略时明确失败且不登记", async () => {
   const basePath = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-script-output-limit-"));
   const { captured, service } = buildCapturingAttachmentService();
-  const tools = createScriptTool({
-    executionCapabilities: localCapabilities,
-    agentContext: buildAgentContext(basePath, "primary-user", {
-      runtime: {
-        globalConfig: {
-          security: { executionIsolation: { mode: "host" } },
-          attachments: { maxFileSizeBytes: 1 },
-        },
-        attachmentService: service,
-        systemRuntime: { config: { safeConfirm: false }, isSuperUser: true },
-      },
-    }),
-  });
-  const tool = tools.find((item) => item?.name === "execute_script");
-  assert.ok(tool);
+  const tool = buildHostTool(basePath, service, { maxFileSizeBytes: 1 });
   const filePath = path.join(basePath, "big.xlsx");
   const command = await nodeScriptCommand(
     basePath,

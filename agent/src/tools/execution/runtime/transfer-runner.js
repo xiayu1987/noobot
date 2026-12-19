@@ -14,7 +14,10 @@ import { filePath as path, filePathModuleUrl } from "@noobot/path-resolver";
 import { setTimeout as delay } from "node:timers/promises";
 import { snapshotWorkspace, TRANSFER_LIMITS } from "./transfer-workspace.js";
 import { commitWorkspaceChanges } from "./transfer-commit.js";
-import { projectScriptOutcome } from "@noobot/execution-isolation-protocol";
+import {
+  canPublishScriptOutputs,
+  projectScriptOutcome,
+} from "@noobot/execution-isolation-protocol";
 import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 
 export async function runTransferCommand({
@@ -279,7 +282,17 @@ async function finalize(
   },
 ) {
   if (abortSignal?.aborted) result.termination = "cancelled";
-  const successful = result.termination === "exited" && result.exitCode === 0 && !result.signal;
+  const termination =
+    result.signal && result.termination === "exited"
+      ? "signaled"
+      : normalizeTermination(result.termination);
+  const outcome = projectScriptOutcome({
+    termination,
+    exitCode: result.exitCode,
+    signal: result.signal,
+    message: `execution_${provider}_${termination}`,
+  });
+  const successful = canPublishScriptOutputs(outcome);
   if (successful && !(await checkAvailable())) throw new Error(`execution_${provider}_unavailable`);
   const workspaceChanges = successful
     ? await commitWorkspaceChanges({
@@ -292,17 +305,8 @@ async function finalize(
         abortSignal,
       })
     : [];
-  const termination =
-    result.signal && result.termination === "exited"
-      ? "signaled"
-      : normalizeTermination(result.termination);
   return {
-    ...projectScriptOutcome({
-      termination,
-      exitCode: result.exitCode,
-      signal: result.signal,
-      message: `execution_${provider}_${termination}`,
-    }),
+    ...outcome,
     stdoutPath,
     stderrPath,
     stdoutBytes,

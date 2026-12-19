@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { EXECUTION_PROVIDER } from "@noobot/execution-isolation-protocol";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { spawn } from "node:child_process";
 import { open, writeFile, rename } from "node:fs/promises";
@@ -86,7 +87,13 @@ async function launch(source) {
     },
   };
 }
-export async function runUbuntuCommand(options) {
+export const ubuntuAdapter = Object.freeze({
+  provider: EXECUTION_PROVIDER.UBUNTU,
+  description: "tools.script.ubuntuDescription",
+  run: runUbuntuCommand,
+});
+
+async function runUbuntuCommand(options) {
   const { lock } = paths();
   const handle = await open(lock, "a", 0o600);
   try {
@@ -96,7 +103,13 @@ export async function runUbuntuCommand(options) {
     async function record(state, detail) {
       await writeFile(
         `${file}.tmp`,
-        JSON.stringify({ id, provider: "ubuntu", state, detail, updatedAt: Date.now() }),
+        JSON.stringify({
+          id,
+          provider: ubuntuAdapter.provider,
+          state,
+          detail,
+          updatedAt: Date.now(),
+        }),
         { mode: 0o600 },
       );
       await rename(`${file}.tmp`, file);
@@ -107,7 +120,7 @@ export async function runUbuntuCommand(options) {
       result = await runTransferCommand({
         ...options,
         shell: "/bin/bash",
-        provider: "ubuntu",
+        provider: ubuntuAdapter.provider,
         launch,
         checkAvailable: async () => ubuntuAvailable(await readBridgeStatus()),
       });

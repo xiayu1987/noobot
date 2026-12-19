@@ -209,6 +209,7 @@ export const DEFAULT_TIME_THRESHOLDS = deepFreeze({
   },
 
   client: {
+    androidDownloadFrameTimeoutMs: TIME_TIERS.standardCommandMs,
     systemConfigActivationPollIntervalMs: TIME_TIERS.flushMs,
     sessionLongPressDelayMs: TIME_TIERS.fastProbeMs,
     micDurationRefreshIntervalMs: 1000,

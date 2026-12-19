@@ -583,7 +583,9 @@ test("file and script tools publish immutable downloads from a real session", as
   });
   const tools = new Map(
     [createFileTool, createScriptTool, createNativeScriptTool]
-      .flatMap((factory) => factory({ agentContext }))
+      .flatMap((factory) =>
+        factory({ agentContext, executionCapabilities: { provider: "local", shell: true } }),
+      )
       .map((tool) => [tool.name, tool]),
   );
   async function invoke(name, args, transferId) {

@@ -390,6 +390,13 @@ export function resolveToolExecutionPolicy({ toolName = "", globalConfig = {} } 
   return Object.freeze({ executionClass, view, isolation });
 }
 
+export const EXECUTION_PROVIDER = Object.freeze({
+  LOCAL: "local",
+  ANDROID: "android",
+  UBUNTU: "ubuntu",
+  TERMUX: "termux",
+});
+
 export const WORKSPACE_ACCESS = Object.freeze({
   DIRECT: "direct",
   MOUNTED: "mounted",
@@ -408,12 +415,11 @@ export function resolveWorkspaceAccess({ toolName, policy, capabilities }) {
   if (toolName === "execute_script") {
     if (capabilities?.shell !== true) throw new Error("execution_shell_required");
     switch (capabilities.provider) {
-      case "local":
+      case EXECUTION_PROVIDER.LOCAL:
         break;
-      case "ubuntu":
-      case "termux":
-        if (mounted) throw new Error("execution_transfer_mount_conflict");
-        return WORKSPACE_ACCESS.TRANSFER;
+      case EXECUTION_PROVIDER.UBUNTU:
+      case EXECUTION_PROVIDER.TERMUX:
+        return resolveTransferWorkspaceAccess(mounted);
       default:
         throw new Error("execution_provider_invalid");
     }
@@ -421,6 +427,24 @@ export function resolveWorkspaceAccess({ toolName, policy, capabilities }) {
     throw new Error("execution_workspace_tool_required");
   }
   return mounted ? WORKSPACE_ACCESS.MOUNTED : WORKSPACE_ACCESS.DIRECT;
+}
+
+function resolveTransferWorkspaceAccess(mounted) {
+  if (mounted) throw new Error("execution_transfer_mount_conflict");
+  return WORKSPACE_ACCESS.TRANSFER;
+}
+
+export function resolveScriptExecutionPlan({ policy, capabilities }) {
+  const workspaceAccess = resolveWorkspaceAccess({
+    toolName: "execute_script",
+    policy,
+    capabilities,
+  });
+  const provider =
+    workspaceAccess === WORKSPACE_ACCESS.MOUNTED
+      ? policy.isolation.sandbox.provider
+      : capabilities.provider;
+  return Object.freeze({ provider, executionView: policy.view, workspaceAccess });
 }
 
 export function projectToolExecutionMeta({ policy } = {}) {

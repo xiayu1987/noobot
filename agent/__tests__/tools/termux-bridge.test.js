@@ -13,8 +13,8 @@ import {
 import { createTestAttachmentService } from "../helpers/test-runtime-context.js";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, readdir, writeFile, rm } from "node:fs/promises";
-import { runUbuntuCommand } from "../../src/tools/execution/runtime/ubuntu-provider.js";
-import { runTermuxCommand } from "../../src/tools/execution/runtime/termux-provider.js";
+import { ubuntuAdapter } from "../../src/tools/execution/runtime/ubuntu-provider.js";
+import { termuxAdapter } from "../../src/tools/execution/runtime/termux-provider.js";
 import { execFileSync } from "node:child_process";
 import { runWorker } from "../../src/tools/execution/runtime/transfer-worker.js";
 import os from "node:os";
@@ -22,13 +22,13 @@ import path from "node:path";
 import { androidCapabilities } from "../../src/tools/execution/runtime/execution-runtime.js";
 import {
   parseBridgeStatus,
-  readBridgeStatus,
-} from "../../src/tools/execution/runtime/android-bridge.js";
+  TERMUX_BASH,
+} from "@noobot/execution-isolation-protocol/android-bridge";
+import { readBridgeStatus } from "../../src/tools/execution/runtime/android-bridge.js";
 import {
   probeTermux,
   launchTermux,
   bridgeStatus,
-  TERMUX_BASH,
 } from "../../src/tools/execution/runtime/termux-bridge.js";
 
 async function useBridge(context) {
@@ -152,7 +152,7 @@ test("Ubuntu passes the guest directory and returns worker output and changes", 
   const { root, cwd } = await ubuntuFixture(context);
   const authorize = async (file) => assert.equal(file, path.join(cwd, "result.txt"));
   let prepared;
-  const result = await runUbuntuCommand({
+  const result = await ubuntuAdapter.run({
     async prepareOutputs(manifest) {
       assert.deepEqual(await readdir(cwd), []);
       prepared = Buffer.from(manifest.get("result.txt").data, "base64").toString();
@@ -354,7 +354,7 @@ test("cancellation before worker pickup withdraws only the pending request", asy
       updatedAt: Date.now(),
     }),
   );
-  const pending = runTermuxCommand({
+  const pending = termuxAdapter.run({
     command: "true",
     cwd,
     outputDirectory: path.join(root, "output"),

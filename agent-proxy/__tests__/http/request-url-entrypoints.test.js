@@ -72,6 +72,9 @@ async function startProxy(t, upstreamHttpBase) {
     await fs.rm(root, { recursive: true, force: true });
   });
   await fs.writeFile(path.join(root, "index.html"), "url-contract-home");
+  await fs.mkdir(path.join(root, "assets"));
+  await fs.writeFile(path.join(root, "assets/app.js"), "window.appLoaded = true;");
+  await fs.writeFile(path.join(root, "assets/app.css"), "body { margin: 0; }");
   const port = await availablePort();
   child = spawn(
     process.execPath,
@@ -173,4 +176,39 @@ test("proxy logs its first HTTP admission rejection without saving request secre
     [{ method: "GET", pathname: "/api/example", status: 429, policy: "http", retryAfterSec }],
   );
   assert.doesNotMatch(raw, /secret-query|secret-token/);
+});
+
+test("frontend navigation and assets remain available when the API budget is exhausted", async (t) => {
+  const { port } = await startProxy(t);
+  const base = `http://127.0.0.1:${port}`;
+  const frontendRequests = [
+    ["GET", "/", "text/html", "url-contract-home"],
+    ["GET", "/index.html", "text/html", "url-contract-home"],
+    ["GET", "/chat/session?view=chat", "text/html", "url-contract-home"],
+    ["GET", "/assets/app.js", "text/javascript", "window.appLoaded = true;"],
+    ["GET", "/assets/app.css", "text/css", "body { margin: 0; }"],
+    ["HEAD", "/", "text/html", ""],
+    ["HEAD", "/assets/app.js", "text/javascript", ""],
+  ];
+  async function assertFrontendAvailable() {
+    for (const [method, pathname, contentType, body] of frontendRequests) {
+      const response = await fetch(`${base}${pathname}`, { method });
+      assert.equal(response.status, 200, `${method} ${pathname}`);
+      assert.ok(response.headers.get("content-type").startsWith(contentType));
+      assert.equal(await response.text(), body);
+    }
+  }
+  await assertFrontendAvailable();
+  for (let i = 1; i < DEFAULT_QUANTITY_THRESHOLDS.agentProxy.httpRateLimitMaxRequests; i += 1) {
+    const response = await fetch(`${base}/health`);
+    assert.equal(response.status, 200);
+    await response.json();
+  }
+  for (let i = 0; i < 2; i += 1) {
+    const rejected = await fetch(`${base}/api/example`, { headers: { accept: "text/html" } });
+    assert.equal(rejected.status, 429);
+    assert.ok(Number(rejected.headers.get("retry-after")) > 0);
+    assert.deepEqual(await rejected.json(), { ok: false, error: "Too Many Requests" });
+    await assertFrontendAvailable();
+  }
 });

@@ -44,8 +44,11 @@ export function validateRelativePath(relative) {
 }
 
 export async function assertTransferPath(root, relative) {
+  return resolveTransferPath(await realpath(root), relative);
+}
+
+async function resolveTransferPath(canonicalRoot, relative) {
   validateRelativePath(relative);
-  const canonicalRoot = await realpath(root);
   let current = canonicalRoot;
   for (const part of relative.split("/")) {
     current = path.join(current, part);
@@ -59,18 +62,20 @@ export async function assertTransferPath(root, relative) {
       throw new Error("execution_transfer_link_denied");
     }
   }
-  return path.join(canonicalRoot, ...relative.split("/"));
+  return current;
 }
 
-export async function snapshotWorkspace(root, authorize) {
+export async function snapshotWorkspace(root, authorize, originals) {
+  const canonicalRoot = await realpath(root);
   const files = [];
   let totalBytes = 0;
   async function visit(relativeDirectory) {
-    const entries = await readdir(path.join(root, relativeDirectory), { withFileTypes: true });
+    const directory = path.join(canonicalRoot, relativeDirectory);
+    const entries = await readdir(directory, { withFileTypes: true });
     for (const entry of entries) {
       if (privateEntry(entry.name)) continue;
       const relative = relativeDirectory ? `${relativeDirectory}/${entry.name}` : entry.name;
-      const filename = await assertTransferPath(root, relative);
+      const filename = await resolveTransferPath(canonicalRoot, relative);
       if (entry.isDirectory()) {
         await visit(relative);
         continue;
@@ -79,30 +84,47 @@ export async function snapshotWorkspace(root, authorize) {
       const info = await lstat(filename);
       if (!info.isFile() || info.size > TRANSFER_LIMITS.fileBytes)
         throw new Error("execution_transfer_file_limit");
-      const bytes = await readFile(filename);
-      totalBytes += bytes.length;
       if (
         files.length >= QUANTITY_THRESHOLDS.androidExecution.maxFiles ||
-        totalBytes > TRANSFER_LIMITS.totalBytes
+        totalBytes + info.size > TRANSFER_LIMITS.totalBytes
       )
         throw new Error("execution_transfer_quota");
-      files.push({ path: relative, sha256: hashBytes(bytes), data: bytes.toString("base64") });
+      const bytes = await readFile(filename);
+      if (bytes.length !== info.size) throw new Error("execution_transfer_size_changed");
+      totalBytes += bytes.length;
+      const sha256 = hashBytes(bytes);
+      const data = originals?.get(relative)?.sha256 === sha256 ? null : bytes.toString("base64");
+      files.push({ path: relative, sha256, data });
     }
   }
   await visit("");
   return files;
 }
 
-export function validateManifest(files) {
+function referenceTotalBytes(file, original, total) {
+  if (!original || original.sha256 !== file.sha256)
+    throw new Error("execution_transfer_reference_invalid");
+  const next = total + Buffer.byteLength(original.data, "base64");
+  if (next > TRANSFER_LIMITS.totalBytes) throw new Error("execution_transfer_quota");
+  return next;
+}
+
+export function validateManifest(files, originals) {
   if (!Array.isArray(files) || files.length > QUANTITY_THRESHOLDS.androidExecution.maxFiles)
     throw new Error("execution_transfer_manifest_invalid");
   let total = 0;
-  const seen = new Set();
+  const manifest = new Map();
   for (const file of files) {
     validateRelativePath(file.path);
-    if (seen.has(file.path) || typeof file.data !== "string")
+    if (manifest.has(file.path)) throw new Error("execution_transfer_manifest_invalid");
+    const original = originals?.get(file.path);
+    if (file.data === null) {
+      total = referenceTotalBytes(file, original, total);
+      manifest.set(file.path, original);
+      continue;
+    }
+    if (typeof file.data !== "string" || (original && original.sha256 === file.sha256))
       throw new Error("execution_transfer_manifest_invalid");
-    seen.add(file.path);
     const bytes = Buffer.from(file.data, "base64");
     total += bytes.length;
     if (
@@ -112,8 +134,9 @@ export function validateManifest(files) {
       hashBytes(bytes) !== file.sha256
     )
       throw new Error("execution_transfer_digest_invalid");
+    manifest.set(file.path, file);
   }
-  return files;
+  return manifest;
 }
 
 async function existingInfo(file) {

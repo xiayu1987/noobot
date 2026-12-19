@@ -8,9 +8,10 @@ import {
   ADB_EXECUTION_TIME,
   ANDROID_VERIFICATION_TIME as timing,
 } from "@noobot/shared/time-thresholds";
+import { EXECUTION_PROVIDER, TOOL_EXECUTION_VIEW } from "@noobot/execution-isolation-protocol";
 import fixture from "./verification-fixture.json" with { type: "json" };
 import { mkdir, writeFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { WebSocket } from "ws";
 import { createWebSocketAuthProtocols } from "@noobot/shared/websocket-auth";
@@ -33,7 +34,7 @@ if (process.argv.length > 4 || (process.argv[3] && process.argv[3] !== "adb"))
 const adb = process.argv[3] === "adb";
 const agentDeadlineMs =
   timing.agentMs + (adb ? ADB_EXECUTION_TIME.reviewMs + ADB_EXECUTION_TIME.commandMs : 0);
-const useFileTool = provider === "android";
+const useFileTool = provider === EXECUTION_PROVIDER.ANDROID;
 const probe = process.env.NOOBOT_VERIFY_ADB_PROBE ?? "noobot-agent";
 if (probe !== "noobot-agent" && (!adb || !/^noobot-agent-[0-9a-f]{32}$/u.test(probe)))
   throw new Error("Invalid ADB verification marker");
@@ -187,27 +188,19 @@ try {
     assert.equal(stdout, probe);
     assert.equal(stderr, "");
   }
-  if (useFileTool) assert.equal(scripts.length, 0);
-  else {
-    assert(scripts.every(({ parsed }) => parsed.mode === provider && parsed.exitCode === 0));
-    assert(
-      scripts.some(({ parsed }) => parsed.workspaceChanges?.length > 0),
-      "No commit",
-    );
-  }
-  assert(
-    results.some(
-      (result) =>
-        result.tool === "read_file" && result.parsed.numberedContent.includes(expectedContent),
-    ),
+  assert.equal(scripts.length, useFileTool ? 0 : 1, "Unexpected script retry or missing execution");
+  const matchesTarget = (locator) => locator?.view === "workspace" && locator.path === fileName;
+  const read = results.find(
+    ({ tool, parsed }) => tool === "read_file" && matchesTarget(parsed.path),
   );
+  assert(read, "Expected a read of the exact workspace target");
+  assert(read.parsed.numberedContent.includes(expectedContent));
   const searches = results.filter((result) => result.tool === "search");
   assert(
     searches.some((result) =>
       result.parsed.matches?.some(
         (match) =>
-          match.path?.view === "workspace" &&
-          (match.path.path === fileName || match.path.path?.endsWith(`/${fileName}`)) &&
+          matchesTarget(match.path) &&
           match.line === 1 &&
           match.column === 1 &&
           match.text === expectedContent,
@@ -221,6 +214,14 @@ try {
       parsed.artifactPublication?.status === "published",
   );
   assert(published, "No output artifact published");
+  assert.equal(published.parsed.artifactPublication.keys.length, 1);
+  if (!useFileTool) {
+    assert.equal(published.parsed.mode, provider);
+    assert.equal(published.parsed.execution.view, TOOL_EXECUTION_VIEW.SERVICE_HOST_RESTRICTED);
+    assert.deepEqual(published.parsed.workspace, { view: "workspace", path: "." });
+    assert.equal(published.parsed.exitCode, 0);
+    assert.deepEqual(published.parsed.workspaceChanges, [fileName]);
+  }
   const artifactKey = published.parsed.artifactPublication.keys[0];
   const download = await fetch(
     `http://127.0.0.1:${port}/api/internal/session/${encodeURIComponent(config.super_admin.user_id)}/${sessionId}/artifact-file/${encodeURIComponent(artifactKey)}`,
@@ -228,7 +229,9 @@ try {
   );
   assert.equal(download.status, 200, "Artifact download failed");
   const bytes = Buffer.from(await download.arrayBuffer());
-  assert.equal(bytes.toString("utf8"), expectedContent);
+  assert.deepEqual(bytes, Buffer.from(expectedContent, "utf8"));
+  const artifactSha256 = createHash("sha256").update(bytes).digest("hex");
+  assert.equal(artifactSha256, read.parsed.baseSha256, "Workspace and download versions differ");
   await writeFile(path.join(reportRoot, fileName), bytes);
   await writeFile(
     path.join(reportRoot, "verification.json"),
@@ -245,6 +248,7 @@ try {
         toolCalls: results.length,
         fileName,
         artifactKey,
+        artifactSha256,
         downloadedBytes: bytes.length,
       },
       null,

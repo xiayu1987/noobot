@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
+import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
+
 export let androidDownloads;
 
 export function connectAndroidDownloads() {
@@ -28,7 +30,10 @@ async function sendFrame(port, sequence, message) {
   let timeout;
   try {
     await new Promise((resolve, reject) => {
-      timeout = setTimeout(() => reject(new Error("Android download timed out")), 30000);
+      timeout = setTimeout(
+        () => reject(new Error("Android download timed out")),
+        TIME_THRESHOLDS.client.androidDownloadFrameTimeoutMs,
+      );
       port.onmessage = ({ data }) => {
         if (!data.startsWith(prefix)) return;
         if (data === `${prefix}ok`) resolve();

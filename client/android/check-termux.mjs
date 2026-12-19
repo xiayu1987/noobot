@@ -8,7 +8,7 @@ import { ANDROID_VERIFICATION_TIME as timing } from "@noobot/shared/time-thresho
 import { mkdir, writeFile, readFile, realpath, mkdtemp, rm } from "node:fs/promises";
 import path from "@noobot/path-resolver";
 import assert from "node:assert/strict";
-import { runTermuxCommand } from "./agent/src/tools/execution/runtime/termux-provider.js";
+import { termuxAdapter } from "./agent/src/tools/execution/runtime/termux-provider.js";
 import {
   activateRuntimeParams,
   createDefaultRuntimeParamsDocument,
@@ -21,7 +21,7 @@ const workspace = path.join(root, "workspace");
 const report = [];
 let count = 0;
 async function execute(command, options = {}) {
-  return runTermuxCommand({
+  return termuxAdapter.run({
     command,
     cwd: workspace,
     timeoutMs: timing.commandMs,

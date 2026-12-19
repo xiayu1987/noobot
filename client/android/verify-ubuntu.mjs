@@ -13,7 +13,7 @@ import {
   activateRuntimeParams,
   createDefaultRuntimeParamsDocument,
 } from "@noobot/shared/runtime-params";
-import { runUbuntuCommand } from "./agent/src/tools/execution/runtime/ubuntu-provider.js";
+import { ubuntuAdapter } from "./agent/src/tools/execution/runtime/ubuntu-provider.js";
 import { getExecutionCapabilities } from "./agent/src/tools/execution/runtime/execution-runtime.js";
 
 activateRuntimeParams(createDefaultRuntimeParamsDocument());
@@ -24,7 +24,7 @@ const cwd = path.join(base, "work");
 await mkdir(cwd);
 const authorize = async (file) => assert.ok(file.startsWith(cwd + "/"));
 const run = (command, timeoutMs = timing.transportMs, abortSignal) =>
-  runUbuntuCommand({
+  ubuntuAdapter.run({
     command,
     cwd,
     timeoutMs,

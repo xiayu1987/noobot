@@ -5,7 +5,11 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { resolveToolExecutionPolicy, resolveWorkspaceAccess } from "../src/index.js";
+import {
+  resolveScriptExecutionPlan,
+  resolveToolExecutionPolicy,
+  resolveWorkspaceAccess,
+} from "../src/index.js";
 
 function access(toolName, mode, capabilities) {
   const policy = resolveToolExecutionPolicy({
@@ -14,6 +18,23 @@ function access(toolName, mode, capabilities) {
   });
   return resolveWorkspaceAccess({ toolName, policy, capabilities });
 }
+
+test("script execution plan binds the runner without changing the isolation view", () => {
+  for (const [mode, provider, runner, workspaceAccess] of [
+    ["host", "local", "local", "direct"],
+    ["host", "ubuntu", "ubuntu", "transfer"],
+    ["host", "termux", "termux", "transfer"],
+    ["sandbox", "local", "docker", "mounted"],
+  ]) {
+    const policy = resolveToolExecutionPolicy({
+      toolName: "execute_script",
+      globalConfig: { security: { executionIsolation: { mode } } },
+    });
+    const plan = resolveScriptExecutionPlan({ policy, capabilities: { provider, shell: true } });
+    assert.ok(Object.isFrozen(plan));
+    assert.deepEqual(plan, { provider: runner, executionView: policy.view, workspaceAccess });
+  }
+});
 
 test("workspace mapping is independent of host authorization", () => {
   assert.equal(access("read_file", "host"), "direct");

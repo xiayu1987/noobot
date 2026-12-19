@@ -461,6 +461,10 @@ export default {
     },
   },
   client: {
+    androidDownloadFrameTimeoutMs: {
+      name: "Android download frame timeout",
+      description: "Maximum wait for Android to acknowledge a download frame.",
+    },
     sessionLongPressDelayMs: {
       name: "Session long-press delay",
       description: "Hold duration before showing session actions on touch devices.",

@@ -21,9 +21,9 @@ export const CHARACTER_ANIMATION_QUANTITIES = Object.freeze({ colliderSampleBloc
 export const DEFAULT_QUANTITY_THRESHOLDS = deepFreeze({
   androidExecution: { maxFiles: 4096 },
   service: {
-    httpConnectionLimit: 120,
-    httpMutationLimit: 120,
-    httpReadLimit: 600,
+    httpConnectionLimit: 360,
+    httpMutationLimit: 360,
+    httpReadLimit: 1800,
   },
   runtimeEvents: {
     maxArchives: 20,
@@ -162,13 +162,13 @@ export const DEFAULT_QUANTITY_THRESHOLDS = deepFreeze({
   },
 
   agentProxy: {
-    fixedWindowMaxRequests: 100,
+    fixedWindowMaxRequests: 300,
     maxChannelEvents: 2000,
     maxConnections: 1000,
-    httpRateLimitMaxRequests: 180,
-    wsRateLimitMaxUpgrades: 80,
-    ideWsRateLimitMaxUpgrades: 60,
-    ideHttpRateLimitMaxRequests: 2000,
+    httpRateLimitMaxRequests: 540,
+    wsRateLimitMaxUpgrades: 240,
+    ideWsRateLimitMaxUpgrades: 180,
+    ideHttpRateLimitMaxRequests: 6000,
     invalidUpstreamFrameLimit: 5,
     commandRemovalHistoryLimit: 256,
   },

@@ -35,6 +35,48 @@ async function fixture(context) {
   return { root, mutationRoot: path.join(directory, "mutations"), authorize: async () => {} };
 }
 
+test("unchanged outputs reference the job input, not a later host version", async (context) => {
+  const options = await fixture(context);
+  const name = "报告 1.bin";
+  const filename = path.join(options.root, name);
+  await writeFile(filename, Buffer.alloc(65536, 1));
+  const before = await snapshotWorkspace(options.root);
+  const originals = validateManifest(before);
+  const after = await snapshotWorkspace(options.root, undefined, originals);
+  assert.equal(after[0].data, null);
+  assert.ok(JSON.stringify(after).length < JSON.stringify(before).length / 100);
+  await writeFile(filename, "later");
+  let prepared;
+  const changes = await commitWorkspaceChanges({
+    ...options,
+    before,
+    after,
+    prepareOutputs: (manifest) => {
+      prepared = manifest.get(name);
+    },
+  });
+  assert.deepEqual(changes, []);
+  assert.deepEqual(prepared, before[0]);
+  assert.equal(await readFile(filename, "utf8"), "later");
+});
+
+test("manifest references require exact job path and digest and cannot carry bytes", () => {
+  const original = entry("empty", "");
+  const originals = validateManifest([original]);
+  const reference = { ...original, data: null };
+  assert.equal(validateManifest([reference], originals).get("empty").data, "");
+  assert.throws(() => validateManifest([reference]), /reference_invalid/);
+  for (const invalid of [
+    { ...reference, path: "other" },
+    { ...reference, sha256: "wrong" },
+    { ...reference, data: undefined },
+    original,
+  ]) {
+    assert.throws(() => validateManifest([invalid], originals));
+  }
+  assert.throws(() => validateManifest([reference, reference], originals));
+});
+
 test("snapshot excludes runtime and private metadata", async (context) => {
   const options = await fixture(context);
   await mkdir(path.join(options.root, "runtime"));
@@ -171,6 +213,29 @@ test("later authorization refusal rejects the complete batch", async (context) =
   assert.equal(calls, 2);
   for (const filename of ["a", "b"]) {
     await assert.rejects(readFile(path.join(options.root, filename)), { code: "ENOENT" });
+  }
+});
+
+test("cancellation during the last write rolls back the complete batch", async (context) => {
+  const options = await fixture(context);
+  const controller = new AbortController();
+  const { publishFileMutation } =
+    await import("../../src/tools/execution/file-mutation-publication.js");
+  await assert.rejects(
+    commitWorkspaceChanges({
+      ...options,
+      before: [],
+      after: [entry("first.txt", "first"), entry("last.txt", "last")],
+      abortSignal: controller.signal,
+      async publish(record) {
+        await publishFileMutation(record);
+        if (record.record?.path === "last.txt") controller.abort();
+      },
+    }),
+    { name: "AbortError" },
+  );
+  for (const name of ["first.txt", "last.txt"]) {
+    await assert.rejects(readFile(path.join(options.root, name)), { code: "ENOENT" });
   }
 });
 
