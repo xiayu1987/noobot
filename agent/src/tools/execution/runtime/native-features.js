@@ -3,19 +3,18 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { execFile } from "node:child_process";
 import { channel } from "node:diagnostics_channel";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import path from "@noobot/path-resolver";
-import { promisify } from "node:util";
 import { supportsHostSubprocesses } from "@noobot/platform-compatibility/platform";
 import {
   resolveBrowserExecutable,
   resolveLibreOfficeExecutable,
 } from "@noobot/platform-compatibility/process";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
+import { runNativeFeatureProcess } from "./native-feature-process.js";
 
 export async function browserPath() {
   const { chromium } = await import("playwright");
@@ -23,16 +22,16 @@ export async function browserPath() {
 }
 
 async function run(executable, args) {
-  const { stdout } = await promisify(execFile)(await executable, args, {
-    timeout: TIME_THRESHOLDS.tools.nativeCapabilityGraceMs,
-    windowsHide: true,
-  });
-  return stdout;
+  return runNativeFeatureProcess(
+    await executable,
+    args,
+    TIME_THRESHOLDS.tools.nativeFeatureProbeTimeoutMs,
+  );
 }
 
 async function checkBrowser() {
   const { chromium } = await import("playwright");
-  const timeout = TIME_THRESHOLDS.tools.nativeCapabilityGraceMs;
+  const timeout = TIME_THRESHOLDS.tools.nativeFeatureProbeTimeoutMs;
   const browser = await chromium.launch({ executablePath: await browserPath(), timeout });
   try {
     const page = await browser.newPage({ offline: true });

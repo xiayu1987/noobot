@@ -312,6 +312,11 @@ export default {
       name: "Tools native capability grace",
       description: "Waiting period used by tools native capability grace.",
     },
+    nativeFeatureProbeTimeoutMs: {
+      name: "Tools native feature probe timeout",
+      description:
+        "Maximum execution time for each native feature probe before terminating its process tree.",
+    },
     dockerExecuteTimeoutMs: {
       name: "Tools Docker execute timeout",
       description: "Maximum wait for tools docker execute timeout.",

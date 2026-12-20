@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -125,7 +126,7 @@ class UbuntuActivity : ComponentActivity() {
         val installed = remember(active) {
             listOf("ubuntu", "ubuntu.stage", "ubuntu.trash").any { File(filesDir, it).exists() }
         }
-        var refresh by remember { mutableStateOf(0) }
+        var refresh by remember { mutableIntStateOf(0) }
         val extensions by extensionState(ready && active == null, refresh)
         keepAwake(active != null)
         val state = status(active, ready, enabled, installed)

@@ -100,7 +100,7 @@ export function classifyToolInputPath(inputPath = "") {
 function projectSandboxMount(mountedPath) {
   const resolved = {
     ok: true,
-    resolvedPath: filePath.resolve(mountedPath.hostPath),
+    resolvedPath: normalizePathForPlatform(filePath.resolve(mountedPath.hostPath)),
     workspaceRelativePath: "",
     mapped: true,
     error: "",
@@ -213,7 +213,9 @@ export function resolveToolInputPath({
     };
   }
 
-  const resolvedWorkspacePath = filePath.resolve(normalizedWorkspace || ".", classified.normalized);
+  const resolvedWorkspacePath = normalizePathForPlatform(
+    filePath.resolve(normalizedWorkspace || ".", classified.normalized),
+  );
   if (normalizedWorkspace && !isPathWithinRoot(normalizedWorkspace, resolvedWorkspacePath)) {
     return {
       ...classified,

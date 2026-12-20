@@ -12,8 +12,6 @@ SPDX-License-Identifier: MIT
     <string name="adb_forgotten">本地密钥已删除。请在系统无线调试中取消旧配对。再次配对会生成新密钥。</string>
     <string name="adb_verify_peer">未能建立经验证的调试连接。请检查无线调试和设备授权。若服务端公钥已变化，请先核实原因再重新配对。</string>
     <string name="adb_incomplete">已有本地密钥，但缺少有效的服务端指纹。请先完成配对。</string>
-    <string name="adb_fingerprint">SPKI 的 SHA-256（64 位十六进制）</string>
-    <string name="adb_bind">验证并保存指纹</string>
     <string name="device_extensions">设备扩展能力</string>
     <string name="adb_env">ADB Shell</string>
     <string name="adb_guide">连接会授予本机 Android Shell 权限，不会切换主环境。请为本次连接选择是否在每次执行脚本前确认。</string>

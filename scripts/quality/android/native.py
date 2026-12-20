@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 import json
 import os
+import sys
 from pathlib import Path
 from shutil import which
 from subprocess import run
@@ -26,11 +27,12 @@ def select(*extensions):
 
 
 commands = [
+    [sys.executable, '-m', 'unittest', 'test_build_tools'],
     ['ruff', 'check', *select('.py')],
     *[['shellcheck', path] if path.read_bytes().startswith(b'#!') else
       ['shellcheck', '-s', 'bash', path] for path in select('.sh')],
     ['detekt', '--input', ','.join(map(str, select('.kt', '.kts')))],
-    [gradle, ':app:lintDebug', ':app:testDebugUnitTest', ':app:assembleDebug'],
+    [gradle, f'-PnoobotPython={sys.executable}', ':app:lintDebug', ':app:testDebugUnitTest', ':app:assembleDebug'],
 ]
 for command in commands:
     run(command, cwd=ROOT, check=True)

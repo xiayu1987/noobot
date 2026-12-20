@@ -4,9 +4,9 @@
 """Apply Noobot's TLS policy to the pinned Apache-2.0 option of libadb 3.1.1."""
 import hashlib
 import io
-from pathlib import Path
 import sys
 import zipfile
+from pathlib import Path
 
 
 def harden(name, text):

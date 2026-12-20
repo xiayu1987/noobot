@@ -113,6 +113,9 @@ android {
     compileSdk 35
     ndkVersion '27.3.13750724'
     buildFeatures { compose true; buildConfig true }
+    bundle {
+        language { enableSplit = false }
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -221,6 +224,7 @@ def registerNoobotRuntimeTasks = { String variantName, String capitalizedVariant
         inputs.file(file('src/main/cpp/CMakeLists.txt'))
         inputs.file(file('src/main/cpp/node-cli.c'))
         inputs.file(file('../prepare-search.py'))
+        inputs.file(file('../build_tools.py'))
         inputs.file(nodeRuntimeLibrary)
         outputs.dir(generatedJni)
         outputs.file(generatedAssets.map { it.file('RIPGREP-LICENSE') })

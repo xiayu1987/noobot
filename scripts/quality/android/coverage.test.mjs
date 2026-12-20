@@ -16,7 +16,7 @@ import fs, {
 import { execFileSync } from "node:child_process";
 import { parseAndroidXml, verifyManifest } from "./contracts.mjs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { firstRun, androidProfile } from "../../../client/android/first-run.mjs";
 import { consumeRestoreRequest } from "../../../client/android/startup.mjs";
 import contract from "../../../client/android/startup-contract.json" with { type: "json" };
@@ -164,16 +164,23 @@ test("manifest rejects misplaced permissions and exported runtime components", (
 
 test("Termux setup preserves unrelated settings and is idempotent", (t) => {
   const home = mkdtempSync(join(tmpdir(), "termux-init-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  t.after(() => {
+    execFileSync("bash", ["--noprofile", "--norc"], {
+      cwd: dirname(home),
+      env: { PATH: process.env.PATH },
+      input: `set -eu\nrm -rf -- "./${basename(home)}"\n`,
+    });
+    assert.equal(existsSync(home), false);
+  });
   mkdirSync(join(home, ".termux"));
   const file = join(home, ".termux", "termux.properties");
   writeFileSync(file, "allow-external-apps=false\n allow-external-apps: false\nother=1");
   const script = readFileSync("client/android/app/src/main/assets/termux-init.sh", "utf8");
   for (let index = 0; index < 2; index++) {
     execFileSync("bash", ["--noprofile", "--norc"], {
-      cwd: home,
-      env: { HOME: home, PATH: process.env.PATH },
-      input: `termux-reload-settings() { touch reloaded; }\n${script}`,
+      cwd: dirname(home),
+      env: { PATH: process.env.PATH },
+      input: `export HOME="$PWD/${basename(home)}"\ntermux-reload-settings() { touch reloaded; }\n${script}`,
     });
     assert(existsSync(join(home, "reloaded")));
     rmSync(join(home, "reloaded"));

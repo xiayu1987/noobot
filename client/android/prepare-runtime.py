@@ -37,7 +37,7 @@ def digest(path: Path) -> str:
 def main() -> None:
     if len(sys.argv) != 3:
         raise SystemExit("usage: prepare-runtime.py <runtime-root> <cache-dir>")
-    runtime_root, cache_dir = map(lambda item: Path(item).resolve(), sys.argv[1:])
+    runtime_root, cache_dir = (Path(item).resolve() for item in sys.argv[1:])
     cache_dir.mkdir(parents=True, exist_ok=True)
     archive = cache_dir / f"node-{RELEASE}-{ASSET}"
     if not archive.is_file() or digest(archive) != SHA256:

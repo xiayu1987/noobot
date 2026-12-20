@@ -93,7 +93,10 @@ test("ordinary tool paths reject sandbox and ambiguous virtual views", () => {
   });
   assert.equal(workspaceRelative.ok, true);
   assert.equal(workspaceRelative.view, TOOL_PATH_VIEWS.WORKSPACE_RELATIVE);
-  assert.equal(workspaceRelative.resolvedPath, path.resolve("/workspace-root/u1", "src/a.js"));
+  assert.equal(
+    workspaceRelative.resolvedPath,
+    normalizePathForPlatform(path.resolve("/workspace-root/u1", "src/a.js")),
+  );
 
   const sandboxAbsolute = resolveToolInputPath({
     inputPath: "/workspace/u1/src/a.js",
@@ -348,7 +351,9 @@ test("sandbox mount targets are shared by all file-related tools through global 
   assert.equal(sandboxProject.ok, true);
   assert.equal(
     sandboxProject.resolvedPath,
-    path.resolve("/host/projects/noobot", "client/noobot-chat/src/app/App.vue"),
+    normalizePathForPlatform(
+      path.resolve("/host/projects/noobot", "client/noobot-chat/src/app/App.vue"),
+    ),
   );
   assert.deepEqual(sandboxProject.mountPathRef, {
     view: "mount",
@@ -378,7 +383,10 @@ test("sandbox mount targets are shared by all file-related tools through global 
     },
   });
   assert.equal(arbitraryMount.ok, true);
-  assert.equal(arbitraryMount.resolvedPath, path.resolve("/host/assets", "images/a.png"));
+  assert.equal(
+    arbitraryMount.resolvedPath,
+    normalizePathForPlatform(path.resolve("/host/assets", "images/a.png")),
+  );
   assert.deepEqual(arbitraryMount.mountPathRef, {
     view: "mount",
     mount: "/shared-assets",

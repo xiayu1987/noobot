@@ -55,14 +55,14 @@ class NoobotApplication : Application() {
 }
 
 internal object Strings {
-    private lateinit var app: Context
+    private lateinit var app: Application
     private var localized by mutableStateOf<Context?>(null)
     var language by mutableStateOf("")
         private set
     @JvmField var onChanged: Runnable? = null
     private var followsSystem = true
 
-    fun initialize(context: Context, saved: String?) {
+    fun initialize(context: Application, saved: String?) {
         app = context
         if (saved == null) updateDefault(context.resources.configuration) else select(saved)
     }

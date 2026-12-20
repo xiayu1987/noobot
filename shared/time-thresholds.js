@@ -162,6 +162,7 @@ export const DEFAULT_TIME_THRESHOLDS = deepFreeze({
   tools: {
     nativeBrowserMaxWaitMs: 30000,
     nativeCapabilityGraceMs: 5000,
+    nativeFeatureProbeTimeoutMs: TIME_TIERS.standardCommandMs,
     dockerExecuteTimeoutMs: 10000,
     nativeScriptForceKillGraceMs: 2000,
     executeScriptTimeoutMs: TIME_TIERS.fiveMinutesMs,

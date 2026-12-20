@@ -4,12 +4,14 @@
 # SPDX-License-Identifier: MIT
 """Prepare pinned Android ripgrep and PCRE2 independently of the Node runtime."""
 import hashlib
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import urllib.request
+from pathlib import Path
+
+from build_tools import ndk_tool, run_posix_tool
 
 PACKAGES = (
     ("r/ripgrep/ripgrep_16.0.0_aarch64.deb", "b24d44fd66baf62aeee78c12fabe9dcac6424add0daa271645312d4276be9f59"),
@@ -26,7 +28,7 @@ def main():
         raise SystemExit("usage: prepare-search.py <runtime-root> <cache-dir> <ndk-root>")
     runtime, cache, ndk = (Path(arg).resolve() for arg in sys.argv[1:])
     cache.mkdir(parents=True, exist_ok=True)
-    tools = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin"
+    readelf = ndk_tool(ndk, "llvm-readelf")
     with tempfile.TemporaryDirectory(prefix="noobot-search-") as temporary:
         stage = Path(temporary)
         for relative, expected in PACKAGES:
@@ -41,7 +43,7 @@ def main():
                     partial.replace(archive)
                 finally:
                     partial.unlink(missing_ok=True)
-            subprocess.run(["dpkg-deb", "-x", str(archive), str(stage)], check=True)
+            run_posix_tool("dpkg-deb", "-x", archive, stage)
         prefix = stage / "data/data/com.termux/files/usr"
         destination = runtime / "arm64-v8a"
         destination.mkdir(parents=True, exist_ok=True)
@@ -50,8 +52,8 @@ def main():
             shutil.copyfile(source, prepared)
             is_rg = name == "libnoobot_rg.so"
             options = ["--set-rpath", "$ORIGIN"] if is_rg else ["--remove-rpath"]
-            subprocess.run(["patchelf", *options, str(prepared)], check=True)
-            elf = subprocess.check_output([str(tools / "llvm-readelf"), "-h", "-l", "-d", "-W", str(prepared)], text=True)
+            run_posix_tool("patchelf", *options, prepared)
+            elf = subprocess.check_output([str(readelf), "-h", "-l", "-d", "-W", str(prepared)], text=True)
             paths = [line.split("[")[-1].strip("] ") for line in elf.splitlines() if "(RUNPATH)" in line]
             if paths != (["$ORIGIN"] if is_rg else []):
                 raise RuntimeError("Unexpected library search path in " + name)

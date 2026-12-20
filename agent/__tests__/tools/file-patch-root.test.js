@@ -10,7 +10,11 @@ import os from "node:os";
 import path from "node:path";
 
 import { resolvePatchTargetsWithOptions } from "../../src/tools/execution/file-patch.js";
-import { classifyToolInputPath, TOOL_PATH_VIEWS } from "@noobot/path-resolver";
+import {
+  classifyToolInputPath,
+  normalizePathForPlatform,
+  TOOL_PATH_VIEWS,
+} from "@noobot/path-resolver";
 import { ERROR_CODE } from "../../src/shared/errors/constants.js";
 import { createTestRuntimeContext } from "../helpers/test-runtime-context.js";
 import { createTestAgentExecutionScope } from "../helpers/agent-execution-scope.js";
@@ -64,8 +68,14 @@ test("resolvePatchRoot: 空 root 落在工作区默认根", async () => {
       root: "",
     });
     assert.equal(resolved.length, 1);
-    assert.equal(resolved[0].resolvedOldPath, path.join(basePath, "a.txt"));
-    assert.equal(resolved[0].resolvedNewPath, path.join(basePath, "a.txt"));
+    assert.equal(
+      resolved[0].resolvedOldPath,
+      normalizePathForPlatform(path.join(basePath, "a.txt")),
+    );
+    assert.equal(
+      resolved[0].resolvedNewPath,
+      normalizePathForPlatform(path.join(basePath, "a.txt")),
+    );
   } finally {
     await fs.rm(basePath, { recursive: true, force: true });
   }
@@ -83,8 +93,14 @@ test("resolvePatchRoot: 工作区相对子目录 root 生效", async () => {
       root: "sub",
     });
     assert.equal(resolved.length, 1);
-    assert.equal(resolved[0].resolvedOldPath, path.join(basePath, "sub", "b.txt"));
-    assert.equal(resolved[0].resolvedNewPath, path.join(basePath, "sub", "b.txt"));
+    assert.equal(
+      resolved[0].resolvedOldPath,
+      normalizePathForPlatform(path.join(basePath, "sub", "b.txt")),
+    );
+    assert.equal(
+      resolved[0].resolvedNewPath,
+      normalizePathForPlatform(path.join(basePath, "sub", "b.txt")),
+    );
   } finally {
     await fs.rm(basePath, { recursive: true, force: true });
   }
@@ -115,7 +131,7 @@ test("resolvePatchRoot: sandbox 模式下 root 保持逻辑路径并只解析一
     });
     assert.equal(
       resolved[0].resolvedOldPath,
-      path.join(basePath, "runtime", "ops_workdir", "case.txt"),
+      normalizePathForPlatform(path.join(basePath, "runtime", "ops_workdir", "case.txt")),
     );
     assert.deepEqual(resolved[0].oldPathRef, {
       view: "workspace",

@@ -1,8 +1,0 @@
-<!--
-Copyright (c) 2026 xiayu
-Contact: 126240622+xiayu1987@users.noreply.github.com
-SPDX-License-Identifier: MIT
--->
-<inset xmlns:android="http://schemas.android.com/apk/res/android"
-    android:drawable="@drawable/ic_noobot"
-    android:inset="18%" />

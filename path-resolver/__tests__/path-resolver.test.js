@@ -154,7 +154,10 @@ test("resolveToolInputPath authorizes workspace mount paths as host workspace pa
     allowSandbox: true,
   });
   assert.equal(result.ok, true);
-  assert.equal(result.resolvedPath, path.join(workspacePath, "runtime", "a.txt"));
+  assert.equal(
+    result.resolvedPath,
+    normalizePathForPlatform(path.join(workspacePath, "runtime", "a.txt")),
+  );
   assert.equal(result.mountPathRef, undefined);
   const mounted = resolveToolInputPath({
     inputPath: "/data/assets/a.png",
@@ -164,7 +167,7 @@ test("resolveToolInputPath authorizes workspace mount paths as host workspace pa
     allowSandbox: true,
   });
   assert.deepEqual(mounted.mountPathRef, { view: "mount", mount: "/data/assets", path: "a.png" });
-  assert.equal(mounted.resolvedPath, path.join(assetPath, "a.png"));
+  assert.equal(mounted.resolvedPath, normalizePathForPlatform(path.join(assetPath, "a.png")));
   const mountRoot = resolveToolInputPath({
     inputPath: "/data/assets",
     runtime,
@@ -212,14 +215,37 @@ test("rejects workspace-relative traversal before it can be reclassified as a ho
     workspacePath,
   });
   assert.equal(normalizedInside.ok, true);
-  assert.equal(normalizedInside.resolvedPath, path.join(workspacePath, "reports", "final.txt"));
+  assert.equal(
+    normalizedInside.resolvedPath,
+    normalizePathForPlatform(path.join(workspacePath, "reports", "final.txt")),
+  );
 
   const dotPrefixedInside = resolveToolInputPath({
     inputPath: "..reports/final.txt",
     workspacePath,
   });
   assert.equal(dotPrefixedInside.ok, true);
-  assert.equal(dotPrefixedInside.resolvedPath, path.join(workspacePath, "..reports", "final.txt"));
+  assert.equal(
+    dotPrefixedInside.resolvedPath,
+    normalizePathForPlatform(path.join(workspacePath, "..reports", "final.txt")),
+  );
+});
+
+test("resolveToolInputPath gives relative and absolute forms one execution path identity", () => {
+  const workspacePath = path.join(tmpdir(), "workspaces", "identity");
+  const relative = resolveToolInputPath({
+    inputPath: "产品介绍.docx",
+    workspacePath,
+    allowHostAbsolute: true,
+  });
+  const absolute = resolveToolInputPath({
+    inputPath: path.join(workspacePath, "产品介绍.docx"),
+    workspacePath,
+    allowHostAbsolute: true,
+  });
+  assert.equal(relative.ok, true);
+  assert.equal(absolute.ok, true);
+  assert.equal(relative.resolvedPath, absolute.resolvedPath);
 });
 
 test("sandbox mode treats unmapped absolute paths as execution paths, never host refs", () => {
@@ -254,7 +280,7 @@ test("resolveToolInputPath resolves inputs normalizing to empty as the workspace
     const result = resolveToolInputPath({ inputPath, workspacePath });
     assert.equal(result.ok, true, inputPath);
     assert.equal(result.view, TOOL_PATH_VIEWS.WORKSPACE_RELATIVE, inputPath);
-    assert.equal(result.resolvedPath, workspacePath, inputPath);
+    assert.equal(result.resolvedPath, normalizePathForPlatform(workspacePath), inputPath);
   }
   const empty = resolveToolInputPath({ inputPath: "  ", workspacePath });
   assert.equal(empty.error, TOOL_PATH_RESOLUTION_ERROR.EMPTY_PATH);

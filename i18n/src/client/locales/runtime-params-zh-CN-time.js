@@ -290,6 +290,10 @@ export default {
       name: "工具原生能力宽限",
       description: "工具原生能力宽限使用的等待时长。",
     },
+    nativeFeatureProbeTimeoutMs: {
+      name: "工具原生能力探测超时",
+      description: "每次原生能力功能探测的最长执行时间，超时后终止探测进程树。",
+    },
     dockerExecuteTimeoutMs: {
       name: "工具Docker执行超时",
       description: "工具Docker执行超时的最长等待时间。",

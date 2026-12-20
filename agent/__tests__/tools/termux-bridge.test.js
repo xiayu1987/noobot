@@ -202,7 +202,13 @@ for (const provider of ["android", "termux", "ubuntu"]) {
         const request = JSON.parse(await readFile(path.join(directory, file), "utf8"));
         assert.equal(request.target, "termux");
         assert.equal(request.executable, TERMUX_BASH);
-        const stdout = execFileSync("bash", request.arguments, { encoding: "utf8" });
+        const command = request.arguments
+          .map((argument) => `'${argument.replaceAll("'", "'\\''")}'`)
+          .join(" ");
+        const stdout = execFileSync("bash", ["--noprofile", "--norc"], {
+          encoding: "utf8",
+          input: `exec bash ${command}\n`,
+        });
         await writeFile(
           path.join(directory, `${request.id}.result.json`),
           JSON.stringify({ exitCode: 0, stdout }),

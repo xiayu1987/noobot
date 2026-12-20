@@ -2,9 +2,9 @@
 # Contact: 126240622+xiayu1987@users.noreply.github.com
 # SPDX-License-Identifier: MIT
 import hashlib
-from pathlib import Path
 import sys
 import tempfile
+from pathlib import Path
 from urllib.request import urlopen
 from zipfile import ZipFile
 

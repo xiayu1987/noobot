@@ -8,6 +8,9 @@ import sys
 import zipfile
 from pathlib import Path
 
+from build_tools import run_posix_tool
+
+
 def manifest(p):
     return json.loads((p/'package.json').read_text(encoding='utf-8'))
 
@@ -58,12 +61,7 @@ with zipfile.ZipFile(sys.argv[1], 'w') as archive:
         write_entry(Path('web')/source.relative_to('client/noobot-chat/dist'), source.read_bytes())
     addon = 'node_modules/fs-native-extensions/prebuilds/android-arm64/fs-native-extensions.node'
     output = Path(sys.argv[1]).parent.parent/'lock.node'
-    if os.name == 'nt':
-        def wsl_path(p):
-            return subprocess.check_output(['wsl','-d','Debian','--exec','wslpath','-a',Path(p).resolve().as_posix()],text=True).strip()
-        subprocess.run(['wsl','-d','Debian','--exec','patchelf','--add-needed','libnode.so','--output',wsl_path(output),wsl_path(addon)],check=True)
-    else:
-        subprocess.run(['patchelf','--add-needed','libnode.so','--output',output,addon],check=True)
+    run_posix_tool('patchelf', '--add-needed', 'libnode.so', '--output', output, Path(addon))
     write_entry(addon, output.read_bytes())
     write_entry('shared/publish.node', Path(sys.argv[2]).read_bytes())
     write_entry('links.json', json.dumps(links, sort_keys=True))

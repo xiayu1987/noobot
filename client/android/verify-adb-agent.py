@@ -5,11 +5,11 @@
 """Run the isolated debug Agent fixture with one tagged printf review."""
 import argparse
 import os
-from pathlib import Path
 import re
 import secrets
 import subprocess
 import time
+from pathlib import Path
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parent

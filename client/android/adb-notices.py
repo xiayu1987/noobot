@@ -4,10 +4,11 @@
 """Regenerate Android ADB notices from reviewed source archives and BC license."""
 import hashlib
 import json
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 from zipfile import ZipFile
+
 from pairing_crypto import DIGEST, REVISION
 
 root = Path(__file__).resolve().parent
