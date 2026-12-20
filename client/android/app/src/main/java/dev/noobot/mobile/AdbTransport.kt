@@ -78,15 +78,9 @@ internal class AdbTransport : AbsAdbConnectionManager() {
 
     override fun peerTrust() = peer
 
-    fun commitPeer(context: Context) = persistPeer(context, checkNotNull(peer.observed))
-
     internal fun persistPeer(context: Context, digest: ByteArray) {
         require(digest.size == PEER_DIGEST_BYTES)
         val file = pin(context)
-        if (file.baseFile.exists()) {
-            check(file.readFully().contentEquals(digest))
-            return
-        }
         val output = file.startWrite()
         try {
             output.write(digest)
@@ -131,15 +125,24 @@ internal class AdbTransport : AbsAdbConnectionManager() {
         failureMessage = R.string.adb_identity_error
         check(current() && hasIdentity())
         failureMessage = R.string.adb_verify_peer
-        val bootstrap = code != null && !pin(context).baseFile.exists()
-        peer = AdbPeer(if (bootstrap) null else expectedPeer(context))
+        peer = AdbPeer(if (code != null) null else expectedPeer(context))
         failureMessage = R.string.adb_connect_discovery
         val port = discover(context, AdbMdns.SERVICE_TYPE_TLS_CONNECT)
         failureMessage = R.string.adb_verify_peer
-        check(current() && connect("127.0.0.1", port) && peer.observed != null && current())
+        val connected = try {
+            connect("127.0.0.1", port)
+        } finally {
+            if (peer.changed) failureMessage = R.string.adb_peer_changed
+        }
+        if (!connected || peer.observed == null || !current()) {
+            check(false)
+        }
         failureMessage = R.string.adb_probe_error
         AdbProof.verify(context.packageName, ::runShell)
-        check(current())
+        synchronized(AdbSession) {
+            check(current())
+            if (code != null) persistPeer(context, checkNotNull(peer.observed))
+        }
     }
 
     internal fun createIdentity() {

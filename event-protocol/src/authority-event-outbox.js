@@ -214,19 +214,18 @@ function isUnownedLegacyAttempt(record) {
 export function migrateLegacyUnownedAttemptRecords(records) {
   requireOutbox(Array.isArray(records), "journal records must be an array");
   const kept = [];
-  for (const [index, record] of records.entries()) {
-    const covered =
-      isUnownedLegacyAttempt(record) &&
-      records
-        .slice(index + 1)
-        .some(
-          (later) =>
-            isPlainObject(later) &&
-            later.op === AUTHORITY_OUTBOX_JOURNAL_OP.ACK &&
-            later.eventId === record.eventId,
-        );
-    if (!covered) kept.push(record);
+  const laterAcknowledgements = new Map();
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index];
+    const acknowledgement = isUnownedLegacyAttempt(record)
+      ? laterAcknowledgements.get(record.eventId)
+      : null;
+    if (acknowledgement && acknowledgement.eventId === record.eventId) continue;
+    kept.push(record);
+    if (isPlainObject(record) && record.op === AUTHORITY_OUTBOX_JOURNAL_OP.ACK)
+      laterAcknowledgements.set(record.eventId, record);
   }
+  kept.reverse();
   return { records: kept, changed: kept.length !== records.length };
 }
 

@@ -9,8 +9,9 @@ SPDX-License-Identifier: MIT
     <string name="startup_deferred">Upgraded settings could not be saved. Global settings are read-only. Check storage and restart the service to retry.</string>
     <string name="download_saved">Saved to Downloads: %1$s</string>
     <string name="download_failed">Could not save the download</string>
-    <string name="adb_forgotten">Local key deleted. Forget the old entry in Wireless debugging. Pair again to generate a new key.</string>
+    <string name="adb_forgotten">Local connection information deleted. Forget the old Noobot entry in Wireless debugging, then start pairing again.</string>
     <string name="adb_verify_peer">Could not establish a verified debugging connection. Check wireless debugging and device authorization. If the server key changed, verify the cause before pairing again.</string>
+    <string name="adb_peer_changed">The wireless debugging server identity changed. Verify the device, then start pairing again.</string>
     <string name="adb_incomplete">A local key exists, but there is no valid server fingerprint. Complete pairing before connecting.</string>
     <string name="device_extensions">Device extensions</string>
     <string name="adb_env">ADB Shell</string>
@@ -30,7 +31,9 @@ SPDX-License-Identifier: MIT
     <string name="adb_settings">Open Developer options</string>
     <string name="adb_connect">Connect to ADB Shell</string>
     <string name="adb_disconnect">Disconnect</string>
-    <string name="adb_forget">Delete local key. Also forget Noobot in Wireless debugging.</string>
+    <string name="adb_forget">Delete connection information</string>
+    <string name="adb_forget_hint">Disconnect and delete the local pairing key and saved server identity? This also cancels pending pairing and command approvals and clears authorization for this connection. Account settings and chats are kept. Forget the old Noobot entry separately in system Wireless debugging before pairing again.</string>
+    <string name="adb_forget_error">Could not fully delete the local connection information. The connection has been stopped. Try deleting again.</string>
     <string name="adb_ready">ADB Shell connected</string>
     <string name="adb_wait">Waiting for pairing code</string>
     <string name="adb_busy">Connecting to this device…</string>

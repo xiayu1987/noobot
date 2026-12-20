@@ -8,8 +8,15 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import {
+  activateRuntimeParams,
+  createDefaultRuntimeParamsDocument,
+} from "../../../shared/runtime-params.js";
+import { getRuntimeThresholdSnapshot } from "../../../shared/runtime-threshold-state.js";
 import { isProcessAlive } from "@noobot/platform-compatibility/process";
 import { runNativeFeatureProcess } from "../../src/tools/execution/runtime/native-feature-process.js";
+
+if (!getRuntimeThresholdSnapshot()) activateRuntimeParams(createDefaultRuntimeParamsDocument());
 
 test("native feature process returns output and reports launch and exit failures", async () => {
   assert.equal(

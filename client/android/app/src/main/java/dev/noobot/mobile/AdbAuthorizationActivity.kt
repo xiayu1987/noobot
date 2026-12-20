@@ -9,17 +9,10 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
 
 @Composable
 internal fun approvalChoices(onSelected: () -> Unit = {}) {
@@ -51,16 +44,10 @@ class AdbAuthorizationActivity : ComponentActivity() {
             finish()
             return
         }
-        AlertDialog(
-            onDismissRequest = { finish() },
-            title = { Text(Strings.text(R.string.adb_authorization_title)) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.group)) {
-                    approvalChoices { finish() }
-                }
-            },
-            confirmButton = { TextButton(onClick = { finish() }) { Text(Strings.text(R.string.close)) } },
+        adbAuthorizationDialog(
+            onDismissRequest = ::finish,
+            content = { approvalChoices { finish() } },
+            confirmButton = { adbDialogAction(R.string.close, ::finish) },
         )
     }
 

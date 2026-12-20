@@ -9,8 +9,9 @@ SPDX-License-Identifier: MIT
     <string name="startup_deferred">升级后的配置未能保存，全局配置暂时只读。请检查存储空间，重启服务后将自动重试。</string>
     <string name="download_saved">已保存到系统下载目录：%1$s</string>
     <string name="download_failed">下载保存失败</string>
-    <string name="adb_forgotten">本地密钥已删除。请在系统无线调试中取消旧配对。再次配对会生成新密钥。</string>
+    <string name="adb_forgotten">本地连接信息已删除。请在系统「无线调试」中取消 Noobot 旧配对，再重新开始配对。</string>
     <string name="adb_verify_peer">未能建立经验证的调试连接。请检查无线调试和设备授权。若服务端公钥已变化，请先核实原因再重新配对。</string>
+    <string name="adb_peer_changed">无线调试服务端身份已变化。请确认设备安全后重新开始配对。</string>
     <string name="adb_incomplete">已有本地密钥，但缺少有效的服务端指纹。请先完成配对。</string>
     <string name="device_extensions">设备扩展能力</string>
     <string name="adb_env">ADB Shell</string>
@@ -30,7 +31,9 @@ SPDX-License-Identifier: MIT
     <string name="adb_settings">打开开发者选项</string>
     <string name="adb_connect">连接 ADB Shell</string>
     <string name="adb_disconnect">断开连接</string>
-    <string name="adb_forget">删除本地密钥，请同时在无线调试中取消配对</string>
+    <string name="adb_forget">删除连接信息</string>
+    <string name="adb_forget_hint">确定断开连接并删除本地配对密钥和已保存的服务端身份吗？这也会取消待处理的配对和命令审批，清除本次连接的执行授权。账号设置和聊天记录会保留。重新配对前，还需在系统「无线调试」中单独取消 Noobot 旧配对。</string>
+    <string name="adb_forget_error">未能完整删除本地连接信息，连接已停止。请再次删除。</string>
     <string name="adb_ready">ADB Shell 已连接</string>
     <string name="adb_wait">等待输入配对码</string>
     <string name="adb_busy">正在连接本机…</string>

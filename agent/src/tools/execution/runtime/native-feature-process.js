@@ -3,7 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import {
   createProcessTreeTerminator,
   usesDetachedProcessGroup,
@@ -11,35 +11,51 @@ import {
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 
 export function runNativeFeatureProcess(executable, args, timeoutMs) {
+  const settleMs = TIME_THRESHOLDS.tools.processSettleGraceMs;
+  const controlTimeoutMs = TIME_THRESHOLDS.tools.processControlTimeoutMs;
   return new Promise((resolve, reject) => {
     let termination;
-    const child = execFile(
-      executable,
-      args,
-      {
-        detached: usesDetachedProcessGroup(),
-        windowsHide: true,
-      },
-      (error, stdout) => {
-        clearTimeout(timer);
-        void finish(error, stdout);
-      },
-    );
+    let launchError;
+    const stdout = [];
+    const stderr = [];
+    const child = spawn(executable, args, {
+      detached: usesDetachedProcessGroup(),
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    child.stdout.on("data", (chunk) => stdout.push(chunk));
+    child.stderr.on("data", (chunk) => stderr.push(chunk));
+    child.once("error", (error) => {
+      launchError = error;
+    });
     const terminator = createProcessTreeTerminator(child, {
       graceMs: 0,
-      settleMs: TIME_THRESHOLDS.tools.processSettleGraceMs,
-      controlTimeoutMs: TIME_THRESHOLDS.tools.processControlTimeoutMs,
+      settleMs,
+      controlTimeoutMs,
     });
     const timer = setTimeout(() => {
       termination = terminator.terminate();
       void termination.catch(reject);
     }, timeoutMs);
-    async function finish(error, stdout) {
+    child.once("close", (code, signal) => {
+      clearTimeout(timer);
+      void finish(code, signal);
+    });
+    async function finish(code, signal) {
       try {
         await termination;
         if (termination) throw new Error("native_feature_probe_timeout");
-        if (error) throw error;
-        resolve(stdout);
+        if (launchError) throw launchError;
+        const output = Buffer.concat(stdout).toString();
+        if (code !== 0) {
+          const error = new Error(`Command failed with exit code ${code ?? signal}`);
+          error.code = code;
+          error.signal = signal;
+          error.stdout = output;
+          error.stderr = Buffer.concat(stderr).toString();
+          throw error;
+        }
+        resolve(output);
       } catch (failure) {
         reject(failure);
       }

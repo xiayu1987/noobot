@@ -62,6 +62,66 @@ test("Android startup treats the ready frame as a successful launch result", () 
   );
 });
 
+test("ADB enrolls the connection peer only after pairing and local proof and reports handshake failures", () => {
+  const root = "client/android/app/src/main/java/dev/noobot/mobile/";
+  const transport = readFileSync(root + "AdbTransport.kt", "utf8");
+  const session = readFileSync(root + "AdbSession.kt", "utf8");
+  const pairing = transport.indexOf('check(pair("127.0.0.1", port, code))');
+  const connection = transport.indexOf('connect("127.0.0.1", port)');
+  const proof = transport.indexOf("AdbProof.verify(context.packageName, ::runShell)");
+  const enrollment = transport.indexOf(
+    "if (code != null) persistPeer(context, checkNotNull(peer.observed))",
+  );
+  assert(pairing > 0 && pairing < connection && connection < proof && proof < enrollment);
+  assert.match(
+    transport,
+    /peer = AdbPeer\(if \(code != null\) null else expectedPeer\(context\)\)/u,
+  );
+  assert.match(
+    transport,
+    /finally \{\s+if \(peer.changed\) failureMessage = R.string.adb_peer_changed/u,
+  );
+  assert.match(
+    session,
+    /status.value = R.string.adb_busy\s+AdbNotice.show\(app, R.string.adb_busy\)/u,
+  );
+  assert.match(
+    session,
+    /\.onFailure \{ android.util.Log.w\("NoobotExecution", "ADB connection failed", it\) \}/u,
+  );
+});
+
+test("ADB exposes connection reset outside status branches and clears pending state on a cold start", () => {
+  const root = "client/android/app/src/main/java/dev/noobot/mobile/";
+  const activity = readFileSync(root + "AdbActivity.kt", "utf8");
+  const session = readFileSync(root + "AdbSession.kt", "utf8");
+  assert.match(activity, /\}\s+forgetConnection\(\)\s+developmentSettings\(\)/u);
+  assert.equal(
+    activity.match(/environmentAction\(Strings.text\(R.string.adb_forget\)/gu)?.length,
+    1,
+  );
+  assert.match(activity, /if \(confirming\) AlertDialog\(/u);
+  assert.match(activity, /confirmButton = \{[\s\S]*?AdbSession.forget\(this@AdbActivity\)/u);
+  assert.match(
+    session,
+    /fun forget\(context: Context\) \{\s+application = context.applicationContext\s+disconnect\(\)/u,
+  );
+  assert.match(
+    session,
+    /"Could not delete ADB connection information", it\)\s+R.string.adb_forget_error/u,
+  );
+  assert.match(
+    session,
+    /fun begin\(context: Context\) \{\s+application = context.applicationContext\s+disconnect\(\)/u,
+  );
+  assert.match(
+    session,
+    /val app = context.applicationContext\s+application = app\s+disconnect\(\)/u,
+  );
+  assert.match(session, /nonce.isEmpty\(\) \|\| storedNonce != nonce -> false/u);
+  assert.match(activity, /\.setAuthenticationRequired\(true\)/u);
+});
+
 test("device checks pin synchronous and streamed commands to the resolved ADB device", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "noobot-device-tools-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));

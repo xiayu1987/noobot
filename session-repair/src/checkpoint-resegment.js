@@ -83,6 +83,17 @@ function assertCanonicalBaseline(records, turnId) {
   );
 }
 
+function checkpointBucketIndex(checkpoints, createdAt) {
+  let start = 0;
+  let end = checkpoints.length;
+  while (start < end) {
+    const middle = start + Math.floor((end - start) / 2);
+    if (checkpoints[middle].committedAt < createdAt) start = middle + 1;
+    else end = middle;
+  }
+  return start;
+}
+
 function bucketRecordsByCheckpoint(records, checkpoints, turnId) {
   const buckets = checkpoints.map(() => []);
   const tail = [];
@@ -91,8 +102,8 @@ function bucketRecordsByCheckpoint(records, checkpoints, turnId) {
   assertCanonicalBaseline(upserts, turnId);
   for (const record of upserts) {
     const createdAt = messageTimestamp(record, turnId);
-    const checkpointIndex = checkpoints.findIndex(({ committedAt }) => createdAt <= committedAt);
-    if (checkpointIndex < 0) tail.push(record);
+    const checkpointIndex = checkpointBucketIndex(checkpoints, createdAt);
+    if (checkpointIndex === checkpoints.length) tail.push(record);
     else buckets[checkpointIndex].push(record);
   }
   const visible = new Set();

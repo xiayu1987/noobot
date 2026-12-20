@@ -19,6 +19,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.Text
@@ -27,6 +28,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 internal object AdbNotice {
     const val PAIRING_MS = 600_000L
@@ -117,8 +120,13 @@ internal object AdbNotice {
 
 class AdbReply : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val reply = RemoteInput.getResultsFromIntent(intent)?.getCharSequence("code") ?: return
-        AdbSession.connect(context, reply.toString().trim(), intent.action ?: return)
+        val nonce = intent.action
+        val reply = RemoteInput.getResultsFromIntent(intent)?.getCharSequence("code")
+        if (nonce == null || reply == null) {
+            AdbNotice.show(context, R.string.adb_pair_error)
+            return
+        }
+        AdbSession.connect(context, reply.toString().trim(), nonce)
     }
 }
 
@@ -161,15 +169,37 @@ class AdbActivity : ComponentActivity() {
                     } else {
                         errorNotice(Strings.text(R.string.adb_incomplete))
                     }
-                    environmentAction(Strings.text(R.string.adb_forget), destructive = true) {
-                        AdbSession.forget(this@AdbActivity)
-                    }
                 }
             } else {
                 environmentAction(Strings.text(R.string.adb_disconnect)) { AdbSession.disconnect() }
             }
+            forgetConnection()
             developmentSettings()
         }
+    }
+
+    @Composable
+    private fun forgetConnection() {
+        var confirming by remember { mutableStateOf(false) }
+        environmentAction(Strings.text(R.string.adb_forget), destructive = true) {
+            confirming = true
+        }
+        if (confirming) AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text(Strings.text(R.string.adb_forget)) },
+            text = { Text(Strings.text(R.string.adb_forget_hint)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirming = false
+                    AdbSession.forget(this@AdbActivity)
+                }) { Text(Strings.text(R.string.adb_forget)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirming = false }) {
+                    Text(Strings.text(R.string.cancel))
+                }
+            },
+        )
     }
 
     @Composable

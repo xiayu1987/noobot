@@ -14,6 +14,8 @@ import javax.net.ssl.X509TrustManager
 internal class AdbPeer(private val expected: ByteArray?) : X509TrustManager {
     @Volatile var observed: ByteArray? = null
         private set
+    @Volatile var changed = false
+        private set
 
     override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
     override fun checkClientTrusted(chain: Array<X509Certificate>, auth: String) {
@@ -25,7 +27,10 @@ internal class AdbPeer(private val expected: ByteArray?) : X509TrustManager {
         val key = leaf.publicKey as? RSAPublicKey ?: throw CertificateException("Expected RSA")
         if (key.modulus.bitLength() < ADB_RSA_KEY_BITS) throw CertificateException("Weak key")
         val digest = MessageDigest.getInstance("SHA-256").digest(key.encoded)
-        if (expected != null && !MessageDigest.isEqual(expected, digest)) throw CertificateException("Peer changed")
+        if (expected != null && !MessageDigest.isEqual(expected, digest)) {
+            changed = true
+            throw CertificateException("Peer changed")
+        }
         observed = digest
     }
 }

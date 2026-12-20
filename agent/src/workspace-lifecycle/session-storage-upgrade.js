@@ -160,20 +160,6 @@ function isPlacedInTree(tree, segments) {
   return chain.length === segments.length && chain.every((id, index) => id === segments[index]);
 }
 
-function planUnplacedSessions(documents, tree) {
-  const retiredPrefixes = [];
-  documents.sort((left, right) => left.segments.length - right.segments.length);
-  for (const { segments } of documents) {
-    if (isPlacedInTree(tree, segments)) continue;
-    const covered = retiredPrefixes.some((prefix) =>
-      prefix.every((segment, index) => segments[index] === segment),
-    );
-    if (covered) continue;
-    retiredPrefixes.push(segments);
-  }
-  return retiredPrefixes;
-}
-
 const { writeDurableReplacement: publishTreeFile } = createDurableFilePublisher((file, id) =>
   path.join(path.dirname(file), `.noobot-atomic-${id}`),
 );
@@ -331,14 +317,13 @@ async function upgradeSessionTree({ base, backupBase, missingOnly, rebuild = fal
       );
   }
   if (rebuild && isDeepStrictEqual(current.document, upgrade.tree)) return null;
-  const retirements = planUnplacedSessions(documents, upgrade.tree);
   const plan = requireTreeUpgradePlan(
     {
       ...upgrade,
       version: 1,
-      backup: missing && !retirements.length ? null : path.relative(base, backupBase),
+      backup: missing ? null : path.relative(base, backupBase),
       hasOriginal: !missing,
-      retirements,
+      retirements: [],
     },
     planFile,
   );

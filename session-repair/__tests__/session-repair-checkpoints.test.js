@@ -119,7 +119,13 @@ test("protocol repair resegments a migrated checkpoint baseline and preserves th
     record("m1", "2026-01-01T00:00:30.000Z"),
     record("m2", "2026-01-01T00:01:30.000Z"),
     record("m3", "2026-01-01T00:02:30.000Z"),
+    record("m4", "2026-01-01T00:01:00.000Z"),
+    record("m5", "2026-01-01T00:00:30.000Z"),
+    record("m6", "2026-01-01T00:02:00.000Z"),
+    record("m7", "2026-01-01T00:03:00.000Z"),
+    record("m8", "2026-01-01T00:03:30.000Z"),
   ];
+  const messageUids = records.map(({ messageUid }) => messageUid);
   const checkpointPayloads = [
     {
       schemaVersion: 2,
@@ -134,6 +140,14 @@ test("protocol repair resegments a migrated checkpoint baseline and preserves th
       checkpointId: "checkpoint-2",
       checkpointRevision: 2,
       committedAt: "2026-01-01T00:02:00.000Z",
+      previousCheckpointHash: "",
+      records: [],
+    },
+    {
+      schemaVersion: 2,
+      checkpointId: "checkpoint-3",
+      checkpointRevision: 3,
+      committedAt: "2026-01-01T00:03:00.000Z",
       previousCheckpointHash: "",
       records: [],
     },
@@ -168,10 +182,10 @@ test("protocol repair resegments a migrated checkpoint baseline and preserves th
             file: "turns/turn-000001.jsonl",
             committedBytes: Buffer.byteLength(journal),
             recordCount: indexes.length,
-            messageOrder: ["m1", "m2", "m3"],
+            messageOrder: messageUids,
           },
         ],
-        messageOrder: [{ messageUid: "m1" }, { messageUid: "m2" }, { messageUid: "m3" }],
+        messageOrder: messageUids.map((messageUid) => ({ messageUid })),
       }),
       "utf8",
     ),
@@ -183,7 +197,7 @@ test("protocol repair resegments a migrated checkpoint baseline and preserves th
     });
     assert.deepEqual(
       source.messages.map((message) => message.messageUid),
-      ["m1", "m2", "m3"],
+      messageUids,
     );
     const positions = records.map(({ messageUid }, index) => ({ messageUid, ordinal: index + 1 }));
     checkpointPayloads[0].records = [...records, { op: "order", positions }];
@@ -243,14 +257,14 @@ test("protocol repair resegments a migrated checkpoint baseline and preserves th
     ]);
     const repaired = await resegmentMigratedCheckpointBaselines({ sessionDir: root });
     assert.deepEqual(repaired, [
-      { turnId: "turn-000001", checkpointRecordCounts: [2, 2], tailRecordCount: 2 },
+      { turnId: "turn-000001", checkpointRecordCounts: [4, 3, 3], tailRecordCount: 2 },
     ]);
     const nextJournal = (await readFile(journalFile, "utf8")).trim().split("\n").map(JSON.parse);
     assert.deepEqual(
       nextJournal
         .filter((entry) => entry.op === "upsert")
         .map((entry) => [entry.op, entry.messageUid]),
-      [["upsert", "m3"]],
+      [["upsert", "m8"]],
     );
     const manifestTurn = JSON.parse(await readFile(path.join(root, "session.json"), "utf8"))
       .turnOrder[0];
@@ -259,24 +273,31 @@ test("protocol repair resegments a migrated checkpoint baseline and preserves th
       manifestTurn.committedBytes,
       Buffer.byteLength(nextJournal.map((record) => `${JSON.stringify(record)}\n`).join("")),
     );
-    const first = JSON.parse(await readFile(path.join(root, nextIndexes[0].file), "utf8"));
-    const second = JSON.parse(await readFile(path.join(root, nextIndexes[1].file), "utf8"));
-    assert.deepEqual(
-      first.records.filter((entry) => entry.op === "upsert").map((entry) => entry.messageUid),
-      ["m1"],
-    );
-    assert.deepEqual(
-      second.records.filter((entry) => entry.op === "upsert").map((entry) => entry.messageUid),
-      ["m2"],
-    );
-    assert.deepEqual(
-      first.records.find((entry) => entry.op === "order").positions,
-      positions.slice(0, 1),
-    );
-    assert.deepEqual(
-      second.records.find((entry) => entry.op === "order").positions,
-      positions.slice(0, 2),
-    );
+    const expectedBuckets = [
+      ["m1", "m4", "m5"],
+      ["m2", "m6"],
+      ["m3", "m7"],
+    ];
+    const visible = new Set();
+    let expectedPreviousHash = "";
+    for (const [index, expectedUids] of expectedBuckets.entries()) {
+      const payload = JSON.parse(await readFile(path.join(root, nextIndexes[index].file), "utf8"));
+      assert.deepEqual(
+        payload.records.filter((entry) => entry.op === "upsert").map((entry) => entry.messageUid),
+        expectedUids,
+      );
+      for (const uid of expectedUids) visible.add(uid);
+      assert.deepEqual(
+        payload.records.find((entry) => entry.op === "order").positions,
+        positions.filter(({ messageUid }) => visible.has(messageUid)),
+      );
+      assert.equal(payload.previousCheckpointHash, expectedPreviousHash);
+      assert.equal(
+        `sha256:${createHash("sha256").update(JSON.stringify(payload)).digest("hex")}`,
+        nextIndexes[index].contentHash,
+      );
+      expectedPreviousHash = nextIndexes[index].contentHash;
+    }
     assert.deepEqual(nextJournal.find((entry) => entry.op === "order").positions, positions);
     const restored = await readSessionForProtocolRepair({
       sessionDir: root,
@@ -284,12 +305,7 @@ test("protocol repair resegments a migrated checkpoint baseline and preserves th
     });
     assert.deepEqual(
       restored.messages.map((message) => message.messageUid),
-      ["m1", "m2", "m3"],
-    );
-    assert.equal(second.previousCheckpointHash, nextIndexes[0].contentHash);
-    assert.equal(
-      `sha256:${createHash("sha256").update(JSON.stringify(second)).digest("hex")}`,
-      nextIndexes[1].contentHash,
+      messageUids,
     );
     assert.deepEqual(await resegmentMigratedCheckpointBaselines({ sessionDir: root }), []);
   } finally {

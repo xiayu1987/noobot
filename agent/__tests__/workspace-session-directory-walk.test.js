@@ -102,6 +102,7 @@ test("missing tree is rebuilt from published placement without inventing a backu
   const result = await ensureSessionTree({ base, backupBase });
   assert.equal(result.action, "rebuilt");
   assert.equal(result.backupPath, null);
+  assert.deepEqual(result.retiredSessions, []);
   await assert.rejects(readdir(backupBase), { code: "ENOENT" });
   assert.deepEqual(JSON.parse(await readFile(treeFile, "utf8")).nodes, {
     parent: node("parent"),
@@ -171,9 +172,10 @@ for (const boundary of ["rename", "directory sync"]) {
       }
       const plan = path.join(base, WORKSPACE_LAYOUT.SESSION_TREE_UPGRADE_FILE);
       assert.equal((await readFile(treeFile)).equals(original), boundary === "rename");
-      await readFile(plan);
+      assert.deepEqual(JSON.parse(await readFile(plan, "utf8")).retirements, []);
       const retryBackup = path.join(base, "retry");
       const result = await ensureSessionTree({ base, backupBase: retryBackup });
+      assert.deepEqual(result.retiredSessions, []);
       assert.equal(result.backupPath, path.join(backupBase, WORKSPACE_LAYOUT.SESSION_TREE_FILE));
       assert.deepEqual(await readFile(result.backupPath), original);
       assert.deepEqual(JSON.parse(await readFile(treeFile, "utf8")).nodes, {

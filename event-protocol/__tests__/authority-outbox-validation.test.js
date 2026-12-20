@@ -384,3 +384,33 @@ test("owned attempts are untouched by the legacy attempt migration", () => {
   }
   assert.throws(() => migrateLegacyUnownedAttemptRecords(null), /journal records must be an array/);
 });
+
+test("legacy attempt migration matches later acknowledgements by event and preserves record identity", () => {
+  const first = { op: "attempt", eventId: "event-1", attemptedAt: occurredAt };
+  const second = { ...first, eventId: "event-2" };
+  const firstAck = ack();
+  const secondAck = ack({ eventId: "event-2" });
+  const lateFirst = { ...first };
+  const source = [first, second, firstAck, lateFirst, secondAck, null];
+  const before = structuredClone(source);
+  const migrated = migrateLegacyUnownedAttemptRecords(source);
+  assert.equal(migrated.changed, true);
+  assert.deepEqual(source, before);
+  const expected = [firstAck, lateFirst, secondAck, null];
+  assert.deepEqual(migrated.records, expected);
+  migrated.records.forEach((record, index) => assert.equal(record, expected[index]));
+  assert.deepEqual(migrateLegacyUnownedAttemptRecords(migrated.records), {
+    records: expected,
+    changed: false,
+  });
+});
+
+test("legacy attempt migration preserves invalid identities for protocol validation", () => {
+  const attempt = { op: "attempt", eventId: NaN, attemptedAt: occurredAt };
+  const source = [attempt, ack({ eventId: NaN })];
+  assert.deepEqual(migrateLegacyUnownedAttemptRecords(source), { records: source, changed: false });
+  assert.throws(
+    () => assertAuthorityOutboxJournalRecord(attempt),
+    /eventId must be canonical text/,
+  );
+});

@@ -24,6 +24,9 @@ internal enum class AdbApprovalMode {
 private const val CONNECT_TIMEOUT_MS = 45_000L
 private const val COMMAND_TIMEOUT_MS = 30_000L
 private const val MAX_COMMAND_LENGTH = 4096
+private const val PAIRING_STATE = "adb-pairing"
+private const val PAIRING_NONCE = "nonce"
+private const val PAIRING_DEADLINE = "deadline"
 
 private fun Review.hasLease(context: Context) = ExecutionBridge.root(context).resolve("$id.pending").isFile
 
@@ -42,7 +45,6 @@ internal object AdbSession {
     private var connection: AdbTransport? = null
     private var epoch = ""
     private var approvalEpoch = ""
-    private var pairing = ""
     private var active: Review? = null
     private var application: Context? = null
     val review = MutableStateFlow<Review?>(null)
@@ -67,7 +69,6 @@ internal object AdbSession {
     @Synchronized fun disconnect() {
         epoch = ""
         approvalEpoch = ""
-        pairing = ""
         approvalMode.value = AdbApprovalMode.UNSELECTED
         status.value = R.string.adb_off
         val old = connection
@@ -79,52 +80,89 @@ internal object AdbSession {
             }
             active = null
             AdbNotice.cancel(context)
+            context.getSharedPreferences(PAIRING_STATE, Context.MODE_PRIVATE).edit().clear().apply()
         }
         if (old != null) Thread { runCatching { old.disconnect() } }.start()
     }
 
     @Synchronized fun forget(context: Context) {
+        application = context.applicationContext
         disconnect()
         status.value = runCatching { AdbTransport.forget(context) }.fold(
-            { R.string.adb_forgotten }, { R.string.adb_identity_error })
+            { R.string.adb_forgotten }, {
+                android.util.Log.e("NoobotExecution", "Could not delete ADB connection information", it)
+                R.string.adb_forget_error
+            })
     }
 
     @Synchronized fun begin(context: Context) {
-        disconnect()
         application = context.applicationContext
+        disconnect()
         val nonce = UUID.randomUUID().toString()
         if (!AdbNotice.show(context, R.string.adb_wait, nonce)) {
             status.value = R.string.adb_notifications
             return
         }
-        pairing = nonce
+        context.getSharedPreferences(PAIRING_STATE, Context.MODE_PRIVATE).edit()
+            .putString(PAIRING_NONCE, nonce)
+            .putLong(PAIRING_DEADLINE, System.currentTimeMillis() + AdbNotice.PAIRING_MS)
+            .apply()
         status.value = R.string.adb_wait
-        main.postDelayed({ synchronized(this) { if (pairing == nonce) disconnect() } }, AdbNotice.PAIRING_MS)
+        main.postDelayed({
+            synchronized(this) {
+                val prefs = context.getSharedPreferences(PAIRING_STATE, Context.MODE_PRIVATE)
+                if (prefs.getString(PAIRING_NONCE, null) == nonce) disconnect()
+            }
+        }, AdbNotice.PAIRING_MS)
+    }
+
+    private fun acceptPairing(context: Context, code: String, nonce: String): Boolean {
+        val prefs = context.getSharedPreferences(PAIRING_STATE, Context.MODE_PRIVATE)
+        val storedNonce = prefs.getString(PAIRING_NONCE, null)
+        val deadline = prefs.getLong(PAIRING_DEADLINE, 0L)
+        return when {
+            nonce.isEmpty() || storedNonce != nonce -> false
+            deadline <= System.currentTimeMillis() -> {
+                application = context.applicationContext
+                disconnect()
+                status.value = R.string.adb_pair_error
+                AdbNotice.show(context, status.value)
+                false
+            }
+            !code.matches(Regex("[0-9]{6}")) -> {
+                begin(context)
+                false
+            }
+            else -> true
+        }
     }
 
     @Synchronized fun connect(context: Context, code: String? = null, nonce: String = "") {
-        if (code != null) {
-            if (nonce.isEmpty() || pairing != nonce) return
-            if (!code.matches(Regex("[0-9]{6}"))) {
-                begin(context)
-                return
-            }
-        }
-        disconnect()
+        if (code != null && !acceptPairing(context, code, nonce)) return
         val app = context.applicationContext
         application = app
+        disconnect()
         val attempt = UUID.randomUUID().toString()
         epoch = attempt
         status.value = R.string.adb_busy
+        AdbNotice.show(app, R.string.adb_busy)
         main.postDelayed({
-            synchronized(this) { if (epoch == attempt && connection == null) disconnect() }
+            synchronized(this) {
+                if (epoch == attempt && connection == null) {
+                    disconnect()
+                    status.value = R.string.adb_failed
+                    AdbNotice.show(app, status.value)
+                }
+            }
         }, CONNECT_TIMEOUT_MS)
         io.execute {
             if (sessionId() != attempt) return@execute
             val client = AdbTransport()
-            val ok = runCatching { client.open(app, code) { sessionId() == attempt } }.isSuccess
+            val ok = runCatching { client.open(app, code) { sessionId() == attempt } }
+                .onFailure { android.util.Log.w("NoobotExecution", "ADB connection failed", it) }
+                .isSuccess
             synchronized(this) {
-                if (attempt == epoch && ok && runCatching { client.commitPeer(app) }.isSuccess) {
+                if (attempt == epoch && ok) {
                     connection = client
                     approvalEpoch = attempt
                     approvalMode.value = AdbApprovalMode.UNSELECTED
@@ -133,7 +171,7 @@ internal object AdbSession {
                     runCatching { client.disconnect() }
                     if (attempt != epoch) return@execute
                     epoch = ""
-                    status.value = if (ok) R.string.adb_failed else client.failureMessage
+                    status.value = client.failureMessage
                 }
                 if (status.value == R.string.adb_ready) {
                     AdbNotice.show(app, R.string.adb_choose_mode)
