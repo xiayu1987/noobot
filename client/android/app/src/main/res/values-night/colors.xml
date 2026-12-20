@@ -4,6 +4,6 @@ Contact: 126240622+xiayu1987@users.noreply.github.com
 SPDX-License-Identifier: MIT
 -->
 <resources>
-    <color name="noobot_surface">#101820</color>
+    <color name="noobot_surface">#0D141B</color>
     <bool name="noobot_light_bars">false</bool>
 </resources>

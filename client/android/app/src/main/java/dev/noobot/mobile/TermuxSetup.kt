@@ -14,14 +14,8 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,7 +29,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -190,18 +183,17 @@ private fun setupDialog(
     val denied = state.denied
     val context = LocalContext.current
 
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(Strings.text(R.string.connect_termux)) },
-        text = { setupMessage(state, refresh) },
-        confirmButton = {
+    panelDialog(Strings.text(R.string.connect_termux), Strings.text(R.string.cancel), close) {
+        pageBody {
+            setupMessage(state, refresh)
             when (step) {
                 Step.INSTALL -> primaryAction(Strings.text(R.string.get_termux)) {
                     open(Intent(Intent.ACTION_VIEW, Uri.parse("https://f-droid.org/packages/com.termux/")))
                 }
                 Step.GRANT -> primaryAction(Strings.text(if (denied) R.string.app_settings else R.string.grant)) {
                     if (denied) {
-                        open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+                        val target = Uri.fromParts("package", context.packageName, null)
+                        open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, target))
                     } else {
                         grant()
                     }
@@ -215,9 +207,8 @@ private fun setupDialog(
                 Step.POLICY -> primaryAction(Strings.text(R.string.recheck)) { refresh(false) }
                 Step.CHECK -> Unit
             }
-        },
-        dismissButton = { TextButton(onClick = close) { Text(Strings.text(R.string.cancel)) } },
-    )
+        }
+    }
 }
 
 private suspend fun detect(
@@ -263,24 +254,19 @@ private suspend fun verifyCommands(context: Context, selecting: Boolean): Pair<S
 private fun setupMessage(state: DialogState, refresh: (Boolean) -> Unit) {
     val (step, message, command) = state
     var details by rememberSaveable { mutableStateOf(false) }
-    Column(
-        Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(Spacing.group),
-    ) {
+    infoPanel(highlight = step == Step.READY || step == Step.CHECK) {
+        Text(message)
+        if (step == Step.CHECK) LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+    if (step == Step.REPAIR) {
         infoPanel {
-            Text(message)
-            if (step == Step.CHECK) LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-        if (step == Step.REPAIR) {
             Text(Strings.text(R.string.paste))
             TextButton(onClick = { details = !details }) {
                 Text(if (details) Strings.text(R.string.collapse) else Strings.text(R.string.show_command))
             }
-            if (details) Text(command, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-            TextButton(onClick = { refresh(false) }) { Text(Strings.text(R.string.recheck)) }
+            if (details) commandBlock(command)
+            environmentAction(Strings.text(R.string.recheck)) { refresh(false) }
         }
-        caption(
-            Strings.text(R.string.warning),
-        )
     }
+    caption(Strings.text(R.string.warning))
 }

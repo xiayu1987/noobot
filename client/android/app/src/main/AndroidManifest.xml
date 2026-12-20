@@ -19,6 +19,8 @@ SPDX-License-Identifier: MIT
   <provider android:name=".AdbProof" android:authorities="${applicationId}.adbproof" android:process=":runtime" android:exported="true" android:permission="android.permission.DUMP"/>
   <receiver android:name=".AdbReply" android:process=":runtime" android:exported="false"/>
   <activity android:name=".AdbActivity" android:process=":runtime" android:exported="false" android:launchMode="singleTop" android:theme="@style/Noobot"/>
+  <activity android:name=".AdbAuthorizationActivity" android:process=":runtime" android:exported="false" android:launchMode="singleTop" android:theme="@style/Noobot"/>
+  <activity android:name=".AdbApprovalActivity" android:process=":runtime" android:exported="false" android:launchMode="singleTop" android:theme="@style/Noobot"/>
   <receiver android:name=".TermuxResultReceiver" android:process=":runtime" android:exported="false"/>
   <activity android:name=".UbuntuActivity" android:process=":runtime" android:exported="false" android:theme="@style/Noobot"/>
   <activity android:name=".Main" android:launchMode="singleTask" android:exported="true"

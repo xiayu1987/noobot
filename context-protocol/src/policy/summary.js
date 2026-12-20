@@ -25,6 +25,7 @@ import {
 } from "../message/codec.js";
 import {
   CONTEXT_INJECTED_MESSAGE_TYPE,
+  createAuxiliaryModelRelayType,
   SUMMARY_ALWAYS_RETAINED_INJECTED_MESSAGE_TYPES,
 } from "../message/injected-types.js";
 import { projectSessionRecordToContextMessage } from "../message/session-projection.js";
@@ -87,17 +88,22 @@ export function countSummaryMessageChars(summaryMessages) {
   );
 }
 
-export function resolveSummaryInjectedRetentionKey(message) {
+const guidanceType = createAuxiliaryModelRelayType("guidance");
+const guidanceKeys = Object.freeze([JSON.stringify(["injected", guidanceType])]);
+const checkpointAndSupersededGuidanceKeys = Object.freeze([
+  JSON.stringify(["injected", CONTEXT_INJECTED_MESSAGE_TYPE.PHASE_SUMMARY_RESULT]),
+  ...guidanceKeys,
+]);
+
+export function resolveSummaryInjectedRetentionKeys(message) {
   const type = resolveInjectedMessageType(message);
   if (!isInjectedMessage(message) || !type || summaryAlwaysRetainedInjectedTypes.has(type))
-    return null;
+    return [];
   if (type === CONTEXT_INJECTED_MESSAGE_TYPE.PHASE_SUMMARY_RESULT)
-    return JSON.stringify(["injected", type]);
-  return JSON.stringify([
-    "injected",
-    readContextMessageField(message, "injectedBy") || "injected",
-    type,
-  ]);
+    return checkpointAndSupersededGuidanceKeys;
+  if (type === guidanceType) return guidanceKeys;
+  const owner = readContextMessageField(message, "injectedBy") || "injected";
+  return [JSON.stringify(["injected", owner, type])];
 }
 
 function collectRetainedInjectedMessageIndexes(messages = []) {
@@ -111,7 +117,7 @@ function collectRetainedInjectedMessageIndexes(messages = []) {
       retained.add(index);
       return;
     }
-    latest.set(resolveSummaryInjectedRetentionKey(message), index);
+    for (const key of resolveSummaryInjectedRetentionKeys(message)) latest.set(key, index);
   });
   for (const index of latest.values()) retained.add(index);
   return retained;

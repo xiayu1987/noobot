@@ -10,7 +10,7 @@ import {
 import { isContextControlMessage } from "@noobot/context-protocol/policy/injected-message";
 import {
   shouldMarkCurrentTurnSummarizedMessageInScope,
-  resolveSummaryInjectedRetentionKey,
+  resolveSummaryInjectedRetentionKeys,
 } from "@noobot/context-protocol/policy/summary";
 import { projectSessionRecordToContextMessage } from "@noobot/context-protocol/message/session-projection";
 import {
@@ -52,9 +52,7 @@ function describe(record) {
   const type = resolveInjectedMessageType(message);
   const calls =
     resolveContextMessageRole(message) === "assistant" ? resolveContextToolCalls(message) : [];
-  const groups = new Set();
-  const retentionKey = resolveSummaryInjectedRetentionKey(message);
-  if (retentionKey !== null) groups.add(retentionKey);
+  const groups = new Set(resolveSummaryInjectedRetentionKeys(message));
   for (const call of calls) {
     const name = resolveContextToolCallName(call);
     if (!name) continue;

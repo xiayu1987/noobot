@@ -16,7 +16,10 @@ SPDX-License-Identifier: MIT
     <string name="adb_bind">Verify and save fingerprint</string>
     <string name="device_extensions">Device extensions</string>
     <string name="adb_env">ADB Shell</string>
-    <string name="adb_guide">Connecting grants Android Shell access on this phone and keeps your selected execution environment. Review each command here. Start pairing, then select Pair device with pairing code in Wireless debugging. Keep the system dialog open. Pull down and expand the Noobot notification, tap Six-digit pairing code, enter the code and send it without switching apps.</string>
+    <string name="adb_guide">This connection grants Android Shell access on this phone without changing your execution environment. Choose whether to confirm each script for this connection.</string>
+    <string name="adb_pair_steps">How to pair</string>
+    <string name="adb_pair_system">1. Tap Start pairing. In Wireless debugging, choose Pair device with pairing code.</string>
+    <string name="adb_pair_notice">2. Keep the pairing window open. Expand the Noobot notification, tap Six-digit pairing code and send the code without switching apps.</string>
     <string name="adb_notifications">Enable notifications for Noobot and ADB Shell, then start pairing again.</string>
     <string name="adb_notification_settings">Open notification settings</string>
     <string name="adb_pair_discovery">Local pairing service not found. Keep the system pairing dialog open and retry.</string>
@@ -37,8 +40,16 @@ SPDX-License-Identifier: MIT
     <string name="adb_failed">Connection failed. Check wireless debugging and pairing.</string>
     <string name="adb_review">Review Android Shell command. It can change your phone and expose private data.</string>
     <string name="adb_allow">Run once</string>
+    <string name="adb_choose_mode">Choose how adb scripts may run in this connection.</string>
+    <string name="adb_authorization_title">ADB script authorization</string>
+    <string name="adb_authorization_hint">Choose the execution policy for this ADB connection. It is cleared when the connection ends.</string>
+    <string name="adb_confirm_each">Confirm before each adb script</string>
+    <string name="adb_always_allow">Always allow adb scripts for this connection</string>
+    <string name="adb_confirm_each_selected">Each adb script will ask for confirmation.</string>
+    <string name="adb_always_allow_selected">All adb scripts are allowed until this ADB connection ends.</string>
+    <string name="adb_revoke_always">Revoke always allow</string>
     <string name="adb_saved">Local key saved. Connect or pair again if authorization was revoked.</string>
-    <string name="app_name">Noobot Local</string>
+    <string name="app_name" translatable="false">noobot</string>
     <string name="invalid_user">Use 1–64 letters, digits, _ or -. The name admin is reserved.</string>
     <string name="invalid_code">Choose a personal connection code.</string>
     <string name="missing_key">Enter your provider’s API key.</string>

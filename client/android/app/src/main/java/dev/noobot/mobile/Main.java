@@ -103,7 +103,7 @@ public class Main extends ComponentActivity {
     android.system.Os.setenv(BuildConfig.STARTUP_PIPE,Integer.toString(writer.getFd()),true);
     exitCode=boot(new File(app,"start.cjs").toString());
    }
-   if(result.get()) throw new IOException("Node exit "+exitCode);
+   if(!result.get()) throw new IOException("Node exit "+exitCode);
  }
  private String origin;
  private String draft;

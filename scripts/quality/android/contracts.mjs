@@ -24,12 +24,16 @@ function single(parent, tag, name) {
   return nodes[0];
 }
 
-export function verifyManifest(source) {
-  const document = new DOMParser({
+export function parseAndroidXml(source) {
+  return new DOMParser({
     errorHandler(level, message) {
       throw new Error(`${level}: ${message}`);
     },
   }).parseFromString(source, "application/xml");
+}
+
+export function verifyManifest(source) {
+  const document = parseAndroidXml(source);
   const manifest = single(document, "manifest", "");
   single(manifest, "uses-permission", "com.termux.permission.RUN_COMMAND");
   const application = single(manifest, "application", "");

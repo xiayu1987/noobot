@@ -18,18 +18,19 @@ import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.Modifier
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 
 internal object AdbNotice {
     const val PAIRING_MS = 600_000L
-    const val REVIEW_MS = 600_000L
+    const val REQUEST_WAIT_MS = 600_000L
     private const val CHANNEL = "wireless-debugging"
     private const val ID = 3187
     private const val STATUS_NOTICE_MS = 120_000L
@@ -37,7 +38,13 @@ internal object AdbNotice {
     fun cancel(context: Context) =
         context.getSystemService(NotificationManager::class.java).cancel(ID)
 
-    fun show(context: Context, message: Int, nonce: String? = null): Boolean {
+    @Suppress("LongMethod")
+    fun show(
+        context: Context,
+        message: Int,
+        nonce: String? = null,
+        reviewId: String? = null,
+    ): Boolean {
         val manager = context.getSystemService(NotificationManager::class.java)
         val title = Strings.text(R.string.adb_env)
         manager.createNotificationChannel(
@@ -56,7 +63,7 @@ internal object AdbNotice {
                 .setTimeoutAfter(
                     when {
                         nonce != null -> PAIRING_MS
-                        message == R.string.adb_review -> REVIEW_MS
+                        message == R.string.adb_review -> REQUEST_WAIT_MS
                         else -> STATUS_NOTICE_MS
                     }
                 )
@@ -81,13 +88,25 @@ internal object AdbNotice {
                     )
                     .build()
             )
+        } else if (reviewId != null) {
+            val intent = Intent(context, AdbApprovalActivity::class.java)
+                .putExtra(AdbApprovalActivity.REVIEW_ID, reviewId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            notice.setContentIntent(
+                PendingIntent.getActivity(
+                    context,
+                    ID,
+                    intent,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+            )
         } else {
             notice.setContentIntent(
                 PendingIntent.getActivity(
                     context,
                     ID,
                     Intent(context, AdbActivity::class.java),
-                    PendingIntent.FLAG_IMMUTABLE,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
             )
         }
@@ -113,14 +132,20 @@ class AdbActivity : ComponentActivity() {
     @Composable
     private fun screen() {
         val status by AdbSession.status.collectAsState()
-        val pending by AdbSession.review.collectAsState()
+        val approvalMode by AdbSession.approvalMode.collectAsState()
         environmentPage(Strings.text(R.string.adb_env), back = { finish() }) {
             infoPanel(highlight = true) {
                 statusTitle(Strings.text(status))
+                if (status == R.string.adb_busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(Strings.text(R.string.adb_guide))
                 notificationSettings(status)
             }
-            pending?.let { review(it) }
-            Text(Strings.text(R.string.adb_guide), style = MaterialTheme.typography.bodyMedium)
+            if (status == R.string.adb_ready) approvalSettings(approvalMode)
+            else if (status != R.string.adb_busy) infoPanel {
+                statusTitle(Strings.text(R.string.adb_pair_steps))
+                Text(Strings.text(R.string.adb_pair_system))
+                Text(Strings.text(R.string.adb_pair_notice))
+            }
             if (
                 status != R.string.adb_wait &&
                     status != R.string.adb_busy &&
@@ -134,7 +159,7 @@ class AdbActivity : ComponentActivity() {
                             AdbSession.connect(this@AdbActivity)
                         }
                     } else {
-                        Text(Strings.text(R.string.adb_incomplete))
+                        errorNotice(Strings.text(R.string.adb_incomplete))
                     }
                     environmentAction(Strings.text(R.string.adb_forget), destructive = true) {
                         AdbSession.forget(this@AdbActivity)
@@ -146,18 +171,28 @@ class AdbActivity : ComponentActivity() {
             developmentSettings()
         }
     }
+
     @Composable
-    private fun review(item: Review) {
-        key(item.id) {
-            infoPanel {
-                Text(Strings.text(R.string.adb_review), style = MaterialTheme.typography.titleMedium)
-                Text(item.command, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-                environmentAction(Strings.text(R.string.adb_allow)) { AdbSession.approve(this@AdbActivity, item) }
-                environmentAction(getString(android.R.string.cancel)) { AdbSession.reject(this@AdbActivity, item) }
+    private fun approvalSettings(mode: AdbApprovalMode) {
+        infoPanel {
+            statusTitle(Strings.text(R.string.adb_authorization_title))
+            when (mode) {
+                AdbApprovalMode.UNSELECTED -> approvalChoices()
+                AdbApprovalMode.CONFIRM_EACH_COMMAND -> {
+                    Text(Strings.text(R.string.adb_confirm_each_selected))
+                    environmentAction(Strings.text(R.string.adb_always_allow)) {
+                        AdbSession.chooseApprovalMode(AdbApprovalMode.ALWAYS_ALLOW)
+                    }
+                }
+                AdbApprovalMode.ALWAYS_ALLOW -> {
+                    Text(Strings.text(R.string.adb_always_allow_selected))
+                    environmentAction(Strings.text(R.string.adb_revoke_always)) {
+                        AdbSession.chooseApprovalMode(AdbApprovalMode.CONFIRM_EACH_COMMAND)
+                    }
+                }
             }
         }
     }
-
     @Composable
     private fun notificationSettings(status: Int) {
         if (status == R.string.adb_notifications) {
@@ -176,7 +211,7 @@ class AdbActivity : ComponentActivity() {
 
     @Composable
     private fun developmentSettings() {
-        environmentAction(Strings.text(R.string.adb_settings)) {
+        settingsRow(Strings.text(R.string.adb_settings)) {
             val settings = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
             startActivity(
                 if (settings.resolveActivity(packageManager) != null) settings

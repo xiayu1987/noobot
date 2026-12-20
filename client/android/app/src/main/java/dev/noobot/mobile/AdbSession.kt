@@ -15,6 +15,12 @@ import org.json.JSONObject
 
 internal data class Review(val id: String, val command: String, val until: Long, val session: String)
 
+internal enum class AdbApprovalMode {
+    UNSELECTED,
+    CONFIRM_EACH_COMMAND,
+    ALWAYS_ALLOW,
+}
+
 private const val CONNECT_TIMEOUT_MS = 45_000L
 private const val COMMAND_TIMEOUT_MS = 30_000L
 private const val MAX_COMMAND_LENGTH = 4096
@@ -26,21 +32,26 @@ private fun Review.validRequest(context: Context, wait: Long): Boolean {
     val unsafeText = command.any {
         (it.isISOControl() && it != '\n') || Character.getType(it) == Character.FORMAT.toInt()
     }
-    return hasLease(context) && wait in 1..AdbNotice.REVIEW_MS && validText && !unsafeText
+    return hasLease(context) && wait in 1..AdbNotice.REQUEST_WAIT_MS && validText && !unsafeText
 }
 
+@Suppress("TooManyFunctions")
 internal object AdbSession {
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private var connection: AdbTransport? = null
     private var epoch = ""
+    private var approvalEpoch = ""
     private var pairing = ""
     private var active: Review? = null
     private var application: Context? = null
     val review = MutableStateFlow<Review?>(null)
     val status = MutableStateFlow(R.string.adb_off)
+    val approvalMode = MutableStateFlow(AdbApprovalMode.UNSELECTED)
 
     @JvmStatic @Synchronized fun sessionId() = epoch
+
+    @Synchronized fun isConnected() = epoch.isNotEmpty() && connection?.isConnected == true
 
     @JvmStatic @Synchronized fun connectedSession() = if (ready()) epoch else ""
 
@@ -55,7 +66,9 @@ internal object AdbSession {
 
     @Synchronized fun disconnect() {
         epoch = ""
+        approvalEpoch = ""
         pairing = ""
+        approvalMode.value = AdbApprovalMode.UNSELECTED
         status.value = R.string.adb_off
         val old = connection
         connection = null
@@ -113,6 +126,8 @@ internal object AdbSession {
             synchronized(this) {
                 if (attempt == epoch && ok && runCatching { client.commitPeer(app) }.isSuccess) {
                     connection = client
+                    approvalEpoch = attempt
+                    approvalMode.value = AdbApprovalMode.UNSELECTED
                     status.value = R.string.adb_ready
                 } else {
                     runCatching { client.disconnect() }
@@ -120,11 +135,24 @@ internal object AdbSession {
                     epoch = ""
                     status.value = if (ok) R.string.adb_failed else client.failureMessage
                 }
-                AdbNotice.show(app, status.value)
+                if (status.value == R.string.adb_ready) {
+                    AdbNotice.show(app, R.string.adb_choose_mode)
+                    AdbAuthorizationActivity.launch(app)
+                } else {
+                    AdbNotice.show(app, status.value)
+                }
             }
         }
     }
 
+    @Synchronized fun chooseApprovalMode(mode: AdbApprovalMode) {
+        val app = application ?: return
+        if (mode == AdbApprovalMode.UNSELECTED || approvalEpoch != epoch || !ready()) return
+        approvalMode.value = mode
+        AdbNotice.cancel(app)
+    }
+
+    @Suppress("ReturnCount")
     @JvmStatic @Synchronized fun request(context: Context, id: String, value: JSONObject) {
         val command = value.optString("command")
         val until = value.optLong("expiresAt")
@@ -137,44 +165,58 @@ internal object AdbSession {
             return
         }
         review.value = item
-        if (!AdbNotice.show(context, R.string.adb_review)) return reject(context, item)
+        if (approvalMode.value == AdbApprovalMode.UNSELECTED || approvalEpoch != epoch) {
+            reject(context, item, "adb_authorization_required")
+            AdbNotice.show(context, R.string.adb_choose_mode)
+            return
+        }
+        if (approvalMode.value == AdbApprovalMode.ALWAYS_ALLOW) {
+            execute(context.applicationContext, item)
+            return
+        }
+        val notified = AdbNotice.show(context, R.string.adb_review, reviewId = item.id)
+        val opened = AdbApprovalActivity.launch(context, item.id)
+        if (!opened && !notified) return reject(context, item)
         main.postDelayed({ reject(context, item) }, wait)
     }
 
-    @Synchronized fun reject(context: Context, item: Review) {
+    @Synchronized fun reject(context: Context, item: Review, error: String = "adb_not_approved") {
         if (review.value !== item) return
         review.value = null
         AdbNotice.cancel(context)
-        ExecutionBridge.complete(ExecutionBridge.root(context), item.id, JSONObject().put("error", "adb_not_approved"))
+        ExecutionBridge.complete(ExecutionBridge.root(context), item.id, JSONObject().put("error", error))
     }
 
     @Synchronized fun approve(context: Context, item: Review) {
+        execute(context.applicationContext, item)
+    }
+
+    @Synchronized private fun execute(context: Context, item: Review) {
         if (review.value !== item) return
-        val app = context.applicationContext
         val validSession = item.session == epoch && item.until > System.currentTimeMillis()
         if (!validSession || !ready() || review.value !== item) {
-            reject(app, item)
+            reject(context, item)
             return
         }
         val client = checkNotNull(connection)
         review.value = null
         active = item
-        AdbNotice.cancel(app)
+        AdbNotice.cancel(context)
         main.postDelayed({ synchronized(this) { if (active === item) disconnect() } }, COMMAND_TIMEOUT_MS)
         io.execute {
             val result = runCatching {
                 check(connectedSession() == item.session)
                 check(item.until > System.currentTimeMillis())
-                check(item.hasLease(app))
+                check(item.hasLease(context))
                 client.runShell(item.command)
             }.getOrNull()
             synchronized(this) {
                 if (active !== item) return@execute
-                if (result == null || !item.hasLease(app)) {
+                if (result == null || !item.hasLease(context)) {
                     disconnect()
                     return@execute
                 }
-                ExecutionBridge.complete(ExecutionBridge.root(app), item.id, JSONObject()
+                ExecutionBridge.complete(ExecutionBridge.root(context), item.id, JSONObject()
                     .put("stdout", result.stdout).put("stderr", result.stderr).put("exitCode", result.exitCode))
                 active = null
             }

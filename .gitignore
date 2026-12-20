@@ -7,6 +7,9 @@ client/shared/electron/startup/
 **/.vite/
 
 # Android build outputs, local SDK settings and external Node runtime
+*.jks
+*.keystore
+*.p12
 client/android/.gradle/
 client/android/__pycache__/*.pyc
 client/android/build/

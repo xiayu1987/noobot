@@ -359,6 +359,26 @@ test("summary policy marks restored guidance when a newer guidance exists", () =
   assert.deepEqual(currentTurnSummarizedFlags(messages), [true, false]);
 });
 
+test("a checkpoint retires stale advice and survives subsequent guidance", () => {
+  const identity = { dialogProcessId: "dialog", turnScopeId: "turn" };
+  const advice = injectedMessage(
+    "before",
+    "separate_model_relay:guidance",
+    "apply patch",
+    identity,
+  );
+  const checkpoint = injectedMessage(
+    "checkpoint",
+    CONTEXT_INJECTED_MESSAGE_TYPE.PHASE_SUMMARY_RESULT,
+    "patch applied",
+    identity,
+  );
+  const next = injectedMessage("after", "separate_model_relay:guidance", "verify patch");
+  const scope = resolveSummaryScope({ history: [advice], incremental: [checkpoint] });
+  assert.deepEqual(scope.summaryMessages, [advice]);
+  assert.deepEqual(currentTurnSummarizedFlags([advice, checkpoint, next]), [true, false, false]);
+});
+
 test("summary replacement crosses owners and rounds in either direction", () => {
   for (const owners of [
     ["harness-plugin", "agent"],

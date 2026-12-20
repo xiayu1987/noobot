@@ -33,6 +33,13 @@ android.sourceSets.main.java.srcDir(adbJava)
 tasks.named('preBuild').configure { dependsOn(prepareAdb) }
 
 def repoRoot = file('../../..').canonicalFile
+def appVersion = new groovy.json.JsonSlurper().parse(new File(repoRoot, 'package.json')).version
+if (!(appVersion ==~ /(?:0|[1-9][0-9]{0,3})(?:\.(?:0|[1-9][0-9]{0,2})){2}/)) {
+    throw new GradleException("Expected a stable Android version (major.minor.patch): ${appVersion}")
+}
+def (major, minor, patch) = appVersion.tokenize('.').collect { it.toLong() }
+def appCode = major * 1000000L + minor * 1000L + patch
+if (appCode < 1 || appCode > 2100000000L) throw new GradleException("Invalid Android versionCode: ${appCode}")
 def brandResources = layout.buildDirectory.dir('generated/brand/vectorRes')
 def brandSvg = new File(repoRoot, 'noobot.svg')
 def brandVector = brandResources.map { it.file('drawable/noobot.xml') }
@@ -120,8 +127,8 @@ android {
         testInstrumentationRunner 'dev.noobot.mobile.UbuntuLifecycle'
         minSdk 31
         targetSdk 35
-        versionCode 1
-        versionName '4.5.6'
+        versionCode appCode.intValue()
+        versionName appVersion
         ndk { abiFilters 'arm64-v8a' }
         externalNativeBuild {
             cmake {
@@ -176,7 +183,8 @@ tasks.withType(Test).configureEach {
 }
 
 def registerNoobotRuntimeTasks = { String variantName, String capitalizedVariant ->
-    def nativeOutput = layout.buildDirectory.dir("noobot-native/${capitalizedVariant}/arm64-v8a")
+    def cmakeType = variantName == 'release' ? 'RelWithDebInfo' : 'Debug'
+    def nativeOutput = layout.buildDirectory.dir("noobot-native/${cmakeType}/arm64-v8a")
     def generatedAssets = layout.buildDirectory.dir("generated/noobot/${variantName}/assets")
     def generatedJni = layout.buildDirectory.dir("generated/noobot/${variantName}/jni")
     def sourceSet = android.sourceSets.getByName(variantName)
@@ -248,6 +256,7 @@ def registerNoobotRuntimeTasks = { String variantName, String capitalizedVariant
     }
 
     def assetConsumers = ["merge${capitalizedVariant}Assets", "lintAnalyze${capitalizedVariant}",
+                          "generate${capitalizedVariant}LintVitalReportModel", "lintVitalAnalyze${capitalizedVariant}",
                           "generate${capitalizedVariant}LintReportModel"]*.toString()
     tasks.configureEach { task ->
         if (task.name in assetConsumers) task.dependsOn(packRuntime, stageJni)
@@ -264,9 +273,9 @@ if ((ubuntu == null) != (trustKey == null)) {
     throw new GradleException('NOOBOT_UBUNTU_HOME and NOOBOT_UBUNTU_PUBLIC_KEY must be supplied together')
 }
 if (ubuntu != null) {
-    def staged = layout.buildDirectory.dir('generated/ubuntu-debug')
+    def staged = layout.buildDirectory.dir('generated/ubuntu')
     def signatureFile = new File(ubuntu, 'ubuntu.sha256.sig')
-    def stageUbuntu = tasks.register('stageUbuntuDebug') {
+    def stageUbuntu = tasks.register('stageUbuntu') {
         inputs.file(trustKey)
         inputs.file(signatureFile)
         inputs.file(file('../ubuntu.sha256'))
@@ -300,7 +309,7 @@ if (ubuntu != null) {
             if (pending) throw new GradleException("Missing Ubuntu resources: ${pending}")
         }
     }
-    android.sourceSets.debug.assets.srcDir(staged.map { it.dir('assets') })
-    android.sourceSets.debug.jniLibs.srcDir(staged.map { it.dir('lib') })
-    tasks.matching { it.name == 'preDebugBuild' }.configureEach { dependsOn stageUbuntu }
+    android.sourceSets.main.assets.srcDir(staged.map { it.dir('assets') })
+    android.sourceSets.main.jniLibs.srcDir(staged.map { it.dir('lib') })
+    tasks.named('preBuild').configure { dependsOn stageUbuntu }
 }

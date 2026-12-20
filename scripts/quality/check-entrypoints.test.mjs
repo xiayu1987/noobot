@@ -158,7 +158,7 @@ test("quality config discovers only non-performance tests; history workload is o
 });
 
 test("CI native runtime contracts use the initialized isolated test runner", async () => {
-  for (const workflow of ["quality-checks.yml", "release-desktop-assets.yml"]) {
+  for (const workflow of ["quality-checks.yml", "release-assets.yml"]) {
     const source = await readFile(
       new URL(`../../.github/workflows/${workflow}`, import.meta.url),
       "utf8",

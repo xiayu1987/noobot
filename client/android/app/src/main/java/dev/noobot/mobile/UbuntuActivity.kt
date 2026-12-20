@@ -11,6 +11,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.ui.semantics.Role
@@ -139,30 +142,19 @@ class UbuntuActivity : ComponentActivity() {
                 if (message.isNotEmpty()) Text(message)
                 Text(Strings.text(R.string.base_tools))
             }
-            Text(
-                Strings.text(R.string.maintenance), Modifier.padding(top = Spacing.item),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            actions.forEach { (action, label) ->
-                if (action == Action.EXTRAS) {
-                    if (ready && active == null) packagePicker(extensions.packages, { refresh++ }) { pending = it }
-                    return@forEach
-                }
-                if (action == Action.REMOVE_EXTRAS) return@forEach
-                val available = available(action, ready, enabled, installed)
-                if (action == Action.UNINSTALL) {
-                    HorizontalDivider(Modifier.padding(vertical = Spacing.compact))
-                    Text(
-                        Strings.text(R.string.removal), style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                environmentAction(
-                    Strings.text(label), enabled = available && active == null, destructive = action.destructive,
-                ) {
-                    pending = Request(action, emptySet())
-                }
+            statusTitle(Strings.text(R.string.maintenance))
+            val idle = active == null
+            val canEnable = ready && !enabled
+            val submit: (Request) -> Unit = { pending = it }
+            maintenanceAction(Action.INSTALL, idle, submit, primary = !ready)
+            maintenanceAction(Action.ENABLE, idle && canEnable, submit, primary = canEnable)
+            if (ready && idle) infoPanel(gap = Spacing.compact) {
+                packagePicker(extensions.packages, { refresh++ }, submit)
             }
+            maintenanceAction(Action.UPGRADE, idle && ready, submit)
+            HorizontalDivider(Modifier.padding(vertical = Spacing.compact))
+            statusTitle(Strings.text(R.string.removal), destructive = true)
+            maintenanceAction(Action.UNINSTALL, idle && installed, submit)
             caption(Strings.text(R.string.trusted))
         }
         pending?.let { confirmation(it) { pending = null } }
@@ -172,7 +164,7 @@ class UbuntuActivity : ComponentActivity() {
     private fun packagePicker(packages: Set<String>?, refresh: () -> Unit, submit: (Request) -> Unit) {
         var selected by remember(packages) { mutableStateOf(emptySet<String>()) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(Strings.text(R.string.software), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            statusTitle(Strings.text(R.string.software), Modifier.weight(1f))
             TextButton(onClick = refresh) { Text(Strings.text(R.string.refresh_packages)) }
         }
         if (packages == null) return
@@ -180,7 +172,7 @@ class UbuntuActivity : ComponentActivity() {
             val checked = name in selected
             val installed = name in packages
             Row(
-                Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) {
+                Modifier.fillMaxWidth().heightIn(min = Spacing.buttonHeight).toggleable(checked, role = Role.Checkbox) {
                     selected = if (it) selected + name else selected - name
                 }.padding(vertical = Spacing.item),
                 verticalAlignment = Alignment.CenterVertically,
@@ -213,7 +205,8 @@ class UbuntuActivity : ComponentActivity() {
                         Action.REMOVE_EXTRAS -> Strings.text(R.string.remove_warning)
                         Action.ENABLE -> Strings.text(R.string.enable_warning)
                         else -> Strings.text(R.string.download_warning)
-                    } + if (request.packages.isEmpty()) "" else "\n\n" + request.packages.joinToString()
+                    } + if (request.packages.isEmpty()) "" else "\n\n" + request.packages.joinToString(),
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
                 )
             },
             confirmButton = {
@@ -258,20 +251,6 @@ class UbuntuActivity : ComponentActivity() {
         }
     }
 
-    private fun available(
-        action: Action,
-        ready: Boolean,
-        enabled: Boolean,
-        installed: Boolean,
-    ): Boolean {
-        return when (action) {
-            Action.INSTALL -> true
-            Action.ENABLE -> ready && !enabled
-            Action.UNINSTALL -> installed
-            else -> ready
-        }
-    }
-
     private fun status(
         active: Action?,
         ready: Boolean,
@@ -286,6 +265,14 @@ class UbuntuActivity : ComponentActivity() {
             else -> Strings.text(R.string.not_installed)
         }
     }
+}
+
+@Composable
+private fun maintenanceAction(action: Action, enabled: Boolean, submit: (Request) -> Unit, primary: Boolean = false) {
+    val label = Strings.text(actions.getValue(action))
+    val request = { submit(Request(action, emptySet())) }
+    if (primary) primaryAction(label, enabled, onClick = request)
+    else environmentAction(label, enabled, destructive = action.destructive, onClick = request)
 }
 
 @Composable

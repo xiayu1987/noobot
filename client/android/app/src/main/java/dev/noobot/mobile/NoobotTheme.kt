@@ -6,44 +6,62 @@
 package dev.noobot.mobile
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.ui.res.colorResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Text
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+
+private val noobotShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp),
+)
+
+private val noobotTypography = Typography().run {
+    copy(
+        headlineSmall = headlineSmall.copy(fontWeight = FontWeight.Bold),
+        titleLarge = titleLarge.copy(fontWeight = FontWeight.SemiBold),
+        titleMedium = titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        labelLarge = labelLarge.copy(fontWeight = FontWeight.SemiBold),
+    )
+}
 
 private const val LIGHT_PRIMARY = 0xFF215A91
 private const val LIGHT_CONTAINER = 0xFFE0EDF8
@@ -60,6 +78,7 @@ private const val DARK_CONTAINER = 0xFF29455F
 private const val DARK_ON_CONTAINER = 0xFFDCEEFF
 private const val DARK_ON_SURFACE = 0xFFE5EFF8
 private const val DARK_MUTED = 0xFFB7C8D6
+private const val DARK_CARD = 0xFF15212C
 private const val DARK_HIGH = 0xFF1B2936
 private const val DARK_HIGHEST = 0xFF233441
 private const val DARK_OUTLINE = 0xFF879BAE
@@ -73,7 +92,7 @@ private val light = lightColorScheme(
     onPrimaryContainer = Color(LIGHT_ON_CONTAINER),
     secondaryContainer = Color(LIGHT_CONTAINER),
     onSecondaryContainer = Color(LIGHT_ON_CONTAINER),
-    surfaceContainerLow = Color(LIGHT_HIGH),
+    surfaceContainerLow = Color.White,
     surfaceVariant = Color(LIGHT_HIGHEST),
     surfaceContainer = Color(LIGHT_HIGH),
     surfaceTint = Color(LIGHT_PRIMARY),
@@ -94,7 +113,7 @@ private val dark = darkColorScheme(
     onPrimaryContainer = Color(DARK_ON_CONTAINER),
     secondaryContainer = Color(DARK_CONTAINER),
     onSecondaryContainer = Color(DARK_ON_CONTAINER),
-    surfaceContainerLow = Color(DARK_HIGH),
+    surfaceContainerLow = Color(DARK_CARD),
     surfaceVariant = Color(DARK_HIGHEST),
     surfaceContainer = Color(DARK_HIGH),
     surfaceTint = Color(DARK_PRIMARY),
@@ -111,47 +130,17 @@ private val dark = darkColorScheme(
 internal fun noobotTheme(content: @Composable () -> Unit) {
     val base = if (isSystemInDarkTheme()) dark else light
     val surface = colorResource(R.color.noobot_surface)
-    MaterialTheme(colorScheme = base.copy(surface = surface, background = surface, onBackground = base.onSurface)) {
-        Surface(Modifier.fillMaxSize(), content = content)
-    }
-}
-
-@Composable
-internal fun pageHeader(title: String, back: () -> Unit, action: @Composable () -> Unit = {}) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = Spacing.item, vertical = Spacing.compact),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.item),
-        verticalAlignment = Alignment.CenterVertically,
+    MaterialTheme(
+        colorScheme = base.copy(surface = surface, background = surface, onBackground = base.onSurface),
+        shapes = noobotShapes,
+        typography = noobotTypography,
     ) {
-        IconButton(onClick = back) {
-            Icon(painterResource(R.drawable.ic_back), Strings.text(R.string.return_page))
-        }
-        Text(
-            title,
-            modifier = Modifier.weight(1f).semantics { heading() },
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            fontWeight = FontWeight.SemiBold,
-            style = MaterialTheme.typography.titleMedium,
-        )
-        action()
-    }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-}
-
-@Composable
-internal fun environmentPage(title: String, back: () -> Unit, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-        pageHeader(title, back)
-        Column(
-            Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Spacing.inset),
-            verticalArrangement = Arrangement.spacedBy(Spacing.group),
-        ) { content() }
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
     }
 }
 
 @Composable
-internal fun infoPanel(highlight: Boolean = false, content: @Composable () -> Unit) {
+internal fun infoPanel(highlight: Boolean = false, gap: Dp = Spacing.item, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -159,17 +148,48 @@ internal fun infoPanel(highlight: Boolean = false, content: @Composable () -> Un
         color = if (highlight) colors.primaryContainer else colors.surfaceContainerLow,
         contentColor = if (highlight) colors.onPrimaryContainer else colors.onSurface,
         border = if (highlight) null else BorderStroke(1.dp, colors.outlineVariant),
+        shadowElevation = if (highlight) 2.dp else 0.dp,
     ) {
-        Column(Modifier.padding(Spacing.inset), verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
+        Column(Modifier.padding(Spacing.inset), verticalArrangement = Arrangement.spacedBy(gap)) {
             ProvideTextStyle(MaterialTheme.typography.bodyMedium, content)
         }
     }
 }
 
 @Composable
-internal fun statusTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.semantics { heading() })
+internal fun statusTitle(text: String, modifier: Modifier = Modifier, destructive: Boolean = false) {
+    Text(text, style = MaterialTheme.typography.titleMedium,
+        color = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified,
+        modifier = modifier.semantics { heading() })
+}
+
+@Composable
+internal fun settingsRow(label: String, detail: String? = null, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, colors.outlineVariant)) {
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+                .heightIn(min = Spacing.buttonHeight).padding(horizontal = Spacing.group, vertical = Spacing.row),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.item),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.compact)) {
+                Text(label, style = MaterialTheme.typography.titleMedium)
+                detail?.let { caption(it) }
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+internal fun commandBlock(command: String) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+        Text(command, Modifier.padding(Spacing.group), style = MaterialTheme.typography.bodyMedium,
+            fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface)
+    }
 }
 
 @Composable
@@ -190,7 +210,7 @@ internal fun primaryAction(label: String, enabled: Boolean = true, onClick: () -
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = Spacing.buttonHeight),
         shape = MaterialTheme.shapes.medium,
     ) { Text(label, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium) }
 }
@@ -204,17 +224,17 @@ internal fun environmentAction(
 ) {
     val colors = MaterialTheme.colorScheme
     OutlinedButton(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = Spacing.buttonHeight),
         onClick = onClick,
         enabled = enabled,
         shape = MaterialTheme.shapes.medium,
         border = BorderStroke(1.dp, if (destructive && enabled) colors.error else colors.outlineVariant),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = colors.surface,
+            containerColor = colors.surfaceContainerLow,
             contentColor = if (destructive) colors.error else colors.primary,
         ),
     ) {
-        Text(label, textAlign = TextAlign.Center)
+        Text(label, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge)
     }
 }
 

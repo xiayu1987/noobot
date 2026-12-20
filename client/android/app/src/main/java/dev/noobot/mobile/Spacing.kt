@@ -10,6 +10,11 @@ import androidx.compose.ui.unit.dp
 internal object Spacing {
     val compact = 4.dp
     val item = 8.dp
-    val group = 12.dp
-    val inset = 16.dp
+    val row = 12.dp
+    val group = 16.dp
+    val inset = 20.dp
+    val buttonHeight = 52.dp
+    val formWidth = 480.dp
+    val panelWidth = 520.dp
+    val pageWidth = 600.dp
 }

@@ -8,8 +8,8 @@ package dev.noobot.mobile
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,12 +19,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -35,8 +34,12 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -51,11 +54,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -152,68 +156,67 @@ internal fun firstRunScreen(setup: FirstRun, complete: () -> Unit) {
 private fun SetupForm.content(complete: () -> Unit) {
     BackHandler(second) { if (!busy) back() }
     val colors = MaterialTheme.colorScheme
-    val wash = Brush.verticalGradient(listOf(colors.secondaryContainer, colors.surface, colors.surfaceContainer))
-    Box(Modifier.fillMaxSize().background(wash).safeDrawingPadding().imePadding(),
+    Box(Modifier.fillMaxSize().safeDrawingPadding(),
         contentAlignment = Alignment.Center) {
         Column(
-            Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Spacing.inset),
+            Modifier.widthIn(max = Spacing.formWidth).fillMaxWidth()
+                .verticalScroll(rememberScrollState()).padding(Spacing.inset),
             verticalArrangement = Arrangement.spacedBy(Spacing.inset),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(R.drawable.ic_noobot), null, Modifier.size(44.dp))
+                Image(painterResource(R.drawable.noobot), null, Modifier.size(44.dp))
                 Text(
-                    "Noobot", Modifier.weight(1f).padding(start = Spacing.group),
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                    "Noobot", Modifier.weight(1f).padding(start = Spacing.row),
+                    style = MaterialTheme.typography.titleLarge,
                 )
                 TextButton({
                     Strings.select(if (Strings.language == "zh-CN") "en-US" else "zh-CN")
                     error = ""
                 }, enabled = !busy) { Text(Strings.text(R.string.switch_language)) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.group)) {
-                step(Modifier.weight(1f), Strings.text(R.string.account), if (second) "✓" else "1", !second)
-                step(Modifier.weight(1f), Strings.text(R.string.model), "2", second)
-            }
-            Surface(
-                shape = MaterialTheme.shapes.large, color = colors.surface,
-                border = BorderStroke(1.dp, colors.outlineVariant),
-            ) {
-                Column(Modifier.padding(Spacing.inset), verticalArrangement = Arrangement.spacedBy(Spacing.inset)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
-                        Text(
-                            if (second) Strings.text(R.string.setup_model)
-                            else Strings.text(R.string.setup_account),
-                            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            if (second) Strings.text(R.string.model_hint)
-                            else Strings.text(R.string.account_hint),
-                            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
-                        )
-                    }
-                    if (second) modelFields() else {
-                        setupField(Strings.text(R.string.username), user, true) { user = it; error = "" }
-                        setupField(Strings.text(R.string.connection_code), code, true, true) { code = it; error = "" }
-                    }
-                    if (error.isNotEmpty()) errorNotice(error)
-                    actions(complete)
+            infoPanel(gap = Spacing.group) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.item)) {
+                    step(Modifier.weight(1f), Strings.text(R.string.account), 1, !second, done = second)
+                    step(Modifier.weight(1f), Strings.text(R.string.model), 2, second)
                 }
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
+                    Text(
+                        Strings.text(if (second) R.string.setup_model else R.string.setup_account),
+                        modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall,
+                    )
+                    Text(
+                        Strings.text(if (second) R.string.model_hint else R.string.account_hint),
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                if (second) modelFields() else {
+                    setupField(Strings.text(R.string.username), user, true) { user = it; error = "" }
+                    setupField(Strings.text(R.string.connection_code), code, true, true) { code = it; error = "" }
+                }
+                if (error.isNotEmpty()) errorNotice(error)
+                actions(complete)
             }
         }
     }
 }
 
 @Composable
-private fun step(modifier: Modifier, label: String, number: String, current: Boolean) {
+private fun step(modifier: Modifier, label: String, number: Int, current: Boolean, done: Boolean = false) {
     val colors = MaterialTheme.colorScheme
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
-        Text(
-            "$number  $label", style = MaterialTheme.typography.labelLarge,
-            color = if (current) colors.primary else colors.onSurfaceVariant,
-        )
-        Box(Modifier.fillMaxWidth().heightIn(min = Spacing.compact).background(
-            if (current) colors.primary else colors.outlineVariant, MaterialTheme.shapes.small,
-        ))
+    Row(modifier.semantics(mergeDescendants = true) { selected = current },
+        horizontalArrangement = Arrangement.spacedBy(Spacing.item), verticalAlignment = Alignment.CenterVertically) {
+        Surface(shape = CircleShape, color = when {
+            current -> colors.primary
+            done -> colors.primaryContainer
+            else -> colors.surfaceContainerHighest
+        }) {
+            Box(Modifier.sizeIn(minWidth = 28.dp, minHeight = 28.dp), contentAlignment = Alignment.Center) {
+                if (done) Icon(Icons.Filled.Check, null, Modifier.size(18.dp))
+                else Text(number.toString(), style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        Text(label, style = MaterialTheme.typography.labelLarge,
+            color = if (current) colors.primary else colors.onSurfaceVariant)
     }
 }
 
@@ -224,10 +227,10 @@ private fun SetupForm.modelFields() {
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = { focus.clearFocus(); picking = true }, enabled = !busy,
-        shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLow,
+        shape = MaterialTheme.shapes.medium, color = colors.surfaceContainer,
         border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
-        Row(Modifier.fillMaxWidth().padding(Spacing.inset), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(Spacing.group), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.compact)) {
                 model?.getString("supplier")?.takeIf { it.isNotBlank() }?.let {
                     Text(it, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
@@ -235,7 +238,8 @@ private fun SetupForm.modelFields() {
                 Text(model?.getString("alias") ?: Strings.text(R.string.select_model),
                     style = MaterialTheme.typography.titleMedium)
             }
-            Text(if (model == null) "›" else Strings.text(R.string.change), Modifier.padding(start = Spacing.item),
+            if (model == null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.primary)
+            else Text(Strings.text(R.string.change), Modifier.padding(start = Spacing.item),
                 style = MaterialTheme.typography.labelLarge, color = colors.primary)
         }
     }
@@ -341,19 +345,12 @@ private fun SetupForm.modelPicker(close: () -> Unit) {
     val matches = remember(index, query, provider, capability) {
         index.matches(query, provider, capability)
     }
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
-        Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().fillMaxHeight()
-            .background(MaterialTheme.colorScheme.surface).safeDrawingPadding().imePadding()
-            .padding(horizontal = Spacing.inset),
+    panelDialog(Strings.text(R.string.choose_model), Strings.text(R.string.cancel), close) {
+        Column(Modifier.fillMaxSize().padding(horizontal = Spacing.inset, vertical = Spacing.row),
             verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(Strings.text(R.string.choose_model), Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                TextButton(close) { Text(Strings.text(R.string.cancel)) }
-            }
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
-                shape = MaterialTheme.shapes.large,
+                shape = MaterialTheme.shapes.medium,
+                leadingIcon = { Icon(Icons.Filled.Search, null) },
                 placeholder = { Text(Strings.text(R.string.search_models)) },
                 trailingIcon = if (query.isEmpty()) null else {
                     { TextButton({ query = "" }) { Text(Strings.text(R.string.clear)) } }
@@ -372,8 +369,8 @@ private fun SetupForm.modelPicker(close: () -> Unit) {
                 val start = if (query.isBlank() && provider == null && capability == null) {
                     matches.indexOf(model).coerceAtLeast(0)
                 } else 0
-                LazyColumn(Modifier.fillMaxWidth().selectableGroup(), state = rememberLazyListState(start),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.compact)) {
+                LazyColumn(Modifier.fillMaxWidth().weight(1f).selectableGroup(), state = rememberLazyListState(start),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
                     if (matches.isEmpty()) item {
                         Text(Strings.text(R.string.no_models), Modifier.padding(Spacing.group))
                         TextButton({ query = ""; provider = null; capability = null }) {
@@ -386,7 +383,6 @@ private fun SetupForm.modelPicker(close: () -> Unit) {
                 }
             }
         }
-        }
     }
 }
 
@@ -394,8 +390,8 @@ private fun SetupForm.modelPicker(close: () -> Unit) {
 private fun SetupForm.modelRow(item: JSONObject, close: () -> Unit) {
     val selected = model == item
     val colors = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.large,
-        color = if (selected) colors.secondaryContainer else colors.surfaceContainerLow,
+    Surface(shape = MaterialTheme.shapes.medium,
+        color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
         border = BorderStroke(1.dp, if (selected) colors.primary else colors.outlineVariant)) {
         Row(Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton) {
             if (!selected) {
@@ -405,13 +401,12 @@ private fun SetupForm.modelRow(item: JSONObject, close: () -> Unit) {
                 error = ""
             }
             close()
-        }.padding(Spacing.inset), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = Spacing.item),
+        }.padding(Spacing.group), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(Spacing.compact)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(item.getString("alias"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold)
-                    if (selected) Text("✓", color = colors.primary, style = MaterialTheme.typography.titleLarge)
+                    Text(item.getString("alias"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    if (selected) Icon(Icons.Filled.CheckCircle, null, tint = colors.primary)
                 }
                 val supplier = item.getString("supplier")
                 val name = item.getString("model")

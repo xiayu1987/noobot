@@ -14,7 +14,7 @@ import fs, {
   writeFileSync,
 } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { verifyManifest } from "./contracts.mjs";
+import { parseAndroidXml, verifyManifest } from "./contracts.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { firstRun, androidProfile } from "../../../client/android/first-run.mjs";
@@ -47,6 +47,19 @@ test("Android retains restore approval until commit and never replays a complete
   await consumeRestoreRequest(request, (approval) => assert.equal(approval, "fingerprint"));
   assert.equal(existsSync(request), false);
   await consumeRestoreRequest(request, (approval) => assert.equal(approval, undefined));
+});
+
+test("Android startup treats the ready frame as a successful launch result", () => {
+  const source = readFileSync(
+    "client/android/app/src/main/java/dev/noobot/mobile/Main.java",
+    "utf8",
+  );
+  assert.match(source, /return BuildConfig\.STARTUP_READY\.equals\(frame\);/u);
+  assert.match(source, /if\(!result\.get\(\)\) throw new IOException\("Node exit "\+exitCode\);/u);
+  assert.doesNotMatch(
+    source,
+    /if\(result\.get\(\)\) throw new IOException\("Node exit "\+exitCode\);/u,
+  );
 });
 
 test("device checks pin synchronous and streamed commands to the resolved ADB device", (t) => {
@@ -240,17 +253,22 @@ test("Android translations cover the same keys and formatting arguments", () => 
   function catalog(folder) {
     const xml = readFileSync(`client/android/app/src/main/res/${folder}/strings.xml`, "utf8");
     const keys = new Map();
-    const strings = /<string name="(?<name>\w+)">(?<value>[^<]*)<\/string>/gu;
-    for (const { groups } of xml.matchAll(strings)) {
-      const { name, value } = groups;
+    const names = new Set();
+    for (const node of Array.from(parseAndroidXml(xml).getElementsByTagName("string"))) {
+      const name = node.getAttribute("name");
+      const value = node.textContent;
+      assert(name && !names.has(name), name);
+      names.add(name);
       assert(value.trim(), name);
-      assert(!keys.has(name), name);
+      if (node.getAttribute("translatable") === "false") {
+        assert.equal(folder, "values", name);
+        continue;
+      }
       const args = value.match(/%\d+\$[sd]/g) ?? [];
       assert.equal(args.length, value.split("%").length - 1, name);
       keys.set(name, args.sort());
     }
     assert(keys.size > 0);
-    assert.equal(keys.size, xml.match(/<string\s/g)?.length);
     return keys;
   }
   assert.deepEqual(catalog("values-zh"), catalog("values"));
@@ -309,7 +327,9 @@ test("Android first party files reach both global checks", async () => {
   const headers = new Set(await licenseFiles(repositoryRoot));
   const comments = new Set(listSourceFiles(repositoryRoot));
   const files = listRepositoryFiles(repositoryRoot, /^client\/android\//u).filter(
-    (file) => !/\/(?:gradle\/wrapper\/.*|gradlew(?:\.bat)?|[^/]+\.(?:md|json|sha256))$/u.test(file),
+    (file) =>
+      !/\/\.(?:kotlin|gradle)\//u.test(file) &&
+      !/\/(?:build|gradle\/wrapper\/.*|gradlew(?:\.bat)?|[^/]+\.(?:md|json|sha256))$/u.test(file),
   );
   assert(files.some((file) => file.endsWith("/MainCompose.kt")));
   for (const file of files) {

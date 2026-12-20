@@ -14,12 +14,17 @@ import android.os.SystemClock
 import android.view.ViewTreeObserver
 import android.webkit.WebView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,7 +32,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.FilledTonalButton
@@ -35,7 +43,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -61,6 +69,7 @@ object MainCompose {
     private const val STATUS_MAX_AGE_MS = 5000L
     private const val STATUS_POLL_MS = 1000L
 
+    @Suppress("TooManyFunctions")
     class Controller internal constructor(private val activity: Main) {
         var startupError by mutableStateOf<String?>(null)
             private set
@@ -132,9 +141,9 @@ object MainCompose {
             activity.handleBack()
         }
 
-        internal fun ubuntuAvailable() = Ubuntu.bundled(activity)
-
-        internal fun provider() = ExecutionSelection.current(activity)
+        internal val ubuntuAvailable get() = Ubuntu.bundled(activity)
+        internal val provider get() = ExecutionSelection.current(activity)
+        internal val waitingForContent get() = web == null && setup == null && startupError == null
     }
 
     @JvmStatic
@@ -144,8 +153,7 @@ object MainCompose {
         val deadline = SystemClock.uptimeMillis() + SPLASH_LIMIT_MS
         decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
-                if (controller.web == null && controller.setup == null && controller.startupError == null &&
-                    SystemClock.uptimeMillis() < deadline) return false
+                if (controller.waitingForContent && SystemClock.uptimeMillis() < deadline) return false
                 decor.viewTreeObserver.removeOnPreDrawListener(this)
                 return true
             }
@@ -170,10 +178,18 @@ object MainCompose {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             if (web != null || controller.startupError != null) {
                 pageHeader("Noobot", controller::back) {
-                    FilledTonalButton(
-                        onClick = { showEnvironment = true },
-                        shape = MaterialTheme.shapes.medium,
-                    ) { Text(Strings.text(R.string.environment)) }
+                    val label = Strings.text(R.string.environment)
+                    BoxWithConstraints {
+                        if (maxWidth < 280.dp * LocalDensity.current.fontScale) {
+                            FilledTonalIconButton(onClick = { showEnvironment = true },
+                                shape = MaterialTheme.shapes.medium) { Icon(Icons.Filled.Settings, label) }
+                        } else {
+                            FilledTonalButton(
+                                onClick = { showEnvironment = true }, shape = MaterialTheme.shapes.medium,
+                                contentPadding = PaddingValues(horizontal = Spacing.group, vertical = Spacing.item),
+                            ) { Text(label) }
+                        }
+                    }
                 }
             }
             if (web != null) {
@@ -208,18 +224,20 @@ object MainCompose {
         val error = controller.startupError
         val colors = MaterialTheme.colorScheme
         Box(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.inset),
+            Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
             Column(
-                modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth(),
+                modifier = Modifier.widthIn(max = Spacing.formWidth).fillMaxWidth()
+                    .verticalScroll(rememberScrollState()).padding(Spacing.inset),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Spacing.inset),
+                verticalArrangement = Arrangement.spacedBy(Spacing.group),
             ) {
+                if (error == null) Image(painterResource(R.drawable.noobot), null, Modifier.size(80.dp))
                 Text(
                     if (error == null) Strings.text(R.string.starting) else Strings.text(R.string.startup_maintenance),
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    style = if (error == null) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleLarge,
                     color = if (error == null) colors.onSurface else colors.error,
                     textAlign = TextAlign.Center,
                 )
@@ -250,51 +268,48 @@ object MainCompose {
         connect: () -> Unit,
     ) {
         val selected = try {
-            Result.success(controller.provider())
+            Result.success(controller.provider)
         } catch (failure: java.io.UncheckedIOException) {
             Result.failure(failure)
         }
         val current = selected.getOrNull()
-        AlertDialog(
-            onDismissRequest = { dismiss() },
-            title = { Text(Strings.text(R.string.environment)) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.group)) {
-                    val name = when (current) {
-                        ExecutionSelection.UBUNTU -> "Ubuntu (PRoot)"
-                        ExecutionSelection.TERMUX -> Strings.text(R.string.termux_env)
-                        ExecutionSelection.ANDROID -> Strings.text(R.string.android_env)
-                        null -> null
-                    }
-                    infoPanel(highlight = name != null) {
-                        Text(Strings.text(R.string.current_env), style = MaterialTheme.typography.labelLarge)
-                        if (name == null) errorNotice(Strings.text(R.string.read_env, selected.exceptionOrNull()?.message))
-                        else statusTitle(name)
-                        Text(Strings.text(R.string.environment_hint))
-                    }
-                    val canSelect = current != ExecutionSelection.ANDROID
-                    environmentAction(Strings.text(R.string.android_env), enabled = canSelect) {
-                        if (controller.selectAndroid()) dismiss()
+        panelDialog(Strings.text(R.string.environment), Strings.text(R.string.close), dismiss) {
+            pageBody {
+                val name = when (current) {
+                    ExecutionSelection.UBUNTU -> "Ubuntu (PRoot)"
+                    ExecutionSelection.TERMUX -> Strings.text(R.string.termux_env)
+                    ExecutionSelection.ANDROID -> Strings.text(R.string.android_env)
+                    null -> null
+                }
+                infoPanel(highlight = name != null) {
+                    Text(Strings.text(R.string.current_env), style = MaterialTheme.typography.labelLarge)
+                    if (name == null) errorNotice(Strings.text(R.string.read_env, selected.exceptionOrNull()?.message))
+                    else statusTitle(name)
+                    Text(Strings.text(R.string.environment_hint))
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
+                    if (current != ExecutionSelection.ANDROID) {
+                        environmentAction(Strings.text(R.string.android_env)) {
+                            if (controller.selectAndroid()) dismiss()
+                        }
                     }
                     val termuxLabel = if (current == ExecutionSelection.TERMUX) R.string.check_termux
                         else R.string.connect_termux
-                    environmentAction(Strings.text(termuxLabel)) {
+                    settingsRow(Strings.text(termuxLabel)) {
                         dismiss()
                         connect()
                     }
-                    if (controller.ubuntuAvailable()) {
-                        environmentAction(Strings.text(R.string.ubuntu_title)) {
+                    if (controller.ubuntuAvailable) {
+                        settingsRow(Strings.text(R.string.ubuntu_title)) {
                             dismiss()
                             controller.openUbuntu()
                         }
                     }
-                    deviceExtensions(dismiss)
-                    backgroundPolicy()
                 }
-            },
-            confirmButton = { TextButton(onClick = dismiss) { Text(Strings.text(R.string.close)) } },
-        )
+                deviceExtensions(dismiss)
+                backgroundPolicy()
+            }
+        }
     }
 
     @Composable
@@ -316,11 +331,10 @@ object MainCompose {
             }
         }
         statusTitle(Strings.text(R.string.device_extensions))
-        environmentAction(Strings.text(R.string.adb_env)) {
+        settingsRow(Strings.text(R.string.adb_env), adbStatus?.let { Strings.text(it) }) {
             dismiss()
             context.startActivity(Intent(context, AdbActivity::class.java))
         }
-        adbStatus?.let { caption(Strings.text(it)) }
     }
 
     @Composable
@@ -362,7 +376,7 @@ object MainCompose {
             onPauseOrDispose { status = null }
         }
         infoPanel {
-            status?.let { Text(Strings.text(it), style = MaterialTheme.typography.labelLarge) }
+            status?.let { statusTitle(Strings.text(it)) }
             Text(Strings.text(R.string.background_hint))
             if (unavailable) errorNotice(Strings.text(R.string.settings_unavailable))
             environmentAction(Strings.text(R.string.app_settings)) {
