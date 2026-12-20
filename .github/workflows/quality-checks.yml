@@ -40,6 +40,12 @@ jobs:
       - name: Install dependencies
         run: npm ci && npm run -s install:mcp-test-service
 
+      - name: Install native capability test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libreoffice-writer
+          npx playwright install --with-deps chromium
+
       - name: Verify Linux native script runtime contract
         run: node scripts/run-with-isolated-tmp.mjs node --test agent/__tests__/tools/native-script-platform.test.js
 
