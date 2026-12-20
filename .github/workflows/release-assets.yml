@@ -126,6 +126,10 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: gradle
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Install Android build tools
         run: |
           sudo apt-get update
@@ -177,6 +181,10 @@ jobs:
         with:
           name: android-unsigned
           path: unsigned
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Check APK identity and alignment
         run: |
           sdkmanager 'build-tools;35.0.0'
