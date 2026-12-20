@@ -5,6 +5,7 @@ SPDX-License-Identifier: MIT
 -->
 <resources>
     <color name="noobot_surface">#F7F9FC</color>
+    <color name="noobot_icon_background">#3B82F6</color>
     <bool name="noobot_light_bars">true</bool>
     <style name="Noobot" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/noobot_surface</item>

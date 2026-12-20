@@ -12,7 +12,7 @@ SPDX-License-Identifier: MIT
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
  <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>
  <queries><package android:name="com.termux"/></queries>
- <application android:name=".NoobotApplication" android:label="@string/app_name" android:icon="@drawable/ic_noobot" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:fullBackupContent="@xml/backup_rules" android:usesCleartextTraffic="true">
+ <application android:name=".NoobotApplication" android:label="@string/app_name" android:icon="@drawable/ic_noobot_launcher" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:fullBackupContent="@xml/backup_rules" android:usesCleartextTraffic="true">
   <service android:name=".RuntimeService" android:process=":runtime" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="specialUse">
    <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started local AI agent backend and authenticated loopback proxy supporting ongoing chat and execution tasks"/>
   </service>
