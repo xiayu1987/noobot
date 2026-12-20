@@ -20,7 +20,7 @@ for (const transportMode of ["auto", "ssh-tunnel"]) {
     test(`VNC ${transportMode} over pinned SSH: ${scenario}`, { timeout: 6000 }, async (t) => {
       const pair = ssh.utils.generateKeyPairSync("ed25519");
       const digest = createHash("sha256")
-        .update(ssh.utils.parseKey(pair.public).getPublicSSH())
+        .update(ssh.utils.parseKey(pair.private).getPublicSSH())
         .digest("base64");
       const closed = Promise.withResolvers();
       let passwords = 0;
