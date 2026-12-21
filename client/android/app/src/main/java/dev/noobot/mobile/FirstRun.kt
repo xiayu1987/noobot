@@ -6,7 +6,6 @@
 package dev.noobot.mobile
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -35,7 +33,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Search
@@ -63,7 +60,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.dp
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.Proxy
@@ -159,12 +155,11 @@ private fun SetupForm.content(complete: () -> Unit) {
     Box(Modifier.fillMaxSize().safeDrawingPadding(),
         contentAlignment = Alignment.Center) {
         Column(
-            Modifier.widthIn(max = Spacing.formWidth).fillMaxWidth()
-                .verticalScroll(rememberScrollState()).padding(Spacing.inset),
-            verticalArrangement = Arrangement.spacedBy(Spacing.inset),
+            Modifier.formBody(),
+            verticalArrangement = Arrangement.spacedBy(Spacing.group),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(R.drawable.noobot), null, Modifier.size(44.dp))
+                Image(painterResource(R.drawable.noobot), null, Modifier.size(Spacing.headerLogo))
                 Text(
                     "Noobot", Modifier.weight(1f).padding(start = Spacing.row),
                     style = MaterialTheme.typography.titleLarge,
@@ -210,8 +205,8 @@ private fun step(modifier: Modifier, label: String, number: Int, current: Boolea
             done -> colors.primaryContainer
             else -> colors.surfaceContainerHighest
         }) {
-            Box(Modifier.sizeIn(minWidth = 28.dp, minHeight = 28.dp), contentAlignment = Alignment.Center) {
-                if (done) Icon(Icons.Filled.Check, null, Modifier.size(18.dp))
+            Box(Modifier.sizeIn(minWidth = Spacing.stepBadge, minHeight = Spacing.stepBadge), contentAlignment = Alignment.Center) {
+                if (done) Icon(Icons.Filled.Check, null, Modifier.size(Spacing.stepIcon))
                 else Text(number.toString(), style = MaterialTheme.typography.labelLarge)
             }
         }
@@ -224,25 +219,12 @@ private fun step(modifier: Modifier, label: String, number: Int, current: Boolea
 private fun SetupForm.modelFields() {
     var picking by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        onClick = { focus.clearFocus(); picking = true }, enabled = !busy,
-        shape = MaterialTheme.shapes.medium, color = colors.surfaceContainer,
-        border = BorderStroke(1.dp, colors.outlineVariant),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(Spacing.group), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.compact)) {
-                model?.getString("supplier")?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                }
-                Text(model?.getString("alias") ?: Strings.text(R.string.select_model),
-                    style = MaterialTheme.typography.titleMedium)
-            }
-            if (model == null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.primary)
-            else Text(Strings.text(R.string.change), Modifier.padding(start = Spacing.item),
-                style = MaterialTheme.typography.labelLarge, color = colors.primary)
-        }
-    }
+    settingsRow(
+        label = model?.getString("alias") ?: Strings.text(R.string.select_model),
+        detail = model?.getString("supplier")?.takeIf { it.isNotBlank() },
+        enabled = !busy,
+        actionLabel = model?.let { Strings.text(R.string.change) },
+    ) { focus.clearFocus(); picking = true }
     if (picking) modelPicker { picking = false }
     setupField(Strings.text(R.string.api_key), token, !busy, true) { token = it; error = "" }
     setupField(Strings.text(R.string.api_url), address, !busy) { address = it; error = "" }
@@ -372,9 +354,11 @@ private fun SetupForm.modelPicker(close: () -> Unit) {
                 LazyColumn(Modifier.fillMaxWidth().weight(1f).selectableGroup(), state = rememberLazyListState(start),
                     verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
                     if (matches.isEmpty()) item {
-                        Text(Strings.text(R.string.no_models), Modifier.padding(Spacing.group))
-                        TextButton({ query = ""; provider = null; capability = null }) {
-                            Text(Strings.text(R.string.reset_filters))
+                        infoPanel {
+                            statusTitle(Strings.text(R.string.no_models))
+                            environmentAction(Strings.text(R.string.reset_filters)) {
+                                query = ""; provider = null; capability = null
+                            }
                         }
                     }
                     items(matches, key = { it.getString("alias") }) { item ->
@@ -390,10 +374,7 @@ private fun SetupForm.modelPicker(close: () -> Unit) {
 private fun SetupForm.modelRow(item: JSONObject, close: () -> Unit) {
     val selected = model == item
     val colors = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.medium,
-        color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
-        border = BorderStroke(1.dp, if (selected) colors.primary else colors.outlineVariant)) {
-        Row(Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton) {
+    optionRow(selected, Modifier.selectable(selected, role = Role.RadioButton) {
             if (!selected) {
                 model = item
                 token = ""
@@ -401,7 +382,7 @@ private fun SetupForm.modelRow(item: JSONObject, close: () -> Unit) {
                 error = ""
             }
             close()
-        }.padding(Spacing.group), verticalAlignment = Alignment.CenterVertically) {
+        }) {
             Column(Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(Spacing.compact)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -422,7 +403,6 @@ private fun SetupForm.modelRow(item: JSONObject, close: () -> Unit) {
                     Text(badges, style = MaterialTheme.typography.labelSmall, color = colors.secondary)
                 }
             }
-        }
     }
 }
 

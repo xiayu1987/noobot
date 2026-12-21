@@ -18,10 +18,6 @@ import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.ui.Modifier
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -142,9 +138,7 @@ class AdbActivity : ComponentActivity() {
         val status by AdbSession.status.collectAsState()
         val approvalMode by AdbSession.approvalMode.collectAsState()
         environmentPage(Strings.text(R.string.adb_env), back = { finish() }) {
-            infoPanel(highlight = true) {
-                statusTitle(Strings.text(status))
-                if (status == R.string.adb_busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            environmentStatus(Strings.text(status), busy = status == R.string.adb_busy) {
                 Text(Strings.text(R.string.adb_guide))
                 notificationSettings(status)
             }
@@ -184,22 +178,13 @@ class AdbActivity : ComponentActivity() {
         environmentAction(Strings.text(R.string.adb_forget), destructive = true) {
             confirming = true
         }
-        if (confirming) AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text(Strings.text(R.string.adb_forget)) },
-            text = { Text(Strings.text(R.string.adb_forget_hint)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirming = false
-                    AdbSession.forget(this@AdbActivity)
-                }) { Text(Strings.text(R.string.adb_forget)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirming = false }) {
-                    Text(Strings.text(R.string.cancel))
-                }
-            },
-        )
+        if (confirming) confirmAction(
+            title = Strings.text(R.string.adb_forget),
+            message = Strings.text(R.string.adb_forget_hint),
+            confirm = Strings.text(R.string.adb_forget),
+            destructive = true,
+            dismiss = { confirming = false },
+        ) { AdbSession.forget(this@AdbActivity) }
     }
 
     @Composable

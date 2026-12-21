@@ -14,7 +14,12 @@ internal object Spacing {
     val group = 16.dp
     val inset = 20.dp
     val buttonHeight = 52.dp
+    val startupLogo = 80.dp
+    val headerLogo = 44.dp
+    val stepBadge = 28.dp
+    val stepIcon = 18.dp
+    val optionMinWidth = 260.dp
+    val headerActionWidth = 280.dp
     val formWidth = 480.dp
     val panelWidth = 520.dp
-    val pageWidth = 600.dp
 }

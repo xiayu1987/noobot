@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,35 +65,91 @@ internal fun pageHeader(title: String, back: (() -> Unit)? = null, action: @Comp
 }
 
 @Composable
-internal fun environmentPage(title: String, back: () -> Unit, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-        pageHeader(title, back)
-        pageBody(content)
+internal fun environmentPage(
+    title: String,
+    back: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Surface(Modifier.fillMaxSize()) {
+        Column(Modifier.safeDrawingPadding()) {
+            pageHeader(title, back)
+            pageBody(content)
+        }
     }
 }
 
 @Composable
-internal fun pageBody(content: @Composable () -> Unit) {
+private fun pageBody(content: @Composable () -> Unit) {
     Column(
-        Modifier.widthIn(max = Spacing.pageWidth).fillMaxWidth()
+        Modifier.fillMaxWidth()
             .verticalScroll(rememberScrollState()).padding(Spacing.inset),
         verticalArrangement = Arrangement.spacedBy(Spacing.group),
     ) { content() }
 }
 
 @Composable
-internal fun panelDialog(title: String, closeLabel: String, close: () -> Unit, content: @Composable () -> Unit) {
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Row(Modifier.fillMaxSize()) {
-            Spacer(Modifier.weight(1f).fillMaxHeight().clearAndSetSemantics {}.clickable(
-                interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = close,
-            ))
-            Surface(Modifier.widthIn(max = Spacing.panelWidth).fillMaxWidth().fillMaxHeight()) {
-                Column(Modifier.safeDrawingPadding()) {
-                    pageHeader(title) { TextButton(onClick = close) { Text(closeLabel) } }
-                    content()
-                }
+internal fun Modifier.formBody() = widthIn(max = Spacing.formWidth).fillMaxWidth()
+    .verticalScroll(rememberScrollState()).padding(Spacing.inset)
+
+@Composable
+internal fun actionDialog(
+    title: String,
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: @Composable (() -> Unit)? = null,
+) {
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Spacing.group)) { content() }
+        },
+        confirmButton = confirmButton,
+        dismissButton = dismissButton,
+    )
+}
+
+@Composable
+internal fun confirmAction(
+    title: String, message: String, confirm: String, destructive: Boolean,
+    dismiss: () -> Unit, onConfirm: () -> Unit,
+) {
+    actionDialog(title, dismiss, content = { Text(message) },
+        confirmButton = {
+            TextButton(onClick = { dismiss(); onConfirm() }) {
+                Text(confirm, color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
             }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text(Strings.text(R.string.cancel)) } },
+    )
+}
+
+@Composable
+internal fun panelWindow(close: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false), content = content)
+}
+
+@Composable
+internal fun panelDialog(title: String, closeLabel: String, close: () -> Unit, content: @Composable () -> Unit) {
+    panelWindow(close) {
+        sidePanel(close) {
+            pageHeader(title) { TextButton(onClick = close) { Text(closeLabel) } }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun sidePanel(close: () -> Unit, content: @Composable () -> Unit) {
+    Row(Modifier.fillMaxSize()) {
+        Spacer(Modifier.weight(1f).fillMaxHeight().clearAndSetSemantics {}.clickable(
+            interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = close,
+        ))
+        Surface(Modifier.widthIn(max = Spacing.panelWidth).fillMaxWidth().fillMaxHeight()) {
+            Column(Modifier.safeDrawingPadding()) { content() }
         }
     }
 }

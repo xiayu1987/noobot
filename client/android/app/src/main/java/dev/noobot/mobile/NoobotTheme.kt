@@ -11,6 +11,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ProvideTextStyle
@@ -140,6 +142,23 @@ internal fun noobotTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
+internal fun environmentStatus(
+    title: String?,
+    label: String? = null,
+    busy: Boolean = false,
+    details: @Composable () -> Unit = {},
+) {
+    infoPanel(highlight = title != null) {
+        label?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
+        title?.let {
+            Text(it, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        details()
+    }
+}
+
+@Composable
 internal fun infoPanel(highlight: Boolean = false, gap: Dp = Spacing.item, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -148,7 +167,6 @@ internal fun infoPanel(highlight: Boolean = false, gap: Dp = Spacing.item, conte
         color = if (highlight) colors.primaryContainer else colors.surfaceContainerLow,
         contentColor = if (highlight) colors.onPrimaryContainer else colors.onSurface,
         border = if (highlight) null else BorderStroke(1.dp, colors.outlineVariant),
-        shadowElevation = if (highlight) 2.dp else 0.dp,
     ) {
         Column(Modifier.padding(Spacing.inset), verticalArrangement = Arrangement.spacedBy(gap)) {
             ProvideTextStyle(MaterialTheme.typography.bodyMedium, content)
@@ -164,22 +182,37 @@ internal fun statusTitle(text: String, modifier: Modifier = Modifier, destructiv
 }
 
 @Composable
-internal fun settingsRow(label: String, detail: String? = null, onClick: () -> Unit) {
+internal fun optionRow(selected: Boolean, interaction: Modifier, content: @Composable RowScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLow,
-        border = BorderStroke(1.dp, colors.outlineVariant)) {
+    Surface(shape = MaterialTheme.shapes.medium,
+        color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+        contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface,
+        border = BorderStroke(1.dp, if (selected) colors.primary else colors.outlineVariant)) {
         Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+            Modifier.fillMaxWidth().then(interaction)
                 .heightIn(min = Spacing.buttonHeight).padding(horizontal = Spacing.group, vertical = Spacing.row),
             horizontalArrangement = Arrangement.spacedBy(Spacing.item),
             verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.compact)) {
-                Text(label, style = MaterialTheme.typography.titleMedium)
-                detail?.let { caption(it) }
-            }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
+            content = content,
+        )
+    }
+}
+
+@Composable
+internal fun settingsRow(
+    label: String, detail: String? = null, checked: Boolean? = null,
+    enabled: Boolean = true, actionLabel: String? = null, onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    optionRow(checked == true, Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)) {
+        if (checked != null) androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = null)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.compact)) {
+            Text(label, style = MaterialTheme.typography.titleMedium)
+            detail?.let { caption(it) }
         }
+        val tint = if (enabled) colors.primary else colors.onSurfaceVariant
+        if (actionLabel == null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = tint)
+        else Text(actionLabel, style = MaterialTheme.typography.labelLarge, color = tint)
     }
 }
 

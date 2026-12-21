@@ -14,8 +14,6 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,7 +25,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -183,8 +180,8 @@ private fun setupDialog(
     val denied = state.denied
     val context = LocalContext.current
 
-    panelDialog(Strings.text(R.string.connect_termux), Strings.text(R.string.cancel), close) {
-        pageBody {
+    panelWindow(close) {
+        environmentPage(Strings.text(R.string.connect_termux), close) {
             setupMessage(state, refresh)
             when (step) {
                 Step.INSTALL -> primaryAction(Strings.text(R.string.get_termux)) {
@@ -254,10 +251,7 @@ private suspend fun verifyCommands(context: Context, selecting: Boolean): Pair<S
 private fun setupMessage(state: DialogState, refresh: (Boolean) -> Unit) {
     val (step, message, command) = state
     var details by rememberSaveable { mutableStateOf(false) }
-    infoPanel(highlight = step == Step.READY || step == Step.CHECK) {
-        Text(message)
-        if (step == Step.CHECK) LinearProgressIndicator(Modifier.fillMaxWidth())
-    }
+    environmentStatus(message, busy = step == Step.CHECK)
     if (step == Step.REPAIR) {
         infoPanel {
             Text(Strings.text(R.string.paste))

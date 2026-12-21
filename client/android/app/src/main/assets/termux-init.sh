@@ -11,7 +11,18 @@ if [ -L "$file" ] || { [ -e "$file" ] && [ ! -f "$file" ]; }; then echo 'Check t
 command -v bash >/dev/null || pkg install -y bash
 command -v node >/dev/null || pkg install -y nodejs
 bash --version >/dev/null
-node --version
+if ! version=$(node --version 2>&1); then
+  case "$version" in
+    *'CANNOT LINK EXECUTABLE'*libcrypto.so*|*'CANNOT LINK EXECUTABLE'*libssl.so*|*'CANNOT LINK EXECUTABLE'*__ndk1*|*'CANNOT LINK EXECUTABLE'*libc++.so*)
+      echo 'Repairing Termux Node.js dependencies (OpenSSL and libc++)...'
+      apt-get update
+      apt-get -o Dpkg::Options::=--force-confold install -y --no-remove openssl libc++
+      version=$(node --version) || exit 1
+      ;;
+    *) printf '%s\n' "$version" >&2; exit 1 ;;
+  esac
+fi
+printf '%s\n' "$version"
 tmp=$(mktemp "$file.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
 if [ -f "$file" ]; then sed -E '/^[[:space:]]*allow-external-apps([[:space:]:=]|$)/d' "$file" > "$tmp"; fi

@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,8 +39,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
@@ -60,7 +57,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
 object MainCompose {
@@ -171,8 +167,7 @@ object MainCompose {
             key(setup) { firstRunScreen(setup, controller::clearSetup) }
             return
         }
-        var showEnvironment by remember { mutableStateOf(false) }
-        var showTermux by
+        var showEnvironment by
             androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         val web = controller.web
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -180,7 +175,7 @@ object MainCompose {
                 pageHeader("Noobot", controller::back) {
                     val label = Strings.text(R.string.environment)
                     BoxWithConstraints {
-                        if (maxWidth < 280.dp * LocalDensity.current.fontScale) {
+                        if (maxWidth < Spacing.headerActionWidth * LocalDensity.current.fontScale) {
                             FilledTonalIconButton(onClick = { showEnvironment = true },
                                 shape = MaterialTheme.shapes.medium) { Icon(Icons.Filled.Settings, label) }
                         } else {
@@ -215,8 +210,7 @@ object MainCompose {
             }
         }
         if (showEnvironment)
-            environmentDialog(controller, { showEnvironment = false }, { showTermux = true })
-        if (showTermux) termuxSetup { showTermux = false }
+            environmentDialog(controller) { showEnvironment = false }
     }
 
     @Composable
@@ -228,12 +222,11 @@ object MainCompose {
             contentAlignment = Alignment.Center,
         ) {
             Column(
-                modifier = Modifier.widthIn(max = Spacing.formWidth).fillMaxWidth()
-                    .verticalScroll(rememberScrollState()).padding(Spacing.inset),
+                modifier = Modifier.formBody(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(Spacing.group),
             ) {
-                if (error == null) Image(painterResource(R.drawable.noobot), null, Modifier.size(80.dp))
+                if (error == null) Image(painterResource(R.drawable.noobot), null, Modifier.size(Spacing.startupLogo))
                 Text(
                     if (error == null) Strings.text(R.string.starting) else Strings.text(R.string.startup_maintenance),
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -265,55 +258,58 @@ object MainCompose {
     private fun environmentDialog(
         controller: Controller,
         dismiss: () -> Unit,
-        connect: () -> Unit,
     ) {
-        val selected = try {
+        var showTermux by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        fun readSelection() = try {
             Result.success(controller.provider)
         } catch (failure: java.io.UncheckedIOException) {
             Result.failure(failure)
         }
+        var selected by remember(controller) { mutableStateOf(readSelection()) }
+        LifecycleResumeEffect(controller) {
+            selected = readSelection()
+            onPauseOrDispose { }
+        }
         val current = selected.getOrNull()
-        panelDialog(Strings.text(R.string.environment), Strings.text(R.string.close), dismiss) {
-            pageBody {
+        panelWindow(dismiss) {
+            environmentPage(Strings.text(R.string.environment), dismiss) {
                 val name = when (current) {
                     ExecutionSelection.UBUNTU -> "Ubuntu (PRoot)"
                     ExecutionSelection.TERMUX -> Strings.text(R.string.termux_env)
                     ExecutionSelection.ANDROID -> Strings.text(R.string.android_env)
                     null -> null
                 }
-                infoPanel(highlight = name != null) {
-                    Text(Strings.text(R.string.current_env), style = MaterialTheme.typography.labelLarge)
+                environmentStatus(name, label = Strings.text(R.string.current_env)) {
                     if (name == null) errorNotice(Strings.text(R.string.read_env, selected.exceptionOrNull()?.message))
-                    else statusTitle(name)
                     Text(Strings.text(R.string.environment_hint))
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
-                    if (current != ExecutionSelection.ANDROID) {
-                        environmentAction(Strings.text(R.string.android_env)) {
-                            if (controller.selectAndroid()) dismiss()
-                        }
+                    val androidSelected = current == ExecutionSelection.ANDROID
+                    settingsRow(Strings.text(R.string.android_env), checked = androidSelected) {
+                        if (!androidSelected && controller.selectAndroid()) selected = readSelection()
                     }
                     val termuxLabel = if (current == ExecutionSelection.TERMUX) R.string.check_termux
                         else R.string.connect_termux
-                    settingsRow(Strings.text(termuxLabel)) {
-                        dismiss()
-                        connect()
+                    settingsRow(Strings.text(termuxLabel), checked = current == ExecutionSelection.TERMUX) {
+                        showTermux = true
                     }
                     if (controller.ubuntuAvailable) {
-                        settingsRow(Strings.text(R.string.ubuntu_title)) {
-                            dismiss()
-                            controller.openUbuntu()
-                        }
+                        settingsRow(Strings.text(R.string.ubuntu_title), checked = current == ExecutionSelection.UBUNTU,
+                            onClick = controller::openUbuntu)
                     }
                 }
-                deviceExtensions(dismiss)
+                deviceExtensions()
                 backgroundPolicy()
             }
+        }
+        if (showTermux) termuxSetup {
+            showTermux = false
+            selected = readSelection()
         }
     }
 
     @Composable
-    private fun deviceExtensions(dismiss: () -> Unit) {
+    private fun deviceExtensions() {
         val context = LocalContext.current
         val adbStatus by produceState<Int?>(null, context) {
             val file = ExecutionBridge.root(context).resolve("status.json")
@@ -331,8 +327,8 @@ object MainCompose {
             }
         }
         statusTitle(Strings.text(R.string.device_extensions))
-        settingsRow(Strings.text(R.string.adb_env), adbStatus?.let { Strings.text(it) }) {
-            dismiss()
+        settingsRow(Strings.text(R.string.adb_env), adbStatus?.let { Strings.text(it) },
+            checked = adbStatus == R.string.adb_ready) {
             context.startActivity(Intent(context, AdbActivity::class.java))
         }
     }

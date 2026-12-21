@@ -8,15 +8,9 @@ package dev.noobot.mobile
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 
 internal fun ComponentActivity.installSecureDialog(
     onBack: () -> Unit,
@@ -36,15 +30,10 @@ internal fun adbAuthorizationDialog(
     confirmButton: @Composable () -> Unit,
     dismissButton: @Composable (() -> Unit)? = null,
 ) {
-    AlertDialog(
+    actionDialog(
         onDismissRequest = onDismissRequest,
-        title = { Text(Strings.text(R.string.adb_authorization_title)) },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(Spacing.group),
-            ) { content() }
-        },
+        title = Strings.text(R.string.adb_authorization_title),
+        content = content,
         confirmButton = confirmButton,
         dismissButton = dismissButton,
     )

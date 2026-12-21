@@ -11,20 +11,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -101,7 +100,7 @@ class UbuntuActivity : ComponentActivity() {
             ExecutionSelection.current(this) == ExecutionSelection.UBUNTU
         } catch (failure: java.io.UncheckedIOException) {
             environmentPage(Strings.text(R.string.ubuntu_title), back = { finish() }) {
-                Text(Strings.text(R.string.ubuntu_env_error, failure.message), color = MaterialTheme.colorScheme.error)
+                errorNotice(Strings.text(R.string.ubuntu_env_error, failure.message))
             }
             null
         }
@@ -131,11 +130,8 @@ class UbuntuActivity : ComponentActivity() {
         keepAwake(active != null)
         val state = status(active, ready, enabled, installed)
         environmentPage(Strings.text(R.string.ubuntu_title), back = { finish() }) {
-            infoPanel(highlight = true) {
-                Text("24.04 LTS  ·  ARM64  ·  PRoot", style = MaterialTheme.typography.labelLarge)
-                statusTitle(state)
+            environmentStatus(state, label = "24.04 LTS  ·  ARM64  ·  PRoot", busy = active != null) {
                 if (active != null) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text(Strings.text(R.string.foreground))
                 } else if (ready) {
                     Text(extensions.description)
@@ -149,7 +145,7 @@ class UbuntuActivity : ComponentActivity() {
             val submit: (Request) -> Unit = { pending = it }
             maintenanceAction(Action.INSTALL, idle, submit, primary = !ready)
             maintenanceAction(Action.ENABLE, idle && canEnable, submit, primary = canEnable)
-            if (ready && idle) infoPanel(gap = Spacing.compact) {
+            if (ready && idle) infoPanel {
                 packagePicker(extensions.packages, { refresh++ }, submit)
             }
             maintenanceAction(Action.UPGRADE, idle && ready, submit)
@@ -169,24 +165,22 @@ class UbuntuActivity : ComponentActivity() {
             TextButton(onClick = refresh) { Text(Strings.text(R.string.refresh_packages)) }
         }
         if (packages == null) return
-        Ubuntu.OPTIONAL.forEach { name ->
-            val checked = name in selected
-            val installed = name in packages
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = Spacing.buttonHeight).toggleable(checked, role = Role.Checkbox) {
-                    selected = if (it) selected + name else selected - name
-                }.padding(vertical = Spacing.item),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.item),
-            ) {
-                Checkbox(checked, onCheckedChange = null)
-                Text(name, Modifier.weight(1f))
-                Text(
-                    Strings.text(if (installed) R.string.package_installed else R.string.not_installed),
-                    color = if (installed) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                )
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val minimum = Spacing.optionMinWidth * LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val columns = ((maxWidth + Spacing.item) / (minimum + Spacing.item)).toInt().coerceIn(1, 4)
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
+                Ubuntu.OPTIONAL.chunked(columns).forEach { names ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.item)) {
+                        names.forEach { name ->
+                            Box(Modifier.weight(1f)) {
+                                packageOption(name, name in packages, name in selected) {
+                                    selected = if (it) selected + name else selected - name
+                                }
+                            }
+                        }
+                        repeat(columns - names.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
             }
         }
         packageAction(Action.EXTRAS, selected - packages, submit)
@@ -194,42 +188,38 @@ class UbuntuActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun packageOption(name: String, installed: Boolean, checked: Boolean, toggle: (Boolean) -> Unit) {
+        optionRow(checked, Modifier.toggleable(checked, role = Role.Checkbox, onValueChange = toggle)) {
+            Checkbox(checked, onCheckedChange = null)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.compact)) {
+                Text(name, style = MaterialTheme.typography.titleMedium)
+                Text(Strings.text(if (installed) R.string.package_installed else R.string.not_installed),
+                    color = if (installed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+
+    @Composable
     private fun confirmation(request: Request, dismiss: () -> Unit) {
         val action = request.action
-        AlertDialog(
-            onDismissRequest = { dismiss() },
-            title = { Text(Strings.text(actions.getValue(action))) },
-            text = {
-                Text(
-                    when (action) {
-                        Action.UNINSTALL -> Strings.text(R.string.uninstall_warning)
-                        Action.REMOVE_EXTRAS -> Strings.text(R.string.remove_warning)
-                        Action.ENABLE -> Strings.text(R.string.enable_warning)
-                        else -> Strings.text(R.string.download_warning)
-                    } + if (request.packages.isEmpty()) "" else "\n\n" + request.packages.joinToString(),
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = if (action.destructive) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.primary,
-                    ),
-                    onClick = {
-                        dismiss()
-                        Maintenance.start(applicationContext, action, request.packages)
-                    }
-                ) {
-                    Text(when (action) {
-                        Action.UNINSTALL -> Strings.text(R.string.confirm_uninstall)
-                        Action.REMOVE_EXTRAS -> Strings.text(R.string.confirm_remove)
-                        else -> Strings.text(R.string.confirm)
-                    })
-                }
-            },
-            dismissButton = { TextButton(onClick = { dismiss() }) { Text(Strings.text(R.string.cancel)) } },
-        )
+        val warning = when (action) {
+            Action.UNINSTALL -> R.string.uninstall_warning
+            Action.REMOVE_EXTRAS -> R.string.remove_warning
+            Action.ENABLE -> R.string.enable_warning
+            else -> R.string.download_warning
+        }
+        confirmAction(
+            title = Strings.text(actions.getValue(action)),
+            message = Strings.text(warning) + if (request.packages.isEmpty()) "" else "\n\n" + request.packages.joinToString(),
+            confirm = Strings.text(when (action) {
+                Action.UNINSTALL -> R.string.confirm_uninstall
+                Action.REMOVE_EXTRAS -> R.string.confirm_remove
+                else -> R.string.confirm
+            }),
+            destructive = action.destructive,
+            dismiss = dismiss,
+        ) { Maintenance.start(applicationContext, action, request.packages) }
     }
 
     private data class ExtensionState(val packages: Set<String>?, val description: String)
