@@ -103,13 +103,13 @@ async function resolveBranch(explicitBranch = "") {
   return branch;
 }
 
-async function runOrPrint(command, args, { dryRun = false, env = process.env } = {}) {
+async function runOrPrint(command, args, { dryRun = false } = {}) {
   const display = [command, ...args].join(" ");
   if (dryRun) {
     console.log(`[release][dry-run] ${display}`);
     return;
   }
-  await run(command, args, { env });
+  await run(command, args);
 }
 
 async function waitForRemoteQuality(branch, commit, { remote = "origin", dryRun = false } = {}) {
@@ -179,14 +179,7 @@ async function resolveReleaseNotes(tagName = "") {
   }
 }
 
-async function runLocalGates(args) {
-  const options = {
-    ...args,
-    env: {
-      ...process.env,
-      NODE_OPTIONS: `${process.env.NODE_OPTIONS || ""} --test-skip-pattern=@performance`.trim(),
-    },
-  };
+async function runLocalGates(options) {
   process.stdout.write("[release] running quality checks for the final release version\n");
   await runOrPrint("npm", ["run", "check:quality"], options);
   process.stdout.write(

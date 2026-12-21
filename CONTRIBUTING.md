@@ -27,10 +27,10 @@ Thanks for contributing to Noobot 🎉
 ## Performance tests
 
 Mark Node.js performance measurements and load tests with `@performance` in the test name.
-GitHub Actions excludes them using `NODE_OPTIONS=--test-skip-pattern=@performance`, including tests launched by nested npm scripts.
-Functional tests and deterministic tests of performance-gate logic remain enabled.
-Local `npm test` includes performance tests; run benchmarks on controlled hardware.
-To reproduce GitHub's selection locally: `NODE_OPTIONS=--test-skip-pattern=@performance npm test`.
+`npm test` or `npm run test:all` runs functional regression without performance tests, as in CI and release checks.
+`npm run test:all:with-performance` includes workspace performance tests. Use controlled hardware.
+Both exclude real E2E suites but retain deterministic tests of E2E helpers and performance gates.
+Remove test filters from `NODE_OPTIONS` before running either profile.
 
 ## Releases
 

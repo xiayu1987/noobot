@@ -122,14 +122,44 @@ test("hook entry exemptions name an existing hook and a reason", async () => {
   }
 });
 
-test("test:all runs tests only and leaves repository checks to check:quality", async () => {
+test("full regression profiles differ only in performance selection", async (t) => {
   const scripts = await rootScripts();
-  assert.doesNotMatch(scripts["test:all"], /\bcheck:|scripts\/check-/);
+  assert.equal(scripts.test, "npm run -s test:all");
+  assert.doesNotMatch(scripts["_test:workspaces"], /\bcheck:|scripts\/check-|test:e2e/);
+  const cwd = await mkdtemp(join(tmpdir(), "regression-profile-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const probe = join(cwd, "probe.mjs");
+  await writeFile(
+    probe,
+    `import test from 'node:test';
+     import assert from 'node:assert/strict';
+     assert.deepEqual(process.argv.slice(2), ['run', '-s', '_test:workspaces']);
+     for (const name of ['E2E helper', '@performance probe']) {
+       test(name, () => process.stdout.write('EXECUTED: ' + name + '\\n'));
+     }`,
+  );
+  const env = { ...process.env, npm_execpath: probe, NODE_OPTIONS: "--no-warnings" };
+  delete env.NODE_TEST_CONTEXT;
+  for (const entry of ["test:all", "test:all:with-performance"]) {
+    const [command, runner, ...args] = scripts[entry].split(" ");
+    assert.equal(command, "node");
+    const result = spawnSync(process.execPath, [join(repositoryRoot, runner), ...args], {
+      cwd,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /EXECUTED: E2E helper/);
+    assert.equal(
+      result.stdout.includes("EXECUTED: @performance probe"),
+      entry === "test:all:with-performance",
+    );
+  }
 });
 
-test("MCP test service tests run only from test:all with its own installed dependencies", async () => {
+test("both regression profiles run MCP tests with their own installed dependencies", async () => {
   const scripts = await rootScripts();
-  assert.match(scripts["test:all"], /npm --prefix scripts\/mcp-test-service test/);
+  assert.match(scripts["_test:workspaces"], /npm --prefix scripts\/mcp-test-service test/);
   assert.match(scripts["test:quality-config"], /!\(mcp-test-service\)/);
   assert.match(scripts["install:all"], /npm run -s install:mcp-test-service/);
 });

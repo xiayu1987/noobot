@@ -27,10 +27,10 @@
 ## 性能测试
 
 Node.js 性能测量和负载测试统一在用例名称中标记 `@performance`。
-GitHub Actions 通过 `NODE_OPTIONS=--test-skip-pattern=@performance` 排除这些用例，嵌套 npm 脚本同样生效。
-功能测试、性能门禁算法的确定性测试继续执行。
-本地 `npm test` 保留性能测试；性能验收在资源可控的环境执行。
-本地复现 GitHub 的选择范围：`NODE_OPTIONS=--test-skip-pattern=@performance npm test`。
+`npm test` 或 `npm run test:all` 执行不含性能用例的全仓功能回归，CI 和发布检查使用相同入口。
+`npm run test:all:with-performance` 执行包含工作区性能用例的全仓回归，请在资源可控的环境执行。
+两种模式都不启动真实 E2E 套件，保留 E2E 辅助代码和性能门禁算法的确定性测试。
+运行前请先移除 `NODE_OPTIONS` 中的测试过滤参数。
 
 ## 版本发布
 

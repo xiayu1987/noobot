@@ -14,10 +14,14 @@ const KEEP_LOGS = 10;
 const KEEP_TMP_DIRS = 3;
 const TMP_PREFIX = "noobot-test-run-";
 
-const [script, ...scriptArgs] = process.argv.slice(2);
+const [profile] = process.argv.slice(2);
 const npmCli = process.env.npm_execpath;
-if (!script || !npmCli) {
-  process.stderr.write("usage: run-with-failure-log.mjs <npm script> [...args] (via npm run)\n");
+if (!npmCli || process.argv.length !== 3 || !["functional", "with-performance"].includes(profile)) {
+  process.stderr.write("Use npm run test:all or npm run test:all:with-performance\n");
+  process.exit(2);
+}
+if (/--test[-_](?:skip[-_]pattern|name[-_]pattern|only)\b/.test(process.env.NODE_OPTIONS)) {
+  process.stderr.write("Remove test filters from NODE_OPTIONS before a full regression run\n");
   process.exit(2);
 }
 
@@ -30,9 +34,16 @@ const logStream = createWriteStream(logPath);
 
 const { dir: runTmpDir } = await acquireIsolatedTmpDir({ prefix: TMP_PREFIX, keep: KEEP_TMP_DIRS });
 
-const child = spawn(process.execPath, [npmCli, "run", "-s", script, "--", ...scriptArgs], {
+const env = buildIsolatedTmpEnv(runTmpDir);
+if (profile === "functional") {
+  env.NODE_OPTIONS = `${env.NODE_OPTIONS || ""} --test-skip-pattern=@performance`.trim();
+}
+const selection = `[run] profile=${profile} e2e=excluded\n`;
+process.stdout.write(selection);
+logStream.write(selection);
+const child = spawn(process.execPath, [npmCli, "run", "-s", "_test:workspaces"], {
   stdio: ["inherit", "pipe", "pipe"],
-  env: buildIsolatedTmpEnv(runTmpDir),
+  env,
 });
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => child.kill(signal));

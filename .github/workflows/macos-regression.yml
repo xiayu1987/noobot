@@ -6,9 +6,6 @@ on:
 permissions:
   contents: read
 
-env:
-  NODE_OPTIONS: --test-skip-pattern=@performance
-
 jobs:
   regression:
     name: macOS regression (Node.js ${{ matrix.node-version }})
