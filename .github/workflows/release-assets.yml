@@ -137,26 +137,19 @@ jobs:
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.3.13750724' 'cmake;3.22.1'
       - name: Fetch pinned runtime and signed Ubuntu resources
         env:
-          GH_TOKEN: ${{ secrets.ANDROID_NODE_READ_TOKEN }}
-          UBUNTU_TAG: ${{ vars.ANDROID_UBUNTU_TAG }}
-          TRUST_KEY: ${{ vars.ANDROID_UBUNTU_PUBLIC_KEY_BASE64 }}
+          GH_TOKEN: ${{ secrets.ANDROID_RESOURCE_READ_TOKEN }}
         run: |
-          : "${GH_TOKEN:?}" "${UBUNTU_TAG:?}" "${TRUST_KEY:?}"
-          python3 client/android/prepare-runtime.py client/android/runtime-assets client/android/app/build/noobot-runtime-cache
-          gh release download "$UBUNTU_TAG" -R xiayu1987/android-node -p ubuntu.zip -O "$RUNNER_TEMP/ubuntu.zip"
-          python3 -m zipfile -e "$RUNNER_TEMP/ubuntu.zip" "$RUNNER_TEMP/ubuntu"
-          printf %s "$TRUST_KEY" | base64 -d > "$RUNNER_TEMP/ubuntu.der"
+          : "${GH_TOKEN:?Configure ANDROID_RESOURCE_READ_TOKEN in android-build}"
+          python3 client/android/prepare-runtime.py --prefetch
+          python3 client/android/prepare-ubuntu.py --prefetch
       - name: Build frontend
         run: |
           npm install --global npm@12.0.2
           npm ci
           npm run -w client/noobot-chat build
       - name: Test and verify full APK
-        env:
-          NOOBOT_UBUNTU_HOME: ${{ runner.temp }}/ubuntu
-          NOOBOT_UBUNTU_PUBLIC_KEY: ${{ runner.temp }}/ubuntu.der
         run: |
-          client/android/build.sh --no-daemon testReleaseUnitTest assembleRelease
+          client/android/build.sh --no-daemon -PnoobotProfile=full testReleaseUnitTest assembleRelease
           mkdir unsigned
           cp client/android/app/build/outputs/apk/release/app-release-unsigned.apk unsigned/app.apk
           cp ".github/release-notes/$GITHUB_REF_NAME.md" unsigned/notes.md

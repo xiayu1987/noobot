@@ -1,11 +1,42 @@
 # Copyright (c) 2026 xiayu
 # Contact: 126240622+xiayu1987@users.noreply.github.com
 # SPDX-License-Identifier: MIT
-"""Invoke POSIX build tools with explicit host path translation."""
+"""Shared Android release cache and host tool invocation."""
+import hashlib
+import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+RESOURCES = json.loads(Path(__file__).with_name('resources.lock.json').read_bytes())
+REPOSITORY = RESOURCES['repository']
+
+
+def digest(path: Path) -> str:
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def pinned_archive(release: str, asset: str, sha256: str) -> Path:
+    root = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache')
+    directory = root / 'noobot/android' / sha256
+    directory.mkdir(parents=True, exist_ok=True)
+    archive = directory / asset
+    if archive.is_file() and digest(archive) == sha256:
+        return archive
+    with tempfile.TemporaryDirectory(dir=directory) as temp:
+        partial = Path(temp) / asset
+        print(f'Fetching {REPOSITORY}@{release}/{asset}', flush=True)
+        subprocess.run([
+            'gh', 'release', 'download', release, '--repo', REPOSITORY,
+            '--pattern', asset, '--output', str(partial),
+        ], check=True, timeout=300)
+        if digest(partial) != sha256:
+            raise RuntimeError(f'SHA-256 mismatch for {asset}')
+        partial.replace(archive)
+    return archive
 
 
 def run_posix_tool(tool, *arguments):

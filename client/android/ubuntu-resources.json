@@ -1,4 +1,5 @@
 {
+  "ed25519PublicKeyDerBase64": "MCowBQYDK2VwAyEAwnGuLrkMnFA8ThrXip50e3da9jzfm6/Xui0NIwHRDvM=",
   "archive": "assets/ubuntu-base.gz",
   "asset": "assets/ubuntu-base.tgz",
   "marker": "assets/ubuntu-base.sha256",

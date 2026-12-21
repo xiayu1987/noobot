@@ -1,0 +1,14 @@
+{
+  "repository": "xiayu1987/android-resource",
+  "node": {
+    "version": "24.20.0",
+    "release": "v24.20.0-android.2",
+    "asset": "libnode_android_arm64.tar.gz",
+    "sha256": "a8f7e1929ed71170a054dc9dfc38f6cea8b36fcaf21b0049c3f11bbed9e0076d"
+  },
+  "proot-ubuntu": {
+    "release": "ubuntu-arm64-9b4001ab1532",
+    "asset": "ubuntu.zip",
+    "sha256": "9b4001ab153224b1c13c1adb33281eff5058fb0ad386c218a60fb5a87f0b2c2d"
+  }
+}

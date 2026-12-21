@@ -3,55 +3,28 @@
 # Contact: 126240622+xiayu1987@users.noreply.github.com
 # SPDX-License-Identifier: MIT
 """Fetch and verify the pinned Android ARM64 Node.js runtime before CMake configures."""
-import hashlib
 import json
 import shutil
-import subprocess
 import sys
 import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
 
-VERSION = "24.20.0"
-ASSET = "libnode_android_arm64.tar.gz"
-SHA256 = "a8f7e1929ed71170a054dc9dfc38f6cea8b36fcaf21b0049c3f11bbed9e0076d"
-REPOSITORY = "xiayu1987/android-node"
-RELEASE = "v24.20.0-android.2"
+from build_tools import RESOURCES, digest, pinned_archive
 
-
-def download(destination: Path) -> None:
-    subprocess.run([
-        "gh", "release", "download", RELEASE, "--repo", REPOSITORY,
-        "--pattern", ASSET, "--output", str(destination),
-    ], check=True, timeout=300)
-
-
-def digest(path: Path) -> str:
-    value = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            value.update(block)
-    return value.hexdigest()
+NODE = RESOURCES['node']
+VERSION = NODE['version']
+RELEASE = NODE['release']
+SHA256 = NODE['sha256']
 
 
 def main() -> None:
-    if len(sys.argv) != 3:
-        raise SystemExit("usage: prepare-runtime.py <runtime-root> <cache-dir>")
-    runtime_root, cache_dir = (Path(item).resolve() for item in sys.argv[1:])
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    archive = cache_dir / f"node-{RELEASE}-{ASSET}"
-    if not archive.is_file() or digest(archive) != SHA256:
-        partial = archive.with_suffix(archive.suffix + ".part")
-        partial.unlink(missing_ok=True)
-        try:
-            download(partial)
-            if digest(partial) != SHA256:
-                raise RuntimeError(f"SHA-256 mismatch for {ASSET}; refusing unverified runtime")
-            partial.replace(archive)
-        finally:
-            partial.unlink(missing_ok=True)
-    if digest(archive) != SHA256:
-        raise RuntimeError("Cached Node.js runtime archive failed SHA-256 verification")
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: prepare-runtime.py <runtime-root>|--prefetch")
+    archive = pinned_archive(RELEASE, NODE['asset'], SHA256)
+    if sys.argv[1] == '--prefetch':
+        return
+    runtime_root = Path(sys.argv[1]).resolve()
 
     with tempfile.TemporaryDirectory(prefix="noobot-node-runtime-") as temp_name:
         temp = Path(temp_name)

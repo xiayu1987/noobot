@@ -62,7 +62,7 @@ Android 端按子进程和 IPC 检测结果开放 `execute_native_script` 基础
 | Android 内置环境        | 默认选择已核对 | 待在未安装 Ubuntu 和 Termux 的设备上独立验收。                             |
 | Ubuntu 执行后端         | 有条件通过     | 显式允许后台运行时通过 5 分钟验收。                                        |
 | Termux 执行后端         | 前台专项 5/5   | 显式允许后台运行时通过 5 分钟验收。                                        |
-| 内置 Node.js ARM64 资源 | 已接入         | `android-node` 负责构建和验收 libnode，Noobot 校验并打包发布产物。         |
+| 内置 Node.js ARM64 资源 | 已接入         | `android-resource/node` 构建并验收 libnode，Noobot 校验并打包发布产物。    |
 | Agent 真机验收          | 内置环境通过   | 临时使用 `gpt_6_2_sol` 完成写入、读取、搜索及附件下载，已恢复设备原配置。  |
 | 整机重启后终态恢复      | 2/2 通过       | 成功和失败任务摘要一致，显式重开后内置环境及 HTTP 就绪。                   |
 | 任务进程重启恢复        | 部分通过       | 显式重开后能力一致，后台 SIGKILL 后未在验收时限内自动恢复。                |

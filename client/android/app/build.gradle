@@ -80,6 +80,7 @@ def nodeRuntimeHeader = new File(runtimeRoot, 'include/node/node_api.h')
 def prepareNoobotRuntime = tasks.register('prepareNoobotRuntime') {
     doNotTrackState('Verify the pinned archive checksum on every build and repair missing or stale extracted assets')
     inputs.file(file('../prepare-runtime.py'))
+    inputs.files(file('../resources.lock.json'), file('../build_tools.py'))
     outputs.file(nodeRuntimeLibrary)
     outputs.file(nodeRuntimeHeader)
     outputs.file(new File(runtimeRoot, 'libnode.json'))
@@ -87,8 +88,7 @@ def prepareNoobotRuntime = tasks.register('prepareNoobotRuntime') {
         exec {
             workingDir repoRoot
             commandLine providers.gradleProperty('noobotPython').orElse('python3').get(),
-                    'client/android/prepare-runtime.py', runtimeRoot.absolutePath,
-                    runtimeArchiveCache.get().asFile.absolutePath
+                    'client/android/prepare-runtime.py', runtimeRoot.absolutePath
         }
     }
 }
@@ -271,30 +271,35 @@ def registerNoobotRuntimeTasks = { String variantName, String capitalizedVariant
 registerNoobotRuntimeTasks('debug', 'Debug')
 registerNoobotRuntimeTasks('release', 'Release')
 
-def ubuntu = providers.environmentVariable('NOOBOT_UBUNTU_HOME').map { file(it) }.orNull
-def trustKey = providers.environmentVariable('NOOBOT_UBUNTU_PUBLIC_KEY').map { file(it) }.orNull
-if ((ubuntu == null) != (trustKey == null)) {
-    throw new GradleException('NOOBOT_UBUNTU_HOME and NOOBOT_UBUNTU_PUBLIC_KEY must be supplied together')
+def profile = providers.gradleProperty('noobotProfile').orElse('full').get()
+if (!(profile in ['full', 'lite'])) {
+    throw new GradleException('noobotProfile must be full or lite')
 }
-if (ubuntu != null) {
+if (profile == 'full') {
     def staged = layout.buildDirectory.dir('generated/ubuntu')
-    def signatureFile = new File(ubuntu, 'ubuntu.sha256.sig')
     def stageUbuntu = tasks.register('stageUbuntu') {
-        inputs.file(trustKey)
-        inputs.file(signatureFile)
+        doNotTrackState('Verify the pinned Ubuntu archive and signed manifest on every full build')
         inputs.file(file('../ubuntu.sha256'))
         inputs.file(file('../ubuntu-resources.json'))
-        inputs.dir(ubuntu)
+        inputs.files(file('../resources.lock.json'), file('../build_tools.py'), file('../prepare-ubuntu.py'))
         outputs.dir(staged)
         doLast {
+            def ubuntu = temporaryDir
+            delete ubuntu
+            exec {
+                workingDir repoRoot
+                commandLine providers.gradleProperty('noobotPython').orElse('python3').get(),
+                        'client/android/prepare-ubuntu.py', ubuntu.absolutePath
+            }
+            def signatureFile = new File(ubuntu, 'ubuntu.sha256.sig')
+            def spec = new groovy.json.JsonSlurper().parse(file('../ubuntu-resources.json'))
             def destination = staged.get().asFile
             def verifier = java.security.Signature.getInstance('Ed25519')
-            def key = new java.security.spec.X509EncodedKeySpec(trustKey.bytes)
+            def key = new java.security.spec.X509EncodedKeySpec(spec.ed25519PublicKeyDerBase64.decodeBase64())
             verifier.initVerify(java.security.KeyFactory.getInstance('Ed25519').generatePublic(key))
             def manifest = file('../ubuntu.sha256').bytes
             verifier.update(manifest)
             if (!verifier.verify(signatureFile.bytes)) throw new GradleException('Invalid Ubuntu manifest signature')
-            def spec = new groovy.json.JsonSlurper().parse(file('../ubuntu-resources.json'))
             def pending = (spec.libraries + [spec.archive]).toSet()
             delete destination
             new String(manifest, 'US-ASCII').eachLine { line ->
@@ -316,4 +321,19 @@ if (ubuntu != null) {
     android.sourceSets.main.assets.srcDir(staged.map { it.dir('assets') })
     android.sourceSets.main.jniLibs.srcDir(staged.map { it.dir('lib') })
     tasks.named('preBuild').configure { dependsOn stageUbuntu }
+}
+
+tasks.configureEach { task ->
+    if (task.name in ['assembleDebug', 'assembleRelease']) {
+        def apk = task.name == 'assembleDebug' ? 'debug/app-debug.apk' : 'release/app-release-unsigned.apk'
+        task.doLast {
+            exec {
+                workingDir repoRoot
+                commandLine providers.gradleProperty('noobotPython').orElse('python3').get(),
+                        'scripts/quality/android/package_check.py',
+                        layout.buildDirectory.file("outputs/apk/${apk}").get().asFile.absolutePath,
+                        '--profile', profile
+            }
+        }
+    }
 }

@@ -2,6 +2,8 @@
 # Contact: 126240622+xiayu1987@users.noreply.github.com
 # SPDX-License-Identifier: MIT
 """Verify host tool selection, path translation and failure propagation."""
+import hashlib
+import os
 import subprocess
 import tempfile
 import unittest
@@ -10,6 +12,41 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import build_tools
+
+
+class ReleaseCacheTest(unittest.TestCase):
+    def setUp(self):
+        cache = tempfile.TemporaryDirectory()
+        self.addCleanup(cache.cleanup)
+        environment = patch.dict(os.environ, XDG_CACHE_HOME=cache.name)
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.pin = hashlib.sha256(b'verified').hexdigest()
+        self.directory = Path(cache.name) / 'noobot/android' / self.pin
+
+    def fetch(self):
+        return build_tools.pinned_archive('v1', 'ubuntu.zip', self.pin)
+
+    @patch('build_tools.subprocess.run')
+    def test_cold_warm_and_corrupt_cache(self, run):
+        run.side_effect = lambda args, **kwargs: Path(args[-1]).write_bytes(b'verified')
+        archive = self.fetch()
+        self.assertEqual(archive, self.directory / 'ubuntu.zip')
+        self.assertEqual(self.fetch().read_bytes(), b'verified')
+        run.assert_called_once()
+        archive.write_bytes(b'corrupt')
+        self.assertEqual(self.fetch().read_bytes(), b'verified')
+        self.assertEqual(run.call_count, 2)
+
+    @patch('build_tools.subprocess.run')
+    def test_bad_download_or_denied_access_never_publishes(self, run):
+        run.side_effect = lambda args, **kwargs: Path(args[-1]).write_bytes(b'bad')
+        with self.assertRaisesRegex(RuntimeError, 'SHA-256 mismatch'):
+            self.fetch()
+        run.side_effect = subprocess.CalledProcessError(1, 'gh')
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.fetch()
+        self.assertEqual(list(self.directory.iterdir()), [])
 
 
 class BuildToolsTest(unittest.TestCase):
