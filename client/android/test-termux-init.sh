@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 xiayu
+# Contact: 126240622+xiayu1987@users.noreply.github.com
+# SPDX-License-Identifier: MIT
 set -eu
 cd "$(dirname "$0")"
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 
-# Run the exact clipboard asset with isolated HOME and simulated Termux tools.
 command() {
   if [[ $* == '-v node' && $scenario == fresh && ! -f $HOME/installed ]]; then return 1; fi
   builtin command "$@"
@@ -29,11 +31,12 @@ apt-get() {
 termux-reload-settings() { touch "$HOME/reloaded"; }
 
 for scenario in fresh healthy 'library libcrypto.so.4 not found' 'cannot locate symbol _ZNSt6__ndk1' 'libssl.so offline' 'libc++.so broken' unknown; do
-  export HOME=$(mktemp -d "$root/case.XXXXXX")
+  HOME=$(mktemp -d "$root/case.XXXXXX")
+  export HOME
   mkdir "$HOME/.termux"
-  file=$HOME/.termux/termux.properties
-  printf 'existing=true\nallow-external-apps=false' > "$file"
-  cp "$file" "$HOME/original"
+  properties_path=$HOME/.termux/termux.properties
+  printf 'existing=true\nallow-external-apps=false' > "$properties_path"
+  cp "$properties_path" "$HOME/original"
   set +e
   (source app/src/main/assets/termux-init.sh) > "$HOME/output" 2>&1
   result=$?
@@ -41,10 +44,10 @@ for scenario in fresh healthy 'library libcrypto.so.4 not found' 'cannot locate 
   case $scenario in
     unknown|*offline|*broken)
       [[ $result != 0 && ! -e $HOME/reloaded ]]
-      cmp "$file" "$HOME/original" ;;
+      cmp "$properties_path" "$HOME/original" ;;
     *)
       [[ $result == 0 && -f $HOME/reloaded ]]
-      printf 'existing=true\nallow-external-apps = true\n' | cmp - "$file" ;;
+      printf 'existing=true\nallow-external-apps = true\n' | cmp - "$properties_path" ;;
   esac
   case $scenario in
     healthy|fresh|unknown) [[ ! -e $HOME/apt.log ]] ;;

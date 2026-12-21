@@ -42,7 +42,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -198,11 +197,14 @@ internal fun optionRow(selected: Boolean, interaction: Modifier, content: @Compo
     }
 }
 
+internal data class SettingsAction(val enabled: Boolean, val label: String?)
+
 @Composable
 internal fun settingsRow(
     label: String, detail: String? = null, checked: Boolean? = null,
-    enabled: Boolean = true, actionLabel: String? = null, onClick: () -> Unit,
+    action: SettingsAction = SettingsAction(true, null), onClick: () -> Unit,
 ) {
+    val (enabled, actionLabel) = action
     val colors = MaterialTheme.colorScheme
     optionRow(checked == true, Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)) {
         if (checked != null) androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = null)
@@ -213,15 +215,6 @@ internal fun settingsRow(
         val tint = if (enabled) colors.primary else colors.onSurfaceVariant
         if (actionLabel == null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = tint)
         else Text(actionLabel, style = MaterialTheme.typography.labelLarge, color = tint)
-    }
-}
-
-@Composable
-internal fun commandBlock(command: String) {
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-        Text(command, Modifier.padding(Spacing.group), style = MaterialTheme.typography.bodyMedium,
-            fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 

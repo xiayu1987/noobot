@@ -275,7 +275,11 @@ def profile = providers.gradleProperty('noobotProfile').orElse('full').get()
 if (!(profile in ['full', 'lite'])) {
     throw new GradleException('noobotProfile must be full or lite')
 }
-if (profile == 'full') {
+if (profile == 'lite') {
+    android.packaging.jniLibs.excludes.add('**/libnoobot_pty.so')
+} else {
+    android.defaultConfig.externalNativeBuild.cmake.targets.add('noobot_pty')
+    android.sourceSets.main.assets.srcDirs('src/full/assets', 'src/full/vendor')
     def staged = layout.buildDirectory.dir('generated/ubuntu')
     def stageUbuntu = tasks.register('stageUbuntu') {
         doNotTrackState('Verify the pinned Ubuntu archive and signed manifest on every full build')

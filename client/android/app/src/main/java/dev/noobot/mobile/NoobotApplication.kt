@@ -26,6 +26,7 @@ class NoobotApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        if (getProcessName() == "$packageName:runtime") android.webkit.WebView.setDataDirectorySuffix("runtime")
         val config = File(filesDir, "global.config.json")
         val main = Handler(Looper.getMainLooper())
         observer = object : FileObserver(filesDir, CLOSE_WRITE or MOVED_TO) {

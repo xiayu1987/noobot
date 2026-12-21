@@ -5,7 +5,7 @@
  */
 import vueParser from "vue-eslint-parser";
 import { androidHeaderEnd } from "../check-source-license-headers.mjs";
-import { androidComments, isAndroidSource } from "./android/comments.mjs";
+import { androidComments, isAndroidSource, isExcludedAndroidPath } from "./android/comments.mjs";
 import { listRepositoryFiles } from "./repository-files.mjs";
 
 const sourcePattern = /\.(?:[cm]?js|jsx|ts|tsx|vue|css|scss|sh)$/i;
@@ -13,7 +13,8 @@ const licensePattern = /Copyright \(c\) 2026 xiayu[\s\S]*SPDX-License-Identifier
 
 export function listSourceFiles(root) {
   return listRepositoryFiles(root, {
-    test: (file) => sourcePattern.test(file) || isAndroidSource(file),
+    test: (file) =>
+      sourcePattern.test(file) ? !isExcludedAndroidPath(file) : isAndroidSource(file),
   });
 }
 

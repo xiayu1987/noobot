@@ -84,13 +84,25 @@ private object Maintenance {
     }
 }
 
+private const val MAX_PACKAGE_COLUMNS = 4
 private data class Request(val action: Action, val packages: Set<String>)
 
 class UbuntuActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            noobotTheme { manager() }
+            noobotTheme {
+                var show by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                val session = TerminalSession.current
+                if (show && session != null) {
+                    terminalScreen(session) { show = false }
+                } else {
+                    manager {
+                        TerminalSession.open(this)
+                        show = true
+                    }
+                }
+            }
         }
     }
 
@@ -116,17 +128,18 @@ class UbuntuActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun manager() {
+    private fun manager(open: () -> Unit) {
+        val running = TerminalSession.current != null
         val enabled = ubuntuEnabled() ?: return
         val active by Maintenance.active.collectAsState()
         val message by Maintenance.message.collectAsState()
         var pending by remember { mutableStateOf<Request?>(null) }
-        val ready = remember(active) { Ubuntu.ready(this) }
+        val ready = remember(active, running) { Ubuntu.ready(this) }
         val installed = remember(active) {
             listOf("ubuntu", "ubuntu.stage", "ubuntu.trash").any { File(filesDir, it).exists() }
         }
         var refresh by remember { mutableIntStateOf(0) }
-        val extensions by extensionState(ready && active == null, refresh)
+        val extensions by extensionState(ready && active == null, refresh, running)
         keepAwake(active != null)
         val state = status(active, ready, enabled, installed)
         environmentPage(Strings.text(R.string.ubuntu_title), back = { finish() }) {
@@ -139,8 +152,9 @@ class UbuntuActivity : ComponentActivity() {
                 if (message.isNotEmpty()) Text(message)
                 Text(Strings.text(R.string.base_tools))
             }
+            terminalControls(ready, running, active == null, open)
             statusTitle(Strings.text(R.string.maintenance))
-            val idle = active == null
+            val idle = active == null && !running
             val canEnable = ready && !enabled
             val submit: (Request) -> Unit = { pending = it }
             maintenanceAction(Action.INSTALL, idle, submit, primary = !ready)
@@ -167,7 +181,8 @@ class UbuntuActivity : ComponentActivity() {
         if (packages == null) return
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val minimum = Spacing.optionMinWidth * LocalDensity.current.fontScale.coerceAtLeast(1f)
-            val columns = ((maxWidth + Spacing.item) / (minimum + Spacing.item)).toInt().coerceIn(1, 4)
+            val capacity = ((maxWidth + Spacing.item) / (minimum + Spacing.item)).toInt()
+            val columns = capacity.coerceIn(1, MAX_PACKAGE_COLUMNS)
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
                 Ubuntu.OPTIONAL.chunked(columns).forEach { names ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.item)) {
@@ -193,8 +208,9 @@ class UbuntuActivity : ComponentActivity() {
             Checkbox(checked, onCheckedChange = null)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.compact)) {
                 Text(name, style = MaterialTheme.typography.titleMedium)
+                val colors = MaterialTheme.colorScheme
                 Text(Strings.text(if (installed) R.string.package_installed else R.string.not_installed),
-                    color = if (installed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (installed) colors.primary else colors.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -209,9 +225,12 @@ class UbuntuActivity : ComponentActivity() {
             Action.ENABLE -> R.string.enable_warning
             else -> R.string.download_warning
         }
+        val message = buildString {
+            append(Strings.text(warning))
+            if (request.packages.isNotEmpty()) request.packages.joinTo(this, prefix = "\n\n")
+        }
         confirmAction(
-            title = Strings.text(actions.getValue(action)),
-            message = Strings.text(warning) + if (request.packages.isEmpty()) "" else "\n\n" + request.packages.joinToString(),
+            prompt = Confirmation(Strings.text(actions.getValue(action)), message),
             confirm = Strings.text(when (action) {
                 Action.UNINSTALL -> R.string.confirm_uninstall
                 Action.REMOVE_EXTRAS -> R.string.confirm_remove
@@ -225,8 +244,8 @@ class UbuntuActivity : ComponentActivity() {
     private data class ExtensionState(val packages: Set<String>?, val description: String)
 
     @Composable
-    private fun extensionState(load: Boolean, refresh: Int) = androidx.compose.runtime.key(
-        load, refresh, Strings.language,
+    private fun extensionState(load: Boolean, refresh: Int, running: Boolean) = androidx.compose.runtime.key(
+        load, refresh, running, Strings.language,
     ) {
         produceState(ExtensionState(null, Strings.text(R.string.loading_extensions))) {
             if (load) {
@@ -256,6 +275,16 @@ class UbuntuActivity : ComponentActivity() {
             else -> Strings.text(R.string.not_installed)
         }
     }
+}
+
+@Composable
+private fun terminalControls(ready: Boolean, running: Boolean, enabled: Boolean, open: () -> Unit) {
+    if (ready || running) {
+        val label = if (running) R.string.resume_terminal else R.string.open_terminal
+        primaryAction(Strings.text(label), enabled, onClick = open)
+    }
+    if (running) caption(Strings.text(R.string.close_before_maintenance))
+    if (TerminalSession.error.isNotEmpty()) errorNotice(TerminalSession.error)
 }
 
 @Composable

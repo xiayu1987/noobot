@@ -1,0 +1,18 @@
+<!--
+Copyright (c) 2026 xiayu
+Contact: 126240622+xiayu1987@users.noreply.github.com
+SPDX-License-Identifier: MIT
+-->
+<resources>
+    <string name="open_terminal">打开终端</string>
+    <string name="resume_terminal">返回终端</string>
+    <string name="close_terminal">关闭终端</string>
+    <string name="close_before_maintenance">返回时会话仍在运行。维护 Ubuntu 前请先关闭终端。</string>
+    <string name="stop_shell">正在运行的程序将被终止。中断软件安装可能导致软件包状态异常，需要修复。</string>
+    <string name="shell_exit">终端已退出，退出码 %1$d</string>
+    <string name="input_full">输入过长或繁忙，请分段输入。</string>
+    <string name="terminal_paste">粘贴</string>
+    <string name="terminal_copy">复制屏幕</string>
+    <string name="terminal_clear">清除历史输出</string>
+    <string name="terminal_keyboard">键盘</string>
+</resources>

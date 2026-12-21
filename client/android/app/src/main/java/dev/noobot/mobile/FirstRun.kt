@@ -205,7 +205,10 @@ private fun step(modifier: Modifier, label: String, number: Int, current: Boolea
             done -> colors.primaryContainer
             else -> colors.surfaceContainerHighest
         }) {
-            Box(Modifier.sizeIn(minWidth = Spacing.stepBadge, minHeight = Spacing.stepBadge), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.sizeIn(minWidth = Spacing.stepBadge, minHeight = Spacing.stepBadge),
+                contentAlignment = Alignment.Center,
+            ) {
                 if (done) Icon(Icons.Filled.Check, null, Modifier.size(Spacing.stepIcon))
                 else Text(number.toString(), style = MaterialTheme.typography.labelLarge)
             }
@@ -222,8 +225,7 @@ private fun SetupForm.modelFields() {
     settingsRow(
         label = model?.getString("alias") ?: Strings.text(R.string.select_model),
         detail = model?.getString("supplier")?.takeIf { it.isNotBlank() },
-        enabled = !busy,
-        actionLabel = model?.let { Strings.text(R.string.change) },
+        action = SettingsAction(enabled = !busy, label = model?.let { Strings.text(R.string.change) }),
     ) { focus.clearFocus(); picking = true }
     if (picking) modelPicker { picking = false }
     setupField(Strings.text(R.string.api_key), token, !busy, true) { token = it; error = "" }

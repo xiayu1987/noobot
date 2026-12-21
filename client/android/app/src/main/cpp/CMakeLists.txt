@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 cmake_minimum_required(VERSION 3.22.1)
 project(noobot_android LANGUAGES C CXX)
+add_library(noobot_pty SHARED terminal_pty.cpp)
 set(BUILD_TESTING OFF CACHE BOOL "Disable upstream test targets")
 set(BUILD_SHARED_LIBS OFF)
 add_subdirectory("${NOOBOT_BORINGSSL}" boring EXCLUDE_FROM_ALL)

@@ -125,7 +125,38 @@ final class Ubuntu {
         if (name == null || name.isEmpty() || status == null) throw new IOException(Strings.text(R.string.empty_packages));
         if (status.endsWith(" ok installed")) installed.add(name);
     }
+    private static final java.util.concurrent.Semaphore access = new java.util.concurrent.Semaphore(1);
+    static void withAccess(RunnableTask task) throws Exception {
+        if (!access.tryAcquire()) throw new IOException(Strings.text(R.string.ubuntu_busy));
+        try { task.run(); } finally { access.release(); }
+    }
+    interface RunnableTask { void run() throws Exception; }
+
+    static ProcessBuilder terminal(Context c) {
+        return proot(c, true, "USER=root", "LOGNAME=root", "SHELL=/bin/bash",
+                "TERM=xterm-256color", "LANG=C.UTF-8", "/bin/bash", "-il");
+    }
+
+    private static ProcessBuilder proot(Context c, boolean interactive, String... command) {
+        String lib=c.getApplicationInfo().nativeLibraryDir;
+        ProcessBuilder p=new ProcessBuilder(lib+"/libproot.so","--link2symlink","-0","-r",file(c,"ubuntu").toString(),
+                "-b","/dev","-b","/proc","-w","/root");
+        if (interactive) Collections.addAll(p.command(), "-b", "/dev/null:/root/.hushlogin");
+        Collections.addAll(p.command(), "/usr/bin/env", "-i", "HOME=/root",
+                interactive ? "PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+                            : "PATH=/usr/bin:/bin:/usr/sbin:/sbin");
+        Collections.addAll(p.command(),command);
+        p.environment().clear();
+        p.environment().put("LD_LIBRARY_PATH",lib);
+        p.environment().put("PROOT_LOADER",lib+"/libloader.so");
+        p.environment().put("PROOT_TMP_DIR",c.getCacheDir().toString());
+        return p;
+    }
+
     static void manage(Context c,Action action,Set<String> selected) throws Exception {
+        withAccess(() -> maintain(c, action, selected));
+    }
+    private static void maintain(Context c,Action action,Set<String> selected) throws Exception {
         File root=file(c,"ubuntu"), stage=file(c,"ubuntu.stage"), ready=file(c,"ubuntu.ready");
         Path lock=file(c,"ubuntu.busy.lock").toPath();
         try(FileChannel channel=FileChannel.open(lock,StandardOpenOption.CREATE,StandardOpenOption.WRITE)) {
@@ -172,12 +203,9 @@ final class Ubuntu {
                 Files.move(stage.toPath(),root.toPath(),StandardCopyOption.ATOMIC_MOVE);
             }
             if(action!=Action.REMOVE_EXTRAS) dns(c,root);
-            String lib=c.getApplicationInfo().nativeLibraryDir;
             String script="set -e; export LC_ALL=C; "+packageCommand(action,selected)
                     +"; audit=$(dpkg --audit); test -z \"$audit\"; node -v; bash --version";
-            ProcessBuilder p=new ProcessBuilder(lib+"/libproot.so","--link2symlink","-0","-r",root.toString(),"-b","/dev","-b","/proc","-w","/root","/usr/bin/env","-i","HOME=/root","PATH=/usr/bin:/bin:/usr/sbin:/sbin","DEBIAN_FRONTEND=noninteractive","/bin/sh","-c",script);
-            p.environment().clear(); p.environment().put("LD_LIBRARY_PATH",lib);
-            p.environment().put("PROOT_LOADER",lib+"/libloader.so"); p.environment().put("PROOT_TMP_DIR",c.getCacheDir().toString());
+            ProcessBuilder p=proot(c,false,"DEBIAN_FRONTEND=noninteractive","/bin/sh","-c",script);
             if(action!=Action.REMOVE_EXTRAS) {
                 java.util.List<String> args=p.command();
                 args.set(args.size()-1,"apt-get -o Acquire::Retries=2 -o APT::Update::Error-Mode=any update");

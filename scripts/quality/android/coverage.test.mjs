@@ -100,8 +100,15 @@ test("ADB exposes connection reset outside status branches and clears pending st
     activity.match(/environmentAction\(Strings.text\(R.string.adb_forget\)/gu)?.length,
     1,
   );
-  assert.match(activity, /if \(confirming\) AlertDialog\(/u);
-  assert.match(activity, /confirmButton = \{[\s\S]*?AdbSession.forget\(this@AdbActivity\)/u);
+  assert.match(
+    activity,
+    /if \(confirming\) confirmAction\([^{}]*destructive = true,\s+dismiss = \{ confirming = false \},\s+\) \{ AdbSession\.forget\(this@AdbActivity\) \}/u,
+  );
+  const layout = readFileSync(root + "PageLayout.kt", "utf8");
+  assert.match(
+    layout,
+    /fun confirmAction\([\s\S]*?confirmButton = \{\s+TextButton\(onClick = \{ dismiss\(\); onConfirm\(\) \}\)/u,
+  );
   assert.match(
     session,
     /fun forget\(context: Context\) \{\s+application = context.applicationContext\s+disconnect\(\)/u,
@@ -393,9 +400,14 @@ test("existing config reaches standard upgrades before Android validates the log
 test("Android first party files reach both global checks", async () => {
   const headers = new Set(await licenseFiles(repositoryRoot));
   const comments = new Set(listSourceFiles(repositoryRoot));
-  const files = listRepositoryFiles(repositoryRoot, /^client\/android\//u).filter(
+  const androidFiles = listRepositoryFiles(repositoryRoot, /^client\/android\//u);
+  for (const file of androidFiles.filter((path) => path.includes("/vendor/"))) {
+    assert(!headers.has(file), file);
+    assert(!comments.has(file), file);
+  }
+  const files = androidFiles.filter(
     (file) =>
-      !/\/\.(?:kotlin|gradle)\//u.test(file) &&
+      !/\/(?:\.kotlin|\.gradle|vendor)\//u.test(file) &&
       !/\/(?:build|gradle\/wrapper\/.*|gradlew(?:\.bat)?|[^/]+\.(?:md|json|sha256))$/u.test(file),
   );
   assert(files.some((file) => file.endsWith("/MainCompose.kt")));

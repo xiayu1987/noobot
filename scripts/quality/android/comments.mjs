@@ -6,11 +6,18 @@
 import vueParser from "vue-eslint-parser";
 import { offsetLine } from "../repository-files.mjs";
 
+export function isExcludedAndroidPath(file) {
+  return (
+    file.startsWith("client/android/") &&
+    /\/(?:build|runtime-assets|generated|vendor|node_modules|gradle\/wrapper)\//u.test(file)
+  );
+}
+
 export function isAndroidSource(file) {
   if (/^scripts\/quality\/android\/.*\.py$/u.test(file)) return true;
   return (
     file.startsWith("client/android/") &&
-    !/\/(?:build|runtime-assets|generated|vendor|node_modules|gradle\/wrapper)\//u.test(file) &&
+    !isExcludedAndroidPath(file) &&
     /(?:\.(?:[cm]?js|ts|kt|kts|java|[ch]|cpp|hpp|py|sh|gradle|xml|html|properties)|\/CMakeLists\.txt)$/u.test(
       file,
     )

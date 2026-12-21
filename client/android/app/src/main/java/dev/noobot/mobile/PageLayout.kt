@@ -112,15 +112,18 @@ internal fun actionDialog(
     )
 }
 
+internal data class Confirmation(val title: String, val message: String)
+
 @Composable
 internal fun confirmAction(
-    title: String, message: String, confirm: String, destructive: Boolean,
+    prompt: Confirmation, confirm: String, destructive: Boolean,
     dismiss: () -> Unit, onConfirm: () -> Unit,
 ) {
-    actionDialog(title, dismiss, content = { Text(message) },
+    actionDialog(prompt.title, dismiss, content = { Text(prompt.message) },
         confirmButton = {
             TextButton(onClick = { dismiss(); onConfirm() }) {
-                Text(confirm, color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                val colors = MaterialTheme.colorScheme
+                Text(confirm, color = if (destructive) colors.error else colors.primary)
             }
         },
         dismissButton = { TextButton(onClick = dismiss) { Text(Strings.text(R.string.cancel)) } },

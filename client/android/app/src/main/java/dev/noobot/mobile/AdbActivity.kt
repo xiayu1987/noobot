@@ -179,8 +179,7 @@ class AdbActivity : ComponentActivity() {
             confirming = true
         }
         if (confirming) confirmAction(
-            title = Strings.text(R.string.adb_forget),
-            message = Strings.text(R.string.adb_forget_hint),
+            prompt = Confirmation(Strings.text(R.string.adb_forget), Strings.text(R.string.adb_forget_hint)),
             confirm = Strings.text(R.string.adb_forget),
             destructive = true,
             dismiss = { confirming = false },
