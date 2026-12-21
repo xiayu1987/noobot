@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { spawn } from "node:child_process";
+import { availableParallelism } from "node:os";
 import { DEFAULT_TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { acquireIsolatedTmpDir, buildIsolatedTmpEnv } from "./lib/isolated-tmp.mjs";
 import {
@@ -22,6 +23,12 @@ const [command, ...commandArgs] = args;
 if (!command || (pluginRuntime && command !== "node")) {
   process.stderr.write("usage: run-with-isolated-tmp.mjs [--plugin-runtime] <command> [...args]\n");
   process.exit(2);
+}
+
+const MAX_PLUGIN_TEST_WORKERS = 4;
+if (pluginRuntime && commandArgs[0] === "--test") {
+  const workers = Math.min(MAX_PLUGIN_TEST_WORKERS, availableParallelism());
+  commandArgs.splice(1, 0, `--test-concurrency=${workers}`);
 }
 
 const { dir: runTmpDir, created } = await acquireIsolatedTmpDir({
