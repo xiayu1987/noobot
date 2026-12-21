@@ -12,11 +12,8 @@ import { normalizeConnectorParameters, projectPublicConnector } from "@noobot/co
 import { SSH_DEFINITION } from "../src/definitions.js";
 import { closeSshChannel, executeSshCommand } from "../src/terminal/ssh-connector-channel.js";
 
-const { privateKey: hostKey } = generateKeyPairSync("rsa", {
-  modulusLength: 2048,
-  privateKeyEncoding: { type: "pkcs1", format: "pem" },
-  publicKeyEncoding: { type: "spki", format: "pem" },
-});
+import { hostKey } from "./ssh-host-key.js";
+
 const clientKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
 const privateKey = clientKey.export({ type: "pkcs1", format: "pem" });
 const passphrase = " test key passphrase ";

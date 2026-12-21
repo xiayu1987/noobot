@@ -9,6 +9,11 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import ssh from "ssh2";
 import { vnc } from "../src/desktop/vnc.js";
+import { hostKey } from "./ssh-host-key.js";
+
+const parsed = ssh.utils.parseKey(hostKey);
+if (parsed instanceof Error) throw parsed;
+const digest = createHash("sha256").update(parsed.getPublicSSH()).digest("base64");
 
 test("auto rejects incomplete SSH settings before connecting", async () => {
   const parameters = { host: "127.0.0.1", password: "test", sshUsername: "fixture" };
@@ -18,13 +23,9 @@ test("auto rejects incomplete SSH settings before connecting", async () => {
 for (const transportMode of ["auto", "ssh-tunnel"]) {
   for (const scenario of ["capture", "first", "mismatch", "disconnect"]) {
     test(`VNC ${transportMode} over pinned SSH: ${scenario}`, { timeout: 6000 }, async (t) => {
-      const pair = ssh.utils.generateKeyPairSync("ed25519");
-      const digest = createHash("sha256")
-        .update(ssh.utils.parseKey(pair.private).getPublicSSH())
-        .digest("base64");
       const closed = Promise.withResolvers();
       let passwords = 0;
-      const server = new ssh.Server({ hostKeys: [pair.private] }, (peer) => {
+      const server = new ssh.Server({ hostKeys: [hostKey] }, (peer) => {
         t.after(() => peer.end());
         peer.on("error", () => {});
         peer.on("close", closed.resolve);
