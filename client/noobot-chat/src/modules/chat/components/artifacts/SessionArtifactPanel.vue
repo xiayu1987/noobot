@@ -4,9 +4,10 @@
   SPDX-License-Identifier: MIT
 -->
 <script setup>
-import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { SESSION_DISPLAY_CONTROLLER } from "../../../session/model/list/sessionDisplayController.js";
-import { Box } from "@element-plus/icons-vue";
+import { ArrowRight, Box, Timer } from "@element-plus/icons-vue";
+import BackgroundTaskList from "./BackgroundTaskList.vue";
 import { ElButton, ElMessage } from "element-plus";
 import { createSessionArtifactPanelContext } from "@noobot/plugin-protocol/frontend";
 import { sessionFileArtifactKey } from "@noobot/event-protocol/session-file-artifact-event";
@@ -53,6 +54,7 @@ const files = computed(() =>
         ? []
         : [
             {
+              turnScopeId: envelope.identity.turnScopeId,
               key: sessionFileArtifactKey(envelope.payload.attachment),
               item: { ...file, ...envelope.payload.attachment },
             },
@@ -60,8 +62,31 @@ const files = computed(() =>
     ),
   ),
 );
+const fileIndex = computed(() => {
+  const byTurn = new Map();
+  for (const { turnScopeId, item } of files.value) {
+    if (!byTurn.has(turnScopeId)) byTurn.set(turnScopeId, []);
+    byTurn.get(turnScopeId).push(item);
+  }
+  return { scope: scope.value, byTurn };
+});
+onBeforeUnmount(displayController.bindArtifactFiles(fileIndex));
+const tasks = computed(() => displayController.backgroundTasks.list(props.sessionId));
+const taskGroup = ref(null);
+watch(tasks, async (next, previous) => {
+  const ids = new Set(previous.map((task) => task.taskId));
+  if (!next.some((task) => task.settledAt === null && !ids.has(task.taskId))) return;
+  expanded.value = true;
+  await nextTick();
+  if (taskGroup.value && tasks.value === next) taskGroup.value.open = true;
+});
 const visible = computed(
-  () => files.value.length > 0 || panels.value.length > 0 || hasMore.value || error.value !== null,
+  () =>
+    tasks.value.length > 0 ||
+    files.value.length > 0 ||
+    panels.value.length > 0 ||
+    hasMore.value ||
+    error.value !== null,
 );
 const fileError = ref(null);
 const downloading = ref(null);
@@ -280,6 +305,14 @@ onBeforeUnmount(() => {
       </button>
     </header>
     <div v-if="expanded" class="session-artifact-panel__content">
+      <details v-if="tasks.length" :key="sessionId" ref="taskGroup" class="task-group">
+        <summary>
+          <el-icon><Timer /></el-icon><strong>{{ translate("message.backgroundTasks") }}</strong
+          ><span>{{ tasks.length }}</span
+          ><el-icon class="task-chevron"><ArrowRight /></el-icon>
+        </summary>
+        <BackgroundTaskList :tasks="tasks" :directory="displayController.backgroundTasks" manage />
+      </details>
       <BaseMessageErrorAlert v-if="error !== null" :error="error" />
       <BaseMessageErrorAlert v-if="fileError !== null" :error="fileError" />
       <BaseAttachmentFileCard
@@ -355,6 +388,37 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.task-group {
+  min-width: 0;
+}
+.task-group summary {
+  display: flex;
+  align-items: center;
+  gap: var(--noobot-space-sm);
+  cursor: pointer;
+  list-style: none;
+  padding: var(--noobot-space-sm);
+  font-size: var(--noobot-font-size-md);
+}
+.task-group summary::-webkit-details-marker {
+  display: none;
+}
+.task-group summary:hover,
+.task-group summary span {
+  color: var(--noobot-text-accent);
+}
+.task-group summary span {
+  background: var(--noobot-panel-bg);
+  padding-inline: var(--noobot-space-sm);
+  border-radius: var(--noobot-radius-sm);
+  font-variant-numeric: tabular-nums;
+}
+.task-chevron {
+  margin-inline-start: auto;
+}
+.task-group[open] .task-chevron {
+  transform: rotate(90deg);
+}
 .session-artifact-panel {
   position: absolute;
   top: var(--noobot-space-xl);

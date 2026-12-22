@@ -21,6 +21,12 @@ export function bindStorageCountedMembership({ get, set, corrupt }, index) {
       throw corrupt(cause.message);
     }
   }
+  async function readMember(current, member) {
+    const inline = current.first === null || current.first[0] === member;
+    const stored = inline ? current.first?.slice(1) : await get(address(member));
+    const [refs, ordinal] = stored ?? [0, 0];
+    return { inline, refs: requireStorageCount(refs), ordinal: requireStorageCount(ordinal) };
+  }
   function write({ count, referenced, floor, tail, first }) {
     set(key, [count, referenced, floor, tail, first]);
   }
@@ -31,14 +37,16 @@ export function bindStorageCountedMembership({ get, set, corrupt }, index) {
     async count() {
       return (await state()).count;
     },
+    async hasReferences(member) {
+      return (await readMember(await state(), member)).refs > 0;
+    },
     async update(member, { delta = 0, ordinal = 0 }) {
       const current = await state();
-      const inline = current.first === null || current.first[0] === member;
-      const memberKey = address(member);
-      const stored = inline ? current.first?.slice(1) : await get(memberKey);
-      const [previousRefs, previousOrdinal] = stored ?? [0, 0];
-      requireStorageCount(previousRefs);
-      requireStorageCount(previousOrdinal);
+      const {
+        inline,
+        refs: previousRefs,
+        ordinal: previousOrdinal,
+      } = await readMember(current, member);
       const refs = requireStorageCount(previousRefs + delta);
       const position = Math.max(previousOrdinal, requireStorageCount(ordinal));
       if (refs === previousRefs && position === previousOrdinal) return;
@@ -50,7 +58,7 @@ export function bindStorageCountedMembership({ get, set, corrupt }, index) {
         current.referenced + Number(refs > 0) - Number(previousRefs > 0),
       );
       const tail = Math.max(current.tail, position);
-      if (!inline) set(memberKey, [refs, position]);
+      if (!inline) set(address(member), [refs, position]);
       if (
         inline ||
         count !== current.count ||

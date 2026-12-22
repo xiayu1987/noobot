@@ -32,19 +32,14 @@ import { tTool } from "../core/tool-i18n.js";
 import {
   EXECUTE_SCRIPT_TOOL_NAME,
   SANDBOX_PROVIDER_NAME,
-  SCRIPT_EXECUTION_MODE,
+  SCRIPT_OUTPUT_CAPTURE,
 } from "./script-tool/constants.js";
 import {
   classifyToolExecutionRisk,
   SECURITY_EVIDENCE_SOURCE,
 } from "@noobot/security-assessment-protocol";
 import { confirmToolOperation, createRiskLevelSchema } from "./tool-risk.js";
-import {
-  run,
-  runFileBacked,
-  hasCommand,
-  normalizeExecutionMode,
-} from "./script-tool/process-exec.js";
+import { run, runFileBacked, hasCommand } from "./script-tool/process-exec.js";
 import { missingCommandError } from "./script-tool/script-errors.js";
 import { toolExecResult } from "./script-tool/result-format.js";
 import {
@@ -58,6 +53,18 @@ import { text, isObjectLike } from "@noobot/shared/value";
 import { planScriptOutputs } from "./script-tool/output-files.js";
 
 export { buildExecutionWorkspaceMeta, buildScriptExecutionMeta };
+
+function resolveExecutionTimeout(managed) {
+  return managed
+    ? TIME_THRESHOLDS.tools.managedExecutionDeadlineMs
+    : TIME_THRESHOLDS.tools.inlineExecutionDeadlineMs;
+}
+
+async function requireSandboxExecutable(provider, runtime) {
+  const executable = resolveSandboxProviderExecutable(provider);
+  if (!(await hasCommand(executable)))
+    throw missingCommandError(SANDBOX_PROVIDER_NAME.DOCKER, executable, runtime);
+}
 
 export function createScriptTool({ agentContext, executionCapabilities }) {
   const runtime = getRuntimeFromAgentContext(agentContext);
@@ -97,7 +104,7 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
       {
         command,
         riskLevel,
-        executionMode = SCRIPT_EXECUTION_MODE.FOREGROUND,
+        outputCapture = SCRIPT_OUTPUT_CAPTURE.INLINE,
         includeLineNumbers = false,
         outputFiles = [],
       },
@@ -105,10 +112,10 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
     ) => {
       await mkdir(basePath, { recursive: true });
       const normalizedCommand = String(command || "");
-      const requestedExecutionMode = normalizeExecutionMode(executionMode);
       const shouldIncludeLineNumbers = includeLineNumbers === true;
-      const timeout = TIME_THRESHOLDS.tools.executeScriptTimeoutMs;
-      const abortSignal = toolConfig.signal;
+      const managed = toolConfig.configurable?.managedExecution;
+      const timeout = resolveExecutionTimeout(managed);
+      const abortSignal = managed ? managed.signal : toolConfig.signal;
       const generatedDataRoot = text(runtime.systemRuntime.sessionDir);
       if (!generatedDataRoot) throw new Error("session directory is required for script output");
       const identity = toolConfig?.configurable?.transferIdentity;
@@ -137,8 +144,7 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
         workspaceAccess: plan.workspaceAccess,
       });
       if (outputFiles.length) assertSessionFilePublisher(runtime, identity);
-      const runner =
-        requestedExecutionMode === SCRIPT_EXECUTION_MODE.BACKGROUND ? runFileBacked : run;
+      const runner = outputCapture === SCRIPT_OUTPUT_CAPTURE.FILE ? runFileBacked : run;
       let runResult;
       if (transfer) {
         runResult = await plan.run({
@@ -175,11 +181,7 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
             }),
         });
       } else if (sandboxEnabled) {
-        const sandboxExecutable = resolveSandboxProviderExecutable(plan.provider);
-        const dockerInstalled = await hasCommand(sandboxExecutable);
-        if (!dockerInstalled) {
-          throw missingCommandError(SANDBOX_PROVIDER_NAME.DOCKER, sandboxExecutable, runtime);
-        }
+        await requireSandboxExecutable(plan.provider, runtime);
         runResult = await runDockerCommand({
           basePath,
           userId,
@@ -188,12 +190,14 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
           isolation: executionPolicy.isolation,
           workdir: pathContext.directories.currentDirectory,
           abortSignal,
-          runnerOptions: { generatedDataRoot },
+          runnerOptions: { generatedDataRoot, onResource: managed?.registerResource },
           runner,
         });
       } else {
+        abortSignal?.throwIfAborted();
         runResult = await runner(normalizedCommand, basePath, timeout, abortSignal, {
           generatedDataRoot,
+          onResource: managed?.registerResource,
         });
       }
       const mode = plan.provider;
@@ -207,7 +211,7 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
         runResult,
       });
       const extra = { ...buildScriptExecutionMeta({ executionPolicy }), ...publicationResult };
-      if (requestedExecutionMode === SCRIPT_EXECUTION_MODE.BACKGROUND) {
+      if (outputCapture === SCRIPT_OUTPUT_CAPTURE.FILE) {
         return toolFileBackedExecResult(mode, runResult, extra, {
           runtime,
           identity,
@@ -227,6 +231,7 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
       name: EXECUTE_SCRIPT_TOOL_NAME,
       manualSchemaParams: ["outputFiles"],
       metadata: {
+        executionCapability: transfer ? "inline" : "managed",
         pathContract: TOOL_PATH_CONTRACTS.scriptOutput,
         workspaceAccess: plan.workspaceAccess,
       },
@@ -234,11 +239,11 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
       schema: z.strictObject({
         command: z.string().describe(tTool(runtime, "tools.script.fieldCommand")),
         riskLevel: createRiskLevelSchema(runtime, "tools.script.fieldRiskLevel"),
-        executionMode: z
-          .enum([SCRIPT_EXECUTION_MODE.FOREGROUND, SCRIPT_EXECUTION_MODE.BACKGROUND])
+        outputCapture: z
+          .enum([SCRIPT_OUTPUT_CAPTURE.INLINE, SCRIPT_OUTPUT_CAPTURE.FILE])
           .optional()
-          .default(SCRIPT_EXECUTION_MODE.FOREGROUND)
-          .describe(tTool(runtime, "tools.script.fieldExecutionMode")),
+          .default(SCRIPT_OUTPUT_CAPTURE.INLINE)
+          .describe(tTool(runtime, "tools.script.fieldOutputCapture")),
         includeLineNumbers: z
           .boolean()
           .optional()

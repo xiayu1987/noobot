@@ -5,15 +5,21 @@
  */
 
 import { HumanMessage } from "@langchain/core/messages";
-import { appendContextMessage } from "@noobot/context-protocol/mutation/context";
+import {
+  appendContextMessage,
+  writeContextBlocks,
+} from "@noobot/context-protocol/mutation/context";
 import { createMessageUid } from "@noobot/session-protocol/message-identity";
 import { writeContextMessageMetadata } from "@noobot/context-protocol/message/codec";
 import {
   CONTEXT_RUNTIME_INJECTED_MESSAGE_TYPES,
   CONTEXT_INJECTED_MESSAGE_TYPE,
+  orderTaskControlsAfterUserMeta,
 } from "@noobot/context-protocol/policy/injected-message";
 import { isCanonicalText, text } from "@noobot/shared/value";
 import { requireActiveModelContext } from "../active-model-context.js";
+import { buildHumanMessagesForUser } from "../../context/assembly/message-builder/user-meta.js";
+import { projectSessionRecordToContextMessage } from "@noobot/context-protocol/message/session-projection";
 
 function requireTurnContextStores({
   turnMessageStore,
@@ -31,6 +37,9 @@ function requireTurnContextStores({
 }
 
 export function appendTurnRuntimeInjectedMessage({
+  messageUid = createMessageUid(),
+  taskControlKey = "",
+  taskControlUserMessageUid = "",
   runtime = null,
   content = "",
   internalType = "",
@@ -51,7 +60,6 @@ export function appendTurnRuntimeInjectedMessage({
     turnScopeId,
     internalType: normalizedInternalType,
   });
-  const messageUid = createMessageUid();
   const persistedMessage = turnMessageStore.push({
     messageUid,
     role: "user",
@@ -60,6 +68,8 @@ export function appendTurnRuntimeInjectedMessage({
     injectedMessage: true,
     injectedMessageType: normalizedInternalType,
     noobotInternalMessageType: normalizedInternalType,
+    ...(taskControlKey ? { taskControlKey } : {}),
+    ...(taskControlUserMessageUid ? { taskControlUserMessageUid } : {}),
     content: String(content || ""),
     dialogProcessId,
     turnScopeId,
@@ -73,9 +83,15 @@ export function appendTurnRuntimeInjectedMessage({
       noobotInternalMessageType: normalizedInternalType,
       injectedMessage: true,
       injectedMessageType: normalizedInternalType,
+      ...(taskControlKey ? { taskControlKey } : {}),
+      ...(taskControlUserMessageUid ? { taskControlUserMessageUid } : {}),
     }),
     { block: "incremental" },
   );
+  if (taskControlUserMessageUid)
+    writeContextBlocks(modelContext, {
+      incremental: orderTaskControlsAfterUserMeta(modelContext.messageBlocks.incremental),
+    });
   return persistedMessage;
 }
 
@@ -111,17 +127,17 @@ export function appendUserInterjectionMessage({ runtime = null, interjection = {
     content,
     ts: receivedAt,
     interjectionSequence,
+    userName: runtime.currentUserMessage?.userName,
+    sessionId: runtime.systemRuntime.sessionId,
+    parentSessionId: runtime.systemRuntime.parentSessionId,
+    parentDialogProcessId: runtime.currentUserMessage?.parentDialogProcessId,
     dialogProcessId,
     turnScopeId,
   });
-  const modelMessage = writeContextMessageMetadata(new HumanMessage({ content }), {
-    messageUid,
-    dialogProcessId,
-    turnScopeId,
-    noobotInternalMessageType: CONTEXT_INJECTED_MESSAGE_TYPE.USER_INTERJECTION,
-    injectedMessage: true,
-    injectedMessageType: CONTEXT_INJECTED_MESSAGE_TYPE.USER_INTERJECTION,
-  });
-  appendContextMessage(modelContext, modelMessage, { block: "incremental" });
+  for (const message of buildHumanMessagesForUser(
+    runtime,
+    projectSessionRecordToContextMessage(persistedMessage),
+  ))
+    appendContextMessage(modelContext, message, { block: "incremental" });
   return persistedMessage;
 }

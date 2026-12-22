@@ -344,6 +344,8 @@ export const CONTEXT_MESSAGE_MODEL_METADATA_FIELDS = Object.freeze([
   "injectedMessageType",
   "pluginMessage",
   "noobotInternalMessageType",
+  "taskControlKey",
+  "taskControlUserMessageUid",
 ]);
 
 export function projectContextMessageModelMetadata(message = {}) {

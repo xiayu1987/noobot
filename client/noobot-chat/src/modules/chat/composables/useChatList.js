@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 import { useLocale } from "../../../shared/i18n/useLocale.js";
-import { computed, toRaw } from "vue";
+import { computed, shallowRef, toRaw } from "vue";
+import { useBackgroundTasks } from "./useBackgroundTasks.js";
 import { createSessionDisplayController } from "../../session/model/list/sessionDisplayController.js";
 import { createSessionDisplayApplicator } from "../../session/model/list/sessionDisplayApply.js";
 import { createSessionArtifactReader } from "../../session/model/list/sessionArtifactReader.js";
@@ -36,7 +37,20 @@ function createArtifactReader({ sessionId, ownerId, authFetch }) {
 }
 
 function createArtifactActions({ sessions, userId, authFetch, notify, translate }) {
+  const publishedFiles = shallowRef(null);
   return {
+    bindArtifactFiles(files) {
+      publishedFiles.value = files;
+      return () => {
+        if (publishedFiles.value === files) publishedFiles.value = null;
+      };
+    },
+    getTurnFiles({ sessionId, turnScopeId }) {
+      const directory = publishedFiles.value?.value;
+      if (directory?.scope?.sessionId !== sessionId || directory?.scope?.ownerId !== userId.value)
+        return [];
+      return directory.byTurn.get(turnScopeId) ?? [];
+    },
     getArtifactDirectoryScope(sessionId) {
       const session = sessions.value.find((item) => item.sessionId === sessionId);
       if (session?.isLocal !== false || session.isUnavailable || !userId.value) return null;
@@ -145,6 +159,14 @@ export function useChatList({
     ...createSessionResourceAccess({ userId, activeSessionId, authFetch }),
   });
   const sessionDisplay = {
+    backgroundTasks: useBackgroundTasks({
+      activeSessionId,
+      userId,
+      sessions,
+      connected,
+      authFetch,
+      notify,
+    }),
     ...displayController,
     getStartFailure,
     ...createArtifactActions({ sessions, userId, authFetch, notify, translate }),

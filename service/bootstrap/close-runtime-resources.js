@@ -7,6 +7,7 @@
 export async function closeRuntimeResources({
   stopManagedInstances,
   closeHttp,
+  closeTasks,
   closePlugins,
   closeBot,
   releaseConnectors,
@@ -16,6 +17,7 @@ export async function closeRuntimeResources({
   for (const close of [
     stopManagedInstances,
     closeHttp,
+    closeTasks,
     closePlugins,
     closeBot,
     releaseConnectors,

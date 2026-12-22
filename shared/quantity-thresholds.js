@@ -42,6 +42,9 @@ export const DEFAULT_QUANTITY_THRESHOLDS = deepFreeze({
     authorityOutboxPageSize: 256,
     authorityOutboxPendingBatchSize: 100,
   },
+  backgroundTasks: {
+    eventBatchSize: 128,
+  },
   longMemory: {
     workAssistantCollaborationMaxItems: 5,
     workQualityStandardsMaxItems: 5,

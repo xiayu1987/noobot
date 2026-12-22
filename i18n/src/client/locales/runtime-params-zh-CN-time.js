@@ -302,9 +302,25 @@ export default {
       name: "工具原生脚本强制终止宽限",
       description: "工具原生脚本强制终止宽限使用的等待时长。",
     },
-    executeScriptTimeoutMs: {
-      name: "工具执行脚本超时",
-      description: "工具执行脚本超时的最长等待时间。",
+    inlineExecutionDeadlineMs: {
+      name: "同步脚本执行截止时间",
+      description: "未接入受管执行的脚本允许的最长执行时长。",
+    },
+    nativeFeatureCacheTtlMs: {
+      name: "原生能力探测缓存有效期",
+      description: "原生能力探测结果保持有效的时长。",
+    },
+    foregroundWaitMs: {
+      name: "后台任务前台等待时间",
+      description: "后台任务转入后台前，工具调用等待执行完成的时长。",
+    },
+    backgroundOverdueMs: {
+      name: "后台任务逾期时长",
+      description: "后台任务超过此执行时长后标记为逾期。",
+    },
+    managedExecutionDeadlineMs: {
+      name: "托管执行截止时间",
+      description: "托管脚本执行允许的最长时长。",
     },
     browserDevtoolsPortPollIntervalMs: {
       name: "工具浏览器开发工具端口轮询间隔",

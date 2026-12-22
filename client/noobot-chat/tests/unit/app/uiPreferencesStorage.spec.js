@@ -230,6 +230,27 @@ describe("ui preferences storage", () => {
     expect(localStorage.getItem(UI_PREFERENCE_STORAGE_KEYS.botScenario)).toBe("workflow");
   });
 
+  it("does not publish a preference when storage rejects the write", () => {
+    const preferenceRef = { value: true };
+    localStorage.setItem.mockImplementationOnce(() => {
+      throw new Error("storage blocked");
+    });
+    expect(() => updateSafeConfirmPreference({ preferenceRef, value: false })).toThrow(
+      /preference_not_saved/,
+    );
+    expect(preferenceRef.value).toBe(true);
+    expect(storage.has(UI_PREFERENCE_STORAGE_KEYS.safeConfirm)).toBe(false);
+  });
+
+  it("does not overwrite a corrupt selection record while updating another scenario", () => {
+    const key = UI_PREFERENCE_STORAGE_KEYS.selectedModelSelectionByScenario;
+    storage.set(key, "[]");
+    expect(() => persistSelectedModelPreference("model", "workflow")).toThrow(
+      /invalid preference record/,
+    );
+    expect(storage.get(key)).toBe("[]");
+  });
+
   it("updates boolean preferences and persists string booleans", () => {
     const allowUserInteraction = { value: true };
     const safeConfirm = { value: true };

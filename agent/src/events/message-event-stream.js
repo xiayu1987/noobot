@@ -249,7 +249,12 @@ async function commitDurableMessageEvent(runtime, input) {
   return requireCommittedAuthorityEvent(await runtime.sessionManager.commitMessageEvent(input));
 }
 
-export async function emitMessageEvent(eventListener, runtime, eventType, data) {
+export async function emitMessageEvent(
+  { eventListener, runtime },
+  eventType,
+  data,
+  { projectToCurrentTurn = () => true } = {},
+) {
   const payload = createMessageEventPayload(runtime, eventType, data);
   const state = runtimeState(runtime);
   const input = messageEventCommitInput(runtime, state, payload);
@@ -262,7 +267,7 @@ export async function emitMessageEvent(eventListener, runtime, eventType, data) 
     envelope = await commitDurableMessageEvent(runtime, input);
     persistDurationMs = performance.now() - persistStartedAtMs;
   }
-  await runtime.projectCurrentTurnMessageEvent(envelope);
+  if (projectToCurrentTurn()) await runtime.projectCurrentTurnMessageEvent(envelope);
   await emitEvent(eventListener, AGENT_RUN_EVENT.AUTHORITY_EVENT_COMMITTED, {
     envelope,
     persistenceScope: state.persistenceScope,

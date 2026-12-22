@@ -81,13 +81,13 @@ export function createStreamingCallbacks(eventListener, runtime) {
   return createVisibleStream(
     (visibleText) => {
       appendAssistantDraftContent(runtime, visibleText);
-      return emitMessageEvent(eventListener, runtime, MESSAGE_EVENT_TYPE.LLM_DELTA, {
+      return emitMessageEvent({ eventListener, runtime }, MESSAGE_EVENT_TYPE.LLM_DELTA, {
         text: visibleText,
       });
     },
     () => {
       resetAssistantDraftContent(runtime);
-      return emitMessageEvent(eventListener, runtime, MESSAGE_EVENT_TYPE.LLM_DELTA, {
+      return emitMessageEvent({ eventListener, runtime }, MESSAGE_EVENT_TYPE.LLM_DELTA, {
         text: "",
         reset: true,
       });
@@ -121,7 +121,7 @@ export function createModelActivity(
     return { callbacks: undefined, complete: async () => null };
   }
   const emitDelta = (delta) =>
-    emitMessageEvent(eventListener, runtime, MESSAGE_EVENT_TYPE.ACTIVITY_DELTA, {
+    emitMessageEvent({ eventListener, runtime }, MESSAGE_EVENT_TYPE.ACTIVITY_DELTA, {
       ...activity,
       activityEventType,
       ...delta,
@@ -140,7 +140,7 @@ export function createModelActivity(
         await stream?.clearDraft();
         return null;
       }
-      return emitMessageEvent(eventListener, runtime, activityEventType, {
+      return emitMessageEvent({ eventListener, runtime }, activityEventType, {
         ...activity,
         text: normalizedText,
       });

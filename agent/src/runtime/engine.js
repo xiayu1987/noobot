@@ -76,7 +76,7 @@ export async function emitAuthoritativeFinalMessageContent({ result, runtime }) 
   }
   const messages = authoritativeFinalMessages(result, runtime);
   if (messages.length === 0) return false;
-  return emitMessageEvent(eventListener, runtime, "authoritative_final_content", {
+  return emitMessageEvent({ eventListener, runtime }, "authoritative_final_content", {
     text: result.output,
     dialogProcessId: text(runtime.systemRuntime.dialogProcessId),
     source: "before_final_output_committed",

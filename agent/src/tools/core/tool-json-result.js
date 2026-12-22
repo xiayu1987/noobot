@@ -7,7 +7,8 @@ import { isPlainObject, text } from "@noobot/shared/value";
 import { Buffer } from "node:buffer";
 import {
   assertToolResultObject,
-  decodeToolResultText,
+  decodeToolDeliveryText,
+  assertToolDeliveryObject,
   encodeToolResultObject,
 } from "@noobot/event-protocol/tool-result";
 import { projectTransferEnvelopesForModel } from "@noobot/semantic-transfer-protocol";
@@ -84,11 +85,11 @@ function projectCanonicalAttachmentFields(value) {
 }
 
 export function projectToolResultForModel(toolResultText) {
-  return JSON.stringify(projectToolResultObjectForModel(decodeToolResultText(toolResultText)));
+  return JSON.stringify(projectToolResultObjectForModel(decodeToolDeliveryText(toolResultText)));
 }
 
 export function projectToolResultObjectForModel(result) {
-  const source = assertToolResultObject(result);
+  const source = assertToolDeliveryObject(result);
   const visit = (value) => {
     if (Array.isArray(value)) return value.map(visit);
     if (!isPlainObject(value)) return value;

@@ -237,11 +237,11 @@ test("execute_script: foreground 模式保留 shell 管道、stderr 与非零退
       riskLevel: "low",
     }),
   );
-  assert.equal(failResult.ok, true);
+  assert.equal(failResult.ok, false);
   assert.equal(failResult.termination, "exited");
   assert.equal(failResult.exitCode, 7);
-  assert.equal("code" in failResult, false);
-  assert.equal("error" in failResult, false);
+  assert.equal(failResult.code, "RECOVERABLE_SCRIPT_NONZERO_EXIT");
+  assert.equal(failResult.error, "script exited with code 7");
   assert.equal(failResult.stdout, "partial");
   assert.equal(failResult.stderr.trim(), "boom");
 });
@@ -354,14 +354,14 @@ test("execute_script: background 模式将 stdout/stderr 交给附件层并返�
         "process.stdout.write('out'); process.stderr.write('err');",
       ),
       riskLevel: "low",
-      executionMode: "background",
+      outputCapture: "file",
     }),
   );
   const stdoutArtifact = savedArtifacts.find((item) => item.name === "execute-script-stdout.txt");
   const stderrArtifact = savedArtifacts.find((item) => item.name === "execute-script-stderr.txt");
 
   assert.equal(result.ok, true);
-  assert.equal(result.executionMode, "background");
+  assert.equal(result.outputCapture, "file");
   assert.equal(result.stdout, undefined);
   assert.equal(result.stderr, undefined);
   assert.equal(typeof result.message === "string" && result.message.length > 0, true);

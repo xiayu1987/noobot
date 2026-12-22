@@ -24,6 +24,7 @@ Superseded task records, audits, and measurements are available in Git history.
 - [供应商适配与缓存 / Provider adaptation and cache](model-provider-adaptation-cache.md)
 - [图片与视频生成 / Image and video generation](model-generation.md)
 - [工具名称绑定 / Tool name binding](tool-name-binding.md)
+- [会话后台任务 / Session background tasks](background-tasks.md)
 - [附件事实源 / Attachment ownership](attachment-fact-source-architecture.md)
 - [语义传递场景 / Semantic transfer scenarios](semantic-transfer-scenario-inventory.md)
 - [插件策略 / Plugin policy](plugin-policy-contract.md)

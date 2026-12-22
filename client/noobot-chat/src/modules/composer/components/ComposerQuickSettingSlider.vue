@@ -77,7 +77,6 @@ function commit(value) {
   display: flex;
   align-items: center;
   gap: var(--noobot-space-md);
-  min-height: 28px;
 }
 
 .quick-setting-label,
@@ -106,7 +105,7 @@ function commit(value) {
   flex: 1 1 auto;
   width: auto;
   min-width: 0;
-  height: 28px;
+  height: var(--noobot-control-height-xs);
   padding-inline: var(--noobot-space-xs);
 }
 

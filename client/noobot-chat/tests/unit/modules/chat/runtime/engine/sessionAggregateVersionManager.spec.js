@@ -40,7 +40,7 @@ describe("sessionAggregateVersionManager stream protocol", () => {
         }),
       )
       .mockResolvedValueOnce(undefined);
-    const manager = createSessionAggregateVersionManager({ activeSession });
+    const manager = createSessionAggregateVersionManager({ activeSession, log: vi.fn() });
 
     const result = await manager.runAggregateVersionedStream({
       buildPayload: ({ expectedAggregateVersion }) => ({
@@ -71,7 +71,7 @@ describe("sessionAggregateVersionManager stream protocol", () => {
         });
       })
       .mockResolvedValueOnce(undefined);
-    const manager = createSessionAggregateVersionManager({ activeSession });
+    const manager = createSessionAggregateVersionManager({ activeSession, log: vi.fn() });
     const result = await manager.runAggregateVersionedStream({
       buildPayload: ({ expectedAggregateVersion }) => ({ expectedAggregateVersion }),
       stream,
@@ -90,7 +90,7 @@ describe("sessionAggregateVersionManager stream protocol", () => {
       currentVersion: 3,
     });
     const stream = vi.fn().mockRejectedValue(conflict);
-    const manager = createSessionAggregateVersionManager({ activeSession });
+    const manager = createSessionAggregateVersionManager({ activeSession, log: vi.fn() });
 
     await expect(
       manager.runAggregateVersionedStream({
@@ -110,7 +110,7 @@ describe("sessionAggregateVersionManager stream protocol", () => {
     const activeSession = ref({ sessionId: "s1", aggregateVersion: 2 });
     const streamError = createError();
     const stream = vi.fn().mockRejectedValue(streamError);
-    const manager = createSessionAggregateVersionManager({ activeSession });
+    const manager = createSessionAggregateVersionManager({ activeSession, log: vi.fn() });
 
     await expect(
       manager.runAggregateVersionedStream({
@@ -129,8 +129,12 @@ describe("sessionAggregateVersionManager stream protocol", () => {
     expect(() => createSessionAggregateVersionManager({ activeSession: {} })).toThrow(
       /activeSession ref/,
     );
+    expect(() => createSessionAggregateVersionManager({ activeSession: ref(null) })).toThrow(
+      /function dependencies: log/,
+    );
     const manager = createSessionAggregateVersionManager({
       activeSession: ref({ sessionId: "s1", aggregateVersion: 2 }),
+      log: vi.fn(),
     });
     await expect(manager.runAggregateVersionedStream({})).rejects.toThrow(/buildPayload, stream/);
   });
@@ -152,7 +156,7 @@ describe("sessionAggregateVersionManager mutation protocol", () => {
       .fn()
       .mockRejectedValueOnce(versionConflict(5))
       .mockResolvedValueOnce({ done: true });
-    const manager = createSessionAggregateVersionManager({ activeSession });
+    const manager = createSessionAggregateVersionManager({ activeSession, log: vi.fn() });
 
     const result = await manager.runAggregateVersionedMutation({
       mutate,
@@ -171,7 +175,7 @@ describe("sessionAggregateVersionManager mutation protocol", () => {
     const activeSession = ref({ sessionId: "s1", aggregateVersion: 2 });
     const conflict = versionConflict(5);
     const mutate = vi.fn().mockRejectedValue(conflict);
-    const manager = createSessionAggregateVersionManager({ activeSession });
+    const manager = createSessionAggregateVersionManager({ activeSession, log: vi.fn() });
 
     await expect(
       manager.runAggregateVersionedMutation({
@@ -188,6 +192,7 @@ describe("sessionAggregateVersionManager mutation protocol", () => {
     const mutate = vi.fn();
     const manager = createSessionAggregateVersionManager({
       activeSession: ref({ sessionId: "s1", aggregateVersion: 2 }),
+      log: vi.fn(),
     });
     await expect(manager.runAggregateVersionedMutation({})).rejects.toThrow(/mutate/);
     await expect(
@@ -196,7 +201,10 @@ describe("sessionAggregateVersionManager mutation protocol", () => {
     await expect(
       manager.runAggregateVersionedMutation({ mutate, shouldRetry: true }),
     ).rejects.toThrow(/conflictOptions/);
-    const detached = createSessionAggregateVersionManager({ activeSession: ref(null) });
+    const detached = createSessionAggregateVersionManager({
+      activeSession: ref(null),
+      log: vi.fn(),
+    });
     await expect(
       detached.runAggregateVersionedMutation({
         mutate,
@@ -233,7 +241,7 @@ describe("session aggregate conflict ownership", () => {
             rejectRequest = reject;
           }),
       );
-      const manager = createSessionAggregateVersionManager({ activeSession });
+      const manager = createSessionAggregateVersionManager({ activeSession, log: vi.fn() });
       const pending =
         kind === "mutation"
           ? manager.runAggregateVersionedMutation({
@@ -257,7 +265,7 @@ describe("session aggregate conflict ownership", () => {
 
   it("rejects mismatched command ownership before sending or publishing a conflict version", async () => {
     const activeSession = ref({ sessionId: "s2", aggregateVersion: 1 });
-    const manager = createSessionAggregateVersionManager({ activeSession });
+    const manager = createSessionAggregateVersionManager({ activeSession, log: vi.fn() });
     const mutate = vi.fn();
     await expect(
       manager.runAggregateVersionedMutation({

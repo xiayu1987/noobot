@@ -9,7 +9,7 @@ import { HARNESS_RUNTIME_PROFILE } from "../fixtures/harness-runtime-profile.js"
 import { parseTaskCheckContent } from "@noobot/context-protocol/task/check";
 import { resolveSessionMessageRecordInternalMessageType } from "@noobot/session-protocol";
 import { CONTEXT_INJECTED_MESSAGE_TYPE } from "@noobot/context-protocol/policy/injected-message";
-import { decodeToolResultText } from "@noobot/event-protocol/tool-result-v24";
+import { decodeToolResultText } from "@noobot/event-protocol/tool-result";
 import { MODEL_CONTEXT_SEQUENCE_POLICY } from "@noobot/model-protocol";
 import { composeSystemInfoSections } from "../../../../../../agent/src/context/formatters/system-prompt-formatter.js";
 import {

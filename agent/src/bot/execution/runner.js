@@ -221,6 +221,7 @@ export class SessionExecutionRunner {
         canonicalAttachments,
         currentUserMessage,
         resolvedRunConfig,
+        pluginActivationScope,
         userInterjectionPort,
         committedTurnResult,
       });

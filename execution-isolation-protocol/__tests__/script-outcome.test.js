@@ -27,11 +27,21 @@ function runnerFacts(overrides) {
   };
 }
 
-test("a process that exits is a successful run regardless of exit code", () => {
-  for (const exitCode of [0, 1, 2]) {
+test("only zero exit codes represent successful execution", () => {
+  assert.deepEqual(
+    projectScriptOutcome({ termination: SCRIPT_TERMINATION.EXITED, exitCode: 0, signal: null }),
+    { ok: true, termination: "exited", exitCode: 0 },
+  );
+  for (const exitCode of [1, 2, 7]) {
     assert.deepEqual(
       projectScriptOutcome({ termination: SCRIPT_TERMINATION.EXITED, exitCode, signal: null }),
-      { ok: true, termination: "exited", exitCode },
+      {
+        ok: false,
+        termination: "exited",
+        exitCode,
+        code: "RECOVERABLE_SCRIPT_NONZERO_EXIT",
+        error: `script exited with code ${exitCode}`,
+      },
     );
   }
 });

@@ -7,6 +7,7 @@ import { normalizeTrimmedString } from "./utils.js";
 import { readApiResponseEnvelope } from "@noobot/shared/request-error";
 import { createResendMessageTransaction } from "./resendTransaction.js";
 import { createSessionAggregateVersionManager } from "./sessionAggregateVersionManager.js";
+import { logResendDebug } from "../../../debug/loggers/resendDebugLogger.js";
 import { requireMessageDeleteResponse } from "@noobot/session-protocol";
 import {
   buildMessageAnchor,
@@ -207,6 +208,7 @@ export function createMonotonicMessageActions({
       }));
       const sessionAggregateVersionManager = createSessionAggregateVersionManager({
         activeSession,
+        log: logResendDebug,
       });
       const mutationResult = await sessionAggregateVersionManager.runAggregateVersionedMutation({
         shouldRetry: true,

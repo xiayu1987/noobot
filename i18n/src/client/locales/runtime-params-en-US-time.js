@@ -325,9 +325,26 @@ export default {
       name: "Tools native script force kill grace",
       description: "Waiting period used by tools native script force kill grace.",
     },
-    executeScriptTimeoutMs: {
-      name: "Tools execute script timeout",
-      description: "Maximum wait for tools execute script timeout.",
+    inlineExecutionDeadlineMs: {
+      name: "Inline script execution deadline",
+      description: "Maximum execution duration for scripts without managed execution support.",
+    },
+    nativeFeatureCacheTtlMs: {
+      name: "Native feature cache lifetime",
+      description: "How long the native feature probe result remains valid.",
+    },
+    foregroundWaitMs: {
+      name: "Foreground wait before background handoff",
+      description:
+        "How long a tool call waits for completion before the task moves to the background.",
+    },
+    backgroundOverdueMs: {
+      name: "Background task overdue duration",
+      description: "Execution duration after which a background task is marked overdue.",
+    },
+    managedExecutionDeadlineMs: {
+      name: "Managed execution deadline",
+      description: "Maximum duration allowed for managed script execution.",
     },
     browserDevtoolsPortPollIntervalMs: {
       name: "Tools browser devtools port poll interval",

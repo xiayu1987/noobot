@@ -82,13 +82,17 @@ test("message event payload identity comes only from the bound stream", async ()
   });
   runtime.systemRuntime.dialogProcessId = "dialog-bound";
   beginAssistantMessageEventStream(runtime, { turn: 0 });
-  const envelope = await emitMessageEvent({ onEvent() {} }, runtime, "llm_delta", {
-    text: "token",
-    parentSessionId: "parent-stale",
-    dialogProcessId: "dialog-stale",
-    workflowRunId: "run-stale",
-    nodeExecutionId: "node-stale",
-  });
+  const envelope = await emitMessageEvent(
+    { eventListener: { onEvent() {} }, runtime },
+    "llm_delta",
+    {
+      text: "token",
+      parentSessionId: "parent-stale",
+      dialogProcessId: "dialog-stale",
+      workflowRunId: "run-stale",
+      nodeExecutionId: "node-stale",
+    },
+  );
 
   assert.equal(envelope.payload.parentSessionId, "parent-bound");
   assert.equal(envelope.payload.dialogProcessId, "dialog-bound");
@@ -102,8 +106,7 @@ test("authoritative message events declare the message-event sequence domain", a
   const runtime = runtimeForTurn();
   beginAssistantMessageEventStream(runtime, { turn: 0 });
   const envelope = await emitMessageEvent(
-    { onEvent: (event) => emitted.push(event) },
-    runtime,
+    { eventListener: { onEvent: (event) => emitted.push(event) }, runtime },
     "llm_delta",
     { text: "token" },
   );
@@ -131,7 +134,7 @@ test("message events commit with the execution-bound persistence scope", async (
   };
 
   beginAssistantMessageEventStream(runtime, { turn: 0 });
-  await emitMessageEvent({ onEvent() {} }, runtime, "thinking", {
+  await emitMessageEvent({ eventListener: { onEvent() {} }, runtime }, "thinking", {
     activityId: "activity-token",
     activityKind: "guidance_analysis",
     text: "token",
@@ -153,9 +156,13 @@ test("message event delivery exposes only the cross-layer persistence scope", as
   const emitted = [];
 
   beginAssistantMessageEventStream(runtime, { turn: 0 });
-  await emitMessageEvent({ onEvent: (event) => emitted.push(event) }, runtime, "llm_delta", {
-    text: "token",
-  });
+  await emitMessageEvent(
+    { eventListener: { onEvent: (event) => emitted.push(event) }, runtime },
+    "llm_delta",
+    {
+      text: "token",
+    },
+  );
 
   assert.equal(emitted[0]?.data?.persistenceScope, persistenceScope);
   assert.equal(Object.hasOwn(emitted[0]?.data || {}, "persistenceContext"), false);
@@ -165,18 +172,18 @@ test("one Turn Aggregate owns a contiguous event sequence across model messages"
   const runtime = runtimeForTurn();
   const listener = { onEvent() {} };
   const firstMessageId = beginAssistantMessageEventStream(runtime, { turn: 0 });
-  const first = await emitMessageEvent(listener, runtime, "thinking", {
+  const first = await emitMessageEvent({ eventListener: listener, runtime }, "thinking", {
     activityId: "activity-first",
     activityKind: "guidance_analysis",
     text: "first",
   });
-  const second = await emitMessageEvent(listener, runtime, "thinking", {
+  const second = await emitMessageEvent({ eventListener: listener, runtime }, "thinking", {
     activityId: "activity-second",
     activityKind: "guidance_analysis",
     text: "second",
   });
   const nextMessageId = beginAssistantMessageEventStream(runtime, { turn: 0 });
-  const next = await emitMessageEvent(listener, runtime, "thinking", {
+  const next = await emitMessageEvent({ eventListener: listener, runtime }, "thinking", {
     activityId: "activity-next",
     activityKind: "guidance_analysis",
     text: "next",
@@ -194,13 +201,13 @@ test("one Turn Aggregate owns a contiguous event sequence across model messages"
 test("model streams keep independent identities while sharing the run presentation identity", async () => {
   const runtime = runtimeForTurn({ presentationMessageId: "msg_preallocated" });
   const firstMessageId = beginAssistantMessageEventStream(runtime, { turn: 0 });
-  const first = await emitMessageEvent({ onEvent() {} }, runtime, "thinking", {
+  const first = await emitMessageEvent({ eventListener: { onEvent() {} }, runtime }, "thinking", {
     activityId: "activity-first",
     activityKind: "guidance_analysis",
     text: "first",
   });
   const nextMessageId = beginAssistantMessageEventStream(runtime, { turn: 0 });
-  const next = await emitMessageEvent({ onEvent() {} }, runtime, "thinking", {
+  const next = await emitMessageEvent({ eventListener: { onEvent() {} }, runtime }, "thinking", {
     activityId: "activity-next",
     activityKind: "guidance_analysis",
     text: "next",
@@ -279,9 +286,13 @@ test("workflow ownership is immutable and emitted by the common message stream",
   });
   initializeCurrentTurnMessageEventProjection(runtime);
   beginAssistantMessageEventStream(runtime, { turn: 0 });
-  const envelope = await emitMessageEvent({ onEvent() {} }, runtime, "llm_delta", {
-    text: "token",
-  });
+  const envelope = await emitMessageEvent(
+    { eventListener: { onEvent() {} }, runtime },
+    "llm_delta",
+    {
+      text: "token",
+    },
+  );
   assert.equal(envelope.payload.parentSessionId, "root-session");
   assert.equal(envelope.payload.workflowRunId, "workflow-run-1");
   assert.equal(envelope.payload.nodeExecutionId, "node-execution-1");
@@ -356,14 +367,13 @@ test("transient message events bypass the authority commit and take no sequence"
   const emitted = [];
   beginAssistantMessageEventStream(runtime, { turn: 0 });
   const delta = await emitMessageEvent(
-    { onEvent: (event) => emitted.push(event) },
-    runtime,
+    { eventListener: { onEvent: (event) => emitted.push(event) }, runtime },
     "llm_delta",
     {
       text: "token",
     },
   );
-  const durable = await emitMessageEvent({ onEvent() {} }, runtime, "thinking", {
+  const durable = await emitMessageEvent({ eventListener: { onEvent() {} }, runtime }, "thinking", {
     activityId: "activity-done",
     activityKind: "guidance_analysis",
     text: "done",

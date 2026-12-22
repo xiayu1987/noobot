@@ -115,6 +115,12 @@ export default {
       description: "Count threshold used by event protocol authority outbox pending batch size.",
     },
   },
+  backgroundTasks: {
+    eventBatchSize: {
+      name: "Background task event batch limit",
+      description: "Maximum background task state-change events read in one batch.",
+    },
+  },
   longMemory: {
     workAssistantCollaborationMaxItems: {
       name: "Long memory work assistant collaboration max items",

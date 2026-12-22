@@ -82,7 +82,12 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-async function mountArtifacts(readerFactory = createArtifactReader, downloadArtifactFile) {
+async function mountArtifacts(
+  readerFactory = createArtifactReader,
+  downloadArtifactFile,
+  tasks = { list: () => [] },
+) {
+  const unbindFiles = vi.fn();
   clearExtensionRegistry();
   const host = {
     extensionPoints: EXTENSION_POINTS,
@@ -106,6 +111,8 @@ async function mountArtifacts(readerFactory = createArtifactReader, downloadArti
       plugins: [installElementPlusComponents],
       provide: {
         [SESSION_DISPLAY_CONTROLLER]: {
+          bindArtifactFiles: () => unbindFiles,
+          backgroundTasks: tasks,
           getArtifactDirectoryScope: (sessionId) =>
             ownerId.value === null
               ? null
@@ -135,7 +142,71 @@ async function mountArtifacts(readerFactory = createArtifactReader, downloadArti
   const scrollTarget = wrapper.find(".character-session-artifacts");
   if (scrollTarget.exists()) scrollTarget.element.dispatchEvent(new Event("scroll"));
   await nextTick();
+  return unbindFiles;
 }
+
+it("releases the file index once when the panel unmounts", async () => {
+  const unbindFiles = await mountArtifacts();
+  expect(unbindFiles).not.toHaveBeenCalled();
+  wrapper.unmount();
+  wrapper = null;
+  expect(unbindFiles).toHaveBeenCalledOnce();
+});
+
+it("reveals a new running task before settlement without fetching its detail", async () => {
+  const rows = ref([]);
+  const detail = vi.fn();
+  await mountArtifacts(
+    () => ({ next: async () => ({ events: [], nextCursor: null }), dispose: async () => {} }),
+    undefined,
+    { list: () => rows.value, detail },
+  );
+  const task = {
+    taskId: "live-task",
+    toolName: "execute_script",
+    status: "running",
+    settledAt: null,
+  };
+  rows.value = [task];
+  await flushPromises();
+  const group = wrapper.get("details");
+  expect(group.element.open).toBe(true);
+  expect(group.get("button").text()).toContain(task.toolName);
+  await group.get("summary").trigger("click");
+  rows.value = [{ ...task, status: "succeeded", settledAt: 100 }];
+  await flushPromises();
+  expect(group.element.open).toBe(false);
+  expect(detail).not.toHaveBeenCalled();
+});
+
+it("opens the task directory without loading results until a task is selected", async () => {
+  const task = {
+    taskId: "3327e586-cd43-4467-855a-60ef84ff493c",
+    toolName: "execute_script",
+    turnScopeId: "source-turn",
+    status: "succeeded",
+    startedAt: 1,
+    acceptedAt: 2,
+    overdueAt: 5,
+    settledAt: 4,
+  };
+  const detail = vi.fn(async () => ({ ...task, result: { stdout: "done" } }));
+  await mountArtifacts(
+    () => ({ next: async () => ({ events: [], nextCursor: null }), dispose: async () => {} }),
+    undefined,
+    { list: () => [task], detail },
+  );
+  const directory = wrapper.get("details");
+  expect(directory.element.open).toBe(false);
+  await directory.get("summary").trigger("click");
+  expect(directory.element.open).toBe(true);
+  expect(detail).not.toHaveBeenCalled();
+  await directory.get("button").trigger("click");
+  await flushPromises();
+  expect(detail).toHaveBeenCalledExactlyOnceWith(task);
+  expect(directory.find("pre").exists()).toBe(false);
+  expect(document.body.querySelector(".noobot-side-drawer pre")?.textContent).toContain("done");
+});
 
 it("renders a file-only directory and reports denied downloads without losing the card", async () => {
   const attachmentId = "21ff6f86-8838-45bf-bc18-bd37bb9322c4";
@@ -145,6 +216,7 @@ it("renders a file-only directory and reports denied downloads without losing th
       {
         envelope: {
           protocol: { family: "session.file-artifact" },
+          identity: { sessionId: "session-one", turnScopeId: "source-turn" },
           payload: {
             attachment: { sessionId: "session-one", attachmentId, attachmentSource: "model" },
           },

@@ -109,9 +109,9 @@ export const INVOCATION_TOOL_SCHEMA = {
         key: "tools.script.fieldCommand",
         text: "Shell command.",
       },
-      executionMode: {
-        key: "tools.script.fieldExecutionMode",
-        text: "Execution mode: foreground (default) waits for completion and returns stdout/stderr directly; background also waits for completion, but keeps stdout/stderr under tool management and returns them as attachments afterward. Background does not return early; do not add &/nohup/disown inside the command.",
+      outputCapture: {
+        key: "tools.script.fieldOutputCapture",
+        text: "Output capture. inline (default) returns stdout/stderr and attaches oversized output. file saves output as attachments. Managed execution automatically transfers to the background task center after the foreground wait deadline. Query with help --tasks. Keep execution managed by avoiding &/nohup/disown in the command.",
       },
       includeLineNumbers: {
         key: "tools.script.fieldIncludeLineNumbers",

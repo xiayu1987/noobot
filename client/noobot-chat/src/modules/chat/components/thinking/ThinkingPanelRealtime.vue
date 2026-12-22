@@ -121,14 +121,18 @@ watch(
   >
     <template #title>
       <div class="thinking-title-row">
-        <span class="thinking-elapsed noobot-flat-chip">
+        <span class="thinking-elapsed noobot-flat-chip noobot-flat-chip--compact">
           <span class="noobot-thinking-sweep-text">{{
             translate("message.thinkingElapsed", { duration: thinkingDurationLabel })
           }}</span>
         </span>
-        <span v-if="thinkingModelLoopRound > 0" class="thinking-loop-round noobot-flat-chip">{{
-          translate("message.thinkingModelLoopRound", { round: thinkingModelLoopRound })
-        }}</span>
+        <span
+          v-if="thinkingModelLoopRound > 0"
+          class="thinking-loop-round noobot-flat-chip noobot-flat-chip--compact"
+          >{{
+            translate("message.thinkingModelLoopRound", { round: thinkingModelLoopRound })
+          }}</span
+        >
       </div>
     </template>
     <BaseTabPanelBody class="thinking-realtime-body">
@@ -235,13 +239,7 @@ watch(
 
 .thinking-elapsed,
 .thinking-loop-round {
-  font-size: var(--noobot-font-size-xs);
   color: var(--noobot-thinking-muted);
-  gap: var(--noobot-space-2xs);
-  padding: 0 var(--noobot-space-xs);
-  min-height: 20px;
-  line-height: var(--noobot-line-height-compact);
-  border-radius: var(--noobot-radius-pill);
 }
 .thinking-analysis-block {
   flex: 0 0 auto;

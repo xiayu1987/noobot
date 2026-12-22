@@ -14,6 +14,7 @@ import { runAgentTurn } from "../runtime/index.js";
 import { WorkspaceService } from "./workspace-infra/workspace-service.js";
 import { resolveAttachments } from "../context/providers/attachment-resolver.js";
 import { text, isFunction } from "@noobot/shared/value";
+import { closeOwnedTasks } from "../runtime/tool-tasks/task-supervisor.js";
 
 export * as hook from "./hook/index.js";
 
@@ -98,8 +99,13 @@ export class BotManager {
     return this.sessionRunner.runConfigPluginPreparer.readRuntimeParamReceipt(pluginId, paramId);
   }
 
-  async close() {
+  async drainBackgroundTasks() {
     await this.sessionRunner.close();
+    await closeOwnedTasks(this);
+  }
+
+  async close() {
+    await this.drainBackgroundTasks();
     await this.sessionRuntime.close();
   }
 

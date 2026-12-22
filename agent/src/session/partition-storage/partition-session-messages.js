@@ -596,7 +596,7 @@ export class PartitionSessionMessages {
           (operation) => this.#transactions.read(snapshot, operation),
           scope,
           snapshot,
-          { turnScopeId, includeToolDetails: true },
+          { turnScopeId, includeToolDetails: true, detailPage: page },
         );
         budget.consume("bytes", messageReadJsonBytes(thinking));
         page.lifecycle = lifecycle;

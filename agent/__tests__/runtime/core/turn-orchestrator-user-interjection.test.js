@@ -66,6 +66,13 @@ test("an interjection accepted during the final model call is consumed before co
     invokeWithToolsTurnFn: async () => {
       invocation += 1;
       observedModelInputs.push(modelContext.messages.map((message) => message.content));
+      currentTurnMessages.push({
+        messageUid: `assistant-uid-${invocation}`,
+        role: "assistant",
+        modelMessageId: `assistant-${invocation}`,
+        content: "candidate answer",
+        chatPresentation: true,
+      });
       return {
         aiContentText:
           invocation === 1 ? "answer before interjection" : "answer after interjection",
@@ -92,7 +99,7 @@ test("an interjection accepted during the final model call is consumed before co
 
   assert.equal(result.output, "answer after interjection");
   assert.equal(invocation, 2);
-  assert.equal(consumeCount, 1);
+  assert.equal(consumeCount, 2);
   assert.equal(queueSealed, true);
   assert.deepEqual(observedModelInputs[1], ["first", "second"]);
   assert.deepEqual(

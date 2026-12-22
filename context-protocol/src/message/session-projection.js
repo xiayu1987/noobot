@@ -108,6 +108,8 @@ const PROJECTED_TEXT_FIELDS = Object.freeze([
   "relayCorrelationId",
   "terminalStatus",
   "terminalReason",
+  "taskControlKey",
+  "taskControlUserMessageUid",
 ]);
 
 const PROJECTED_FLAG_FIELDS = Object.freeze([

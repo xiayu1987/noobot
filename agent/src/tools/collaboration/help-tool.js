@@ -14,6 +14,7 @@ import { nativeFeatures } from "../execution/runtime/native-features.js";
 import { ERROR_CODE } from "../../shared/errors/constants.js";
 import { HELP_COMMAND, HELP_COMMAND_NAMES, HELP_COMMAND_OPTIONS } from "./help-command-contract.js";
 import { parseHelpCommand } from "./help-command-parser.js";
+import { queryTasks } from "../../runtime/tool-tasks/task-query.js";
 import {
   ATTACHMENT_SOURCES,
   EXPERIENCE_PATH_FIELDS,
@@ -225,8 +226,10 @@ function buildParseFailure(runtime, parsed) {
   };
 }
 
-async function dispatchHelpCommand({ runtime, agentContext, command, options }) {
+async function dispatchHelpCommand({ runtime, agentContext, command, options, signal }) {
   switch (command) {
+    case HELP_COMMAND.TASKS:
+      return completed(command, await queryTasks(runtime.systemRuntime, options, signal));
     case HELP_COMMAND.TOOLS:
       return buildToolsResult({
         runtime,
@@ -274,7 +277,7 @@ export function createHelpTool({ agentContext } = {}) {
   const runtime = getRuntimeFromAgentContext(agentContext);
   const helpTool = structuredTool(
     runtime,
-    async ({ command }) => {
+    async ({ command }, toolConfig = {}) => {
       const parsed = parseHelpCommand(command);
       const payload = parsed.ok
         ? await dispatchHelpCommand({
@@ -282,6 +285,7 @@ export function createHelpTool({ agentContext } = {}) {
             agentContext,
             command: parsed.command,
             options: parsed.options,
+            signal: toolConfig.signal,
           })
         : buildParseFailure(runtime, parsed);
       return toToolJsonResult(HELP_TOOL_NAME, payload);

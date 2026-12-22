@@ -18,6 +18,7 @@ export function emptyPartitionSession({ sessionId, parentSessionId, committedAt 
     dialogOrder: [],
     turnTimings: [],
     sessionArtifactEvents: [],
+    backgroundTasks: [],
     turnLifecycle: createEmptyTurnLifecycle(),
     createdAt: committedAt,
     updatedAt: committedAt,

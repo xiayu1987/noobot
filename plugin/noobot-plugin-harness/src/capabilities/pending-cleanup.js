@@ -3,14 +3,12 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import {
-  CAPABILITY_DOMAIN,
-  appendCapabilityLog,
-  ensureHarnessBucket,
-} from "./handlers/shared/index.js";
+import { CAPABILITY_DOMAIN, appendCapabilityLog } from "./handlers/shared/index.js";
+import { readHarnessBucket } from "./handlers/shared/bucket-utils.js";
 import { HOOK_POINT } from "@noobot/hook-protocol";
 import { HarnessPendingTtlHookTurnsSchema } from "../core/options.js";
 import { requireHarnessStateField } from "../core/bucket-contract.js";
+import { DEFAULT_HARNESS_FLAGS, DEFAULT_HARNESS_PENDING } from "./handlers/shared/constants.js";
 import { text, isObjectLike, isPlainObject } from "@noobot/shared/value";
 
 const TRACKED_PENDING_KEYS = Object.freeze([
@@ -51,24 +49,10 @@ function resolveCurrentHookTurn(state = {}) {
   return turn;
 }
 
-function isPendingKeyActive(key = "", value = null) {
-  if (
-    key === "summary" ||
-    key === "analysis" ||
-    key === "planRevision" ||
-    key === "planRefinement" ||
-    key === "phaseAcceptance"
-  )
-    return value === true;
-  if (key === "guidance" || key === "acceptanceSemanticValidation")
-    return value !== null && value !== undefined;
-  return Boolean(value);
-}
-
 export function setPendingStateWithMeta(state, key, value) {
   requireHarnessStateField("pending", key, value);
   const pendingMeta = ensurePendingMeta(state);
-  const active = isPendingKeyActive(key, value);
+  const active = value !== DEFAULT_HARNESS_PENDING[key];
   const hookTurn = active ? resolveCurrentHookTurn(state) : null;
   state.pending[key] = value;
   if (active) {
@@ -114,87 +98,78 @@ function shouldTickHookTurn(point = "") {
   return HOOK_TURN_TICK_POINTS.has(text(point));
 }
 
-export function cleanupExpiredPendingOnHook(point = "", ctx = {}, meta = {}) {
+const PENDING_GROUP = {
+  name: "pending",
+  keys: TRACKED_PENDING_KEYS,
+  defaults: DEFAULT_HARNESS_PENDING,
+  write: setPendingStateWithMeta,
+};
+const CAPTURE_GROUP = {
+  name: "flags",
+  keys: TRACKED_CAPTURE_FLAG_KEYS,
+  defaults: DEFAULT_HARNESS_FLAGS,
+  write: setCaptureFlagStateWithMeta,
+};
+
+function collectExpired(state, { name, keys, defaults }, currentTurn, ttlTurns) {
+  const expired = [];
+  for (const key of keys) {
+    if (state[name][key] === defaults[key]) continue;
+    const since = state.pendingMeta[name][key];
+    if (since === undefined) throw new TypeError(`invalid_harness_pending_time:${key}`);
+    if (since === null || currentTurn - since > ttlTurns) expired.push(key);
+  }
+  return expired;
+}
+
+function clearExpired(state, { name, keys, defaults, write }, expired) {
+  const times = state.pendingMeta[name];
+  for (const key of keys) {
+    if (state[name][key] === defaults[key] && Object.hasOwn(times, key)) delete times[key];
+  }
+  for (const key of expired) write(state, key, defaults[key]);
+}
+
+export function cleanupExpiredPendingOnHook(point, ctx, meta) {
   const ttlTurns = HarnessPendingTtlHookTurnsSchema.parse(
     meta.harness?.runtimeParams?.pendingTtlHookTurns,
   );
-  const holder = ensureHarnessBucket(ctx);
-  if (!holder) return false;
-  const { state } = holder;
-  if (shouldTickHookTurn(point)) {
-    state.counters.hookTurns = resolveCurrentHookTurn(state) + 1;
+  const bucket = readHarnessBucket(ctx);
+  if (!bucket) return false;
+  const { state } = bucket;
+  const currentTurn = resolveCurrentHookTurn(state) + Number(shouldTickHookTurn(point));
+  if (!Number.isSafeInteger(currentTurn)) throw new TypeError("invalid_harness_state:hookTurns");
+  if (ttlTurns === 0) {
+    state.counters.hookTurns = currentTurn;
+    return false;
   }
-  const currentTurn = resolveCurrentHookTurn(state);
-  if (ttlTurns <= 0) return false;
-
   const pendingMeta = ensurePendingMeta(state);
-  const pendingTurns = pendingMeta.pending;
-  const flagTurns = pendingMeta.flags;
-  let clearedCount = 0;
-  const clearedPendingKeys = [];
-  const clearedFlagKeys = [];
-
-  for (const key of TRACKED_PENDING_KEYS) {
-    const active = isPendingKeyActive(key, state?.pending?.[key]);
-    if (!active) {
-      delete pendingTurns[key];
-      continue;
-    }
-    if (pendingTurns[key] === undefined) throw new TypeError(`invalid_harness_pending_time:${key}`);
-    if (pendingTurns[key] !== null && currentTurn - pendingTurns[key] <= ttlTurns) continue;
-    setPendingStateWithMeta(
-      state,
-      key,
-      key === "analysis" ||
-        key === "planRevision" ||
-        key === "planRefinement" ||
-        key === "phaseAcceptance"
-        ? false
-        : null,
-    );
-    clearedCount += 1;
-    clearedPendingKeys.push(key);
-  }
-
-  for (const key of TRACKED_CAPTURE_FLAG_KEYS) {
-    const active = state?.flags?.[key] === true;
-    if (!active) {
-      delete flagTurns[key];
-      continue;
-    }
-    if (flagTurns[key] === undefined) throw new TypeError(`invalid_harness_pending_time:${key}`);
-    if (flagTurns[key] !== null && currentTurn - flagTurns[key] <= ttlTurns) continue;
-    setCaptureFlagStateWithMeta(state, key, false);
-    clearedCount += 1;
-    clearedFlagKeys.push(key);
-  }
-
-  if (clearedCount > 0) {
-    const lastWarnTurn = state.pendingMeta.lastWarnHookTurn;
-    const shouldWarn =
-      lastWarnTurn === null ||
-      currentTurn - lastWarnTurn >= meta.harness.runtimeParams.pendingWarnCooldownTurns;
-    if (shouldWarn) {
-      state.pendingMeta.lastWarnHookTurn = currentTurn;
-      const logged = appendCapabilityLog(ctx, {
-        domain: CAPABILITY_DOMAIN.GUIDANCE,
-        event: "pending_state_ttl_cleaned",
-        detail: {
-          point: String(point || "unknown"),
-          ttlTurns,
-          hookTurns: currentTurn,
-          clearedCount,
-          clearedPendingKeys,
-          clearedFlagKeys,
-        },
-      });
-      if (!logged) {
-        console.warn(
-          `[harness] cleaned ${clearedCount} stale pending state(s) on ${String(point || "unknown")} after ${ttlTurns} hook turns`,
-        );
-      }
-    }
+  const clearedPendingKeys = collectExpired(state, PENDING_GROUP, currentTurn, ttlTurns);
+  const clearedFlagKeys = collectExpired(state, CAPTURE_GROUP, currentTurn, ttlTurns);
+  state.counters.hookTurns = currentTurn;
+  clearExpired(state, PENDING_GROUP, clearedPendingKeys);
+  clearExpired(state, CAPTURE_GROUP, clearedFlagKeys);
+  const clearedCount = clearedPendingKeys.length + clearedFlagKeys.length;
+  if (!clearedCount) return false;
+  const lastWarnTurn = pendingMeta.lastWarnHookTurn;
+  if (
+    lastWarnTurn !== null &&
+    currentTurn - lastWarnTurn < meta.harness.runtimeParams.pendingWarnCooldownTurns
+  )
     return true;
-  }
-  return false;
+  const logged = appendCapabilityLog(ctx, {
+    domain: CAPABILITY_DOMAIN.GUIDANCE,
+    event: "pending_state_ttl_cleaned",
+    detail: {
+      point,
+      ttlTurns,
+      hookTurns: currentTurn,
+      clearedCount,
+      clearedPendingKeys,
+      clearedFlagKeys,
+    },
+  });
+  if (!logged) throw new Error("harness_pending_cleanup_log_failed");
+  pendingMeta.lastWarnHookTurn = currentTurn;
+  return true;
 }

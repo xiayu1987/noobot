@@ -73,6 +73,15 @@ function createUseChatListFixture(overrides = {}) {
       ),
     );
   const authFetch = vi.fn((url, options) => {
+    if (url.endsWith("/background-tasks/stream") && options.method === "GET") {
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"tasks":[]}\n'));
+          options.signal.addEventListener("abort", () => controller.close(), { once: true });
+        },
+      });
+      return Promise.resolve({ ok: true, body });
+    }
     if (url.endsWith("/display-page") && options.method === "DELETE")
       return jsonResponse({
         ok: true,

@@ -24,6 +24,8 @@ export const BACKEND_COMMON_EN_US = {
     `Tool loop has run ${Number(params.loopCount || 0)} turns. If you run into a problem, call ${String(params.helpToolName || "help")}; otherwise, continue.`,
   "agent.taskCheckSingleToolPrompt":
     "task_check must be called alone and cannot appear in the same tool-call turn as other tools.",
+  "agent.managedCallTransferred":
+    "Transferred to the session background task center and not yet complete. Do not execute it again.",
   "agent.noFinalResponseRetryPrompt": (params = {}) =>
     `[No final answer retry #${Number(params.ordinal || 0)}] The previous model response had no final answer (it was empty or contained only reasoning) and no tool call. Give the final answer directly, or call the tools needed to continue.`,
   "agent.userMetaTag": "User Metadata",

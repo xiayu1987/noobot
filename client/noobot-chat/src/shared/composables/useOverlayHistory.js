@@ -7,7 +7,10 @@ import { getCurrentScope, onScopeDispose, watch } from "vue";
 
 export const OVERLAY_DEPTH_STATE_KEY = "noobotOverlayDepth";
 export const OVERLAY_ROUTE_QUERY_KEY = "overlay";
-export const OVERLAY_ROUTE = Object.freeze({ FILE_PREVIEW: "file-preview" });
+export const OVERLAY_ROUTE = Object.freeze({
+  FILE_PREVIEW: "file-preview",
+  BACKGROUND_TASK: "background-task",
+});
 
 const openOverlays = [];
 const pendingOverlays = new Set();

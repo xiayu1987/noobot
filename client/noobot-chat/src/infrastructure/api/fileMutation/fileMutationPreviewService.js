@@ -11,50 +11,29 @@ import {
 import { requireAuthenticatedFetcher } from "../../http/authenticatedHttpService.js";
 import { saveFileBlob } from "../../downloads/fileDownloadService.js";
 
-async function getMutationFile({
-  userId = "",
-  sessionId = "",
-  sessionScope = null,
-  mutationId = "",
-  signal,
-} = {}) {
-  const response = await getWorkspaceFileMutationFileApi(
+async function loadPreview(request, { userId, sessionId, sessionScope, mutationId, signal }) {
+  const response = await request(
     { userId, sessionId, sessionScope, mutationId },
     { fetcher: requireAuthenticatedFetcher(), signal },
   );
-  if (!response?.ok) throw new Error(`failed to load file: ${response?.status || 500}`);
+  if (!response.ok) throw new Error(`failed to load mutation preview: ${response.status}`);
   const data = await response.json();
-  if (!data?.ok) throw new Error(data?.error || "file not found");
+  if (data?.ok !== true) {
+    if (!data?.error) throw new TypeError("invalid mutation preview response");
+    throw new Error(data.error);
+  }
   return data;
 }
+
 export const fileMutationPreviewService = Object.freeze({
-  async getFile({
-    userId = "",
-    sessionId = "",
-    sessionScope = null,
-    mutationId = "",
-    signal,
-  } = {}) {
-    return getMutationFile({ userId, sessionId, sessionScope, mutationId, signal });
+  getFile(options) {
+    return loadPreview(getWorkspaceFileMutationFileApi, options);
   },
-  async getDiff({
-    userId = "",
-    sessionId = "",
-    sessionScope = null,
-    mutationId = "",
-    signal,
-  } = {}) {
-    const response = await getWorkspaceFileMutationDiffApi(
-      { userId, sessionId, sessionScope, mutationId },
-      { fetcher: requireAuthenticatedFetcher(), signal },
-    );
-    if (!response?.ok) throw new Error(`failed to load file diff: ${response?.status || 500}`);
-    const data = await response.json();
-    if (!data?.ok) throw new Error(data?.error || "file diff not found");
-    return data;
+  getDiff(options) {
+    return loadPreview(getWorkspaceFileMutationDiffApi, options);
   },
 
-  async downloadFile({ userId = "", sessionId = "", mutationRef } = {}) {
+  async downloadFile({ userId, sessionId, mutationRef }) {
     const response = await downloadWorkspaceFileMutationApi(
       {
         userId,

@@ -80,5 +80,9 @@ test("interjection admission and duplicate lookup never expand the current turn"
   assert.deepEqual(appendUserInterjectionMessage({ runtime, interjection }), first);
   assert.deepEqual(runtime.currentTurnMessages.readPendingChanges(), pending);
   assert.equal(pending.entries.length, 1);
-  assert.equal(runtime.activeMessageContext.messageBlocks.incremental.length, 1);
+  assert.equal(runtime.activeMessageContext.messageBlocks.incremental.length, 2);
+  assert.equal(
+    runtime.activeMessageContext.messageBlocks.incremental[1].additional_kwargs.sourceMessageUid,
+    interjection.messageUid,
+  );
 });

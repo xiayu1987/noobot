@@ -12,7 +12,7 @@ import {
 } from "@noobot/execution-isolation-protocol";
 import { toToolJsonResult } from "../../core/tool-json-result.js";
 import { persistTransferArtifacts } from "../../../transfer-adapter/index.js";
-import { EXECUTE_SCRIPT_TOOL_NAME, SCRIPT_EXECUTION_MODE } from "./constants.js";
+import { EXECUTE_SCRIPT_TOOL_NAME, SCRIPT_OUTPUT_CAPTURE } from "./constants.js";
 import { buildOutputTransferDeclaration } from "./output-transfer-declaration.js";
 import { text, isObjectLike } from "@noobot/shared/value";
 
@@ -45,7 +45,7 @@ export function buildScriptExecutionMeta({ executionPolicy = {} } = {}) {
   });
 }
 
-async function buildBackgroundOutputArtifact({ filePath, byteLength, name, role }) {
+async function buildFileOutputArtifact({ filePath, byteLength, name, role }) {
   if (byteLength === 0) return null;
   const bytes = await readFile(filePath);
   return {
@@ -56,15 +56,15 @@ async function buildBackgroundOutputArtifact({ filePath, byteLength, name, role 
   };
 }
 
-async function persistBackgroundScriptOutput({ runtime, result, identity }) {
+async function persistFileScriptOutput({ runtime, result, identity }) {
   const artifacts = [
-    await buildBackgroundOutputArtifact({
+    await buildFileOutputArtifact({
       filePath: result.stdoutPath,
       byteLength: result.stdoutBytes,
       name: "execute-script-stdout.txt",
       role: "stdout",
     }),
-    await buildBackgroundOutputArtifact({
+    await buildFileOutputArtifact({
       filePath: result.stderrPath,
       byteLength: result.stderrBytes,
       name: "execute-script-stderr.txt",
@@ -92,7 +92,7 @@ async function persistBackgroundScriptOutput({ runtime, result, identity }) {
 
 export async function toolFileBackedExecResult(mode, r, extra, options) {
   const { runtime, identity, outputFileEnvelopes, outputResources } = options;
-  const persisted = await persistBackgroundScriptOutput({
+  const persisted = await persistFileScriptOutput({
     runtime,
     result: r,
     identity,
@@ -106,7 +106,7 @@ export async function toolFileBackedExecResult(mode, r, extra, options) {
   return toToolJsonResult(EXECUTE_SCRIPT_TOOL_NAME, {
     ok,
     mode,
-    executionMode: SCRIPT_EXECUTION_MODE.BACKGROUND,
+    outputCapture: SCRIPT_OUTPUT_CAPTURE.FILE,
     ...extra,
     ...(r.workspaceChanges !== undefined ? { workspaceChanges: r.workspaceChanges } : {}),
     termination,

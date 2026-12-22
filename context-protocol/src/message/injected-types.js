@@ -5,6 +5,9 @@
  */
 
 export const CONTEXT_INJECTED_MESSAGE_TYPE = Object.freeze({
+  BACKGROUND_TASKS_PENDING: "noobot.background_tasks_pending",
+  BACKGROUND_TASK_COMPLETED: "noobot.background_task_completed",
+  BACKGROUND_TASKS_OVERDUE: "noobot.background_tasks_overdue",
   USER_INTERJECTION: "noobot.user_interjection",
   PHASE_SUMMARY_RESULT: "noobot.phase_summary_result",
   TASK_CHECK_PROMPT: "noobot.task_check_prompt",

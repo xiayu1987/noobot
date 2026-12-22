@@ -125,7 +125,11 @@ async function ensureDockerContainer(built) {
   await execFileAsync(built.executable, built.startArgs, { windowsHide: true });
 }
 
-async function terminateDockerExecution(built) {
+export async function isDockerExecutionRunning(resource) {
+  return Boolean((await signalDockerExecution(resource, "CHECK")).trim());
+}
+
+export async function terminateDockerExecution(built) {
   const failures = [];
   for (const signal of ["TERM", "KILL"]) {
     try {
@@ -167,6 +171,14 @@ export async function runDockerCommand({
           abortSignal,
           {
             ...runnerOptions,
+            onResource: (process) =>
+              runnerOptions.onResource?.({
+                kind: "docker-exec",
+                executable: built.executable,
+                containerName: built.containerName,
+                executionToken: built.executionToken,
+                process,
+              }),
             onTerminate: () => terminateDockerExecution(built),
           },
         );

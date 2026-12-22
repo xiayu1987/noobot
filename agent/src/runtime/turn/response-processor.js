@@ -5,7 +5,11 @@
  */
 import { emitEvent } from "../../events/index.js";
 import { HELP_TOOL_NAME } from "../../tools/collaboration/help-tool.js";
-import { startToolCallInTurn, settleStartedToolCallInTurn } from "../tool-execution/tool-runner.js";
+import {
+  isManagedCall,
+  startToolCallInTurn,
+  settleStartedToolCallInTurn,
+} from "../tool-execution/tool-runner.js";
 import { runAgentRuntimeHook } from "../../extensions/hooks/index.js";
 import { HOOK_PHASE_STATUS, HOOK_POINT } from "@noobot/hook-protocol";
 import { buildHookContext } from "../hooks/hook-context-builder.js";
@@ -13,6 +17,7 @@ import { getSystemRuntimeFromRuntime } from "../../context/agent-context-accesso
 import { text } from "@noobot/shared/value";
 
 function updateToolFailureState({ modelState, toolCallResult }) {
+  if (toolCallResult.delivery?.kind === "accepted") return;
   const systemRuntime = getSystemRuntimeFromRuntime(modelState.runtime);
   const toolName = text(toolCallResult?.call?.name);
   if (!toolName) return;
@@ -84,20 +89,20 @@ export async function processToolResults({
     throw failure;
   }
 
-  let toolCallSettlements;
-  let toolCallResults;
-  let settlementErrors;
+  const settleBatch = () =>
+    Promise.allSettled(starts.map(({ value }) => settleStartedToolCallInTurn(value)));
+
+  const delivered = starts.some(({ value }) => isManagedCall(value)) ? await settleBatch() : null;
+  const settlementErrors = [];
+  const toolCallSettlements = [];
+  const toolCallResults = [];
   await runtime.withCurrentTurnPersistenceBatch(async () => {
-    const completed = await Promise.allSettled(
-      starts.map((entry) => settleStartedToolCallInTurn(entry.value)),
-    );
-    settlementErrors = completed
-      .filter((entry) => entry.status === "rejected")
-      .map((entry) => entry.reason);
-    toolCallSettlements = [];
-    toolCallResults = [];
+    const completed = delivered ?? (await settleBatch());
     for (const [resultIndex, entry] of completed.entries()) {
-      if (entry.status === "rejected") continue;
+      if (entry.status === "rejected") {
+        settlementErrors.push(entry.reason);
+        continue;
+      }
       const settlement = entry.value;
       const toolCallResult = settlement.result;
       toolCallSettlements.push(settlement);

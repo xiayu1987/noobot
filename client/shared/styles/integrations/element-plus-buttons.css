@@ -71,10 +71,9 @@ button,
 }
 
 .el-button.noobot-toggle-button {
-  color: var(--noobot-text-main);
-  border: 1px solid var(--noobot-panel-border);
-  border-radius: var(--noobot-radius-sm);
-  background: var(--noobot-control-bg);
+  color: var(--noobot-btn-secondary-text);
+  border: 1px solid var(--noobot-btn-secondary-border);
+  background: var(--noobot-btn-secondary-bg);
 }
 
 .el-button.noobot-toggle-button:hover:not(:disabled):not([aria-pressed="true"]) {
@@ -89,7 +88,7 @@ button,
 }
 
 .el-button.noobot-pill-option {
-  min-height: 28px;
+  min-height: var(--noobot-control-height-xs);
   margin: 0;
   padding: var(--noobot-space-2xs) var(--noobot-space-md);
   border-radius: var(--noobot-radius-pill);
@@ -102,16 +101,16 @@ button,
 }
 
 .noobot-pill-option.el-button--default {
-  color: var(--noobot-text-main);
-  border-color: color-mix(in srgb, var(--noobot-panel-border) 82%, transparent);
-  background: var(--noobot-control-bg);
+  color: var(--noobot-btn-secondary-text);
+  border-color: color-mix(in srgb, var(--noobot-btn-secondary-border) 82%, transparent);
+  background: var(--noobot-btn-secondary-bg);
 }
 
 .noobot-pill-option.el-button--default:hover,
 .noobot-pill-option.el-button--default:focus {
   color: var(--noobot-text-accent);
-  border-color: color-mix(in srgb, var(--noobot-accent) 48%, var(--noobot-panel-border));
-  background: color-mix(in srgb, var(--noobot-accent) 9%, var(--noobot-control-bg));
+  border-color: color-mix(in srgb, var(--noobot-accent) 48%, var(--noobot-btn-secondary-border));
+  background: color-mix(in srgb, var(--noobot-accent) 9%, var(--noobot-btn-secondary-bg));
 }
 
 .noobot-pill-option.el-button--primary {

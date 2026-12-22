@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { drainSessionTasks } from "../../../runtime/tool-tasks/task-supervisor.js";
 import { hash } from "node:crypto";
 import { filePath as path } from "@noobot/path-resolver";
 import { createSessionDeletedError } from "@noobot/session-protocol";
@@ -120,6 +121,16 @@ class SessionAccessMethods {
       return { ...current, branchDeletions: { ...operations, [key]: next } };
     });
     return sessionTombstoneBranchDeletions(state)[key];
+  }
+
+  withDeletedTasksDrained(userId, targets, remove) {
+    const next = (index) => {
+      if (index === targets.length) return remove();
+      const { sessionId, directory } = targets[index];
+      const sessionDir = path.join(this._basePath(userId), ...directory);
+      return drainSessionTasks({ userId, sessionId, sessionDir }, () => next(index + 1));
+    };
+    return next(0);
   }
 
   async releaseDeletedSessionReads(userId, targets) {

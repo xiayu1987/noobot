@@ -105,6 +105,12 @@ export default {
       description: "事件协议权威状态发件箱待处理批次大小使用的数量阈值。",
     },
   },
+  backgroundTasks: {
+    eventBatchSize: {
+      name: "后台任务事件批次上限",
+      description: "单次读取后台任务状态变更事件的数量上限。",
+    },
+  },
   longMemory: {
     workAssistantCollaborationMaxItems: {
       name: "长期记忆工作助手协作最大条目",

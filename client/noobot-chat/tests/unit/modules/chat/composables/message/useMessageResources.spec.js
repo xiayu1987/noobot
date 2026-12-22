@@ -12,6 +12,45 @@ import { reduceMessageEvent } from "../../../../../../src/modules/chat/runtime/e
 import { useMessageResources } from "../../../../../../src/modules/chat/composables/message/useMessageResources.js";
 
 describe("message attachment resources", () => {
+  it("updates the source assistant when a file arrives after the message snapshot", () => {
+    const files = ref([]);
+    const message = {
+      role: "assistant",
+      sessionId: "s1",
+      turnScopeId: "t1",
+      presentationMessageId: "p1",
+    };
+    const scope = effectScope();
+    try {
+      const { artifacts } = scope.run(() =>
+        useMessageResources({
+          getMessage: () => message,
+          getUserId: () => "u1",
+          controller: {
+            isPersistedMessage: () => false,
+            getMessageSnapshot: () => null,
+            getSessionGeneration: () => 1,
+            getTurnFiles: (row) => (row.turnScopeId === "t1" ? files.value : []),
+          },
+        }),
+      );
+      expect(artifacts.value.displayedAttachments).toEqual([]);
+      files.value = [
+        {
+          sessionId: "s1",
+          attachmentSource: "session-artifact",
+          attachmentId: "a1",
+          name: "a.txt",
+        },
+      ];
+      expect(artifacts.value.displayedAttachments).toEqual(files.value);
+      files.value = [];
+      expect(artifacts.value.displayedAttachments).toEqual([]);
+    } finally {
+      scope.stop();
+    }
+  });
+
   it("renders a restored assistant's final answer independently of the running snapshot", async () => {
     const event = canonicalMessageEvent({ eventType: "authoritative_final_content", text: "done" });
     const target = ref(

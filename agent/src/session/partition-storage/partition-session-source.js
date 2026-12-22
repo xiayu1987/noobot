@@ -14,6 +14,7 @@ import { checkPartitionMessageStorage } from "./partition-message-record.js";
 import { readPartitionSessionArtifactEventWindow } from "./partition-outbox.js";
 import { PartitionTransactions } from "./partition-transactions.js";
 import { PartitionSessionTransactions } from "./partition-session-transactions.js";
+import { readTaskArtifacts } from "../../runtime/tool-tasks/task-repository.js";
 import { readPartitionReplacement } from "@noobot/session-protocol/partition-turn-visibility";
 import { readPartitionSessionAutoTitle } from "./partition-session-title.js";
 
@@ -108,6 +109,7 @@ export function readPartitionExecutionSource({ journal, snapshot, scope, executi
 }
 
 export async function readPartitionSessionSource({
+  taskScope,
   journal,
   snapshot,
   scope,
@@ -172,5 +174,6 @@ export async function readPartitionSessionSource({
       replacedTurns,
     },
     sessionArtifactEvents,
+    backgroundTasks: taskScope ? await readTaskArtifacts(taskScope) : [],
   };
 }

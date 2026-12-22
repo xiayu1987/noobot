@@ -20,6 +20,7 @@ function createLoopRuntime({ interjectionBatches = [] } = {}) {
     sealUserInterjectionQueueIfEmpty: () => pending.length === 0,
     consumeUserInterjections: async () => pending.shift(),
   });
+  runtime.persistCurrentTurnMessages = async () => {};
   runtime.activeMessageContext = createModelContext({
     messageBlocks: { system: [], history: [], incremental: [] },
     activeTurnIdentity: { dialogProcessId: "dialog-1", turnScopeId: "scope-1" },
@@ -77,7 +78,18 @@ test("loop-limit final turns reset their active flag before continuing interject
     ...passiveLoopControls,
     invokeNoToolsTurnFn: async ({ turn }) => {
       engagedByTurn.push([turn, isMainFlowFinalNoToolsTurnEngaged(runtime)]);
-      return { output: "final", turnMessageStore: runtime.currentTurnMessages };
+      runtime.currentTurnMessages.push({
+        messageUid: `assistant-uid-${turn}`,
+        role: "assistant",
+        modelMessageId: `assistant-${turn}`,
+        content: "final",
+        chatPresentation: false,
+      });
+      return {
+        output: "final",
+        modelMessageId: `assistant-${turn}`,
+        turnMessageStore: runtime.currentTurnMessages,
+      };
     },
     invokeWithToolsTurnFn: async ({ turn }) => {
       engagedByTurn.push([turn, isMainFlowFinalNoToolsTurnEngaged(runtime)]);

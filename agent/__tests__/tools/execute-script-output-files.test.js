@@ -162,8 +162,8 @@ function invokeScript(tool, args) {
   return tool.invoke(args, { configurable: { transferIdentity: TEST_TRANSFER_IDENTITY } });
 }
 
-for (const executionMode of ["background", "foreground"]) {
-  test(`execute_script: ${executionMode} stdout/stderr 与 outputFiles 使用独立传输身份`, async (t) => {
+for (const outputCapture of ["file", "inline"]) {
+  test(`execute_script: ${outputCapture} stdout/stderr 与 outputFiles 使用独立传输身份`, async (t) => {
     const basePath = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-script-transfer-parts-"));
     t.after(() => fs.rm(basePath, { recursive: true, force: true }));
     const { captured, service } = buildCapturingAttachmentService();
@@ -180,7 +180,7 @@ for (const executionMode of ["background", "foreground"]) {
           process.stderr.write('diagnostic');
         `,
         ),
-        executionMode,
+        outputCapture,
         riskLevel: "low",
         outputFiles: [path.join(basePath, "普通 文件.txt")],
       }),
@@ -218,8 +218,8 @@ for (const executionMode of ["background", "foreground"]) {
   });
 }
 
-for (const executionMode of ["foreground", "background"]) {
-  test(`execute_script: ${executionMode} 执行失败不收集声明输出`, async (t) => {
+for (const outputCapture of ["inline", "file"]) {
+  test(`execute_script: ${outputCapture} 执行失败不收集声明输出`, async (t) => {
     const basePath = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-failed-script-output-"));
     t.after(() => fs.rm(basePath, { recursive: true, force: true }));
     const { captured, service } = buildCapturingAttachmentService();
@@ -229,7 +229,7 @@ for (const executionMode of ["foreground", "background"]) {
           basePath,
           "import { writeFile } from 'node:fs/promises'; await writeFile('partial.txt', 'partial'); process.exitCode = 7;",
         ),
-        executionMode,
+        outputCapture,
         riskLevel: "low",
         outputFiles: [path.join(basePath, "partial.txt"), path.join(basePath, "not-written.txt")],
       }),

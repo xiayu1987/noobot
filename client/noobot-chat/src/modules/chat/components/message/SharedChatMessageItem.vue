@@ -38,6 +38,7 @@ import AssistantCopyActions from "./AssistantCopyActions.vue";
 import MessageStatusRow from "./MessageStatusRow.vue";
 import MessageTurnTerminalNotice from "./MessageTurnTerminalNotice.vue";
 import MessageAttachmentList from "./MessageAttachmentList.vue";
+import BackgroundTaskList from "../artifacts/BackgroundTaskList.vue";
 import { resolveMonotonicMessageActionProps } from "../../model/message-actions/monotonicMessageActionRules.js";
 import {
   BaseMarkdownContent,
@@ -145,6 +146,15 @@ const workspaceRootDirectory = computed(() => props.messageItem.workspaceRootDir
 const renderPreviewMarkdown = (content) =>
   props.renderMarkdown(content, outOfSessionRenderContext(translate));
 
+const isAssistantMessage = computed(() => getMessageRole(props.messageItem) === "assistant");
+const tasks = computed(() =>
+  isAssistantMessage.value
+    ? (props.displayController?.backgroundTasks?.list(
+        getMessageSessionId(props.messageItem),
+        getMessageTurnScopeId(props.messageItem),
+      ) ?? [])
+    : [],
+);
 const artifactTabs = computed(() =>
   [
     {
@@ -162,9 +172,19 @@ const artifactTabs = computed(() =>
       labelKey: "message.artifactPatchFiles",
       count: patchMutations.value.length,
     },
+    { name: "tasks", labelKey: "message.backgroundTasks", count: tasks.value.length },
   ].filter((tab) => tab.count > 0),
 );
 const selectedArtifactTab = ref("");
+watch(tasks, (next, previous) => {
+  if (
+    next.some(
+      (task) => task.settledAt === null && !previous.some((old) => old.taskId === task.taskId),
+    )
+  ) {
+    selectedArtifactTab.value = "tasks";
+  }
+});
 const activeArtifactTab = computed(() =>
   artifactTabs.value.some((tab) => tab.name === selectedArtifactTab.value)
     ? selectedArtifactTab.value
@@ -303,7 +323,6 @@ const assistantContentExpanded = computed(() => {
 const preMessageCardRenderers = computed(() =>
   resolveExtensionPoint(EXTENSION_POINTS.MESSAGE_CARD_PRE, { messageItem: props.messageItem }),
 );
-const isAssistantMessage = computed(() => getMessageRole(props.messageItem) === "assistant");
 const canCopyUserMessage = computed(
   () => getMessageRole(props.messageItem) === "user" && Boolean(text(props.messageItem.content)),
 );
@@ -620,7 +639,12 @@ function toggleAssistantContent() {
           role="tabpanel"
           :aria-labelledby="`${artifactTabsDomId}-tab-${activeArtifactTab}`"
         >
-          <BaseFileCardList v-if="activeArtifactTab === 'attachments'" embedded>
+          <BackgroundTaskList
+            v-if="activeArtifactTab === 'tasks'"
+            :tasks="tasks"
+            :directory="displayController.backgroundTasks"
+          />
+          <BaseFileCardList v-else-if="activeArtifactTab === 'attachments'" embedded>
             <MessageAttachmentList
               :items="artifactAttachments"
               :get-item-key="getAttachmentRenderKey"

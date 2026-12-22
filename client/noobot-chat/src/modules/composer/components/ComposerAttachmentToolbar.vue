@@ -187,9 +187,6 @@ defineExpose({
   max-width: 200px;
   padding: var(--noobot-space-2xs) var(--noobot-space-xs) var(--noobot-space-2xs)
     var(--noobot-space-sm);
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
   gap: var(--noobot-space-2xs);
   min-width: 0;
 }

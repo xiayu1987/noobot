@@ -41,6 +41,7 @@ defineEmits(["zoom-in", "zoom-out", "zoom-reset"]);
 }
 
 .base-zoom-toolbar__actions {
+  --zoom-control-size: 24px;
   display: inline-flex;
   align-items: center;
   gap: var(--noobot-space-xs);
@@ -48,21 +49,20 @@ defineEmits(["zoom-in", "zoom-out", "zoom-reset"]);
 
 .base-zoom-btn,
 .base-zoom-reset {
-  border: 1px solid var(--noobot-msg-assistant-border);
-  background: color-mix(in srgb, var(--noobot-msg-assistant-bg) 96%, var(--noobot-accent) 4%);
-  border-radius: var(--noobot-radius-xs);
+  height: var(--zoom-control-size);
+  border: 1px solid var(--noobot-btn-secondary-border);
+  background: var(--noobot-btn-secondary-bg);
+  border-radius: var(--noobot-btn-radius);
   cursor: pointer;
-  color: var(--noobot-text-main);
+  color: var(--noobot-btn-secondary-text);
 }
 
 .base-zoom-btn {
-  width: 24px;
-  height: 24px;
+  width: var(--zoom-control-size);
 }
 
 .base-zoom-reset {
   padding: 0 var(--noobot-space-sm);
-  height: 24px;
 }
 
 .base-zoom-text {
@@ -74,7 +74,6 @@ defineEmits(["zoom-in", "zoom-out", "zoom-reset"]);
 
 @media (--noobot-extra-narrow) {
   .base-zoom-toolbar {
-    align-items: center;
     gap: var(--noobot-space-xs);
     margin-bottom: var(--noobot-space-xs);
   }
@@ -84,17 +83,12 @@ defineEmits(["zoom-in", "zoom-out", "zoom-reset"]);
   }
 
   .base-zoom-toolbar__actions {
+    --zoom-control-size: var(--noobot-control-height-xs);
     margin-left: auto;
     gap: var(--noobot-space-2xs);
   }
 
-  .base-zoom-btn {
-    width: 28px;
-    height: 28px;
-  }
-
   .base-zoom-reset {
-    height: 28px;
     padding: 0 var(--noobot-space-xs);
   }
 

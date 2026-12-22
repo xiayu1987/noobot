@@ -110,22 +110,35 @@ async function recover(root, head) {
   return intent.head;
 }
 
+async function initializeRecordStore(root, collections) {
+  const head = requireStorageRecordHead({
+    version: STORAGE_RECORD_STORE.version,
+    sequence: 0,
+    collections,
+  });
+  await ensureDurableStorageDirectory(root);
+  const names = await fsReaddir(root);
+  if (names.includes(STORAGE_RECORD_STORE.head))
+    throw new StorageRecordConflict("Record store is already initialized");
+  if (names.some((name) => !head.collections.includes(name)))
+    throw new StorageRecordCorrupt("Record store initialization requires an empty root");
+  for (const name of names) {
+    if ((await fsReaddir(path.join(root, name))).length)
+      throw new StorageRecordCorrupt("Record store head missing with existing collection data");
+  }
+  for (const collection of head.collections)
+    await ensureDurableStorageDirectory(path.join(root, collection));
+  await writeDurableJsonFile(
+    path.join(root, STORAGE_RECORD_STORE.head),
+    JSON.stringify(head),
+    0o600,
+  );
+}
+
 export function withRecordStore(root, { lock, initialize, writable }, run) {
   return withStorageTargetLocks([root], lock, async () => {
     const headFile = path.join(root, STORAGE_RECORD_STORE.head);
-    if (initialize !== undefined) {
-      const head = requireStorageRecordHead({
-        version: STORAGE_RECORD_STORE.version,
-        sequence: 0,
-        collections: initialize,
-      });
-      await ensureDurableStorageDirectory(root);
-      if ((await fsReaddir(root)).length !== 0)
-        throw new Error("Record store initialization requires an empty root");
-      for (const collection of head.collections)
-        await ensureDurableStorageDirectory(path.join(root, collection));
-      await writeDurableJsonFile(headFile, JSON.stringify(head), 0o600);
-    }
+    if (initialize !== undefined) await initializeRecordStore(root, initialize);
     const storedHead = await optionalRecord(headFile, requireStorageRecordHead);
     if (storedHead === undefined)
       throw new StorageRecordMissing(`Record store head missing: ${headFile}`);

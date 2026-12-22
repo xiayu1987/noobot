@@ -108,7 +108,12 @@ export function attachSessionToolArtifacts(session, displayMessages, sessionId) 
   };
 }
 
-export function attachIndexedToolArtifacts(sessionId, messages, summaries, artifactMessages) {
+export function attachIndexedToolArtifacts(
+  { sessionId, backgroundTasks = [] },
+  messages,
+  summaries,
+  artifactMessages,
+) {
   const { timelineByRoute } = buildToolArtifactTimelineProjection({
     sessionId,
     messages: artifactMessages,
@@ -153,6 +158,15 @@ export function attachIndexedToolArtifacts(sessionId, messages, summaries, artif
       );
     mergeArtifactTimeline(owner, timeline);
     counts.assignedToolArtifactCount += toolArtifactCount;
+  }
+
+  if (backgroundTasks.length) {
+    const late = attachSessionToolArtifacts(
+      { sessionId, messages: [], backgroundTasks },
+      messages,
+      sessionId,
+    );
+    for (const key of Object.keys(counts)) counts[key] += late[key];
   }
   return counts;
 }

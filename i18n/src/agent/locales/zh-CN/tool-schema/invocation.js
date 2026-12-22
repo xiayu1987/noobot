@@ -104,9 +104,9 @@ export const INVOCATION_TOOL_SCHEMA = {
         key: "tools.script.fieldCommand",
         text: "Shell 命令。",
       },
-      executionMode: {
-        key: "tools.script.fieldExecutionMode",
-        text: "执行模式：foreground（默认）等待命令结束并直接返回 stdout/stderr；background 同样等待命令结束，但由工具托管 stdout/stderr，结束后保存为附件并返回附件路径。background 不会提前返回，且不要在命令里再使用 &/nohup/disown。",
+      outputCapture: {
+        key: "tools.script.fieldOutputCapture",
+        text: "输出捕获方式。inline（默认）返回 stdout/stderr，超长输出保存为附件。file 将输出保存为附件。支持受管执行的工具超过前台等待时限后自动移交后台任务中心，可通过 help --tasks 查询。禁止在命令中使用 &/nohup/disown 脱离任务管理。",
       },
       includeLineNumbers: {
         key: "tools.script.fieldIncludeLineNumbers",

@@ -51,6 +51,7 @@ export function createTestSessionRequiredFields() {
     selectedConnectorIds: [],
     messages: [],
     sessionArtifactEvents: [],
+    backgroundTasks: [],
     dialogOrder: [],
     turnTimings: [],
     turnLifecycle: createEmptyTurnLifecycle(),

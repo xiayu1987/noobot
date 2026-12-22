@@ -507,21 +507,14 @@ button.monotonic-attachment-preview {
 }
 
 .monotonic-attachment-remove {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--noobot-radius-circle);
+  width: var(--noobot-control-icon-size-sm);
+  height: var(--noobot-control-icon-size-sm);
   border: none;
   background: var(--noobot-surface-soft);
   color: var(--noobot-text-secondary);
   cursor: pointer;
   opacity: 0;
-  transition:
-    color var(--noobot-motion-normal),
-    background-color var(--noobot-motion-normal),
-    opacity var(--noobot-motion-normal);
+  transition: var(--noobot-btn-transition);
 }
 
 .monotonic-attachment-item:hover .monotonic-attachment-remove {

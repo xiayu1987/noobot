@@ -56,6 +56,7 @@ import { parse } from "acorn";
 import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 import {
   buildRestrictedProcessEnv,
+  createProcessTreeResource,
   createProcessTreeTerminator,
   resolveBrowserProfileRoot,
   resolveLibreOfficeExecutable,
@@ -171,6 +172,52 @@ function resolveNativeTerminationMessage({
   return undefined;
 }
 
+async function respondToNativeScriptRequest({
+  child,
+  message,
+  ipcHandlers,
+  interactionClock,
+  isSettled,
+}) {
+  const handler = ipcHandlers[message.type];
+  const resultChannel = NATIVE_SCRIPT_IPC_RESULT_CHANNEL[message.type];
+  if (!handler || !resultChannel) return;
+  const waits = NATIVE_SCRIPT_IPC_PENDING_CHANNELS.includes(message.type);
+  if (waits) interactionClock.suspend();
+  let response;
+  try {
+    response = { ok: true, value: await handler(message.payload || {}) };
+  } catch (error) {
+    response = { ok: false, error: String(error?.message || "native script ipc failed") };
+  } finally {
+    if (waits) interactionClock.resume();
+  }
+  if (!isSettled() && child.connected) {
+    child.send({ type: resultChannel, requestId: message.requestId, ...response });
+  }
+}
+
+function createNativeExecutionDeadline(timeoutMs, expire, isSettled) {
+  let remainingMs = timeoutMs;
+  let startedAt = Date.now();
+  let timer = setTimeout(expire, remainingMs);
+  timer.unref();
+  const stop = () => {
+    if (!timer) return;
+    clearTimeout(timer);
+    timer = null;
+    remainingMs = Math.max(0, remainingMs - (Date.now() - startedAt));
+  };
+  const start = () => {
+    if (timer || isSettled()) return;
+    if (remainingMs <= 0) return expire();
+    startedAt = Date.now();
+    timer = setTimeout(expire, remainingMs);
+    timer.unref();
+  };
+  return { stop, start };
+}
+
 function runGeneratedScript({
   scriptPath,
   cwd,
@@ -178,6 +225,7 @@ function runGeneratedScript({
   executable = process.execPath,
   timeoutMs,
   abortSignal,
+  managedExecution,
   ipcHandlers = {},
 }) {
   return new Promise((resolve, reject) => {
@@ -198,6 +246,7 @@ function runGeneratedScript({
     let terminalReason = "";
     let scriptResult = null;
     let protocolError = "";
+    let setupError = null;
     const capture = (target, chunk) => {
       if (bytes < LENGTH_THRESHOLDS.nativeScript.processOutputBytes) {
         target.push(
@@ -222,20 +271,13 @@ function runGeneratedScript({
     };
     const onAbort = () => terminate("abort");
     abortSignal?.addEventListener?.("abort", onAbort, { once: true });
-    let timer = setTimeout(() => terminate("timeout"), timeoutMs);
-    timer.unref?.();
+    const deadline = createNativeExecutionDeadline(
+      timeoutMs,
+      () => terminate("timeout"),
+      () => settled,
+    );
     if (abortSignal?.aborted) terminate("abort");
-    const interactionClock = createPendingInteractionClock({
-      stop: () => {
-        if (timer) clearTimeout(timer);
-        timer = null;
-      },
-      start: () => {
-        if (timer || settled) return;
-        timer = setTimeout(() => terminate("timeout"), timeoutMs);
-        timer.unref?.();
-      },
-    });
+    const interactionClock = createPendingInteractionClock(deadline);
     child.on("message", async (message) => {
       if (!isNativeScriptIpcMessage(message)) return;
       if (message.type === NATIVE_SCRIPT_IPC_CHANNEL.EXECUTION_RESULT) {
@@ -247,31 +289,22 @@ function runGeneratedScript({
         scriptResult = message.payload;
         return;
       }
-      const handler = ipcHandlers[message.type];
-      const resultChannel = NATIVE_SCRIPT_IPC_RESULT_CHANNEL[message.type];
-      if (!handler || !resultChannel) return;
-      const waits = NATIVE_SCRIPT_IPC_PENDING_CHANNELS.includes(message.type);
-      if (waits) interactionClock.suspend();
-      let response;
-      try {
-        response = { ok: true, value: await handler(message.payload || {}) };
-      } catch (error) {
-        response = { ok: false, error: String(error?.message || "native script ipc failed") };
-      } finally {
-        if (waits) interactionClock.resume();
-      }
-      if (!settled && child.connected) {
-        child.send({ type: resultChannel, requestId: message.requestId, ...response });
-      }
+      await respondToNativeScriptRequest({
+        child,
+        message,
+        ipcHandlers,
+        interactionClock,
+        isSettled: () => settled,
+      });
     });
     let spawnError = null;
     const finalize = async (code, signal, terminationError) => {
       if (settled) return;
       settled = true;
-      if (timer) clearTimeout(timer);
-      timer = null;
+      deadline.stop();
       abortSignal?.removeEventListener?.("abort", onAbort);
       await processTermination.wait();
+      if (setupError) throw setupError;
       if (terminationError) throw terminationError;
       const exitCode = spawnError || code === null ? null : code;
       const observedSignal = spawnError || !signal ? null : signal;
@@ -316,6 +349,14 @@ function runGeneratedScript({
       spawnError = error;
     });
     child.on("close", (code, signal) => settle(code, signal));
+    if (managedExecution) {
+      try {
+        managedExecution.registerResource(createProcessTreeResource(child.pid));
+      } catch (error) {
+        setupError = error;
+        terminate("resource-registration");
+      }
+    }
   });
 }
 
@@ -414,8 +455,8 @@ function buildNativeTaskScript({
   inputMap,
   roots: { inputRoot, outputRoot, tempRoot },
   features,
+  timeoutMs,
 }) {
-  const timeoutMs = TIME_THRESHOLDS.tools.executeScriptTimeoutMs;
   const { schemaVersion, revision, overrides } = activeRuntimeParams();
   const snapshot = { schemaVersion, revision, overrides: coreRuntimeParamOverrides(overrides) };
   const options = {
@@ -509,6 +550,30 @@ async function cleanupNativeTask(directories) {
   return codes.length ? { status: "failed", codes: [...new Set(codes)] } : null;
 }
 
+function createNativeScriptSchema(runtime) {
+  return z.strictObject({
+    script_body: z.string().describe(tToolTemplate(runtime, "tools.nativeScript.fieldScriptBody")),
+    inputs: z
+      .array(
+        createFileInputSchema({
+          filePathDescription: tTool(runtime, "tools.nativeScript.fieldFilePath"),
+          attachmentRefDescription: tTool(runtime, "tools.nativeScript.fieldAttachmentRef"),
+        }),
+      )
+      .optional()
+      .default([])
+      .describe(tTool(runtime, "tools.nativeScript.fieldInputs")),
+    arguments: z
+      .record(z.string(), z.unknown())
+      .optional()
+      .default({})
+      .describe(tTool(runtime, "tools.nativeScript.fieldArguments")),
+    riskLevel: createRiskLevelSchema(runtime, "tools.script.fieldRiskLevel").default(
+      SECURITY_RISK_LEVEL.MEDIUM,
+    ),
+  });
+}
+
 export function createNativeScriptTool({ agentContext }) {
   const runtime = getRuntimeFromAgentContext(agentContext);
   const executionPolicy = resolveToolExecutionPolicy({
@@ -525,6 +590,11 @@ export function createNativeScriptTool({ agentContext }) {
       const identity = toolConfig?.configurable?.transferIdentity;
       if (!isObjectLike(identity)) throw new Error("native_script_identity_required");
       const body = validateScriptBody(script_body);
+      const managedExecution = toolConfig.configurable?.managedExecution;
+      const timeoutMs = managedExecution
+        ? TIME_THRESHOLDS.tools.managedExecutionDeadlineMs
+        : TIME_THRESHOLDS.tools.inlineExecutionDeadlineMs;
+      const abortSignal = managedExecution ? managedExecution.signal : toolConfig.signal;
       await confirmToolOperation({
         agentContext,
         runtime,
@@ -568,6 +638,7 @@ export function createNativeScriptTool({ agentContext }) {
           inputMap,
           roots,
           features,
+          timeoutMs,
         });
         await writeFile(scriptPath, generated, "utf8");
         const nativeProcess = resolveNativeScriptProcess({
@@ -578,8 +649,9 @@ export function createNativeScriptTool({ agentContext }) {
           cwd: taskRoot,
           executable: nativeProcess.executable,
           env: nativeProcess.env,
-          timeoutMs: TIME_THRESHOLDS.tools.executeScriptTimeoutMs,
-          abortSignal: toolConfig.signal,
+          timeoutMs,
+          abortSignal,
+          managedExecution,
           ipcHandlers: createNativeScriptIpcHandlers({
             runtime,
             agentContext,
@@ -619,6 +691,7 @@ export function createNativeScriptTool({ agentContext }) {
     {
       name: TOOL_NAME.EXECUTE_NATIVE_SCRIPT,
       metadata: {
+        executionCapability: "managed",
         pathContract: TOOL_PATH_CONTRACTS.nativeInput,
         workspaceAccess: resolveWorkspaceAccess({
           toolName: TOOL_NAME.EXECUTE_NATIVE_SCRIPT,
@@ -626,29 +699,7 @@ export function createNativeScriptTool({ agentContext }) {
         }),
       },
       description: tToolTemplate(runtime, "tools.nativeScript.description"),
-      schema: z.strictObject({
-        script_body: z
-          .string()
-          .describe(tToolTemplate(runtime, "tools.nativeScript.fieldScriptBody")),
-        inputs: z
-          .array(
-            createFileInputSchema({
-              filePathDescription: tTool(runtime, "tools.nativeScript.fieldFilePath"),
-              attachmentRefDescription: tTool(runtime, "tools.nativeScript.fieldAttachmentRef"),
-            }),
-          )
-          .optional()
-          .default([])
-          .describe(tTool(runtime, "tools.nativeScript.fieldInputs")),
-        arguments: z
-          .record(z.string(), z.unknown())
-          .optional()
-          .default({})
-          .describe(tTool(runtime, "tools.nativeScript.fieldArguments")),
-        riskLevel: createRiskLevelSchema(runtime, "tools.script.fieldRiskLevel").default(
-          SECURITY_RISK_LEVEL.MEDIUM,
-        ),
-      }),
+      schema: createNativeScriptSchema(runtime),
     },
     agentContext,
   );

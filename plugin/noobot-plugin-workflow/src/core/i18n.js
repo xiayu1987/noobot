@@ -285,18 +285,16 @@ export function resolveWorkflowLocaleFromContext(ctx) {
   return requireRunLocale(ctx?.runConfig);
 }
 
-export function tWorkflow(locale = WORKFLOW_LOCALE.ZH_CN, key = "", params = {}) {
-  const normalizedLocale = normalizeWorkflowLocale(locale);
-  const dict = WORKFLOW_I18N_TEXT[normalizedLocale] || WORKFLOW_I18N_TEXT[WORKFLOW_LOCALE.ZH_CN];
-  const template = text(dict?.[key] || WORKFLOW_I18N_TEXT[WORKFLOW_LOCALE.ZH_CN]?.[key]);
-  if (!template) return "";
-  return template.replace(/\{(\w+)\}/g, (_all, token) => String(params?.[token] ?? ""));
+export function tWorkflow(locale, key, params) {
+  const dict = WORKFLOW_I18N_TEXT[normalizeWorkflowLocale(locale)];
+  if (!Object.hasOwn(dict, key)) throw new TypeError(`unknown_workflow_text:${key}`);
+  return dict[key].replace(/\{\w+\}/g, (placeholder) => {
+    const token = placeholder.slice(1, -1);
+    if (params?.[token] == null) throw new TypeError(`missing_workflow_parameter:${key}:${token}`);
+    return String(params[token]);
+  });
 }
 
-export function getWorkflowDefaultSemanticPrompt(locale = WORKFLOW_LOCALE.ZH_CN) {
-  const normalizedLocale = normalizeWorkflowLocale(locale);
-  return text(
-    DEFAULT_SEMANTIC_PROMPT_BY_LOCALE[normalizedLocale] ||
-      DEFAULT_SEMANTIC_PROMPT_BY_LOCALE[WORKFLOW_LOCALE.ZH_CN],
-  );
+export function getWorkflowDefaultSemanticPrompt(locale) {
+  return text(DEFAULT_SEMANTIC_PROMPT_BY_LOCALE[normalizeWorkflowLocale(locale)]);
 }

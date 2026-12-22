@@ -18,6 +18,14 @@
   border: 1px solid var(--noobot-panel-border);
 }
 
+.noobot-flat-chip--compact {
+  min-height: 20px;
+  gap: var(--noobot-space-2xs);
+  padding: 0 var(--noobot-space-xs);
+  font-size: var(--noobot-font-size-xs);
+  line-height: var(--noobot-line-height-compact);
+}
+
 .noobot-primary-pill-action {
   border: 1px solid color-mix(in srgb, var(--noobot-accent) 42%, transparent);
   background: color-mix(in srgb, var(--noobot-accent) 10%, transparent);

@@ -14,6 +14,7 @@ import {
   resolveContextToolCalls,
 } from "@noobot/context-protocol/message/codec";
 import { MESSAGE_ROLE } from "../../../bot/config/constants.js";
+import { orderTaskControlsAfterUserMeta } from "@noobot/context-protocol/policy/injected-message";
 import { toLangChainToolCalls } from "../../../models/adapters/langchain/context-message-adapter.js";
 import {
   buildHumanMessageContent,
@@ -119,5 +120,5 @@ export function buildHistoryMessages({ effectiveHistoryMessages = [], runtime = 
       );
     }
   }
-  return history;
+  return orderTaskControlsAfterUserMeta(history);
 }

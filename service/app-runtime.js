@@ -83,6 +83,11 @@ function closeResources() {
       closeHttp: async () => {
         if (httpServer) await httpServer.close();
       },
+      closeTasks: async () => {
+        await workspacePreparationSettled;
+        const current = getBot();
+        if (current !== null) await current.drainBackgroundTasks();
+      },
       closePlugins: servicePluginHost.dispose,
       closeBot: async () => {
         await workspacePreparationSettled;

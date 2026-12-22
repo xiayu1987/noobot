@@ -305,6 +305,13 @@ export function createCurrentTurnMessagesStore(messages = []) {
       const index = positions.get(messageUid);
       return index === undefined ? null : { ...items.get(index) };
     },
+    readByTaskControlKey(taskControlKey) {
+      if (typeof taskControlKey !== "string" || !taskControlKey) return null;
+      for (const item of items.values()) {
+        if (item.taskControlKey === taskControlKey) return { ...item };
+      }
+      return null;
+    },
     readMessageRevisions(uids) {
       return [...new Set(uids)].map((messageUid) => ({
         messageUid,

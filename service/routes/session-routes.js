@@ -185,6 +185,53 @@ export function registerSessionRoutes(
     }),
   );
 
+  const tasksPath = "/internal/session/:userId/:sessionId/background-tasks";
+  const tasksRoute = (terminate) =>
+    jsonRoute(async (req, res) => {
+      const { userId, sessionId, taskId } = req.params;
+      if (Object.keys(req.query).length || (taskId && !/^[a-f0-9-]{36}$/u.test(taskId)))
+        throw createBadRequestError("Invalid task request");
+      const data = await bot.session.backgroundTasks({
+        userId,
+        sessionId,
+        taskId,
+        terminate,
+        persistenceScope: HTTP_SESSION_PERSISTENCE_SCOPE,
+      });
+      res.json({ ok: true, ...data });
+    });
+  app.get(tasksPath, tasksRoute(false));
+  app.get(
+    `${tasksPath}/stream`,
+    jsonRoute(async (req, res) => {
+      if (Object.keys(req.query).length) throw createBadRequestError("Invalid task request");
+      const { userId, sessionId } = req.params;
+      const send = (data) => {
+        if (!res.destroyed) res.write(`${JSON.stringify(data)}\n`);
+      };
+      const {
+        tasks,
+        pending = [],
+        unsubscribe,
+      } = await bot.session.backgroundTasks({
+        userId,
+        sessionId,
+        persistenceScope: HTTP_SESSION_PERSISTENCE_SCOPE,
+        onChange: (task) => send({ task }),
+        onError: (error) => res.destroy(error),
+      });
+      if (res.destroyed) return unsubscribe();
+      res.once("close", unsubscribe);
+      res.setHeader("Content-Type", "application/x-ndjson");
+      res.setHeader("Cache-Control", "no-store, no-transform");
+      res.setHeader("X-Accel-Buffering", "no");
+      send({ tasks });
+      for (const task of pending) send({ task });
+    }),
+  );
+  app.get(`${tasksPath}/:taskId`, tasksRoute(false));
+  app.post(`${tasksPath}/:taskId/terminate`, tasksRoute(true));
+
   const displayPagePath = "/internal/session/:userId/:sessionId/display-page";
   app.post(
     "/internal/session/:userId/:sessionId/display-resources",

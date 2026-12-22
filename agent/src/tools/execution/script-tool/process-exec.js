@@ -8,7 +8,6 @@ import { createWriteStream } from "node:fs";
 import { mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { filePath as path } from "@noobot/path-resolver";
-import { SCRIPT_EXECUTION_MODE } from "./constants.js";
 import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import {
@@ -20,8 +19,10 @@ import {
 import { resolveSessionGeneratedDataRoot } from "../../../session/session-generated-data.js";
 import {
   createProcessTreeTerminator,
+  createProcessTreeResource,
   decodeCommandOutput,
   resolveCommandLookupExecutable,
+  terminateProcessTree,
   usesDetachedProcessGroup,
 } from "@noobot/platform-compatibility/process";
 import { isPlainObject, text } from "@noobot/shared/value";
@@ -219,18 +220,35 @@ export async function run(cmd, cwd, timeoutMs, abortSignal = null, options = {})
   });
 }
 
+async function cleanupStartedProcess(child) {
+  if (child?.pid === undefined) return [];
+  try {
+    await terminateProcessTree(child.pid, {
+      graceMs: TIME_THRESHOLDS.tools.processForceKillGraceMs,
+      settleMs: TIME_THRESHOLDS.tools.processSettleGraceMs,
+      controlTimeoutMs: TIME_THRESHOLDS.tools.processControlTimeoutMs,
+    });
+    return [];
+  } catch (error) {
+    return [error];
+  }
+}
+
 async function captureCommand({ cmd, cwd, timeoutMs, abortSignal, options, kind, project }) {
   const processCommand = resolveProcessCommand(cmd);
   const files = await openOutputFiles(options?.generatedDataRoot, kind);
   let child;
   try {
     child = spawnCommandProcess(processCommand, cwd);
+    options?.onResource?.(createProcessTreeResource(child.pid));
   } catch (error) {
+    const cleanupErrors = await cleanupStartedProcess(child);
     for (const stream of files.streams) stream.destroy();
     const results = await Promise.allSettled(files.finished);
-    const errors = results
-      .filter((result) => result.status === "rejected")
-      .map(({ reason }) => reason);
+    const errors = [
+      ...cleanupErrors,
+      ...results.filter((result) => result.status === "rejected").map(({ reason }) => reason),
+    ];
     try {
       await rm(files.outputDir, { recursive: true, force: true });
     } catch (cleanupError) {
@@ -308,12 +326,6 @@ function projectFileOutput(files, sizes, outcome) {
     stdoutBytes: sizes.stdoutBytes,
     stderrBytes: sizes.stderrBytes,
   };
-}
-
-export function normalizeExecutionMode(value = "") {
-  return text(value).toLowerCase() === SCRIPT_EXECUTION_MODE.BACKGROUND
-    ? SCRIPT_EXECUTION_MODE.BACKGROUND
-    : SCRIPT_EXECUTION_MODE.FOREGROUND;
 }
 
 function waitForWritableFinished(stream) {

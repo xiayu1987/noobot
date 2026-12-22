@@ -13,4 +13,5 @@ export const ENGINE_I18N_KEY_MAP = {
   fetchRemoteMediaArtifactFailed: "agent.fetchRemoteMediaArtifactFailed",
   phaseSummaryPrompt: "agent.phaseSummaryPrompt",
   taskCheckPrompt: "agent.taskCheckPrompt",
+  managedCallTransferred: "agent.managedCallTransferred",
 };

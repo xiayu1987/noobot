@@ -8,7 +8,7 @@ import {
   createTestHookContext,
   createTestModelResponse,
 } from "../helpers/public-runtime-fixtures.js";
-import { assertToolResultObject } from "@noobot/event-protocol/tool-result-v24";
+import { assertToolResultObject } from "@noobot/event-protocol/tool-result";
 import {
   assert,
   assertFlatCapabilityMessages,

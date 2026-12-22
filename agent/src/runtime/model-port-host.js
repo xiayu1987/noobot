@@ -34,7 +34,7 @@ import { resolveEffectiveModelSpec } from "./run-config/index.js";
 import { applyActiveModelSpec } from "../models/runtime/model-manager.js";
 import { projectToolsForModel } from "../models/tool/model-tool-definition.js";
 import { text, isObjectLike, isPlainObject } from "@noobot/shared/value";
-import { decodeToolResultText } from "@noobot/event-protocol/tool-result";
+import { decodeToolDeliveryText } from "@noobot/event-protocol/tool-result";
 import { projectToolResultObjectForModel } from "../tools/core/tool-json-result.js";
 
 function resolveCredential(modelSpec = {}) {
@@ -73,8 +73,7 @@ function createConversationObservationPort({ modelState }) {
     await emitEvent(modelState.runtime.eventListener, type, payload);
     if (!hasEventListener(modelState.runtime.eventListener)) return;
     return emitMessageEvent(
-      modelState.runtime.eventListener,
-      modelState.runtime,
+      { eventListener: modelState.runtime.eventListener, runtime: modelState.runtime },
       MESSAGE_EVENT_TYPE.THINKING,
       {
         activityId: `model-retry:${payload.invocation.invocationId}`,
@@ -168,7 +167,7 @@ function createModelPort({ resolveTurnModelSpec, modelState, observationPort }) 
             ? JSON.stringify(
                 projectToolResultObjectForModel(
                   projectToolResultName(
-                    decodeToolResultText(message.content),
+                    decodeToolDeliveryText(message.content),
                     resolveResultIdentity(message),
                     mapName,
                   ),

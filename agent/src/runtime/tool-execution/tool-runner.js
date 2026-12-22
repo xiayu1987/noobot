@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { Buffer } from "node:buffer";
+import { deliverManagedCall } from "../tool-tasks/managed-call.js";
 import {
   TOOL_CALL_NAME_BINDING,
   requireToolCallNameBinding,
@@ -175,6 +176,7 @@ function detectToolCallFailure({ resultObject, invokeError }) {
 }
 
 function createToolCallExecutionState({
+  managedExecution,
   call,
   tool,
   turn,
@@ -197,6 +199,7 @@ function createToolCallExecutionState({
     executionScope,
     errorLogger,
     identity: getSessionIdsFromAgentContext(agentContext),
+    managedExecution,
     runtime,
     agentContext,
     abortSignal,
@@ -335,6 +338,7 @@ function toolInvocationConfig(state) {
   return {
     configurable: {
       patchReadVersions: state.call[PATCH_READ_VERSIONS],
+      managedExecution: state.managedExecution,
       transferIdentity: resolveRuntimeTransferIdentity({
         runtime: state.runtime,
         producer,
@@ -468,23 +472,27 @@ async function handleToolInvocationError(state, error) {
   await logRecoverableToolError(state, error);
 }
 
+function awaitToolSettlement(state, operation) {
+  return state.managedExecution ? operation : raceWithAbort(operation, state.abortSignal);
+}
+
 async function invokeConfiguredTool(state) {
   try {
     assertToolInputMatchesSchema(state.tool, state.call.args, state.runtime);
     const startedAt = performance.now();
     state.executionTiming.startMs = startedAt;
     try {
-      state.rawResult = await raceWithAbort(
+      state.rawResult = await awaitToolSettlement(
+        state,
         runWithToolRiskAssessment(state.riskAssessment, () =>
           state.tool.invoke(state.call.args, toolInvocationConfig(state)),
         ),
-        state.abortSignal,
       );
     } finally {
       state.executionTiming.endMs = performance.now();
       state.executionTiming.executionMs = state.executionTiming.endMs - startedAt;
     }
-    await raceWithAbort(materializeToolInvocationResult(state), state.abortSignal);
+    await awaitToolSettlement(state, materializeToolInvocationResult(state));
   } catch (error) {
     await handleToolInvocationError(state, error);
   }
@@ -632,7 +640,7 @@ export async function startToolCallInTurn(rawOptions) {
     createTurnToolExecutionContext(options);
   const initialRiskAssessment = createToolRiskAssessment(call);
   const initialRiskLevel = getToolRiskLevel(initialRiskAssessment);
-  await emitMessageEvent(eventListener, runtime, "tool_call_start", {
+  await emitMessageEvent({ eventListener, runtime }, "tool_call_start", {
     turn,
     tool: call.name,
     args: call.args,
@@ -651,17 +659,22 @@ async function runStartedToolCallInTurn(options) {
 async function emitToolCallEnd(options, result) {
   const { call, runtime, eventListener, turn, toolCallId } =
     createTurnToolExecutionContext(options);
-  await emitMessageEvent(eventListener, runtime, "tool_call_end", {
-    turn,
-    tool: call.name,
-    result: result.toolResultText,
-    success: result.success === true,
-    durationMs: result.durationMs,
-    toolCallId,
-    riskLevel: result.riskLevel,
-    securityAssessment: result.securityAssessment,
-    ...toolFactEventFields(result),
-  });
+  await emitMessageEvent(
+    { eventListener, runtime },
+    "tool_call_end",
+    {
+      turn,
+      tool: call.name,
+      result: result.toolResultText,
+      success: result.success === true,
+      durationMs: result.durationMs,
+      toolCallId,
+      riskLevel: result.riskLevel,
+      securityAssessment: result.securityAssessment,
+      ...toolFactEventFields(result),
+    },
+    { projectToCurrentTurn: () => options.managedExecution?.backgrounded !== true },
+  );
   return result;
 }
 
@@ -697,7 +710,21 @@ function rejectedToolCallResult({ call, error, abortSignal }) {
   };
 }
 
+export function isManagedCall(options) {
+  return (
+    options.executionScope === "primary" &&
+    options.tool?.metadata?.executionCapability === "managed"
+  );
+}
+
 export async function settleStartedToolCallInTurn(options) {
+  if (isManagedCall(options)) {
+    return deliverManagedCall(options, settleExecution);
+  }
+  return settleExecution(options);
+}
+
+async function settleExecution(options) {
   const { call, eventListener, turn, toolCallId, abortSignal } =
     createTurnToolExecutionContext(options);
   const { startedAt, executionTiming } = options;

@@ -3,8 +3,10 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
+import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { normalizePlatform, PLATFORM } from "./platform.js";
 import { text } from "@noobot/shared/value";
 import { forceStopWindowsTree } from "./windows-process-tree.js";
@@ -147,14 +149,13 @@ function buildRestrictedProcessEnvironment({ home, temp, platform, sourceEnv, ru
   for (const key of NETWORK_PROXY_ENV_KEYS) {
     if (text(sourceEnv[key])) environment[key] = sourceEnv[key];
   }
-  if (normalizePlatform(platform) === PLATFORM.WINDOWS) {
-    for (const key of WINDOWS_PROCESS_ENV_KEYS) {
-      if (text(sourceEnv[key])) environment[key] = sourceEnv[key];
-    }
-    environment.USERPROFILE = home;
-    environment.TEMP = temp;
-    environment.TMP = temp;
+  if (normalizePlatform(platform) !== PLATFORM.WINDOWS) return environment;
+  for (const key of WINDOWS_PROCESS_ENV_KEYS) {
+    if (text(sourceEnv[key])) environment[key] = sourceEnv[key];
   }
+  environment.USERPROFILE = home;
+  environment.TEMP = temp;
+  environment.TMP = temp;
   return environment;
 }
 
@@ -181,6 +182,88 @@ function processTargetExists(target, processKill) {
 
 export function isProcessAlive(pid) {
   return Number.isInteger(pid) && pid > 0 && processTargetExists(pid, process.kill);
+}
+
+function readProcessIdentityCommand(command, args) {
+  try {
+    return execFileSync(command, args, {
+      encoding: "utf8",
+      timeout: TIME_THRESHOLDS.tools.processControlTimeoutMs,
+      windowsHide: true,
+    }).trim();
+  } catch (error) {
+    if (error.code === "ESRCH" || error.status === 1) return "";
+    throw error;
+  }
+}
+
+export function readProcessStartToken(pid, platform = process.platform) {
+  if (!Number.isSafeInteger(pid) || pid <= 0)
+    throw new TypeError("Process identity requires a positive PID");
+  const normalized = normalizePlatform(platform);
+  if (normalized === PLATFORM.MACOS)
+    return readProcessIdentityCommand("ps", ["-p", String(pid), "-o", "lstart="]);
+  if (normalized === PLATFORM.WINDOWS) {
+    const command = `$p=Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}'; if ($p) { $p.CreationDate.ToUniversalTime().ToString('o') }`;
+    return readProcessIdentityCommand("powershell.exe", [
+      "-NoLogo",
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      command,
+    ]);
+  }
+  if (normalized !== PLATFORM.LINUX) return "";
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return (
+      stat
+        .slice(stat.lastIndexOf(")") + 2)
+        .trim()
+        .split(/\s+/u)[19] || ""
+    );
+  } catch (error) {
+    if (error.code === "ENOENT") return "";
+    throw error;
+  }
+}
+
+export function processResourceMatches(resource) {
+  return (
+    resource?.kind === "process-tree" &&
+    normalizePlatform(resource.platform) === normalizePlatform(process.platform) &&
+    isProcessAlive(resource.pid) &&
+    readProcessStartToken(resource.pid, resource.platform) === resource.startToken
+  );
+}
+
+export function createProcessTreeResource(pid, platform = process.platform) {
+  const startToken = readProcessStartToken(pid, platform);
+  if (!startToken) throw new Error(`Cannot identify process ${pid}`);
+  return { kind: "process-tree", pid, platform, startToken };
+}
+
+async function processResourceAlreadyExited(resource, options) {
+  if (
+    resource?.kind !== "process-tree" ||
+    normalizePlatform(resource.platform) !== normalizePlatform(process.platform) ||
+    !usesDetachedProcessGroup(resource.platform) ||
+    isProcessAlive(resource.pid)
+  )
+    return false;
+  return confirmProcessGroupExited(-resource.pid, execFile, options.controlTimeoutMs);
+}
+
+export async function terminateProcessTreeResource(resource, options) {
+  if (!processResourceMatches(resource)) {
+    if (!(await processResourceAlreadyExited(resource, options)))
+      throw new Error(`Process tree ${resource?.pid} identity cannot be confirmed`);
+    return { confirmedExited: true, confirmedAt: Date.now(), resource };
+  }
+  await terminateProcessTree(resource.pid, { ...options, platform: resource.platform });
+  if (processResourceMatches(resource))
+    throw new Error(`Process tree ${resource.pid} remains alive`);
+  return { confirmedExited: true, confirmedAt: Date.now(), resource };
 }
 
 async function confirmProcessGroupExited(target, execFileImpl, controlTimeoutMs) {

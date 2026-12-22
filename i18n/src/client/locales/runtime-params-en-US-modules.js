@@ -35,6 +35,7 @@ export default {
   subTasks: "Subtasks",
   transport: "Transport",
   eventProtocol: "Event protocol",
+  backgroundTasks: "Background tasks",
   longMemory: "Long-term memory",
   contextProtocol: "Context protocol",
   partitionStorage: "Partition storage",

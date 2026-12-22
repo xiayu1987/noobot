@@ -47,6 +47,11 @@ function createNormalizedSessionEntity(session, messages) {
       session.sessionArtifactEvents,
       session.sessionId,
     ),
+    backgroundTasks: Array.isArray(session.backgroundTasks)
+      ? session.backgroundTasks.map((task) => ({ ...task }))
+      : (() => {
+          throw new TypeError("session backgroundTasks must be an array");
+        })(),
     selectedConnectorIds: [...session.selectedConnectorIds],
     createdAt: requireSessionTimestamp(session, "createdAt"),
     updatedAt: requireSessionTimestamp(session, "updatedAt"),

@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { reconcileUnownedTasks } from "../../../runtime/tool-tasks/task-supervisor.js";
 import { emitEvent } from "../../../events/index.js";
 import {
   bindAssistantMessageEventStream,
@@ -17,6 +18,7 @@ import { initializeAgentModelHost } from "../../../runtime/model-port-host.js";
 import { buildAgentTransportConsumption } from "./agent-transport-consumption.js";
 import { bindCurrentTurnPersistence } from "./current-turn-persistence.js";
 import { appendUserInterjectionMessage } from "../../../runtime/turn/turn-context-message-appender.js";
+import { appendTaskControls, planTaskControls } from "../../../runtime/tool-tasks/task-controls.js";
 import { text, isObjectLike } from "@noobot/shared/value";
 import { projectWorkflowNodeOwnership } from "@noobot/session-protocol/execution-lifecycle";
 
@@ -66,6 +68,7 @@ export async function bindAgentDispatchRuntime({
   canonicalAttachments,
   currentUserMessage,
   resolvedRunConfig,
+  pluginActivationScope,
   userInterjectionPort,
   committedTurnResult,
 }) {
@@ -76,6 +79,9 @@ export async function bindAgentDispatchRuntime({
 
   dispatchRuntime.eventListener = eventListener;
   dispatchRuntime.systemRuntime.sessionDir = text(sessionDir);
+  dispatchRuntime.systemRuntime.pluginActivationScope = pluginActivationScope;
+  if (dispatchRuntime.systemRuntime.sessionDir)
+    await reconcileUnownedTasks(dispatchRuntime.systemRuntime);
   dispatchRuntime.currentUserMessage = currentUserMessage;
   dispatchRuntime.userInterjectionPort = userInterjectionPort;
 
@@ -92,8 +98,7 @@ export async function bindAgentDispatchRuntime({
   syncLifecycleRuntimeState(dispatchRuntime, lifecycle);
   initializeCurrentTurnMessageEventProjection(dispatchRuntime);
   await emitMessageEvent(
-    eventListener,
-    dispatchRuntime,
+    { eventListener, runtime: dispatchRuntime },
     MESSAGE_EVENT_TYPE.TURN_PRESENTATION_COMMITTED,
     {
       presentation: {
@@ -161,6 +166,10 @@ export async function bindAgentDispatchRuntime({
       await dispatchRuntime.withCurrentTurnPersistenceBatch(async () => {
         for (const interjection of interjections) {
           appendUserInterjectionMessage({ runtime: dispatchRuntime, interjection });
+          appendTaskControls(
+            dispatchRuntime,
+            await planTaskControls(dispatchRuntime, { userMessageUid: interjection.messageUid }),
+          );
         }
         await dispatchRuntime.persistCurrentTurnMessages();
       });

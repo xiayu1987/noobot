@@ -24,6 +24,7 @@ export const BACKEND_COMMON_ZH_CN = {
     `工具循环已执行 ${Number(params.loopCount || 0)} 轮。如果遇到问题可以调用 ${String(params.helpToolName || "help")}，如果没有请继续。`,
   "agent.taskCheckSingleToolPrompt":
     "task_check 必须单独调用，不能和其它工具出现在同一轮工具调用中。",
+  "agent.managedCallTransferred": "已移交会话后台任务中心，尚未完成，请勿重复执行。",
   "agent.noFinalResponseRetryPrompt": (params = {}) =>
     `[无最终回答续写 #${Number(params.ordinal || 0)}] 上一次模型响应没有最终回答（为空或只有思考内容），也没有工具调用。请直接给出最终回答，或调用所需工具继续推进。`,
   "agent.userMetaTag": "用户元信息",

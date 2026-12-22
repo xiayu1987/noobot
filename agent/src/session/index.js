@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 import { PathResolver } from "./path-resolver.js";
+import { stopTask, waitForTask, subscribeTasks } from "../runtime/tool-tasks/task-supervisor.js";
+import { readTaskSummaries, withTaskSnapshot } from "../runtime/tool-tasks/task-repository.js";
 import { SessionPathResolver } from "./session-path-resolver.js";
 import { StorageService } from "./storage-service.js";
 import { ATOMIC_RENAME_RETRY_DELAYS_MS } from "@noobot/platform-compatibility/atomic-file-write";
@@ -415,6 +417,54 @@ export function createSessionFacade(runtime) {
 
     async locateSessionScope(payload = {}) {
       return sessionCrudService.locateSessionScope(bindPersistenceScope(payload));
+    },
+
+    async backgroundTasks({
+      userId,
+      sessionId,
+      persistenceScope,
+      taskId,
+      terminate = false,
+      onChange,
+      onError,
+    }) {
+      const location = await sessionCrudService.locateSessionScope(
+        bindPersistenceScope({ userId, sessionId, persistenceScope }),
+      );
+      if (!location?.registered) throw new RangeError("Unknown task session");
+      const scope = { userId, sessionId, sessionDir: location.sessionDir };
+      if (terminate) return { task: await stopTask(scope, taskId) };
+      if (taskId) return { task: await waitForTask(scope, taskId, 0) };
+      if (!onChange) return { tasks: await readTaskSummaries(scope) };
+      const snapshot = await withTaskSnapshot(scope, {}, (tasks, sequence) => ({
+        tasks,
+        sequence,
+      }));
+      let ready = false;
+      const pending = [];
+      let subscriptionError;
+      const unsubscribe = subscribeTasks(
+        scope,
+        (task) => {
+          if (ready) onChange(task);
+          else pending.push(task);
+        },
+        {
+          snapshot,
+          onError: (error) => {
+            if (ready) onError(error);
+            else subscriptionError = error;
+          },
+        },
+      );
+      try {
+        if (subscriptionError) throw subscriptionError;
+        ready = true;
+        return { tasks: snapshot.tasks, pending, unsubscribe };
+      } catch (error) {
+        unsubscribe();
+        throw error;
+      }
     },
 
     async resolveTurnTerminalState(payload = {}) {

@@ -25,10 +25,11 @@ import { readPartitionDisplayProjection } from "./partition-display-projection.j
 import { readPartitionSessionAutoTitle } from "./partition-session-title.js";
 
 async function createPartitionSessionReader(
-  { journal, sessionId, parentSessionId },
+  { journal, userId, sessionDir, sessionId, parentSessionId },
   snapshot,
   release,
 ) {
+  const taskScope = userId === undefined ? null : { userId, sessionDir, sessionId };
   const messages = new PartitionSessionMessages(journal, { sessionId, parentSessionId });
   const state = new PartitionSessionStateReader(journal, { sessionId, parentSessionId });
   const ranges = new PartitionMessageRange(journal, { sessionId, parentSessionId });
@@ -47,6 +48,7 @@ async function createPartitionSessionReader(
     methods: {
       exportSession: () =>
         exportPartitionSession({
+          taskScope,
           journal,
           snapshot,
           scope: { sessionId, parentSessionId },
@@ -77,6 +79,7 @@ async function createPartitionSessionReader(
         messages.readDisplayPresentations({ snapshot, turnScopeIds }),
       readDisplayProjection: ({ includeThinkingTimeline } = {}) =>
         readPartitionDisplayProjection({
+          taskScope,
           journal,
           snapshot,
           scope: { sessionId, parentSessionId },
@@ -194,9 +197,12 @@ export async function openPartitionSessionReader(options) {
   }
 }
 
-export async function withPartitionSessionReader({ journal, sessionId, parentSessionId }, run) {
+export async function withPartitionSessionReader(
+  { journal, userId, sessionDir, sessionId, parentSessionId },
+  run,
+) {
   if (!isFunction(run)) throw new TypeError("Scoped reader requires a callback");
-  const options = { journal, sessionId, parentSessionId };
+  const options = { journal, userId, sessionDir, sessionId, parentSessionId };
   return journal.usingSnapshot((snapshot) =>
     journal.withRecordReader(snapshot, async () => {
       await using reader = await createPartitionSessionReader(options, snapshot, async () => {});

@@ -61,6 +61,7 @@ function createHarness({ emptyResponses = 0, failWith = null, script = null } = 
       },
     },
   });
+  runtime.persistCurrentTurnMessages = async () => {};
   runtime.activeMessageContext = modelContext;
   const { currentTurnMessages } = runtime;
   const observedInputs = [];
@@ -87,6 +88,13 @@ function createHarness({ emptyResponses = 0, failWith = null, script = null } = 
           stateCommitter: {},
         };
       }
+      currentTurnMessages.push({
+        messageUid: `assistant-uid-${invocation}`,
+        role: "assistant",
+        modelMessageId: `assistant-${invocation}`,
+        content: "final answer",
+        chatPresentation: false,
+      });
       return {
         aiContentText: "final answer",
         modelMessageId: `assistant-${invocation}`,

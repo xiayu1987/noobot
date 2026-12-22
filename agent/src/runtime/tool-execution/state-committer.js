@@ -8,7 +8,7 @@ import { resolveRuntimeTurnScopeId } from "../../context/agent-context-accessor.
 import { runAgentRuntimeHook } from "../../extensions/hooks/index.js";
 import { HOOK_PHASE_STATUS, HOOK_POINT } from "@noobot/hook-protocol";
 import { buildHookContext } from "../hooks/hook-context-builder.js";
-import { decodeToolResultText } from "@noobot/event-protocol/tool-result";
+import { decodeToolDeliveryText } from "@noobot/event-protocol/tool-result";
 import { appendToolResultModelMessage } from "../message-context/message-store.js";
 import {
   currentAssistantPresentationMessageId,
@@ -34,6 +34,11 @@ function validateAssistantCommit({ messageUid, type, toolCalls }) {
       "assistant tool_call commit requires non-empty toolCalls, and only tool_call",
     );
   }
+}
+
+function assertToolReceiptPreserved(original, normalized, originalText, normalizedText) {
+  if ((original.ok === undefined || normalized.ok === undefined) && normalizedText !== originalText)
+    throw new TypeError("Task receipts cannot be rewritten");
 }
 
 export function createStateCommitter({
@@ -163,7 +168,7 @@ export function createStateCommitter({
         }
       }
       const resolvedCallName = text(call.name);
-      decodeToolResultText(toolResultText);
+      const original = decodeToolDeliveryText(toolResultText);
       const messageUid = createMessageUid();
       const contextPolicy = resolveToolContextPolicy(call);
       const toolResultPayload = {
@@ -195,7 +200,8 @@ export function createStateCommitter({
         }),
       });
       const normalizedToolResultText = toolResultPayload.content;
-      decodeToolResultText(normalizedToolResultText);
+      const normalized = decodeToolDeliveryText(normalizedToolResultText);
+      assertToolReceiptPreserved(original, normalized, toolResultText, normalizedToolResultText);
       if (Array.isArray(traces)) {
         traces.push({
           tool: resolvedCallName,

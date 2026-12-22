@@ -32,7 +32,7 @@ import { MODEL_CONTEXT_SEQUENCE_POLICY } from "@noobot/model-protocol";
 import { readAuxiliaryModelRelayPurpose } from "@noobot/context-protocol/message/injected-types";
 import { PROTOCOL_TIMEOUTS } from "../helpers/protocol-timeouts.js";
 import { runOpsWorkdirPath, runOpsWorkdir } from "../helpers/run-ops-workdir.js";
-import { decodeToolResultText } from "@noobot/event-protocol/tool-result-v24";
+import { decodeToolResultText } from "@noobot/event-protocol/tool-result";
 
 const HARNESS_COMPLETION_TIMEOUT_MS = PROTOCOL_TIMEOUTS.harness;
 const HARNESS_AUDIT_TIMEOUT_MS = PROTOCOL_TIMEOUTS.audit;

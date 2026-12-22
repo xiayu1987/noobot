@@ -118,10 +118,12 @@ export class SessionTreeService {
         );
       const deletedSessionIds = operation.targets.map(({ sessionId }) => sessionId);
       if (operation.nextStage === STAGE.DIRECTORIES) {
-        await this.sessionRepo.releaseDeletedSessionReads(userId, operation.targets);
-        for (const directory of deletionDirectories(operation.targets)) {
-          await this.sessionRepo.removeDeletedSessionDirectory(userId, directory);
-        }
+        await this.sessionRepo.withDeletedTasksDrained(userId, operation.targets, async () => {
+          await this.sessionRepo.releaseDeletedSessionReads(userId, operation.targets);
+          for (const directory of deletionDirectories(operation.targets)) {
+            await this.sessionRepo.removeDeletedSessionDirectory(userId, directory);
+          }
+        });
         operation = await this.sessionRepo.advanceSessionBranchDeletion(
           userId,
           key,

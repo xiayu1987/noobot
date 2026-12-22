@@ -50,7 +50,10 @@ function fixture(request = {}) {
       ...request,
     },
     serializeAttachments: vi.fn(serializeAttachments),
-    sessionAggregateVersionManager: createSessionAggregateVersionManager({ activeSession }),
+    sessionAggregateVersionManager: createSessionAggregateVersionManager({
+      activeSession,
+      log: vi.fn(),
+    }),
     streamHandlerDependencies: {},
     streamOutput: ref(true),
   };

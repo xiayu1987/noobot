@@ -14,7 +14,6 @@ import {
   findMessageIdentityIndex,
   getMessageRole,
   getMessageTurnScopeId,
-  isSameMessageIdentity,
 } from "../messageIdentity.js";
 import { text, isFunction, isObjectLike } from "@noobot/shared/value";
 function normalizeText(value = "") {
@@ -45,7 +44,7 @@ export function isMonotonicMessage(messageItem = {}) {
 }
 function isPlainUserMessage(messageItem = {}) {
   if (!isUserMessage(messageItem)) return false;
-  const type = normalizeText(messageItem?.type || messageItem?.messageType);
+  const type = normalizeText(messageItem.type);
   return !type || type === "message" || type === "user";
 }
 export function resolveMonotonicUserTarget(messageItem = {}, allMessages = []) {
@@ -63,91 +62,38 @@ function hasAuthoritativeTerminalFact(messageItem = {}, context = {}) {
   return Boolean(getMessageTurnScopeId(messageItem)) && isTerminalRunState(runtimeState);
 }
 
-function attachTerminalSource(sourceMap, userMessage, sourceMessage) {
-  if (isUserMessage(userMessage) && isMonotonicSource(sourceMessage) && !sourceMap.has(userMessage))
-    sourceMap.set(userMessage, sourceMessage);
-}
-function buildTerminalSourceMap(allMessages = [], context = {}) {
-  const messages = Array.isArray(allMessages) ? allMessages : [];
-  const sourceMap = new Map();
-  for (const messageItem of messages) {
-    if (
-      isUserMessage(messageItem) &&
-      (isMonotonicSource(messageItem) || hasAuthoritativeTerminalFact(messageItem, context))
-    ) {
-      sourceMap.set(messageItem, messageItem);
-    }
-  }
-  for (const sourceMessage of messages) {
-    if (isUserMessage(sourceMessage) || !isMonotonicSource(sourceMessage)) continue;
-    const userMessage = findTurnUserMessage(getMessageTurnScopeId(sourceMessage), messages);
-    if (userMessage) attachTerminalSource(sourceMap, userMessage, sourceMessage);
-  }
-  return sourceMap;
-}
-
-function getMonotonicSourceForUser(userMessage = {}, allMessages = [], context = {}) {
-  if (!isUserMessage(userMessage)) return null;
-  const messages = Array.isArray(allMessages) ? allMessages : [];
-  if (!messages.length)
-    return isMonotonicSource(userMessage) || hasAuthoritativeTerminalFact(userMessage, context)
-      ? userMessage
-      : null;
-  const sourceMap = buildTerminalSourceMap(messages, context);
-  const directSource = sourceMap.get(userMessage);
-  if (directSource) return directSource;
-  const userIndex = findMessageIdentityIndex(userMessage, messages);
-  return userIndex >= 0 ? sourceMap.get(messages[userIndex]) || null : null;
-}
-
-function isTailOrphanUserMessage(userMessage = {}, allMessages = []) {
-  if (!isPlainUserMessage(userMessage) || isMonotonicSource(userMessage)) return false;
-  const messages = Array.isArray(allMessages) ? allMessages : [];
-  if (!messages.length) return true;
-  const userIndex = findMessageIdentityIndex(userMessage, messages);
-  if (userIndex < 0) return false;
-  const userTurnScopeId = getMessageTurnScopeId(userMessage);
-  return !messages
-    .slice(userIndex + 1)
-    .some(
-      (nextMessage) =>
-        !userTurnScopeId ||
-        areTurnScopeIdsEquivalent(getMessageTurnScopeId(nextMessage), userTurnScopeId),
-    );
-}
-
-function isLatestUserMessage(userMessage = {}, allMessages = []) {
+function canActOnLatestUser(userMessage, messages, context) {
   if (!isPlainUserMessage(userMessage)) return false;
-  const messages = Array.isArray(allMessages) ? allMessages : [];
   const userIndex = findMessageIdentityIndex(userMessage, messages);
   if (userIndex < 0) return false;
   for (let index = userIndex + 1; index < messages.length; index += 1)
     if (isPlainUserMessage(messages[index])) return false;
-  return true;
+  const current = messages[userIndex];
+  if (isMonotonicSource(current) || hasAuthoritativeTerminalFact(current, context)) return true;
+  const scope = getMessageTurnScopeId(current);
+  if (!scope) return userIndex === messages.length - 1;
+  let hasReply = false;
+  for (let index = 0; index < messages.length; index += 1) {
+    const candidate = messages[index];
+    if (!areTurnScopeIdsEquivalent(getMessageTurnScopeId(candidate), scope)) continue;
+    if (index > userIndex) hasReply = true;
+    if (!isUserMessage(candidate) && isMonotonicSource(candidate)) return true;
+  }
+  return !hasReply;
 }
 
 export function resolveMonotonicMessageActionProps(context = {}) {
-  const messageItem =
-    context?.messageItem && typeof context.messageItem === "object" ? context.messageItem : {};
+  const messageItem = isObjectLike(context?.messageItem) ? context.messageItem : {};
   const allMessages = Array.isArray(context?.allMessages) ? context.allMessages : [];
   const monotonicUserTarget = resolveMonotonicUserTarget(messageItem, allMessages);
   const canDelete = isFunction(context?.deleteMonotonicMessage);
   const canResend = isFunction(context?.resendMonotonicMessage);
-  const monotonicSource = getMonotonicSourceForUser(messageItem, allMessages, context);
-  const tailOrphanUserMessage = isTailOrphanUserMessage(messageItem, allMessages);
-  const latestUserMessage = isLatestUserMessage(messageItem, allMessages);
-  const shouldMountOnCurrentUser =
-    isUserMessage(messageItem) &&
-    Boolean(monotonicUserTarget) &&
-    isSameMessageIdentity(messageItem, monotonicUserTarget) &&
-    latestUserMessage &&
-    (Boolean(monotonicSource) || tailOrphanUserMessage);
   return {
-    visible: shouldMountOnCurrentUser && (canDelete || canResend),
+    visible: (canDelete || canResend) && canActOnLatestUser(messageItem, allMessages, context),
     disabled: context?.sending === true,
     messageItem: monotonicUserTarget || messageItem,
     onDelete: canDelete ? context.deleteMonotonicMessage : null,
     onResend: canResend ? context.resendMonotonicMessage : null,
-    translate: typeof context?.translate === "function" ? context.translate : (key = "") => key,
+    translate: isFunction(context?.translate) ? context.translate : (key = "") => key,
   };
 }

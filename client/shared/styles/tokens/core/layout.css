@@ -26,6 +26,7 @@
     env(safe-area-inset-right, 0px),
     calc((100% - var(--noobot-content-max-width)) / 2)
   );
+  --noobot-control-height-xs: 28px;
   --noobot-control-height-sm: 30px;
   --noobot-control-height-md: 34px;
   --noobot-control-height-xl: 44px;

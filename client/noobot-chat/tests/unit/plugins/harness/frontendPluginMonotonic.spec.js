@@ -40,6 +40,20 @@ describe("noobot-chat monotonic message action rules", () => {
     expect(isUserMessage({ role: "user" })).toBe(true);
   });
 
+  it("checks only matching terminal facts even when a receipt precedes its user row", () => {
+    const user = { role: "user", turnScopeId: "turn-1", type: "message" };
+    const reply = { role: "assistant", turnScopeId: "turn-1", channelState: { state: "running" } };
+    const receipt = { role: "assistant", turnScopeId: "turn-2", terminalOutcome: "generated" };
+    const context = {
+      messageItem: { ...user },
+      allMessages: [receipt, user, reply],
+      resendMonotonicMessage: vi.fn(),
+    };
+    expect(resolveMonotonicMessageActionProps(context).visible).toBe(false);
+    receipt.turnScopeId = user.turnScopeId;
+    expect(resolveMonotonicMessageActionProps(context).visible).toBe(true);
+  });
+
   it("matches frontend stopped markers and runtime-written terminal facts", () => {
     const action = getMonotonicAction();
 

@@ -205,7 +205,7 @@ function createNodeStream() {
   });
   const modelMessageId = beginAssistantMessageEventStream(runtime, { turn: 1 });
   const emit = async (eventType, payload) => {
-    produced.push(await emitMessageEvent(listener, runtime, eventType, payload));
+    produced.push(await emitMessageEvent({ eventListener: listener, runtime }, eventType, payload));
   };
   return { frames, produced, emit, modelMessageId };
 }

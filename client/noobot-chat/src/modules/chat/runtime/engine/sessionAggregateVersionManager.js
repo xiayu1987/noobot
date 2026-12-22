@@ -52,10 +52,11 @@ export function applyLatestSessionAggregateVersion(session, source) {
   return true;
 }
 
-export function createSessionAggregateVersionManager({ activeSession, log = null }) {
+export function createSessionAggregateVersionManager({ activeSession, log }) {
   if (!isObjectLike(activeSession) || !("value" in activeSession)) {
     throw new TypeError("createSessionAggregateVersionManager requires an activeSession ref");
   }
+  requireFunctionDependencies("createSessionAggregateVersionManager", { log });
   function getVersion() {
     return getCurrentSessionAggregateVersion(activeSession);
   }
@@ -70,9 +71,9 @@ export function createSessionAggregateVersionManager({ activeSession, log = null
     const changed = applyLatestSessionAggregateVersion(activeSession.value, {
       aggregateVersion: currentVersion,
     });
-    log?.("versionConflict.version.apply", {
-      sessionId,
+    log("versionConflict.version.apply", {
       ...logContext,
+      sessionId,
       currentVersion,
       previousVersion,
       applied: changed,
@@ -95,9 +96,10 @@ export function createSessionAggregateVersionManager({ activeSession, log = null
       if (!conflict) throw error;
       if (activeSession.value !== requestSession) throw error;
       applyConflictVersion({
+        sessionId: conflictOptions.sessionId,
+        logContext: conflictOptions.logContext,
         previousVersion: expectedAggregateVersion,
         conflict,
-        ...conflictOptions,
       });
       if (!isNewerProtocolAggregateVersion(getVersion(), expectedAggregateVersion)) throw error;
       expectedAggregateVersion = getVersion();

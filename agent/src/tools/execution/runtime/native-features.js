@@ -98,7 +98,7 @@ export async function nativeFeatures() {
     return Object.freeze({ browser: false, document: false, media: false });
   const now = performance.now();
   if (!snapshot || now >= snapshot.until)
-    snapshot = { until: now + TIME_THRESHOLDS.tools.executeScriptTimeoutMs, value: probe() };
+    snapshot = { until: now + TIME_THRESHOLDS.tools.nativeFeatureCacheTtlMs, value: probe() };
   const current = snapshot;
   try {
     return await current.value;

@@ -38,6 +38,8 @@ export const ASSISTANCE_TOOL_SCHEMA = {
       "tools.help.command.runtime":
         "Current runtime path context, working directories and sandbox shape.",
       "tools.help.command.context": "Current turn identity and call context.",
+      "tools.help.command.tasks":
+        "Session background tasks. Filter by --scope turn or --status overdue. Use --id for details and optionally --wait-ms to wait for a change (up to 30000 ms).",
       "tools.help.command.attachs":
         "Session attachments; --id shows one attachment, --source filters by source.",
       "tools.help.command.isolation":

@@ -42,7 +42,10 @@ export async function initializePartitionReaderFixture({
   fixtureChanges = [],
   ...input
 }) {
-  const normalized = normalizeSessionEntity(session);
+  const normalized = normalizeSessionEntity({
+    ...session,
+    backgroundTasks: session.backgroundTasks ?? [],
+  });
   const scope = {
     sessionDir,
     sessionId: normalized.sessionId,

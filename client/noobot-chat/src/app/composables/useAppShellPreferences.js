@@ -33,55 +33,18 @@ import {
 import { resolvePluginPreferenceDefaults } from "../../plugins/plugin-preference-defaults.js";
 import { isPlainObject, text } from "@noobot/shared/value";
 
-function resolveModelValue(value) {
-  return text(value);
+function resolveDefaultSelectedModelFromConfig(config, scenarioKey) {
+  const scenarioModel = scenarioKey ? config.definitions?.[scenarioKey]?.model : "";
+  return text(scenarioModel) || text(config.defaultModelAlias);
 }
 
-function resolveDefaultSelectedModelFromConfig(config = {}, scenarioKey = "") {
-  const currentScenarioKey = resolveModelValue(scenarioKey);
-  const scenarioModel = currentScenarioKey ? config?.definitions?.[currentScenarioKey]?.model : "";
-  return resolveModelValue(scenarioModel) || resolveModelValue(config?.defaultModelAlias);
-}
-
-export function useAppShellPreferences() {
-  const scenarioConfigRef = ref(null);
-  const currentScenarioConfig = computed(() => scenarioConfigRef.value?.value || {});
-  const uiPreferences = loadUiPreferences();
-  const pluginPreferenceDefaults = resolvePluginPreferenceDefaults();
-  const userId = ref(uiPreferences.userId);
-  const allowUserInteraction = ref(uiPreferences.allowUserInteraction);
-  const safeConfirm = ref(uiPreferences.safeConfirm);
-  const safeConfirmLevel = ref(uiPreferences.safeConfirmLevel);
-  const sanitizeOutput = ref(uiPreferences.sanitizeOutput);
-  const streamOutput = ref(uiPreferences.streamOutput);
-  const botScenario = ref(uiPreferences.botScenario);
-  const selectedModel = ref(uiPreferences.selectedModel);
-  const memoryModel = ref(uiPreferences.memoryModel);
-  const pluginModelConfig = ref(
-    applyPluginPreferenceDefaults(uiPreferences.pluginModelConfig, pluginPreferenceDefaults),
-  );
-  const frontendThresholdsEnabled = ref(false);
-  const summaryPolicy = ref({});
+function usePluginSelection(userId, currentScenarioConfig) {
   const hasStoredSelectedPlugins = ref(hasStoredSelectedPluginKeys(userId.value));
   const selectedPlugins = ref(loadSelectedPluginKeys(userId.value));
-
-  const availableBotScenarios = computed(() =>
-    normalizeAvailableBotScenarios(currentScenarioConfig.value?.definitions),
-  );
-
-  const availableModelOptions = computed(() => currentScenarioConfig.value?.enabledModels || []);
-
   const availablePlugins = computed(() =>
     normalizeAvailablePlugins(currentScenarioConfig.value.plugins),
   );
-
-  function persistSelectedPlugins() {
-    persistSelectedPluginsState({
-      userId: userId.value,
-      selectedPlugins,
-      hasStoredSelectedPlugins,
-    });
-  }
+  const selectableKeys = computed(() => new Set(availablePlugins.value.map(({ key }) => key)));
 
   function syncSelectedPluginsWithConfig() {
     syncSelectedPluginsWithConfigState({
@@ -91,6 +54,88 @@ export function useAppShellPreferences() {
       userId: userId.value,
     });
   }
+
+  function onSelectedPluginsUpdate(value) {
+    const keys = selectableKeys.value;
+    selectedPlugins.value = value.map(text).filter((key) => keys.has(key));
+    persistSelectedPluginsState({
+      userId: userId.value,
+      selectedPlugins,
+      hasStoredSelectedPlugins,
+    });
+  }
+
+  function onUserIdUpdate(value) {
+    const nextUserId = text(value);
+    if (nextUserId === userId.value) return;
+    userId.value = nextUserId;
+    hasStoredSelectedPlugins.value = hasStoredSelectedPluginKeys(nextUserId);
+    selectedPlugins.value = loadSelectedPluginKeys(nextUserId);
+    syncSelectedPluginsWithConfig();
+  }
+
+  return {
+    selectedPlugins,
+    availablePlugins,
+    syncSelectedPluginsWithConfig,
+    onSelectedPluginsUpdate,
+    onUserIdUpdate,
+  };
+}
+
+function useExecutionPreferences(uiPreferences) {
+  const allowUserInteraction = ref(uiPreferences.allowUserInteraction);
+  const safeConfirm = ref(uiPreferences.safeConfirm);
+  const safeConfirmLevel = ref(uiPreferences.safeConfirmLevel);
+  const sanitizeOutput = ref(uiPreferences.sanitizeOutput);
+  const streamOutput = ref(uiPreferences.streamOutput);
+  return {
+    allowUserInteraction,
+    safeConfirm,
+    safeConfirmLevel,
+    sanitizeOutput,
+    streamOutput,
+    onAllowUserInteractionUpdate(value) {
+      updateAllowUserInteractionPreference({ preferenceRef: allowUserInteraction, value });
+    },
+    onSafeConfirmUpdate(value) {
+      updateSafeConfirmPreference({ preferenceRef: safeConfirm, value });
+    },
+    onSafeConfirmLevelUpdate(value) {
+      updateSafeConfirmLevelPreference({ preferenceRef: safeConfirmLevel, value });
+    },
+    onSanitizeOutputUpdate(value) {
+      updateSanitizeOutputPreference({ preferenceRef: sanitizeOutput, value });
+    },
+    onStreamOutputUpdate(value) {
+      updateStreamOutputPreference({ preferenceRef: streamOutput, value });
+    },
+  };
+}
+
+export function useAppShellPreferences() {
+  const scenarioConfigRef = ref(null);
+  const currentScenarioConfig = computed(() => scenarioConfigRef.value?.value || {});
+  const uiPreferences = loadUiPreferences();
+  const pluginPreferenceDefaults = resolvePluginPreferenceDefaults();
+  const userId = ref(uiPreferences.userId);
+  const botScenario = ref(uiPreferences.botScenario);
+  const selectedModel = ref(uiPreferences.selectedModel);
+  const memoryModel = ref(uiPreferences.memoryModel);
+  const pluginModelConfig = ref(
+    applyPluginPreferenceDefaults(uiPreferences.pluginModelConfig, pluginPreferenceDefaults),
+  );
+  const frontendThresholdsEnabled = ref(false);
+  const summaryPolicy = ref({});
+  const { syncSelectedPluginsWithConfig, ...pluginSelection } = usePluginSelection(
+    userId,
+    currentScenarioConfig,
+  );
+  const availableBotScenarios = computed(() =>
+    normalizeAvailableBotScenarios(currentScenarioConfig.value?.definitions),
+  );
+
+  const availableModelOptions = computed(() => currentScenarioConfig.value?.enabledModels || []);
 
   function syncBotScenarioWithConfig() {
     syncBotScenarioWithConfigState({
@@ -107,7 +152,7 @@ export function useAppShellPreferences() {
       return;
     }
     selectedModel.value = resolveDefaultSelectedModelFromConfig(
-      currentScenarioConfig.value || {},
+      currentScenarioConfig.value,
       currentScenarioKey,
     );
   }
@@ -119,26 +164,6 @@ export function useAppShellPreferences() {
       pluginPreferenceDefaults,
     );
     memoryModel.value = readMemoryModelPreference(currentScenarioKey);
-  }
-
-  function onAllowUserInteractionUpdate(value) {
-    updateAllowUserInteractionPreference({ preferenceRef: allowUserInteraction, value });
-  }
-
-  function onSafeConfirmUpdate(value) {
-    updateSafeConfirmPreference({ preferenceRef: safeConfirm, value });
-  }
-
-  function onSafeConfirmLevelUpdate(value) {
-    updateSafeConfirmLevelPreference({ preferenceRef: safeConfirmLevel, value });
-  }
-
-  function onSanitizeOutputUpdate(value) {
-    updateSanitizeOutputPreference({ preferenceRef: sanitizeOutput, value });
-  }
-
-  function onStreamOutputUpdate(value) {
-    updateStreamOutputPreference({ preferenceRef: streamOutput, value });
   }
 
   function onBotScenarioUpdate(value = "") {
@@ -157,9 +182,12 @@ export function useAppShellPreferences() {
     });
   }
 
-  function onMemoryModelUpdate(value = "") {
-    memoryModel.value = text(value);
-    persistMemoryModelPreference(memoryModel.value, botScenario.value);
+  function onMemoryModelUpdate(value) {
+    const nextModel = text(value);
+    if (!persistMemoryModelPreference(nextModel, botScenario.value)) {
+      throw new Error("memory_model_not_saved");
+    }
+    memoryModel.value = nextModel;
   }
 
   function onPluginModelConfigUpdate(value = {}) {
@@ -176,28 +204,6 @@ export function useAppShellPreferences() {
 
   function onFrontendThresholdsEnabledUpdate(value = false) {
     frontendThresholdsEnabled.value = value === true;
-  }
-
-  function onSelectedPluginsUpdate(value = []) {
-    const selectablePluginKeySet = new Set(
-      availablePlugins.value
-        .filter((pluginItem) => pluginItem?.enabled === true)
-        .map((pluginItem) => text(pluginItem?.key))
-        .filter(Boolean),
-    );
-    selectedPlugins.value = (Array.isArray(value) ? value : [])
-      .map((pluginKey) => text(pluginKey))
-      .filter((pluginKey) => pluginKey && selectablePluginKeySet.has(pluginKey));
-    persistSelectedPlugins();
-  }
-
-  function onUserIdUpdate(value = "") {
-    const nextUserId = text(value);
-    if (nextUserId === userId.value) return;
-    userId.value = nextUserId;
-    hasStoredSelectedPlugins.value = hasStoredSelectedPluginKeys(nextUserId);
-    selectedPlugins.value = loadSelectedPluginKeys(nextUserId);
-    syncSelectedPluginsWithConfig();
   }
 
   function bindScenarioConfig(nextScenarioConfig) {
@@ -225,34 +231,22 @@ export function useAppShellPreferences() {
 
   return {
     userId,
-    allowUserInteraction,
-    safeConfirm,
-    safeConfirmLevel,
-    sanitizeOutput,
-    streamOutput,
+    ...useExecutionPreferences(uiPreferences),
     botScenario,
     selectedModel,
     memoryModel,
     pluginModelConfig,
     frontendThresholdsEnabled,
     summaryPolicy,
-    selectedPlugins,
+    ...pluginSelection,
     availableBotScenarios,
     availableModelOptions,
-    availablePlugins,
     bindScenarioConfig,
-    onAllowUserInteractionUpdate,
-    onSafeConfirmUpdate,
-    onSafeConfirmLevelUpdate,
-    onSanitizeOutputUpdate,
-    onStreamOutputUpdate,
     onBotScenarioUpdate,
     onSelectedModelUpdate,
     onMemoryModelUpdate,
     onPluginModelConfigUpdate,
     onFrontendThresholdsEnabledUpdate,
     onSummaryPolicyUpdate,
-    onSelectedPluginsUpdate,
-    onUserIdUpdate,
   };
 }

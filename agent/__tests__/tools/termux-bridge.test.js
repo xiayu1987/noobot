@@ -115,30 +115,30 @@ test("Ubuntu execute_script checks outputs before commit and publishes the worke
     agentContext,
     executionCapabilities: { provider: "ubuntu", shell: true },
   });
-  const invoke = (output, executionMode) =>
+  const invoke = (output, outputCapture) =>
     tool.invoke(
       {
-        command: `printf ${executionMode} > '报告 1.txt'`,
+        command: `printf ${outputCapture} > '报告 1.txt'`,
         riskLevel: "low",
-        executionMode,
+        outputCapture,
         outputFiles: [output],
       },
       {
         configurable: {
           transferIdentity: {
             ...identity,
-            transferId: `transfer:${executionMode}`,
+            transferId: `transfer:${outputCapture}`,
             presentationMessageId: "message:workspace",
             runId: "run:workspace",
-            producer: { type: "tool", id: `call:${executionMode}` },
+            producer: { type: "tool", id: `call:${outputCapture}` },
           },
         },
       },
     );
-  await assert.rejects(invoke("missing.txt", "foreground"), { code: "RECOVERABLE_FILE_NOT_FOUND" });
+  await assert.rejects(invoke("missing.txt", "inline"), { code: "RECOVERABLE_FILE_NOT_FOUND" });
   await assert.rejects(readFile(path.join(cwd, "报告 1.txt")), { code: "ENOENT" });
   assert.equal(captured.length, 0);
-  for (const mode of ["foreground", "background"]) {
+  for (const mode of ["inline", "file"]) {
     const result = parseToolResult(await invoke("报告 1.txt", mode));
     assert.deepEqual(result.workspaceChanges, ["报告 1.txt"]);
     assert.equal(result.artifactPublication.status, "published");

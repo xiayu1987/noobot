@@ -18,29 +18,19 @@ import { notifySessionArtifactChange } from "../modules/session/model/list/sessi
 import { logPluginRuntimeDiagnostics } from "../modules/debug/loggers/pluginRuntimeDiagnosticsLogger.js";
 import { isFunction } from "@noobot/shared/value";
 
-function executeRuntimeRoutes(
-  routes,
-  envelope,
-  descriptor,
-  context,
-  buildDiagnostics,
-  logDiagnostics,
-) {
-  for (const route of routes) {
-    try {
-      if (invokeRuntimeStreamRoute(route, { envelope, descriptor, context })) return true;
-    } catch (error) {
-      logDiagnostics("frontend.pluginRuntime.projectorFailed", {
-        ...buildDiagnostics(),
-        error: String(error?.message || error || ""),
-      });
-      throw error;
-    }
+function executeRuntimeRoutes(routes, projectionContext, diagnostics, logDiagnostics) {
+  try {
+    return routes.some((route) => invokeRuntimeStreamRoute(route, projectionContext));
+  } catch (error) {
+    logDiagnostics("frontend.pluginRuntime.projectorFailed", {
+      ...diagnostics,
+      error: String(error?.message ?? error),
+    });
+    throw error;
   }
-  return false;
 }
 
-function buildProjectionDiagnostics(envelope, context, extra = {}) {
+function buildProjectionDiagnostics(envelope, context) {
   return {
     sessionId: envelope.identity.sessionId,
     dialogProcessId: envelope.payload.dialogProcessId,
@@ -48,7 +38,6 @@ function buildProjectionDiagnostics(envelope, context, extra = {}) {
     eventType: envelope.identity.eventType,
     eventFamily: envelope.protocol.family,
     source: context.source,
-    ...extra,
   };
 }
 
@@ -64,25 +53,19 @@ export function routeRuntimeStreamEvent(envelope, context) {
   }
   const logDiagnostics = context.logRuntimeProjectionDiagnostics ?? logPluginRuntimeDiagnostics;
   const registered = listExtensionContributions(EXTENSION_POINTS.RUNTIME_STREAM_ROUTE);
-  const projectionContext = {
+  const projectionContext = Object.freeze({
     envelope,
     descriptor: validation.descriptor,
     context,
-  };
+  });
+  const diagnostics = buildProjectionDiagnostics(envelope, context);
   const matched = resolveExtensionPoint(EXTENSION_POINTS.RUNTIME_STREAM_ROUTE, projectionContext);
   const routes = provideResolvedExtensionValues(matched, projectionContext);
   logDiagnostics("frontend.pluginRuntime.gatewayEvaluated", {
-    ...buildProjectionDiagnostics(envelope, context),
+    ...diagnostics,
     registeredContributionIds: registered.map((item) => item.id),
     matchedContributionIds: matched.map((item) => item.id),
     projectorCount: routes.filter((route) => isFunction(route)).length,
   });
-  return executeRuntimeRoutes(
-    routes,
-    envelope,
-    validation.descriptor,
-    context,
-    (extra = {}) => buildProjectionDiagnostics(envelope, context, extra),
-    logDiagnostics,
-  );
+  return executeRuntimeRoutes(routes, projectionContext, diagnostics, logDiagnostics);
 }

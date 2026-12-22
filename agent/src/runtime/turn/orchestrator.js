@@ -27,6 +27,13 @@ import {
   resetNoFinalResponseRetryStreak,
 } from "./no-final-response-recovery.js";
 import { requireActiveModelContext } from "../active-model-context.js";
+import { shouldBuildUserMetaForHistoryMessage } from "../../context/assembly/message-builder/user-meta.js";
+import { projectSessionRecordToContextMessage } from "@noobot/context-protocol/message/session-projection";
+import {
+  appendTaskControls,
+  arbitrateTaskCompletion,
+  planTaskControls,
+} from "../tool-tasks/task-controls.js";
 
 async function attemptTurn(invokeTurn, input) {
   try {
@@ -83,6 +90,40 @@ function promptRejectedTaskCheck(runtime, turn, rejectedControlToolBatch) {
   });
 }
 
+async function prepareTurnTaskControls(runtime, turn, firstTurn) {
+  const controls = [];
+  if (
+    turn === firstTurn &&
+    runtime.currentUserMessage?.messageUid &&
+    shouldBuildUserMetaForHistoryMessage(
+      projectSessionRecordToContextMessage(runtime.currentUserMessage),
+    )
+  ) {
+    controls.push(
+      ...(await planTaskControls(runtime, {
+        userMessageUid: runtime.currentUserMessage.messageUid,
+      })),
+    );
+  }
+  controls.push(...(await planTaskControls(runtime)));
+  if (!controls.length) return;
+  appendTaskControls(runtime, controls);
+  await runtime.persistCurrentTurnMessages();
+}
+
+async function commitFinalPresentation(runtime, turnMessageStore, modelMessageId) {
+  const assistant = turnMessageStore.readAssistantByModelMessageId(modelMessageId);
+  if (!assistant) {
+    throw new Error(`Missing assistant message for model response ${modelMessageId}`);
+  }
+  if (assistant.chatPresentation === true) return;
+  turnMessageStore.updateByUid(assistant.messageUid, {
+    chatPresentation: true,
+    workspaceRootDirectory: runtime.workspaceRootDirectory,
+  });
+  await runtime.persistCurrentTurnMessages();
+}
+
 function reportOrchestratorError({
   error,
   modelState,
@@ -110,6 +151,48 @@ function reportOrchestratorError({
   });
 }
 
+async function consumeAcceptedUserInterjections(runtime, turn) {
+  const consumed = await runtime.consumeUserInterjections();
+  if (!Array.isArray(consumed) || consumed.length === 0) return false;
+  emitEvent(runtime.eventListener, "user_interjections_continued_model_loop", {
+    turn,
+    nextTurn: turn + 1,
+    count: consumed.length,
+  });
+  return true;
+}
+
+async function completeTurn(
+  { runtime, loopState, buildLoopResultFn },
+  turn,
+  { output, modelMessageId, turnMessageStore, modelMessages, allowTaskReview = true },
+) {
+  if (await consumeAcceptedUserInterjections(runtime, turn)) return { nextTurn: turn + 1 };
+  const { controls, sealed } = await arbitrateTaskCompletion(runtime, {
+    allowTaskReview: allowTaskReview && turn < loopState.maxTurns,
+  });
+  if (controls.length) {
+    appendTaskControls(runtime, controls);
+    await runtime.persistCurrentTurnMessages();
+    return { nextTurn: turn + 1 };
+  }
+  if (!sealed) {
+    await consumeAcceptedUserInterjections(runtime, turn);
+    return { nextTurn: turn + 1 };
+  }
+  await commitFinalPresentation(runtime, turnMessageStore, modelMessageId);
+  return {
+    result: buildLoopResultFn({
+      output,
+      modelMessageId,
+      traces: loopState.traces,
+      loopState,
+      turnMessageStore,
+      modelMessages,
+    }),
+  };
+}
+
 export function createTurnOrchestrator({
   resolveLlmForTurnFn = resolveLlmForTurn,
   assertNotAbortedFn = assertNotAborted,
@@ -126,40 +209,13 @@ export function createTurnOrchestrator({
   const invokeWithToolsTurnFn = withNoFinalResponseRecovery(rawInvokeWithToolsTurnFn);
 
   async function runFunctionCallLoop({ modelState, loopState, turn: firstTurn = 1 }) {
-    const { tools, traces, maxTurns } = loopState;
+    const { tools, maxTurns } = loopState;
     const { runtime } = modelState;
     const { abortSignal, eventListener } = runtime;
     const loopLimitBufferTurns = TURN_THRESHOLDS.agent.toolLoopLimitBufferTurns;
 
-    async function consumeAcceptedUserInterjections(turn) {
-      if (runtime.sealUserInterjectionQueueIfEmpty()) return false;
-      const consumed = await runtime.consumeUserInterjections();
-      if (
-        (!Array.isArray(consumed) || consumed.length === 0) &&
-        runtime.sealUserInterjectionQueueIfEmpty()
-      )
-        return false;
-      emitEvent(eventListener, "user_interjections_continued_model_loop", {
-        turn,
-        nextTurn: turn + 1,
-        count: Array.isArray(consumed) ? consumed.length : 0,
-      });
-      return true;
-    }
-
-    async function completeTurn(turn, { output, modelMessageId, turnMessageStore, modelMessages }) {
-      if (await consumeAcceptedUserInterjections(turn)) return { nextTurn: turn + 1 };
-      return {
-        result: buildLoopResultFn({
-          output,
-          modelMessageId,
-          traces,
-          loopState,
-          turnMessageStore,
-          modelMessages,
-        }),
-      };
-    }
+    const finishTurn = (turn, result) =>
+      completeTurn({ runtime, loopState, buildLoopResultFn }, turn, result);
 
     async function invokeFinalNoToolsTurn(turn) {
       markMainFlowFinalNoToolsTurnActive(runtime, true);
@@ -177,11 +233,12 @@ export function createTurnOrchestrator({
       } finally {
         markMainFlowFinalNoToolsTurnActive(runtime, false);
       }
-      return completeTurn(turn, noToolsResult);
+      return finishTurn(turn, { ...noToolsResult, allowTaskReview: false });
     }
 
     async function executeTurn(turn) {
       assertNotAbortedFn(abortSignal);
+      await prepareTurnTaskControls(runtime, turn, firstTurn);
       const overMaxTurnsCount = Math.max(0, turn - Number(maxTurns || 0));
 
       promptLoopLimitFinalization({
@@ -206,11 +263,19 @@ export function createTurnOrchestrator({
       resolveLlmForTurnFn(modelState);
 
       if (!Array.isArray(tools) || tools.length === 0) {
-        const noToolsResult = await invokeNoToolsTurnFn({ modelState, loopState, turn });
-        return completeTurn(turn, noToolsResult);
+        const noToolsResult = await invokeNoToolsTurnFn({
+          modelState,
+          loopState,
+          turn,
+        });
+        return finishTurn(turn, noToolsResult);
       }
 
-      const withToolsResult = await invokeWithToolsTurnFn({ modelState, loopState, turn });
+      const withToolsResult = await invokeWithToolsTurnFn({
+        modelState,
+        loopState,
+        turn,
+      });
       await consumeSummaryCheckpointCommand({ runtime, eventListener, turn });
       const { rejectedControlToolBatch } = withToolsResult;
       if (rejectedControlToolBatch) {
@@ -220,7 +285,7 @@ export function createTurnOrchestrator({
       const { aiContentText, calls, turnMessageStore, stateCommitter } = withToolsResult;
 
       if (!calls.length) {
-        return completeTurn(turn, {
+        return finishTurn(turn, {
           output: aiContentText,
           modelMessageId: withToolsResult.modelMessageId,
           turnMessageStore,

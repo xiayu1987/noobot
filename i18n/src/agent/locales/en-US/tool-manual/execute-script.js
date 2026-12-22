@@ -11,14 +11,13 @@ export const EXECUTE_SCRIPT_MANUAL = {
     summary:
       "Run a shell script under the current execution isolation view, for work that genuinely needs a command line.",
     usage: [
-      "{{tool:execute_script}}({ command, riskLevel, executionMode, includeLineNumbers, outputFiles })",
+      "{{tool:execute_script}}({ command, riskLevel, outputCapture, includeLineNumbers, outputFiles })",
     ],
     params: {
       command: "Shell command. Must use the syntax of the interpreter declared by the runtime.",
       riskLevel:
         "Script risk level: low, medium, high, or critical. Destructive scripts must be marked critical.",
-      executionMode:
-        "foreground returns stdout/stderr; oversized and background output return attachments through transfers. Both modes wait for completion.",
+      outputCapture: INVOCATION_TOOL_SCHEMA.execute_script.params.outputCapture.text,
       includeLineNumbers:
         "Whether output carries cat -n style line numbers (number\\ttext), off by default.",
       outputFiles: INVOCATION_TOOL_SCHEMA.execute_script.params.outputFiles.text,
@@ -26,9 +25,9 @@ export const EXECUTE_SCRIPT_MANUAL = {
     notes: [
       "Do not replace dedicated tools with commands: read with {{tool:read_file}}, edit with {{tool:patch_file}}, {{tool:search}} with search.",
       "Use the interpreter, working directory and paths declared by the active tool. Check artifactPublication.status for delivery.",
-      "background does not return early, and the command must not use background operators, nohup, or disown.",
+      "After a background handoff receipt, query {{tool:help}} --tasks and avoid submitting the same operation again. Tasks continue after the conversation turn ends and can be inspected and terminated in session artifacts.",
       "overflowed marks oversized inline output; read the full result with attachmentRef from transfers.",
-      "ok only means the process exited normally; judge command success by exitCode, where non-zero means the command failed.",
+      "ok indicates actual tool execution success. A non-zero exitCode means command failure. A background handoff receipt has no confirmed execution outcome.",
       "Builds, tests, lint, and type checks are the main use here; run them right after changing code.",
     ],
     pitfalls: [

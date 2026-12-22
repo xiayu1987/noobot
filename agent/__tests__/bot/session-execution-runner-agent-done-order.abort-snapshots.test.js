@@ -411,6 +411,12 @@ test("runSession drains accepted user interjections before sealing the stopped s
     },
   });
   const runtime = createTestRuntimeContext({
+    identity: {
+      userId: "u1",
+      sessionId: "session-used",
+      dialogProcessId: "dialog-1",
+      turnScopeId: "turn-stop-interjection",
+    },
     globalConfig: { ...TEST_MODEL_GLOBAL_CONFIG, workspaceRoot },
     activeMessageContext: modelContext,
     stoppedModelMessageSnapshotCandidate: {
@@ -465,11 +471,16 @@ test("runSession drains accepted user interjections before sealing the stopped s
           },
         },
       }),
-    /stopped with interjections/,
+    (error) => {
+      assert.match(error.message, /stopped with interjections/);
+      assert.equal(error.cause, abortError);
+      return true;
+    },
   );
 
   const stoppedEvent = findStoppedLifecycleEvent(events);
   const identity = stoppedEvent?.data?.stoppedSnapshotPersistence?.identity;
+  assert.ok(identity, JSON.stringify(events));
   const loaded = await loadStoppedModelMessageSnapshot({
     globalConfig: { ...TEST_MODEL_GLOBAL_CONFIG, workspaceRoot },
     identity,
@@ -479,16 +490,21 @@ test("runSession drains accepted user interjections before sealing the stopped s
       readContextMessageValue(message, "injectedMessageType") === "noobot.user_interjection",
   );
   assert.deepEqual(
-    restoredInterjections.map((message) => [
-      message.content,
-      resolveContextMessageKey(message),
-      message.type,
-    ]),
+    restoredInterjections
+      .filter((message) => !readContextMessageValue(message, "sourceMessageUid"))
+      .map((message) => [message.content, resolveContextMessageKey(message), message.type]),
     [
       ["first interjection", "interjection-uid-interjection-command-1", "human"],
       ["second interjection", "interjection-uid-interjection-command-2", "human"],
     ],
   );
+  assert.equal(restoredInterjections.length, 4);
+  for (let index = 0; index < queued.length; index += 1) {
+    const meta = restoredInterjections[index * 2 + 1];
+    assert.equal(readContextMessageValue(meta, "sourceMessageUid"), queued[index].messageUid);
+    assert.match(meta.content, /"sessionId": "session-used"/);
+    assert.match(meta.content, /"turnScopeId": "turn-stop-interjection"/);
+  }
   const acceptedTurnCheck = callOrder.indexOf("assertReusedUserTurnIdentity");
   assert.ok(acceptedTurnCheck >= 0);
   assert.ok(acceptedTurnCheck < callOrder.indexOf("consumeUserInterjections"));

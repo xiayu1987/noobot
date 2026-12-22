@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 export * from "./version.js";
+export * from "./background-task.js";
 export { decideTurnLifecycleSnapshotApplication } from "./lifecycle/turn-snapshot-application.js";
 export * from "./aggregate/session-settings.js";
 export * from "./aggregate/turn-view.js";

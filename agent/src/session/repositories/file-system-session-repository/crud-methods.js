@@ -81,6 +81,7 @@ class SessionCrudMethods {
 
   async recoverSessionPlacement(userId, sessionId, { scope, persistenceContext }) {
     const reader = await this.sessionReaderAccess.recover({
+      userId,
       sessionDir: scope.sessionDir,
       sessionFile: scope.sessionFile,
       sessionId,
@@ -139,6 +140,7 @@ class SessionCrudMethods {
       modelAlias: "",
       messages: [],
       sessionArtifactEvents: [],
+      backgroundTasks: [],
       dialogOrder: [],
       turnTimings: [],
       turnLifecycle: createEmptyTurnLifecycle(),
@@ -168,7 +170,7 @@ class SessionCrudMethods {
       sessionId,
       async (scope) => {
         if (skipMissingDirectory && !(await sessionDirectoryExists(scope.sessionDir))) return [];
-        return this._readSessionScope(sessionId, scope, async ({ reader }) =>
+        return this._readSessionScope(userId, sessionId, scope, async ({ reader }) =>
           this.normalizeSelectedConnectorIds((await reader.readMetadata()).selectedConnectorIds),
         );
       },

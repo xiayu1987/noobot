@@ -35,6 +35,7 @@ export default {
   subTasks: "子任务",
   transport: "传输",
   eventProtocol: "事件协议",
+  backgroundTasks: "后台任务",
   longMemory: "长期记忆",
   contextProtocol: "上下文协议",
   partitionStorage: "分区存储",

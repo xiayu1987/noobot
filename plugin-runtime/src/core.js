@@ -190,6 +190,9 @@ function createScopeHandle({
   synchronous,
 }) {
   let disposed = false;
+  let disposalRequested = false;
+  let disposalOptions;
+  let leaseCount = 0;
   let disposalPromise = null;
   const cleaned = new Set();
   function* pendingDisposals(errors) {
@@ -208,7 +211,7 @@ function createScopeHandle({
     }
   }
 
-  const dispose = synchronous
+  const performDispose = synchronous
     ? ({ cause = null } = {}) => {
         if (disposed) {
           if (cause) throw cause;
@@ -273,6 +276,28 @@ function createScopeHandle({
         })();
         return disposalPromise;
       };
+  const dispose = synchronous
+    ? (options) => {
+        if (disposed || disposalRequested) return;
+        disposalRequested = true;
+        disposalOptions = options;
+        if (leaseCount > 0) return;
+        return performDispose(options);
+      }
+    : performDispose;
+  function retain() {
+    if (!synchronous) throw new Error("Only synchronous plugin scopes support execution leases");
+    if (disposed || disposalRequested) throw new Error("plugin scope is closing");
+    leaseCount += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      leaseCount -= 1;
+      if (leaseCount < 0) throw new Error("plugin scope lease underflow");
+      if (leaseCount === 0 && disposalRequested) performDispose(disposalOptions);
+    };
+  }
   return Object.freeze({
     entries: Object.freeze([...entries]),
     getActivation(pluginId) {
@@ -284,6 +309,7 @@ function createScopeHandle({
     get disposed() {
       return disposed;
     },
+    retain,
     dispose,
   });
 }

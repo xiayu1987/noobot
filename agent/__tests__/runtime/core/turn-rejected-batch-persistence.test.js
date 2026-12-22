@@ -119,7 +119,17 @@ function createOrchestratorHarness() {
   const calls = { withTools: [], noTools: [] };
   const events = [];
   runtime.eventListener = { onEvent: (event) => events.push(event) };
-  const turnStore = { toArray: () => [] };
+  runtime.persistCurrentTurnMessages = async () => {};
+  const turnStore = runtime.currentTurnMessages;
+  function commitResponse(modelMessageId, content) {
+    turnStore.push({
+      messageUid: `uid-${modelMessageId}`,
+      role: "assistant",
+      modelMessageId,
+      content,
+      chatPresentation: false,
+    });
+  }
   const run = createTurnOrchestrator({
     resolveLlmForTurnFn: () => {},
     assertNotAbortedFn: () => {},
@@ -130,6 +140,7 @@ function createOrchestratorHarness() {
           rejectedControlToolBatch: { controlToolName: "task_summary", toolCallCount: 2 },
         };
       }
+      commitResponse("m-final", "done");
       return {
         aiContentText: "done",
         modelMessageId: "m-final",
@@ -139,7 +150,12 @@ function createOrchestratorHarness() {
     },
     invokeNoToolsTurnFn: async ({ turn }) => {
       calls.noTools.push(turn);
-      return { output: "finalized", turnMessageStore: turnStore };
+      commitResponse("m-forced-final", "finalized");
+      return {
+        output: "finalized",
+        modelMessageId: "m-forced-final",
+        turnMessageStore: turnStore,
+      };
     },
     buildLoopResultFn: ({ output }) => ({ output }),
     maybeRequestTaskCheckFn: () => {},
@@ -163,7 +179,10 @@ test("a rejected control batch retries with the single tool prompt", async () =>
   assert.equal(result.output, "done");
   assert.deepEqual(calls.withTools, [1, 2]);
   assert.deepEqual(
-    runtime.currentTurnMessages.toArray().map((message) => message.injectedMessageType),
+    runtime.currentTurnMessages
+      .toArray()
+      .filter((message) => message.injectedMessageType)
+      .map((message) => message.injectedMessageType),
     [CONTEXT_INJECTED_MESSAGE_TYPE.TASK_CHECK_SINGLE_TOOL_RETRY_PROMPT],
   );
 });

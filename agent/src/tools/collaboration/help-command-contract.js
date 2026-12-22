@@ -5,6 +5,7 @@
  */
 
 export const HELP_COMMAND = Object.freeze({
+  TASKS: "tasks",
   TOOLS: "tools",
   MODELS: "models",
   EXPERIENCE: "experience",
@@ -16,6 +17,9 @@ export const HELP_COMMAND = Object.freeze({
 });
 
 export const HELP_OPTION = Object.freeze({
+  WAIT_MS: "wait-ms",
+  STATUS: "status",
+  SCOPE: "scope",
   NAME: "name",
   CAPABILITY: "capability",
   ID: "id",
@@ -23,6 +27,12 @@ export const HELP_OPTION = Object.freeze({
 });
 
 export const HELP_COMMAND_OPTIONS = Object.freeze({
+  [HELP_COMMAND.TASKS]: Object.freeze([
+    HELP_OPTION.ID,
+    HELP_OPTION.WAIT_MS,
+    HELP_OPTION.STATUS,
+    HELP_OPTION.SCOPE,
+  ]),
   [HELP_COMMAND.TOOLS]: Object.freeze([HELP_OPTION.NAME, HELP_OPTION.CAPABILITY]),
   [HELP_COMMAND.MODELS]: Object.freeze([]),
   [HELP_COMMAND.EXPERIENCE]: Object.freeze([]),

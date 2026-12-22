@@ -5,8 +5,9 @@
  */
 import { createSessionDeletedError, createSessionNotFoundError } from "@noobot/session-protocol";
 
-function readerScope(sessionId, scope) {
+function readerScope(userId, sessionId, scope) {
   return {
+    userId,
     sessionDir: scope.sessionDir,
     sessionId,
     parentSessionId: scope.resolvedParentSessionId,
@@ -25,7 +26,7 @@ class SessionReaderMethods {
         if (required) throw createSessionNotFoundError({ userId, sessionId });
         return null;
       }
-      return run(readerScope(sessionId, scope));
+      return run(readerScope(userId, sessionId, scope));
     });
   }
 
@@ -71,7 +72,7 @@ class SessionReaderMethods {
       userId,
       sessionId,
       (scope) =>
-        this.sessionReaderAccess.withCommit(readerScope(sessionId, scope), (operations) =>
+        this.sessionReaderAccess.withCommit(readerScope(userId, sessionId, scope), (operations) =>
           run({ ...operations, scope }),
         ),
       { persistenceContext },
@@ -83,8 +84,9 @@ class SessionReaderMethods {
       userId,
       sessionId,
       (scope) =>
-        this.sessionReaderAccess.withPlannedMutation(readerScope(sessionId, scope), (reader) =>
-          plan(reader, scope),
+        this.sessionReaderAccess.withPlannedMutation(
+          readerScope(userId, sessionId, scope),
+          (reader) => plan(reader, scope),
         ),
       { persistenceContext },
     );
@@ -94,7 +96,7 @@ class SessionReaderMethods {
     return this.withSessionMutation(
       userId,
       sessionId,
-      (scope) => this._readSessionScope(sessionId, scope, run),
+      (scope) => this._readSessionScope(userId, sessionId, scope, run),
       { persistenceContext },
     );
   }
@@ -103,13 +105,13 @@ class SessionReaderMethods {
     return this.withSessionExecutionMutation(
       userId,
       sessionId,
-      (scope) => this._readSessionScope(sessionId, scope, run),
+      (scope) => this._readSessionScope(userId, sessionId, scope, run),
       { persistenceContext },
     );
   }
 
-  _readSessionScope(sessionId, scope, run) {
-    return this.sessionReaderAccess.withRead(readerScope(sessionId, scope), (reader) =>
+  _readSessionScope(userId, sessionId, scope, run) {
+    return this.sessionReaderAccess.withRead(readerScope(userId, sessionId, scope), (reader) =>
       run({ reader, scope }),
     );
   }
@@ -120,7 +122,7 @@ class SessionReaderMethods {
       sessionId,
       (scope) =>
         this.sessionReaderAccess.withMutation(
-          readerScope(sessionId, scope),
+          readerScope(userId, sessionId, scope),
           (reader, commitChanges, readCurrent) =>
             run({ reader, scope, commitChanges, readCurrent }),
         ),

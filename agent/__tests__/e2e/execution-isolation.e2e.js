@@ -98,7 +98,7 @@ function scriptTool(agentContext) {
 
 async function invokeScript(tool, command) {
   const raw = await tool.invoke(
-    { command, riskLevel: "low", executionMode: "foreground" },
+    { command, riskLevel: "low", outputCapture: "inline" },
     { configurable: { transferIdentity: TRANSFER_IDENTITY } },
   );
   return JSON.parse(String(raw || "{}"));

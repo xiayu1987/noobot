@@ -18,6 +18,7 @@ import {
   compactThinkingToolEvent,
   projectLatestTaskCheck,
   projectThinkingToolEvent,
+  thinkingDetailEventMember,
 } from "@noobot/event-protocol/tool-timeline";
 import {
   PARTITION_OUTBOX_DELIVERY_COMPACTIONS,
@@ -526,7 +527,7 @@ export async function readPartitionLatestThinking(
   readPage,
   scope,
   snapshot,
-  { turnScopeId, includeToolDetails = false },
+  { turnScopeId, includeToolDetails = false, detailPage },
 ) {
   const thinking = { activityTimeline: [], interjection: null, toolEvents: [] };
   const { range, references, tail, thinkingDetailCount } = await readPage(async (read) => {
@@ -565,8 +566,19 @@ export async function readPartitionLatestThinking(
         refs.some((ref) => ref.eventId !== eventId || !selectors.includes(ref.key))
       )
         corrupt("Thinking reference disagrees with authority event");
+      const isActivityPreview = detailPage && event.envelope.payload.activityId;
+      if (isActivityPreview) {
+        if (detailPage.nextCursor !== null) return null;
+        const member = thinkingDetailEventMember(event.envelope);
+        if (
+          member !== null &&
+          (await partitionThinkingMembers(view.get, turnScopeId).hasReferences(member))
+        )
+          return null;
+      }
       return event.envelope;
     });
+    if (envelope === null) continue;
     projectIndexedThinkingEvent(thinking, envelope, { ordinal, refs, includeToolDetails });
   }
   return { ...thinking, thinkingDetailCount, thinkingDetailGeneration: snapshot.sequence };

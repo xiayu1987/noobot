@@ -69,7 +69,7 @@ export async function commitAssistantResponse({
     modelMessageId,
     messageUid,
     presentationMessageId,
-    chatPresentation: !hasToolCalls,
+    chatPresentation: false,
     attachments: await persistModelGeneratedArtifacts({
       aiContent: content,
       runtime,

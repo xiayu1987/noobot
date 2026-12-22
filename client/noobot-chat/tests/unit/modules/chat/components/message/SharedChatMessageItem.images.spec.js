@@ -52,7 +52,19 @@ describe("generated images across session changes", () => {
       );
       const resourceCalls = [];
       const publishedMessages = [];
+      let emitTask;
       const fetcher = vi.fn((url, options) => {
+        if (url.endsWith("/background-tasks/stream")) {
+          const body = new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"tasks":[]}\n'));
+              emitTask = (task) =>
+                controller.enqueue(new TextEncoder().encode(`${JSON.stringify({ task })}\n`));
+              options.signal.addEventListener("abort", () => controller.close(), { once: true });
+            },
+          });
+          return Promise.resolve({ ok: true, body });
+        }
         const response = (page) =>
           Promise.resolve({
             ok: true,
@@ -297,6 +309,21 @@ describe("generated images across session changes", () => {
       await flushPromises();
       expect(wrapper.findAll(".base-markdown-content img"), wrapper.text()).toHaveLength(2);
       expect(resourceCalls.some((request) => request.resource.kind === "key")).toBe(true);
+      emitTask({
+        taskId: "new-task",
+        toolName: "execute_script",
+        turnScopeId: "reuse-turn",
+        revision: 1,
+        status: "running",
+        settledAt: null,
+      });
+      await vi.waitFor(() => {
+        for (const entry of [".message-artifact-tabs", ".session-artifact-panel details[open]"]) {
+          const buttons = wrapper.findAll(`${entry} .task-open`);
+          expect(buttons).toHaveLength(1);
+          expect(buttons[0].text()).toContain("new-task");
+        }
+      });
       const oldSignals = ticketFetcher.mock.calls.map(([, options]) => options.signal);
       await wrapper.get(".new-session").trigger("click");
       await flushPromises();

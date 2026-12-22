@@ -31,6 +31,8 @@ export const ASSISTANCE_TOOL_SCHEMA = {
       "tools.help.command.memory": "长短记忆与日周月年摘要目录路径。",
       "tools.help.command.runtime": "当前运行时路径上下文、工作目录与沙箱形态。",
       "tools.help.command.context": "当前轮身份与调用上下文。",
+      "tools.help.command.tasks":
+        "会话后台任务。--scope turn 限当前轮，--status overdue 查后台超时；--id 查详情，可加 --wait-ms 等待状态变化（最多 30000 毫秒）。",
       "tools.help.command.attachs": "会话附件清单，--id 查单个附件明细，--source 按来源过滤。",
       "tools.help.command.isolation": "执行隔离模式与本会话可用工具的执行面分类。",
       "tools.help.command.models": "当前使用中的模型与本会话可用模型清单及其多模态能力。",

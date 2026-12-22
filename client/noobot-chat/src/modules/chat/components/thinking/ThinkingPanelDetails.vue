@@ -24,7 +24,7 @@ import {
   logStateMachineDebug,
 } from "../../../debug/loggers/stateMachineLogger.js";
 import { useThinkingContentItemRenderers } from "../../composables/thinkingContentItemRenderers.js";
-import { text } from "@noobot/shared/value";
+import { requireFunctionDependencies, text } from "@noobot/shared/value";
 const props = defineProps({
   page: { type: Object, default: null },
   pageLoading: Boolean,
@@ -70,20 +70,22 @@ function observeToolScrollRect(instance, callback) {
     callback(rect);
     pendingInitialScrollAlignment = false;
   };
-  publishToolScrollRect = publish;
   const cleanup = observeElementRect(instance, publish);
+  requireFunctionDependencies("observeToolScrollRect", { cleanup });
+  publishToolScrollRect = publish;
   return () => {
     if (publishToolScrollRect === publish) publishToolScrollRect = null;
-    cleanup?.();
+    cleanup();
   };
 }
 function observeToolScrollOffset(instance, callback) {
   const publish = (offset, isScrolling = false) => callback(offset, isScrolling);
-  publishToolScrollOffset = publish;
   const cleanup = observeElementOffset(instance, publish);
+  requireFunctionDependencies("observeToolScrollOffset", { cleanup });
+  publishToolScrollOffset = publish;
   return () => {
     if (publishToolScrollOffset === publish) publishToolScrollOffset = null;
-    cleanup?.();
+    cleanup();
   };
 }
 const toolVirtualizer = useVirtualizer(
@@ -116,16 +118,16 @@ const detailTimelineIdentity = computed(() =>
     .map((value) => text(value))
     .join("::"),
 );
-async function synchronizeToolViewport({ alignStart = false } = {}) {
+async function synchronizeToolViewport({ alignStart }) {
   if (alignStart) pendingInitialScrollAlignment = true;
   await nextTick();
   const scrollElement = toolScrollElement.value;
-  if (!scrollElement) return;
+  if (!scrollElement || toolVirtualizer.value.scrollElement !== scrollElement) return;
   const scrollOffset = alignStart ? 0 : Math.max(0, scrollElement.scrollTop);
   if (alignStart) scrollElement.scrollTop = 0;
-  publishToolScrollOffset?.(scrollOffset, false);
+  publishToolScrollOffset(scrollOffset, false);
   if (scrollElement.clientHeight <= 0) return;
-  publishToolScrollRect?.({
+  publishToolScrollRect({
     width: scrollElement.clientWidth,
     height: scrollElement.clientHeight,
   });
@@ -136,7 +138,7 @@ async function synchronizeToolViewport({ alignStart = false } = {}) {
 watch(
   activeDetailTab,
   (tab) => {
-    if (tab === DETAIL_TAB.EXECUTION) void synchronizeToolViewport();
+    if (tab === DETAIL_TAB.EXECUTION) void synchronizeToolViewport({ alignStart: false });
   },
   { flush: "post" },
 );
@@ -193,20 +195,21 @@ function toggleDetail(detailKey = "") {
   else next.add(detailKey);
   expandedDetailKeys.value = next;
 }
-function formatThinkingContentTitle(item = {}, index = 0) {
-  const source = text(item?.contentKind);
-  const sourceKeyByKind = {
-    user_interjection: "message.userInterjection",
-    injected_message: "message.injectedMessage",
-    model_analysis: "message.modelAnalysis",
-    thinking: "message.analysisFlow",
-  };
+const sourceKeyByKind = new Map([
+  ["user_interjection", "message.userInterjection"],
+  ["injected_message", "message.injectedMessage"],
+  ["model_analysis", "message.modelAnalysis"],
+  ["thinking", "message.analysisFlow"],
+]);
+function thinkingContentLabel(item) {
   const pluginRenderer = rendererFor(item);
-  const sourceLabel = pluginRenderer
-    ? String(pluginRenderer.label(props.translate) || "")
-    : sourceKeyByKind[source]
-      ? props.translate(sourceKeyByKind[source])
-      : source;
+  if (pluginRenderer) return pluginRenderer.label(props.translate);
+  const source = text(item.contentKind);
+  const key = sourceKeyByKind.get(source);
+  return key ? props.translate(key) : source;
+}
+function formatThinkingContentTitle(item, index) {
+  const sourceLabel = thinkingContentLabel(item);
   const timestamp = text(item?.timestamp);
   return `${index + 1}. ${sourceLabel}${timestamp ? ` · ${timestamp}` : ""}`;
 }

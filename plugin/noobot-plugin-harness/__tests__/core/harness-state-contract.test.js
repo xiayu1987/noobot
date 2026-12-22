@@ -143,6 +143,50 @@ test("pending writers record the current hook turn and missing runtime times are
   assert.equal(Object.hasOwn(state.pendingMeta.pending, "analysis"), false);
 });
 
+test("a missing capture time prevents both the hook tick and partial pending cleanup", () => {
+  const bucket = createHarnessBucket();
+  const ctx = createTestHookContext(context(bucket));
+  const { state } = bucket;
+  setPendingStateWithMeta(state, "analysis", true);
+  state.counters.hookTurns = 2;
+  state.flags.planUpdateCapturePending = true;
+  const saved = structuredClone(bucket);
+  assert.throws(
+    () =>
+      cleanupExpiredPendingOnHook("agent.before_llm_call", ctx, {
+        harness: { runtimeParams: { pendingTtlHookTurns: 1 } },
+      }),
+    /invalid_harness_pending_time:planUpdateCapturePending/,
+  );
+  assert.deepEqual(bucket, saved);
+});
+
+test("TTL is inclusive and expiration clears capture details but preserves summary", () => {
+  const bucket = createHarnessBucket();
+  const ctx = createTestHookContext(context(bucket));
+  const { state } = bucket;
+  setPendingStateWithMeta(state, "summary", true);
+  setPendingStateWithMeta(state, "acceptanceSemanticValidation", { reportIndex: 0 });
+  setCaptureFlagStateWithMeta(state, "acceptanceSemanticValidationCapturePending", true);
+  state.flags.acceptanceSemanticValidationCaptureReportIndex = 0;
+  const tick = () =>
+    cleanupExpiredPendingOnHook("agent.before_llm_call", ctx, {
+      harness: { runtimeParams: { pendingTtlHookTurns: 1, pendingWarnCooldownTurns: 3 } },
+    });
+  assert.equal(tick(), false);
+  assert.equal(tick(), true);
+  assert.equal(state.pending.summary, true);
+  assert.equal(state.pending.acceptanceSemanticValidation, null);
+  assert.equal(state.flags.acceptanceSemanticValidationCapturePending, false);
+  assert.equal(Object.hasOwn(state.flags, "acceptanceSemanticValidationCaptureReportIndex"), false);
+  assert.equal(bucket.logs.guidance.at(-1).detail.clearedCount, 2);
+  setPendingStateWithMeta(state, "analysis", true);
+  assert.equal(tick(), false);
+  assert.equal(tick(), true);
+  assert.equal(state.pending.analysis, false);
+  assert.equal(bucket.logs.guidance.length, 1);
+});
+
 test("invalid pending TTL is rejected before hook ticks or pending cleanup", () => {
   for (const pendingTtlHookTurns of [-1, 1.5, "invalid", Infinity]) {
     const ctx = createTestHookContext(context(createHarnessBucket()));

@@ -51,7 +51,7 @@ export function readStorageValue(key, fallback = "") {
 
 export function writeStorageValue(key, value) {
   try {
-    getStorage()?.setItem?.(key, String(value));
+    getStorage().setItem(key, String(value));
     return true;
   } catch {
     return false;
@@ -157,19 +157,17 @@ function normalizePluginModelConfigByScenarioPreference(value = {}) {
   return nextValue;
 }
 
-function readJsonStorageValue(key, fallback = {}) {
-  try {
-    const rawValue = readStorageValue(key, "");
-    if (!rawValue) return fallback;
-    const parsed = JSON.parse(rawValue);
-    return parsed && typeof parsed === "object" ? parsed : fallback;
-  } catch {
-    return fallback;
-  }
+function readJsonStorageValue(key) {
+  const raw = getStorage()?.getItem(key);
+  if (raw == null) return {};
+  const record = JSON.parse(raw);
+  if (!isPlainObject(record)) throw new TypeError(`invalid preference record: ${key}`);
+  return record;
 }
 
-function writeJsonStorageValue(key, value = {}) {
-  return writeStorageValue(key, JSON.stringify(value && typeof value === "object" ? value : {}));
+function writeJsonStorageValue(key, value) {
+  if (!isPlainObject(value)) throw new TypeError(`invalid preference record: ${key}`);
+  return writeStorageValue(key, JSON.stringify(value));
 }
 
 function loadBooleanPreference(key, defaultValue = true) {
@@ -229,7 +227,7 @@ function loadSelectedModelByScenarioPreference() {
 
 function loadSelectedModelSelectionByScenarioPreference() {
   return normalizeSelectedModelSelectionByScenarioPreference(
-    readJsonStorageValue(UI_PREFERENCE_STORAGE_KEYS.selectedModelSelectionByScenario, {}),
+    readJsonStorageValue(UI_PREFERENCE_STORAGE_KEYS.selectedModelSelectionByScenario),
   );
 }
 
@@ -262,7 +260,7 @@ export function persistSelectedModelPreference(value = "", scenarioKey = "") {
 
 function loadMemoryModelByScenarioPreference() {
   return normalizeSelectedModelByScenarioPreference(
-    readJsonStorageValue(UI_PREFERENCE_STORAGE_KEYS.memoryModelByScenario, {}),
+    readJsonStorageValue(UI_PREFERENCE_STORAGE_KEYS.memoryModelByScenario),
   );
 }
 
@@ -381,18 +379,18 @@ export function persistPluginModelConfigPreferenceByScenario(value = {}, scenari
   return writePluginPreferences(preferences);
 }
 
-export function normalizeAvailableBotScenarios(definitions = {}) {
-  const scenarioDefinitions = definitions && typeof definitions === "object" ? definitions : {};
-  return Object.keys(scenarioDefinitions)
-    .map((scenarioKey) => normalizePreferenceString(scenarioKey))
-    .filter(Boolean)
-    .map((scenarioKey) => ({
-      key: scenarioKey,
-      localizations: scenarioDefinitions?.[scenarioKey]?.localizations,
-      label: normalizePreferenceString(scenarioDefinitions?.[scenarioKey]?.name),
-      description: normalizePreferenceString(scenarioDefinitions?.[scenarioKey]?.description),
-      model: normalizePreferenceString(scenarioDefinitions?.[scenarioKey]?.model),
-    }));
+export function normalizeAvailableBotScenarios(definitions) {
+  if (definitions == null) return [];
+  if (!isPlainObject(definitions)) throw new TypeError("Invalid scenario definitions");
+  return Object.entries(definitions)
+    .map(([key, definition]) => ({
+      key: text(key),
+      localizations: definition.localizations,
+      label: text(definition.name),
+      description: text(definition.description),
+      model: text(definition.model),
+    }))
+    .filter((scenario) => scenario.key);
 }
 
 function getAvailableScenarioKeySet(availableBotScenarios = []) {
@@ -404,11 +402,11 @@ function getAvailableScenarioKeySet(availableBotScenarios = []) {
 }
 
 export function resolveBotScenarioWithConfig({
-  configuredDefaultScenario = "",
-  currentScenario = "",
-  savedScenario = readStorageValue(UI_PREFERENCE_STORAGE_KEYS.botScenario, ""),
-  availableBotScenarios = [],
-} = {}) {
+  configuredDefaultScenario,
+  currentScenario,
+  savedScenario,
+  availableBotScenarios,
+}) {
   const defaultScenario = normalizePreferenceString(configuredDefaultScenario);
   const current = normalizePreferenceString(currentScenario);
   const saved = normalizePreferenceString(savedScenario);
@@ -427,112 +425,94 @@ export function resolveBotScenarioWithConfig({
   }
 
   return {
-    value:
-      (defaultScenario && availableScenarioKeySet.has(defaultScenario) ? defaultScenario : "") ||
-      "",
+    value: availableScenarioKeySet.has(defaultScenario) ? defaultScenario : "",
     persist: true,
   };
 }
 
 export function syncBotScenarioWithConfig({
-  configuredDefaultScenario = "",
-  availableBotScenarios = [],
+  configuredDefaultScenario,
+  availableBotScenarios,
   preferenceRef,
-} = {}) {
+}) {
   const resolved = resolveBotScenarioWithConfig({
     configuredDefaultScenario,
-    currentScenario: preferenceRef?.value,
+    currentScenario: preferenceRef.value,
+    savedScenario: readStorageValue(UI_PREFERENCE_STORAGE_KEYS.botScenario, ""),
     availableBotScenarios,
   });
-  if (isObjectLike(preferenceRef) && "value" in preferenceRef) {
-    preferenceRef.value = resolved.value;
+  if (resolved.persist && !persistBotScenarioPreference(resolved.value)) {
+    throw new Error("bot_scenario_not_saved");
   }
-  if (resolved.persist) persistBotScenarioPreference(resolved.value);
+  preferenceRef.value = resolved.value;
   return resolved;
 }
 
-function updateBooleanPreference({ preferenceRef, key, value } = {}) {
-  const nextValue = Boolean(value);
-  if (isObjectLike(preferenceRef) && "value" in preferenceRef) {
-    preferenceRef.value = nextValue;
+function commitPreference(preferenceRef, key, nextValue, persist) {
+  if (!isObjectLike(preferenceRef) || !("value" in preferenceRef)) {
+    throw new TypeError(`invalid preference ref: ${key}`);
   }
-  persistBooleanPreference(key, nextValue);
+  if (!persist(nextValue)) throw new Error(`preference_not_saved:${key}`);
+  preferenceRef.value = nextValue;
   return nextValue;
 }
 
-export function updateAllowUserInteractionPreference({ preferenceRef, value } = {}) {
-  return updateBooleanPreference({
-    preferenceRef,
-    key: UI_PREFERENCE_STORAGE_KEYS.allowUserInteraction,
-    value,
-  });
+function updateBooleanPreference(key, { preferenceRef, value }) {
+  return commitPreference(preferenceRef, key, Boolean(value), (nextValue) =>
+    persistBooleanPreference(key, nextValue),
+  );
 }
 
-export function updateSafeConfirmPreference({ preferenceRef, value } = {}) {
-  return updateBooleanPreference({
-    preferenceRef,
-    key: UI_PREFERENCE_STORAGE_KEYS.safeConfirm,
-    value,
-  });
+export function updateAllowUserInteractionPreference(update) {
+  return updateBooleanPreference(UI_PREFERENCE_STORAGE_KEYS.allowUserInteraction, update);
 }
 
-export function updateSafeConfirmLevelPreference({ preferenceRef, value } = {}) {
-  const nextValue = normalizeSafeConfirmLevel(value);
-  if (isObjectLike(preferenceRef) && "value" in preferenceRef) preferenceRef.value = nextValue;
-  writeStorageValue(UI_PREFERENCE_STORAGE_KEYS.safeConfirmLevel, nextValue);
-  return nextValue;
+export function updateSafeConfirmPreference(update) {
+  return updateBooleanPreference(UI_PREFERENCE_STORAGE_KEYS.safeConfirm, update);
 }
 
-export function updateSanitizeOutputPreference({ preferenceRef, value } = {}) {
-  return updateBooleanPreference({
-    preferenceRef,
-    key: UI_PREFERENCE_STORAGE_KEYS.sanitizeOutput,
-    value,
-  });
+export function updateSafeConfirmLevelPreference({ preferenceRef, value }) {
+  const key = UI_PREFERENCE_STORAGE_KEYS.safeConfirmLevel;
+  return commitPreference(preferenceRef, key, normalizeSafeConfirmLevel(value), (level) =>
+    writeStorageValue(key, level),
+  );
 }
 
-export function updateStreamOutputPreference({ preferenceRef, value } = {}) {
-  return updateBooleanPreference({
-    preferenceRef,
-    key: UI_PREFERENCE_STORAGE_KEYS.streamOutput,
-    value,
-  });
+export function updateSanitizeOutputPreference(update) {
+  return updateBooleanPreference(UI_PREFERENCE_STORAGE_KEYS.sanitizeOutput, update);
 }
 
-export function updateBotScenarioPreference({
-  preferenceRef,
-  value = "",
-  availableBotScenarios = [],
-} = {}) {
+export function updateStreamOutputPreference(update) {
+  return updateBooleanPreference(UI_PREFERENCE_STORAGE_KEYS.streamOutput, update);
+}
+
+export function updateBotScenarioPreference({ preferenceRef, value, availableBotScenarios }) {
   const nextScenario = normalizePreferenceString(value);
   const availableScenarioKeySet = getAvailableScenarioKeySet(availableBotScenarios);
   const resolvedScenario =
     nextScenario && availableScenarioKeySet.has(nextScenario) ? nextScenario : "";
-  if (isObjectLike(preferenceRef) && "value" in preferenceRef) {
-    preferenceRef.value = resolvedScenario;
-  }
-  persistBotScenarioPreference(resolvedScenario);
-  return resolvedScenario;
+  return commitPreference(
+    preferenceRef,
+    UI_PREFERENCE_STORAGE_KEYS.botScenario,
+    resolvedScenario,
+    persistBotScenarioPreference,
+  );
 }
 
-export function updateSelectedModelPreference({
-  preferenceRef,
-  value = "",
-  scenarioKey = "",
-} = {}) {
-  const nextModel = normalizePreferenceString(value);
-  if (isObjectLike(preferenceRef) && "value" in preferenceRef) {
-    preferenceRef.value = nextModel;
-  }
-  persistSelectedModelPreference(nextModel, scenarioKey);
-  return nextModel;
+export function updateSelectedModelPreference({ preferenceRef, value, scenarioKey }) {
+  return commitPreference(
+    preferenceRef,
+    UI_PREFERENCE_STORAGE_KEYS.selectedModelSelectionByScenario,
+    text(value),
+    (model) => persistSelectedModelPreference(model, scenarioKey),
+  );
 }
 
-export function updatePluginModelConfigPreference({ preferenceRef, value = {}, scenarioKey } = {}) {
-  const nextConfig = normalizePluginModelConfig(value);
-  if (isObjectLike(preferenceRef) && "value" in preferenceRef) {
-    preferenceRef.value = nextConfig;
-  }
-  persistPluginModelConfigPreferenceByScenario(nextConfig, scenarioKey);
-  return nextConfig;
+export function updatePluginModelConfigPreference({ preferenceRef, value, scenarioKey }) {
+  return commitPreference(
+    preferenceRef,
+    UI_PREFERENCE_STORAGE_KEYS.pluginPreferences,
+    normalizePluginModelConfig(value),
+    (config) => persistPluginModelConfigPreferenceByScenario(config, scenarioKey),
+  );
 }

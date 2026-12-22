@@ -461,6 +461,50 @@ test("synchronous scope disposal attempts every plugin exactly once after failur
   assert.deepEqual(calls, ["two", "one"]);
 });
 
+test("synchronous scope defers disposal until the final execution lease is released", () => {
+  const calls = [];
+  const entry = {
+    pluginId: "leased",
+    surface: "service",
+    manifest: {
+      id: "leased",
+      version: "1.0.0",
+      protocolVersion: 2,
+      requires: { ports: [] },
+    },
+    activate() {
+      return {
+        protocolVersion: 2,
+        pluginId: "leased",
+        surface: "service",
+        dispose() {
+          calls.push("dispose");
+        },
+      };
+    },
+  };
+  const scope = createPluginActivationScopeSync({
+    entries: [entry],
+    hostFactory: () => Object.freeze({}),
+  });
+  const releaseFirst = scope.retain();
+  const releaseSecond = scope.retain();
+
+  scope.dispose();
+  assert.equal(scope.disposed, false);
+  assert.deepEqual(calls, []);
+  assert.throws(() => scope.retain(), /closing/);
+
+  releaseFirst();
+  releaseFirst();
+  assert.equal(scope.disposed, false);
+  releaseSecond();
+  releaseSecond();
+
+  assert.equal(scope.disposed, true);
+  assert.deepEqual(calls, ["dispose"]);
+});
+
 test("lifecycle reporting failures do not interrupt scope cleanup", async () => {
   const calls = [];
   const entries = ["one", "two"].map((pluginId) => ({

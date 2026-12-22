@@ -22,6 +22,7 @@ import {
   resolveContextMessageRole,
 } from "@noobot/context-protocol/message/codec";
 import { CONTEXT_INTERNAL_MESSAGE_TYPE } from "@noobot/context-protocol/message/internal-types";
+import { CONTEXT_INJECTED_MESSAGE_TYPE } from "@noobot/context-protocol/policy/injected-message";
 
 export function buildHumanMessageContent(msg = {}) {
   return String(msg?.content || "");
@@ -74,6 +75,11 @@ export function buildHumanMessagesForUser(runtime = {}, msg = {}) {
 
 export function shouldBuildUserMetaForHistoryMessage(msg = {}) {
   if (resolveContextMessageRole(msg) !== MESSAGE_ROLE.USER) return false;
+  if (
+    readContextMessageField(msg, "noobotInternalMessageType") ===
+    CONTEXT_INJECTED_MESSAGE_TYPE.USER_INTERJECTION
+  )
+    return true;
   if (resolveContextMessageOrigin(msg) !== MESSAGE_ORIGIN.NATURAL) return false;
   if (readContextMessageField(msg, "noobotInternalMessageType")) return false;
   const flags = resolveContextMessageFlags(msg);

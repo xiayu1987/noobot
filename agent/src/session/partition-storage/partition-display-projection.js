@@ -44,12 +44,7 @@ async function readDisplayProjection(options) {
     Object.assign(message, facets);
   }
   const messages = entries.map(({ row }) => row);
-  const artifactCounts = attachIndexedToolArtifacts(
-    source.sessionId,
-    messages,
-    artifacts,
-    artifactMessages,
-  );
+  const artifactCounts = attachIndexedToolArtifacts(source, messages, artifacts, artifactMessages);
   const stats = buildSessionDisplayStats({
     sourceCounts: counts,
     displayMessages: messages,

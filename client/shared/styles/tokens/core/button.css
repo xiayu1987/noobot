@@ -1,13 +1,10 @@
 :root {
   --noobot-btn-font-weight: var(--noobot-font-weight-medium);
   --noobot-btn-radius: var(--noobot-radius-sm);
-  --noobot-btn-transition:
-    var(--noobot-transition-colors),
-    opacity var(--noobot-motion-normal);
+  --noobot-btn-transition: var(--noobot-transition-colors), opacity var(--noobot-motion-normal);
   --noobot-btn-disabled-opacity: 0.6;
   --noobot-btn-muted-disabled-opacity: 0.5;
 
-  --noobot-btn-soft-bg-hover: var(--noobot-surface-soft-hover);
   --noobot-btn-soft-text: var(--noobot-text-secondary);
 
   --noobot-btn-primary-bg: var(--noobot-accent);

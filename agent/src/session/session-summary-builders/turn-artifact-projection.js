@@ -103,6 +103,30 @@ function collectToolResult(message, context) {
   });
 }
 
+function collectBackgroundTask(task, context) {
+  if (!task?.result || !task.taskId || !task.toolCallId) return;
+  const callKey = context.callKeyOf(task, task.toolCallId);
+  if (!callKey) return;
+  const result = task.result;
+  const resourceRefs = Array.isArray(result.resourceRefs) ? result.resourceRefs : [];
+  const mutationRefs = Array.isArray(result.mutationRefs) ? result.mutationRefs : [];
+  const transferEnvelopes = compactTransferEnvelopes(
+    Array.isArray(result.transferEnvelopes) ? result.transferEnvelopes : [],
+  );
+  if (!resourceRefs.length && !mutationRefs.length && !transferEnvelopes.length) return;
+  context.artifactByCallId.set(callKey, {
+    toolCallId: task.toolCallId,
+    toolName: text(task.toolName),
+    timestamp: task.settledAt ? new Date(task.settledAt).toISOString() : "",
+    result: JSON.stringify(result.output ?? result),
+    success: task.status === "succeeded",
+    ...messageArtifactIdentity(task, context),
+    transferEnvelopes,
+    resourceRefs,
+    mutationRefs,
+  });
+}
+
 function buildTimelineByRoute(context) {
   const timelineByRoute = new Map();
   for (const artifact of context.artifactByCallId.values()) {
@@ -135,5 +159,6 @@ function buildTimelineByRoute(context) {
 export function buildToolArtifactTimelineProjection(session = {}) {
   const context = createArtifactProjectionContext(text(session?.sessionId));
   for (const message of session.messages) collectToolResult(message, context);
+  for (const task of session.backgroundTasks ?? []) collectBackgroundTask(task, context);
   return { timelineByRoute: buildTimelineByRoute(context) };
 }

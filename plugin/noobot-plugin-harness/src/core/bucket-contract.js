@@ -14,6 +14,13 @@ import {
   HARNESS_BUCKET_VERSION,
 } from "../capabilities/handlers/shared/constants.js";
 
+const STATE_DEFAULTS = Object.freeze({
+  counters: DEFAULT_HARNESS_COUNTERS,
+  flags: DEFAULT_HARNESS_FLAGS,
+  signals: DEFAULT_HARNESS_SIGNALS,
+  pending: DEFAULT_HARNESS_PENDING,
+});
+
 export function createHarnessBucket() {
   return {
     __harnessBucketVersion: HARNESS_BUCKET_VERSION,
@@ -58,9 +65,9 @@ export function requireHarnessRevisionCount(value) {
 }
 
 export function requireHarnessStateField(group, key, value) {
-  const defaults = createHarnessBucket().state[group];
+  const defaults = STATE_DEFAULTS[group];
   requireValue(isPlainObject(defaults) && Object.hasOwn(defaults, key), `${group}.${key}`);
-  requireDefaultsShape({ [key]: value }, { [key]: defaults[key] }, group);
+  requireFieldShape(group, key, value, defaults[key]);
   if (group === "pending" && key === "acceptanceSemanticValidation" && value !== null) {
     requireHarnessReportIndex(value.reportIndex);
   }
@@ -72,21 +79,25 @@ export function requireHarnessReportIndex(value) {
   return value;
 }
 
+function requireFieldShape(group, key, item, initial) {
+  const path = `${group}.${key}`;
+  if (typeof initial === "number") {
+    requireValue(Number.isSafeInteger(item) && item >= 0, path);
+  } else if (initial === null) {
+    const valid =
+      key === "guidance"
+        ? item === null || Object.values(GUIDANCE_REASON).includes(item)
+        : item === null || isPlainObject(item) || Array.isArray(item);
+    requireValue(valid, path);
+  } else {
+    requireValue(typeof item === typeof initial, path);
+  }
+}
+
 function requireDefaultsShape(value, defaults, path) {
   requireValue(isPlainObject(value), path);
   for (const [key, initial] of Object.entries(defaults)) {
-    const item = value[key];
-    if (typeof initial === "number") {
-      requireValue(Number.isSafeInteger(item) && item >= 0, `${path}.${key}`);
-    } else if (initial === null) {
-      const valid =
-        key === "guidance"
-          ? item === null || Object.values(GUIDANCE_REASON).includes(item)
-          : item === null || isPlainObject(item) || Array.isArray(item);
-      requireValue(valid, `${path}.${key}`);
-    } else {
-      requireValue(typeof item === typeof initial, `${path}.${key}`);
-    }
+    requireFieldShape(path, key, value[key], initial);
   }
 }
 

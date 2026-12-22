@@ -106,11 +106,17 @@ export function useMessageResources({ getMessage, getUserId, controller }) {
   const artifacts = computed(() => {
     const result = artifactTurn.value;
     const records = result === null ? [] : result.records;
+    const message = getMessage();
+    const files =
+      message.role === "assistant" && message.turnScopeId
+        ? controller?.getTurnFiles?.(message)
+        : null;
+    const attachments =
+      result === null
+        ? eventAttachments.value
+        : mergeAttachments(records.flatMap(getMessageAttachments), eventAttachments.value);
     return {
-      displayedAttachments:
-        result === null
-          ? eventAttachments.value
-          : mergeAttachments(records.flatMap(getMessageAttachments), eventAttachments.value),
+      displayedAttachments: files?.length ? mergeAttachments(files, attachments) : attachments,
       ...selectCompletedToolArtifacts(getMessage(), records),
     };
   });

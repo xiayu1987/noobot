@@ -8,7 +8,7 @@ import { TOOL_NAME } from "../../constants/index.js";
 
 export const EXECUTE_SCRIPT_TOOL_NAME = TOOL_NAME.EXECUTE_SCRIPT;
 export const SANDBOX_PROVIDER_NAME = SANDBOX_PROVIDER;
-export const SCRIPT_EXECUTION_MODE = Object.freeze({
-  FOREGROUND: "foreground",
-  BACKGROUND: "background",
+export const SCRIPT_OUTPUT_CAPTURE = Object.freeze({
+  INLINE: "inline",
+  FILE: "file",
 });

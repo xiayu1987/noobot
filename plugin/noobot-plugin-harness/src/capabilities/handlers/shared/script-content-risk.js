@@ -15,7 +15,7 @@ export function containsExecutableScriptText(value = "", bindings) {
   return [
     /```(?:bash|sh|shell|zsh|cmd|powershell)\b[\s\S]*?```/i,
     new RegExp(
-      `(?<![a-zA-Z0-9_-])${scriptName}(?![a-zA-Z0-9_-])[\\s\\S]*(?:command|riskLevel|executionMode)`,
+      `(?<![a-zA-Z0-9_-])${scriptName}(?![a-zA-Z0-9_-])[\\s\\S]*(?:command|riskLevel|outputCapture)`,
       "i",
     ),
     /(^|\n)\s*(?:sudo\s+)?(?:rm\s+-rf|chmod\s+\+x|curl\s+[^\n|]+\s*\|\s*(?:sh|bash)|npm\s+(?:run|install)|git\s+(?:reset|clean)|docker\s+(?:rm|stop|exec))\b/im,
