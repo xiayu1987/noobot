@@ -9,6 +9,7 @@ import { BACKGROUND_TASK_STATE as state } from "@noobot/session-protocol";
 import { SCRIPT_TERMINATION } from "@noobot/execution-isolation-protocol";
 import { tEngine } from "../i18n-adapter.js";
 import { superviseExecution } from "./task-supervisor.js";
+import { executionResourceMatches, terminateExecutionResource } from "./execution-resource.js";
 import { RUNTIME_CONTEXT_INPUT_FIELDS } from "../runtime-context-factory.js";
 
 function createManagedExecutionRuntime(runtime, signal) {
@@ -26,13 +27,19 @@ function createManagedExecutionRuntime(runtime, signal) {
   };
 }
 
-function outcome(settlement) {
+async function outcome(settlement, resource) {
   const { toolResultText, resourceRefs, mutationRefs, transferEnvelopes, success } =
     settlement.result;
   const output = JSON.parse(toolResultText);
   let status = success ? state.SUCCEEDED : state.FAILED;
   if (output.termination === SCRIPT_TERMINATION.ABORTED) status = state.CANCELLED;
   if (output.termination === SCRIPT_TERMINATION.TIMEOUT) status = state.TIMED_OUT;
+  if (settlement.status === "rejected" && settlement.result.failureReason === "aborted") {
+    if (resource && (await executionResourceMatches(resource))) {
+      await terminateExecutionResource(resource);
+    }
+    status = state.CANCELLED;
+  }
   return { status, settlement, result: { output, resourceRefs, mutationRefs, transferEnvelopes } };
 }
 
@@ -49,7 +56,7 @@ export async function deliverManagedCall(options, settle, budget = TIME_THRESHOL
     signal: controller.signal,
     backgrounded: false,
   };
-  const cancel = () => controller.abort();
+  const cancel = () => controller.abort(abortSignal?.reason);
   try {
     abortSignal?.throwIfAborted();
     abortSignal?.addEventListener("abort", cancel, { once: true });
@@ -68,9 +75,11 @@ export async function deliverManagedCall(options, settle, budget = TIME_THRESHOL
         },
         start({ onResource } = {}) {
           const ready = Promise.withResolvers();
+          let executionResource;
 
           managedExecution.begin = ready.resolve;
           managedExecution.registerResource = (resource) => {
+            executionResource = resource;
             onResource?.(resource);
             ready.resolve(resource);
           };
@@ -87,7 +96,7 @@ export async function deliverManagedCall(options, settle, budget = TIME_THRESHOL
                 managedExecution,
               }),
             )
-            .then(outcome);
+            .then((settlement) => outcome(settlement, executionResource));
           leaseTransferred = true;
           return { completion, ready: ready.promise, cancel };
         },

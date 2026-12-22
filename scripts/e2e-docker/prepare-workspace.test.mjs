@@ -80,12 +80,17 @@ test("Docker workspace refresh isolates MCP configuration and preserves runtime 
     assert.deepEqual(
       runtime.overrides,
       pass === 0
-        ? Object.fromEntries(
-            Object.entries(HARNESS_RUNTIME_PROFILE).map(([id, value]) => [
-              pluginRuntimeParamKey("harness", id),
-              value,
-            ]),
-          )
+        ? {
+            "time.tools.foregroundWaitMs": 40000,
+            "time.tools.backgroundOverdueMs": 60000,
+            "time.tools.managedExecutionDeadlineMs": 600000,
+            ...Object.fromEntries(
+              Object.entries(HARNESS_RUNTIME_PROFILE).map(([id, value]) => [
+                pluginRuntimeParamKey("harness", id),
+                value,
+              ]),
+            ),
+          }
         : {},
     );
     for (const file of ["global.config.json", "admin/config.json"]) {

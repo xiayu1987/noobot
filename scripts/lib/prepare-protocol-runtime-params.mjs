@@ -13,6 +13,7 @@ import {
 } from "@noobot/shared/runtime-params-node";
 import { WORKSPACE_ROOT_LAYOUT } from "@noobot/workspace-protocol/layout";
 import { HARNESS_RUNTIME_PROFILE } from "../../client/noobot-chat/tests/e2e/protocol/fixtures/harness-runtime-profile.js";
+import { TASK_RUNTIME_PROFILE } from "../../client/noobot-chat/tests/e2e/protocol/fixtures/task-runtime-profile.js";
 import { migrateServiceRuntimeParams } from "../../service/runtime-params-migration.js";
 
 export async function prepareProtocolRuntimeParams({
@@ -40,7 +41,7 @@ export async function prepareProtocolRuntimeParams({
     ]),
   );
   store.save(
-    { revision, catalogRevision, overrides: { ...overrides, ...profile } },
+    { revision, catalogRevision, overrides: { ...overrides, ...profile, ...TASK_RUNTIME_PROFILE } },
     "e2e-protocol-fixture",
   );
   return {

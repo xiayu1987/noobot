@@ -278,9 +278,10 @@ test("@core PBE-050 首轮可停止且用户插话按 FIFO 注入、持久化并
   const interjectionPreview = traceWithInterjections.data.messages.preview.filter(
     (message) => message.injectedMessageType === INTERJECTION_TYPE,
   );
-  expect(interjectionPreview.map((message) => message.contentPreview).slice(-2)).toEqual([
-    firstText,
-    secondText,
+  expect(interjectionPreview).toHaveLength(4);
+  expect(interjectionPreview.filter((message) => message.messageUid)).toMatchObject([
+    { messageUid: earlierPersistedInterjection.messageUid, contentPreview: firstText },
+    { messageUid: secondPersistedInterjection.messageUid, contentPreview: secondText },
   ]);
 
   shell = await openLatestThinkingPanel(noobot.page);

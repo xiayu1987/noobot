@@ -68,6 +68,9 @@ test("filtered protocol E2E stages Harness settings without replacing its active
   assert.equal(expected.schemaVersion, RUNTIME_PARAMS_SCHEMA_VERSION);
   assert.deepEqual(expected.overrides, {
     ...overrides,
+    "time.tools.foregroundWaitMs": 40000,
+    "time.tools.backgroundOverdueMs": 60000,
+    "time.tools.managedExecutionDeadlineMs": 600000,
     ...Object.fromEntries(
       Object.entries(HARNESS_RUNTIME_PROFILE).map(([id, value]) => [
         pluginRuntimeParamKey("harness", id),
