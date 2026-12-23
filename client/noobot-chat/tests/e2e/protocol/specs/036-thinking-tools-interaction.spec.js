@@ -50,7 +50,7 @@ import { MCP_TEST_SERVICE } from "../../../../../../scripts/mcp-test-service/con
 
 const EXTRA_SCRIPT_COMMANDS = Array.from(
   { length: 5 },
-  (_, index) => `printf CASE036-EXTRA-${index + 1}`,
+  (_, index) => `echo CASE036-EXTRA-${index + 1}`,
 );
 const EXPECTED_TOOLS = Object.freeze([
   "write_file",
@@ -267,11 +267,10 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
         `2) read_file 读取 ${generatedFilePath}，riskLevel=low；`,
         `3) search 在 ${generatedFilePath} 中查 CASE036-TOOL-CONTENT，riskLevel=low；`,
         `4) patch_file 对 ${generatedFileName} 应用以下精确 unified diff。baseVersions 的唯一元素使用步骤 2 结果的 path.path 作为 filePath、baseSha256 作为 sha256，均原样传递；dryRun=false、root=${runOpsWorkdir()}、strip=1、riskLevel=low：\n--- a/${generatedFileName}\n+++ b/${generatedFileName}\n@@ -1 +1 @@\n-CASE036-TOOL-CONTENT\n+CASE036-PATCH-CONTENT\n`,
-        "5) execute_script 执行 printf CASE036-SCRIPT，foreground、riskLevel=low；",
+        "5) execute_script 执行 echo CASE036-SCRIPT，riskLevel=low；",
         "6) list_skills 使用空参数；",
         ...EXTRA_SCRIPT_COMMANDS.map(
-          (command, index) =>
-            `${index + 7}) execute_script 执行 ${command}，foreground、riskLevel=low；`,
+          (command, index) => `${index + 7}) execute_script 执行 ${command}，riskLevel=low；`,
         ),
         `${EXPECTED_TOOLS.length}) user_interaction 显示 CASE036-INTERACTION，要求必填 verificationCode，显示名 Verification Code。`,
         "交互返回后回复 CASE036-UI-VALUE 和 read/search/script 的实际结果。",

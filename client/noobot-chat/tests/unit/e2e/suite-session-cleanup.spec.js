@@ -280,6 +280,22 @@ it("scopes registry and evidence cleanup to the current run", async () => {
   ).resolves.toBe("trace");
 });
 
+it("reports the deletion error and retains the registry when cleanup fails", async () => {
+  const { runRegistry, deleteSessions, context, createReporter } = await setupSuite();
+  await registerSuiteSession({ userId: "owner", sessionId: "session-1" });
+  deleteSessions.mockReturnValueOnce({
+    status: () => 500,
+    ok: () => false,
+    json: async () => ({ ok: false, errorCode: "TEST_FAILURE", error: "deletion failed" }),
+  });
+  await expect(createReporter().onEnd({ status: "passed" })).rejects.toThrow(
+    "Suite Session cleanup failed (500 TEST_FAILURE): deletion failed",
+  );
+  expect(deleteSessions).toHaveBeenCalledOnce();
+  expect(context.dispose).toHaveBeenCalledOnce();
+  await expect(fs.readFile(runRegistry("current-run"), "utf8")).resolves.toContain("session-1");
+});
+
 it("preserves registration and evidence when the listed Session survives a deletion receipt", async () => {
   const { runRegistry, evidenceRoot, deleteSessions, createReporter, registerSuiteSession } =
     await setupSuite();

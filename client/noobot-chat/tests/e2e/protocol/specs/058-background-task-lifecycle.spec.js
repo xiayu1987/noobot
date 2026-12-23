@@ -208,7 +208,7 @@ test("@full PBE-062 后台任务接管、跨轮超时提醒、刷新恢复与终
   );
   const b = acceptedTask(
     await send(
-      `仅调用一次 execute_script 执行 node -e "setTimeout(()=>{},480000)"，接管后立即直接答复，不等待、不查询。仅在收到系统 pending 控制消息之后调用一次 help，command 为 --tasks --id 实际任务ID，然后直接答复。`,
+      `仅调用一次 execute_script 执行 node -e "setTimeout(()=>{},480000)"。工具返回 kind=accepted 时立即输出最终答复“已接管”，此时禁止调用 help 或等待。只有随后收到独立的 type=${pending} 系统控制消息时，才调用一次 help，command 为 --tasks --id 实际任务ID，然后直接答复。整个过程只允许这一次查询。`,
     ),
     pending,
   );

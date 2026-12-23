@@ -52,6 +52,12 @@ async function deletePersistedSessions(context, endpoint, headers, sessionIds) {
     context.post(`${endpoint}/delete`, { headers, data: { sessionIds } }),
   );
   const payload = await response.json();
+  if (payload?.ok === false && text(payload.error)) {
+    const code = text(payload.errorCode);
+    throw new Error(
+      `Suite Session cleanup failed (${response.status()}${code ? ` ${code}` : ""}): ${payload.error}`,
+    );
+  }
   if (!response.ok() || payload?.ok !== true || !Array.isArray(payload.deletedSessionIds)) {
     throw new Error(`Suite Session cleanup failed (${response.status()}): invalid deletion result`);
   }
