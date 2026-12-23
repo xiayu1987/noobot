@@ -73,15 +73,6 @@ function createUseChatListFixture(overrides = {}) {
       ),
     );
   const authFetch = vi.fn((url, options) => {
-    if (url.endsWith("/background-tasks/stream") && options.method === "GET") {
-      const body = new ReadableStream({
-        start(controller) {
-          controller.enqueue(new TextEncoder().encode('{"tasks":[]}\n'));
-          options.signal.addEventListener("abort", () => controller.close(), { once: true });
-        },
-      });
-      return Promise.resolve({ ok: true, body });
-    }
     if (url.endsWith("/display-page") && options.method === "DELETE")
       return jsonResponse({
         ok: true,
@@ -105,6 +96,7 @@ function createUseChatListFixture(overrides = {}) {
     defineComponent({
       setup() {
         api = useChatList({
+          subscribeSessionEvents: () => vi.fn(),
           turnRuntimeRegistry,
           chatStore,
           userId,
@@ -221,6 +213,7 @@ describe("useChatList", () => {
         (error) => error,
       );
       await vi.waitFor(() => expect(mocks.authFetch).toHaveBeenCalledTimes(3));
+      expect(mocks.authFetch.mock.calls[0][0]).toContain("/display-page");
       expect(mocks.authFetch).toHaveBeenNthCalledWith(
         2,
         expect.stringContaining("/display-resources"),

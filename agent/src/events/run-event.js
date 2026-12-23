@@ -4,7 +4,10 @@
  * SPDX-License-Identifier: MIT
  */
 
+import { TASK_HANDOFF } from "@noobot/session-protocol";
+
 export const AGENT_RUN_EVENT = Object.freeze({
+  TASK_HANDOFF,
   AUTHORITY_EVENT_COMMITTED: "authority_event_committed",
   TURN_LIFECYCLE_COMMITTED: "turn_lifecycle_committed",
   TURN_COMMITTED: "turn_committed",

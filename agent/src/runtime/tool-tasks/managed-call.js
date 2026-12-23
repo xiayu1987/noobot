@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { EventEmitter } from "node:events";
+import { AGENT_RUN_EVENT, emitEvent } from "../../events/index.js";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { BACKGROUND_TASK_STATE as state } from "@noobot/session-protocol";
 import { SCRIPT_TERMINATION } from "@noobot/execution-isolation-protocol";
@@ -103,6 +104,10 @@ export async function deliverManagedCall(options, settle, budget = TIME_THRESHOL
       },
     });
     if (delivery.kind === "completed") return delivery.outcome.settlement;
+    await emitEvent(runtime.eventListener, AGENT_RUN_EVENT.TASK_HANDOFF, {
+      sessionId: delivery.task.sessionId,
+      task: delivery.task,
+    });
     return {
       status: "fulfilled",
       error: null,
@@ -114,7 +119,9 @@ export async function deliverManagedCall(options, settle, budget = TIME_THRESHOL
         transferEnvelopes: [],
         toolResultText: JSON.stringify({
           toolName: call.name,
-          ...delivery,
+          kind: delivery.kind,
+          taskId: delivery.taskId,
+          acceptedAt: delivery.acceptedAt,
           message: tEngine(runtime, "managedCallTransferred"),
           query: `help --tasks --id ${delivery.taskId}`,
         }),

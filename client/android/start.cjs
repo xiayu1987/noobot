@@ -99,7 +99,20 @@ async function start() {
     AGENT_PROXY_UPSTREAM_WS_URL: `ws://${upstream}/chat/ws`,
   });
   const { startAgentProxy } = await import("./agent-proxy/src/server/main.js");
-  const proxy = await startAgentProxy({ port: 0 });
+  const portFile = path.join(root, "webview-port");
+  let port = 0;
+  try {
+    port = Number(fs.readFileSync(portFile, "utf8"));
+    if (!Number.isInteger(port) || port < 1024 || port > 65535)
+      throw new Error("Invalid WebView port");
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  const proxy = await startAgentProxy({ port });
+  if (!port) {
+    fs.writeFileSync(`${portFile}.tmp`, String(proxy.address().port), { mode: 0o600 });
+    fs.renameSync(`${portFile}.tmp`, portFile);
+  }
   const origin = `http://127.0.0.1:${proxy.address().port}`;
   const bootstrap = `<script>const profile=${profile};localStorage.setItem('noobot_user_id',profile.userId);localStorage.setItem('noobot_connection_profile',JSON.stringify(profile));location.replace('/')</script>`;
   fs.writeFileSync(path.join(root, "ready.tmp"), origin + "/\n" + bootstrap, { mode: 0o600 });

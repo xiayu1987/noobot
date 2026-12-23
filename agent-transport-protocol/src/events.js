@@ -19,7 +19,56 @@ import {
   validateTurnCommittedEventData,
 } from "@noobot/session-protocol/turn-commit";
 
+import { TASK_HANDOFF, isBackgroundTaskTerminal } from "@noobot/session-protocol";
+
+export const SESSION_SUBSCRIPTION = "session.subscribe";
+export const SESSION_EVENT = Object.freeze({
+  SNAPSHOT: "session.snapshot",
+  UPSERT: "background_task.upserted",
+  REMOVE: "background_task.removed",
+  ERROR: "session.error",
+});
+
+function validTask(task, sessionId) {
+  if (
+    !isPlainObject(task) ||
+    task.sessionId !== sessionId ||
+    !isCanonicalText(task.userId) ||
+    !isCanonicalText(task.taskId) ||
+    !isCanonicalText(task.turnScopeId) ||
+    !Number.isSafeInteger(task.revision) ||
+    task.revision < 1
+  )
+    return false;
+  try {
+    return isBackgroundTaskTerminal(task.status)
+      ? Number.isSafeInteger(task.settledAt)
+      : task.settledAt === null;
+  } catch {
+    return false;
+  }
+}
+
+function validateSessionEvent(data) {
+  const { sessionId, sequence, subscriptionId, type, payload } = data ?? {};
+  const valid =
+    isCanonicalText(sessionId) &&
+    Number.isSafeInteger(subscriptionId) &&
+    subscriptionId > 0 &&
+    Number.isSafeInteger(sequence) &&
+    sequence >= 0 &&
+    isPlainObject(payload) &&
+    ((type === SESSION_EVENT.SNAPSHOT &&
+      Array.isArray(payload.tasks) &&
+      payload.tasks.every((task) => validTask(task, sessionId))) ||
+      (type === SESSION_EVENT.UPSERT && validTask(payload, sessionId)) ||
+      (type === SESSION_EVENT.REMOVE && isCanonicalText(payload.taskId)) ||
+      (type === SESSION_EVENT.ERROR && Number.isInteger(payload.status)));
+  return { valid, errors: valid ? [] : ["invalid_session_event"] };
+}
+
 export const AGENT_TRANSPORT_EVENT = Object.freeze({
+  SESSION: "session.event",
   READY: "transport_ready",
   ERROR: "transport_error",
   CHANNEL_ERROR: "channel_error",
@@ -372,6 +421,14 @@ export function validateAgentCommandRejection(rejection) {
 }
 
 const EXACT_PAYLOAD_VALIDATORS = new Map([
+  [AGENT_TRANSPORT_EVENT.SESSION, validateSessionEvent],
+  [
+    TASK_HANDOFF,
+    (data) => {
+      const valid = isCanonicalText(data?.sessionId) && validTask(data.task, data.sessionId);
+      return { valid, errors: valid ? [] : ["invalid_task_handoff"] };
+    },
+  ],
   [AGENT_TRANSPORT_EVENT.ERROR, validateAgentTransportError],
   [AGENT_TRANSPORT_EVENT.CHANNEL_ERROR, validateAgentTransportError],
   [AGENT_TRANSPORT_EVENT.COMMAND_RECEIPT, validateAgentCommandReceipt],
@@ -427,6 +484,7 @@ export function validateAgentTransportNonEnvelopePayload(eventName, data) {
 }
 
 const DIRECT_TRANSPORT_EVENTS = new Set([
+  AGENT_TRANSPORT_EVENT.SESSION,
   AGENT_TRANSPORT_EVENT.READY,
   AGENT_TRANSPORT_EVENT.ERROR,
   AGENT_TRANSPORT_EVENT.COMMAND_REJECTED,

@@ -428,6 +428,7 @@ export function useChatSession({
   } = createSessionMessageView({ sessions, activeSession, activeSessionId, userId });
 
   const chatList = useChatList({
+    subscribeSessionEvents: chatWebSocketClient.subscribeSessionEvents,
     resolveNavigationTurnScopeId,
     userId,
     connected,

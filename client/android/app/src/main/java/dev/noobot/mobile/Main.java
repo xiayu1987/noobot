@@ -247,6 +247,7 @@ public class Main extends ComponentActivity {
  }
  @Override protected void onResume(){
   super.onResume();
+  if(web!=null) web.evaluateJavascript("window.dispatchEvent(new Event('noobot:resume'))",null);
   startForegroundService(new Intent(this,RuntimeService.class));
   runtimeHandler.post(runtimeMonitor);
  }

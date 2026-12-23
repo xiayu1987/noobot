@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { createSessionEventRouter } from "./sessionEventRouter.js";
 import { StreamEventEnum } from "../../modules/chat/model/chatConstants.js";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { createWebSocketTransportSupervisor } from "./webSocketTransportSupervisor.js";
@@ -69,6 +70,13 @@ export function createChatWebSocketClient({
 
   const pendingStreamEvents = [];
   const RECONNECT_TIMEOUT_MS = TIME_THRESHOLDS.client.wsReconnectTimeoutMs;
+  const sessions = createSessionEventRouter({
+    connect,
+    current: getActiveSocket,
+    owner: resolveTransportOwner,
+    fail: closeFailedSocket,
+    timeoutMs: RECONNECT_TIMEOUT_MS,
+  });
   function logAgentTransportCommand(event, command, extra = {}) {
     return emitLazyDebugSafely(sessionLogSink, AGENT_TRANSPORT_DEBUG_TYPE, event, () =>
       summarizeAgentTransportCommand(command, extra),
@@ -110,6 +118,7 @@ export function createChatWebSocketClient({
 
   function cleanupSocketRef(ws) {
     if (!transport.release(ws)) return false;
+    sessions.closed(ws);
     for (const subscriber of [...transportClosedSubscribers]) {
       try {
         subscriber();
@@ -277,8 +286,10 @@ export function createChatWebSocketClient({
           }));
           if (event === AGENT_TRANSPORT_EVENT.READY) {
             transport.markReady(ws, { nextServerInstanceId: data?.serverInstanceId });
+            sessions.ready(ws);
             return;
           }
+          if (sessions.route(ws, transportEvent)) return;
           commandRequests.settle(event, data);
           const owner = resolveEventOwner(transportEvent, lifecycleData, hasLiveSubscriber);
           const dispatchEligible = owner !== "unowned";
@@ -767,6 +778,7 @@ export function createChatWebSocketClient({
   const requestJson = commandRequests.requestJson;
 
   function dispose() {
+    sessions.release();
     transportClosedSubscribers.clear();
     const error = new Error("websocket_client_disposed");
     if (activeReconnectContext) activeReconnectContext.fail(error);
@@ -788,6 +800,7 @@ export function createChatWebSocketClient({
     getActiveSocket,
     getTransportStatus: transport.status,
     subscribeTransportClosed,
+    subscribeSessionEvents: sessions.subscribeSessionEvents,
     dispose,
   };
 }

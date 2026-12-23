@@ -78,6 +78,7 @@ function releaseSessionPreviews(sessions) {
 }
 
 export function useChatList({
+  subscribeSessionEvents,
   userId,
   connected,
   ensureConnected,
@@ -160,6 +161,7 @@ export function useChatList({
   });
   const sessionDisplay = {
     backgroundTasks: useBackgroundTasks({
+      subscribeSessionEvents,
       activeSessionId,
       userId,
       sessions,

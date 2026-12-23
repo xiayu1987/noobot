@@ -171,6 +171,9 @@ export function createRunEventListener({
         return dispatch(envelope, committedDispatchContext(eventName, eventData));
       }
       onEventReceived?.(buildEventAudit(eventName, eventData));
+      if (eventName === AGENT_RUN_EVENT.TASK_HANDOFF) {
+        return sendEvent(eventName, { task: eventData.task, sessionId: eventData.sessionId });
+      }
       if (eventName === AGENT_RUN_EVENT.TURN_COMMITTED) {
         const committedTurn = assertTurnCommittedEventData(eventData);
         return sendEvent(TURN_COMMITTED_WIRE_EVENT, committedTurn);

@@ -7,6 +7,7 @@ import { watch } from "node:fs";
 import { filePath as path } from "@noobot/path-resolver";
 import {
   BACKGROUND_TASK_STATE as state,
+  projectTaskSummary,
   isBackgroundTaskTerminal,
   requireBackgroundTaskIdentity,
   requireBackgroundTaskHistory,
@@ -439,7 +440,7 @@ async function deliver({ scope, execution, events, foregroundMs, overdueMs, iden
   entry.join = follow(entry, completion);
   void entry.join.catch((error) => events.emit("error", error));
   publish(entry);
-  return { kind: "accepted", taskId: record.taskId, acceptedAt };
+  return { kind: "accepted", taskId: record.taskId, acceptedAt, task: projectTaskSummary(record) };
 }
 
 function ownedExecution(scope, taskId) {
@@ -628,7 +629,6 @@ export async function reconcileUnownedTasks(scope) {
 export async function drainSessionTasks(scope, remove) {
   const key = scope.sessionDir;
   if (drains.has(key)) throw new Error("Session already draining");
-  // Stopping live tasks still needs revision subscriptions until settlement.
   drains.set(key, null);
   try {
     await closeTaskAdmissions(scope);

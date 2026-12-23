@@ -78,6 +78,7 @@ const Root = { setup() {
   });
   navigator.applyRoutedTurn({ sessionId: 's1', turnScopeId: new URLSearchParams(location.search).get('turn') });
   const chatList = useChatList({
+    subscribeSessionEvents: () => () => {},
     resolveNavigationTurnScopeId: navigator.resolveNavigationTurnScopeId,
     userId: ref('u1'), connected: ref(true), ensureConnected: () => true,
     authFetch: (url, options) => fetch(url, options), sessions, activeSessionId,

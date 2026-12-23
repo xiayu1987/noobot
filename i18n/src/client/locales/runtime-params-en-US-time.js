@@ -515,6 +515,18 @@ export default {
       name: "Client ws reconnect timeout",
       description: "Maximum wait for client ws reconnect timeout.",
     },
+    sessionEventResumeDebounceMs: {
+      name: "Session event resume delay",
+      description: "Combine resume and network notifications before restoring the subscription.",
+    },
+    sessionEventRetryBaseMs: {
+      name: "Initial session event retry delay",
+      description: "Delay before the first retry after a subscription failure.",
+    },
+    sessionEventRetryMaxMs: {
+      name: "Maximum session event retry delay",
+      description: "Upper limit on the delay between subscription retries.",
+    },
     sessionLogReconnectBaseDelayMs: {
       name: "Client session log reconnect base delay",
       description: "Waiting period used by client session log reconnect base delay.",

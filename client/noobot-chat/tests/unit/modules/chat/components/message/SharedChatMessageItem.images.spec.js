@@ -54,17 +54,6 @@ describe("generated images across session changes", () => {
       const publishedMessages = [];
       let emitTask;
       const fetcher = vi.fn((url, options) => {
-        if (url.endsWith("/background-tasks/stream")) {
-          const body = new ReadableStream({
-            start(controller) {
-              controller.enqueue(new TextEncoder().encode('{"tasks":[]}\n'));
-              emitTask = (task) =>
-                controller.enqueue(new TextEncoder().encode(`${JSON.stringify({ task })}\n`));
-              options.signal.addEventListener("abort", () => controller.close(), { once: true });
-            },
-          });
-          return Promise.resolve({ ok: true, body });
-        }
         const response = (page) =>
           Promise.resolve({
             ok: true,
@@ -192,6 +181,11 @@ describe("generated images across session changes", () => {
           ];
           store.activeSessionId = "image-session";
           const sessionActions = useChatList({
+            subscribeSessionEvents({ apply, owner, sessionId }) {
+              emitTask = (task) =>
+                apply("background_task.upserted", { userId: owner, sessionId, ...task });
+              return vi.fn();
+            },
             ...storeToRefs(store),
             chatStore: store,
             userId: ref("image-user"),

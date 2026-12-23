@@ -5,6 +5,22 @@
  */
 import { isObjectLike } from "@noobot/shared/value";
 
+export const TASK_HANDOFF = "background_task.accepted";
+
+export function projectTaskSummary(task) {
+  const { taskId, startedAt, acceptedAt, overdueAt, revision, status, settledAt } = task;
+  return {
+    ...requireBackgroundTaskIdentity(task),
+    taskId,
+    startedAt,
+    acceptedAt,
+    overdueAt,
+    revision,
+    status,
+    settledAt,
+  };
+}
+
 export const BACKGROUND_TASK_STATE = Object.freeze({
   RUNNING: "running",
   OVERDUE: "overdue",

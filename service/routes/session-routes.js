@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { subscribeSessionEvents } from "./session-event-hub.js";
 import { sendRetainedSessionPage } from "@noobot/session-protocol/retained-session-page-http";
 import { SESSION_PAGE_CURSOR_OWNERSHIP } from "@noobot/session-protocol/retained-session-page";
 import {
@@ -202,31 +203,14 @@ export function registerSessionRoutes(
     });
   app.get(tasksPath, tasksRoute(false));
   app.get(
-    `${tasksPath}/stream`,
+    "/internal/session/:userId/:sessionId/events",
     jsonRoute(async (req, res) => {
-      if (Object.keys(req.query).length) throw createBadRequestError("Invalid task request");
-      const { userId, sessionId } = req.params;
-      const send = (data) => {
-        if (!res.destroyed) res.write(`${JSON.stringify(data)}\n`);
-      };
-      const {
-        tasks,
-        pending = [],
-        unsubscribe,
-      } = await bot.session.backgroundTasks({
-        userId,
-        sessionId,
-        persistenceScope: HTTP_SESSION_PERSISTENCE_SCOPE,
-        onChange: (task) => send({ task }),
-        onError: (error) => res.destroy(error),
-      });
-      if (res.destroyed) return unsubscribe();
-      res.once("close", unsubscribe);
-      res.setHeader("Content-Type", "application/x-ndjson");
-      res.setHeader("Cache-Control", "no-store, no-transform");
-      res.setHeader("X-Accel-Buffering", "no");
-      send({ tasks });
-      for (const task of pending) send({ task });
+      if (Object.keys(req.query).length) throw createBadRequestError("Invalid subscription");
+      await subscribeSessionEvents(
+        bot.session,
+        { ...req.params, persistenceScope: HTTP_SESSION_PERSISTENCE_SCOPE },
+        res,
+      );
     }),
   );
   app.get(`${tasksPath}/:taskId`, tasksRoute(false));

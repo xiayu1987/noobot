@@ -89,6 +89,7 @@ function requireObject(value, label) {
 const ORDERED_PAIRS = [
   ["time.agent.minRunTimeoutMs", "time.agent.runTimeoutMs"],
   ["time.agent.runTimeoutMs", "time.agent.maxRunTimeoutMs"],
+  ["time.client.sessionEventRetryBaseMs", "time.client.sessionEventRetryMaxMs"],
   ["time.client.sessionLogReconnectBaseDelayMs", "time.client.sessionLogReconnectMaxDelayMs"],
   ["time.client.admissionRetryMinDelayMs", "time.client.admissionRetryMaxDelayMs"],
   ["quantity.toolIO.readMaxLines", "quantity.toolIO.readMaxLinesLimit"],

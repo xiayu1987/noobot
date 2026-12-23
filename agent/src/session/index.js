@@ -5,7 +5,7 @@
  */
 import { PathResolver } from "./path-resolver.js";
 import { stopTask, waitForTask, subscribeTasks } from "../runtime/tool-tasks/task-supervisor.js";
-import { readTaskSummaries, withTaskSnapshot } from "../runtime/tool-tasks/task-repository.js";
+import { withTaskSnapshot } from "../runtime/tool-tasks/task-repository.js";
 import { SessionPathResolver } from "./session-path-resolver.js";
 import { StorageService } from "./storage-service.js";
 import { ATOMIC_RENAME_RETRY_DELAYS_MS } from "@noobot/platform-compatibility/atomic-file-write";
@@ -435,11 +435,11 @@ export function createSessionFacade(runtime) {
       const scope = { userId, sessionId, sessionDir: location.sessionDir };
       if (terminate) return { task: await stopTask(scope, taskId) };
       if (taskId) return { task: await waitForTask(scope, taskId, 0) };
-      if (!onChange) return { tasks: await readTaskSummaries(scope) };
       const snapshot = await withTaskSnapshot(scope, {}, (tasks, sequence) => ({
         tasks,
         sequence,
       }));
+      if (!onChange) return snapshot;
       let ready = false;
       const pending = [];
       let subscriptionError;
@@ -460,7 +460,7 @@ export function createSessionFacade(runtime) {
       try {
         if (subscriptionError) throw subscriptionError;
         ready = true;
-        return { tasks: snapshot.tasks, pending, unsubscribe };
+        return { ...snapshot, pending, unsubscribe };
       } catch (error) {
         unsubscribe();
         throw error;

@@ -59,7 +59,7 @@ test("background task HTTP list, detail, stream and termination share durable st
         fetch(target, { ...options, headers: { "x-api-key": ownerKey } });
       for (const [path, method] of [
         ["", "GET"],
-        ["/stream", "GET"],
+        ["/../events", "GET"],
         [`/${receipt.taskId}`, "GET"],
         [`/${receipt.taskId}/terminate`, "POST"],
       ]) {
@@ -77,12 +77,17 @@ test("background task HTTP list, detail, stream and termination share durable st
         [receipt.taskId],
       );
       const streamController = new AbortController();
-      const stream = await authorizedFetch(`${url}/stream`, { signal: streamController.signal });
+      const stream = await authorizedFetch(`${base}/internal/session/u1/s1/events`, {
+        signal: streamController.signal,
+      });
       assert.match(stream.headers.get("content-type"), /application\/x-ndjson/);
       const reader = stream.body.pipeThrough(new TextDecoderStream()).getReader();
       try {
         const first = await reader.read();
-        assert.equal(JSON.parse(first.value.trim().split("\n")[0]).tasks[0].status, "running");
+        const snapshot = JSON.parse(first.value.trim().split("\n")[0]);
+        assert.equal(snapshot.type, "session.snapshot");
+        assert.equal(snapshot.payload.tasks[0].status, "running");
+        let sequence = snapshot.sequence;
         const response = await authorizedFetch(`${url}/${receipt.taskId}/terminate`, {
           method: "POST",
         });
@@ -101,7 +106,10 @@ test("background task HTTP list, detail, stream and termination share durable st
             const lines = (remainder + next.value).split("\n");
             remainder = lines.pop();
             for (const line of lines) {
-              const entry = JSON.parse(line).task;
+              const delta = JSON.parse(line);
+              assert.equal(delta.sequence, ++sequence);
+              assert.equal(delta.type, "background_task.upserted");
+              const entry = delta.payload;
               if (entry?.taskId === receipt.taskId) revisions.push(entry);
             }
           }

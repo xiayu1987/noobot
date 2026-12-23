@@ -14,28 +14,24 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function stream() {
-  let controller;
-  const body = new ReadableStream({
-    start(value) {
-      controller = value;
-    },
-  });
-  return {
-    response: { ok: true, body },
-    send(data) {
-      controller.enqueue(new TextEncoder().encode(`${JSON.stringify(data)}\n`));
-    },
-    close() {
-      controller.close();
-    },
-  };
-}
+import { createSessionEventRouter } from "../../../../src/infrastructure/websocket/sessionEventRouter.js";
+import { SESSION_EVENT as E, parseAgentTransportFrame } from "@noobot/agent-transport-protocol";
+import { TASK_HANDOFF } from "@noobot/session-protocol";
 
-function fixture(authFetch) {
+function fixture(authFetch = vi.fn()) {
+  vi.useFakeTimers();
+  const socket = { send: vi.fn() };
+  const router = createSessionEventRouter({
+    connect: () => socket,
+    current: () => socket,
+    owner: () => args.userId.value,
+    timeoutMs: 5000,
+    fail: vi.fn(),
+  });
   const scope = effectScope();
   scopes.push(scope);
   const args = {
+    subscribeSessionEvents: router.subscribeSessionEvents,
     activeSessionId: ref("session"),
     userId: ref("alice"),
     sessions: ref([{ sessionId: "session", isLocal: false }]),
@@ -43,10 +39,33 @@ function fixture(authFetch) {
     authFetch,
     notify: vi.fn(),
   };
-  return { ...args, tasks: scope.run(() => useBackgroundTasks(args)) };
+  const tasks = scope.run(() => useBackgroundTasks(args));
+  router.ready(socket);
+  const send = (type, payload, sequence = 0, subscriptionId = 1) =>
+    router.route(
+      socket,
+      parseAgentTransportFrame(
+        type === TASK_HANDOFF
+          ? {
+              event: type,
+              channelSessionId: "session",
+              data: { sessionId: "session", task: payload },
+            }
+          : {
+              event: "session.event",
+              data: { sessionId: "session", subscriptionId, sequence, type, payload },
+            },
+      ),
+    );
+  return { ...args, tasks, send, socket, router };
 }
 
 const running = {
+  userId: "alice",
+  sessionId: "session",
+  toolName: "execute_script",
+  toolCallId: "call",
+  dialogProcessId: "d",
   taskId: "task",
   turnScopeId: "original-turn",
   revision: 1,
@@ -56,30 +75,57 @@ const running = {
 const succeeded = { ...running, revision: 2, status: "succeeded", settledAt: 100 };
 
 describe("background task state synchronization", () => {
+  it("recovers from admission throttling and shows the first handoff in both views", async () => {
+    const f = fixture();
+    f.send(E.ERROR, { status: 429 });
+    vi.advanceTimersByTime(1000);
+    f.send(E.SNAPSHOT, { tasks: [] }, 0, 2);
+    vi.advanceTimersByTime(1800000);
+    f.send(TASK_HANDOFF, running);
+    expect(f.tasks.list("session")).toEqual([running]);
+    expect(f.tasks.list("session", running.turnScopeId)).toEqual([running]);
+    expect(f.socket.send).toHaveBeenCalledTimes(2);
+    expect(f.authFetch).not.toHaveBeenCalled();
+  });
+
+  it("resnapshots on gaps and preserves concurrent handoffs", () => {
+    const f = fixture();
+    f.send(E.SNAPSHOT, { tasks: [] }, 10);
+    f.send(E.UPSERT, succeeded, 12);
+    expect(f.socket.send).toHaveBeenCalledTimes(2);
+    f.send(TASK_HANDOFF, running);
+    f.send(E.SNAPSHOT, { tasks: [] }, 12, 2);
+    f.send(E.UPSERT, { ...running, taskId: "second", turnScopeId: "other" }, 13, 2);
+    expect(f.tasks.list("session", running.turnScopeId)).toEqual([running]);
+    expect(f.tasks.list("session")).toHaveLength(2);
+    f.send(E.REMOVE, running, 14, 2);
+    f.send(TASK_HANDOFF, running);
+    expect(f.tasks.list("session", running.turnScopeId)).toEqual([]);
+  });
+
   it("subscribes on remote activation without a mount callback and releases on switch", async () => {
-    const live = stream();
-    const fetch = vi.fn(async () => live.response);
-    const f = fixture(fetch);
-    expect(fetch).toHaveBeenCalledTimes(1);
-    live.send({ tasks: [succeeded] });
+    const f = fixture();
+    f.send(E.SNAPSHOT, { tasks: [succeeded] });
     await vi.waitFor(() => expect(f.tasks.list("session")).toEqual([succeeded]));
     expect(f.tasks.list("session", running.turnScopeId)).toEqual([succeeded]);
-    f.activeSessionId.value = "new-local";
-    expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
+    f.userId.value = "bob";
+    f.send(TASK_HANDOFF, running);
+    f.send(E.UPSERT, succeeded, 1);
     expect(f.tasks.list("session")).toEqual([]);
-    expect(fetch).toHaveBeenCalledTimes(1);
+    f.activeSessionId.value = "new-local";
+    expect(JSON.parse(f.socket.send.mock.lastCall[0]).sessionId).toBe("");
   });
 
   it("shares source-turn state, rejects older replay and refreshes late artifacts", async () => {
-    const live = stream();
-    const f = fixture(vi.fn(async () => live.response));
+    const f = fixture();
     const changed = vi.fn();
     const unsubscribe = subscribeSessionArtifactChanges(changed);
     try {
-      live.send({ tasks: [running] });
+      f.send(E.SNAPSHOT, { tasks: [running] });
       await vi.waitFor(() => expect(f.tasks.list("session")).toHaveLength(1));
-      live.send({ task: succeeded });
-      live.send({ task: running });
+      f.send(E.UPSERT, succeeded, 1);
+      f.send(E.UPSERT, running, 2);
+      f.send(TASK_HANDOFF, running);
       await vi.waitFor(() => expect(f.tasks.list("session")[0].revision).toBe(2));
       expect(f.tasks.list("session", "original-turn")[0]).toEqual(succeeded);
       expect(f.tasks.list("session", "next-turn")).toEqual([]);
@@ -90,21 +136,15 @@ describe("background task state synchronization", () => {
   });
 
   it("reconnects with an authoritative snapshot and uses authenticated detail and termination", async () => {
-    vi.useFakeTimers();
-    const first = stream();
-    const second = stream();
     const authFetch = vi
       .fn()
-      .mockResolvedValueOnce(first.response)
-      .mockResolvedValueOnce(second.response)
       .mockResolvedValue({ ok: true, json: async () => ({ task: succeeded }) });
     const f = fixture(authFetch);
-    first.send({ tasks: [running] });
+    f.send(E.SNAPSHOT, { tasks: [running] });
     await vi.waitFor(() => expect(f.tasks.list("session")).toHaveLength(1));
-    first.close();
-    await vi.waitFor(() => expect(f.notify).toHaveBeenCalledTimes(1));
-    await vi.advanceTimersByTimeAsync(1000);
-    second.send({ tasks: [succeeded] });
+    f.router.closed(f.socket);
+    f.router.ready(f.socket);
+    f.send(E.SNAPSHOT, { tasks: [succeeded] }, 1, 2);
     await vi.waitFor(() => expect(f.tasks.list("session")[0].status).toBe("succeeded"));
     const selected = f.tasks.list("session")[0];
     expect(await f.tasks.detail(selected)).toEqual(succeeded);

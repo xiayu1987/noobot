@@ -15,6 +15,7 @@ export const wsClientMock = {
   sendJson: vi.fn(),
   requestJson: vi.fn(),
   stream: vi.fn(),
+  subscribeSessionEvents: () => vi.fn(),
   requestStop: vi.fn(),
   cancelStreamForTurn: vi.fn(),
   clearLastReceivedSeqMap: vi.fn(),
@@ -51,19 +52,6 @@ export function createSessionFixture(overrides = {}) {
   };
 }
 
-function sessionTaskStream(signal) {
-  signal.throwIfAborted();
-  return new Response(
-    new ReadableStream({
-      start(controller) {
-        controller.enqueue(new TextEncoder().encode('{"tasks":[]}\n'));
-        signal.addEventListener("abort", () => controller.close(), { once: true });
-      },
-    }),
-    { headers: { "Content-Type": "application/x-ndjson" } },
-  );
-}
-
 export function createChatSession(options = {}) {
   const scope = effectScope();
   onTestFinished(() => scope.stop());
@@ -91,14 +79,6 @@ export function createChatSession(options = {}) {
     clearUploadSelection: vi.fn(),
     ...options,
     authFetch(url, init, owner) {
-      if (
-        init?.method === "GET" &&
-        owner === params.userId.value &&
-        /^\/api\/internal\/session\/[^/]+\/[^/]+\/background-tasks\/stream$/.test(url) &&
-        url.startsWith(`/api/internal/session/${encodeURIComponent(owner)}/`)
-      ) {
-        return Promise.resolve(sessionTaskStream(init.signal));
-      }
       return (options.authFetch ?? rejectUnexpectedRequest)(url, init, owner);
     },
   };

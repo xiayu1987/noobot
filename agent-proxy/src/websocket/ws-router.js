@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { replaceSessionSubscription } from "./session-subscription.js";
 import {
   writeAgentProxyInvalidJsonPayloadEvent,
   writeAgentProxyWebSocketLifecycleEvent,
@@ -18,6 +19,7 @@ import {
   AGENT_TRANSPORT_EVENT,
   EXECUTION_QUERY_COMMAND_TYPES,
   RECONNECT_CONTROL_ACTION,
+  SESSION_SUBSCRIPTION,
   RUN_COMMAND_TYPES,
   createAgentCommandRejection,
   isAgentTransportProtocolError,
@@ -234,6 +236,10 @@ export class WsRouter {
           reason: result.reason,
         },
       });
+    },
+
+    [SESSION_SUBSCRIPTION](socket, payload) {
+      replaceSessionSubscription(socket, payload, this.channelManager);
     },
 
     [RECONNECT_CONTROL_ACTION](socket, payload) {

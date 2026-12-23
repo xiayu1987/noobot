@@ -490,6 +490,18 @@ export default {
       name: "客户端WebSocket重连超时",
       description: "客户端WebSocket重连超时的最长等待时间。",
     },
+    sessionEventResumeDebounceMs: {
+      name: "会话事件恢复防抖时间",
+      description: "恢复订阅前，合并应用回到前台和网络恢复通知的等待时长。",
+    },
+    sessionEventRetryBaseMs: {
+      name: "会话事件首次重试延迟",
+      description: "会话事件订阅失败后首次重试前的等待时长。",
+    },
+    sessionEventRetryMaxMs: {
+      name: "会话事件最大重试延迟",
+      description: "会话事件订阅连续重试时的等待时长上限。",
+    },
     sessionLogReconnectBaseDelayMs: {
       name: "客户端会话日志重连基础延迟",
       description: "客户端会话日志重连基础延迟使用的等待时长。",

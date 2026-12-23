@@ -27,6 +27,7 @@ import {
   planTaskControls,
 } from "../../src/runtime/tool-tasks/task-controls.js";
 import { createCurrentTurnMessagesStore } from "../../src/runtime/turn/current-turn-ledger.js";
+import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { SCRIPT_TERMINATION } from "@noobot/execution-isolation-protocol";
 import { createMessageUid } from "@noobot/session-protocol/message-identity";
 import {
@@ -42,7 +43,7 @@ import { terminateExecutionResource } from "../../src/runtime/tool-tasks/executi
 
 if (!getRuntimeThresholdSnapshot()) activateRuntimeParams(createDefaultRuntimeParamsDocument());
 
-function setup(sessionDir) {
+function setup(sessionDir, onCancel) {
   const scope = {
     sessionDir,
     userId: "alice",
@@ -59,7 +60,8 @@ function setup(sessionDir) {
     release: released.resolve,
     start: () => ({
       completion: outcome.promise,
-      cancel: () => outcome.resolve({ status: "cancelled", result: { reason: "stop" } }),
+      cancel:
+        onCancel ?? (() => outcome.resolve({ status: "cancelled", result: { reason: "stop" } })),
     }),
   };
   return {
@@ -69,7 +71,7 @@ function setup(sessionDir) {
     outcome,
     released: released.promise,
     foregroundMs: 5,
-    overdueMs: 1000,
+    overdueMs: TIME_THRESHOLDS.tools.backgroundOverdueMs,
   };
 }
 
@@ -115,7 +117,8 @@ test("receipt, overdue, authorized query and a single durable settlement", async
 
 test("cross-process cancellation wins a concurrent completion without duplicate terminal events", async () => {
   await using directory = await mkdtempDisposable(join(tmpdir(), "task-test-"));
-  const fixture = setup(directory.path);
+  const stopRequested = Promise.withResolvers();
+  const fixture = setup(directory.path, stopRequested.resolve);
   const { taskId } = await superviseExecution(fixture);
   const repository = new TaskRepository(fixture.scope);
   const accepted = await repository.detail(taskId);
@@ -123,6 +126,7 @@ test("cross-process cancellation wins a concurrent completion without duplicate 
   fixture.events.on("change", () => localChanges++);
 
   const stopping = await repository.transition(accepted, "stopping");
+  await stopRequested.promise;
   const cancelled = await repository.transition(stopping, "cancelled", {
     reason: "external stop",
     terminationEvidence: { confirmedExited: true },
@@ -142,10 +146,12 @@ test("cross-process cancellation wins a concurrent completion without duplicate 
 
 test("a remote stop request preserves the live owner's final output and artifact references", async () => {
   await using directory = await mkdtempDisposable(join(tmpdir(), "task-test-"));
-  const fixture = setup(directory.path);
-  const { taskId } = await superviseExecution({ ...fixture, overdueMs: 60_000 });
+  const stopRequested = Promise.withResolvers();
+  const fixture = setup(directory.path, stopRequested.resolve);
+  const { taskId } = await superviseExecution(fixture);
   const repository = new TaskRepository(fixture.scope);
   await repository.transition(await repository.detail(taskId), "stopping");
+  await stopRequested.promise;
   const pending = queryTasks(fixture.scope, { id: taskId, "wait-ms": "2000" });
   const result = {
     stdout: "output produced before termination",
