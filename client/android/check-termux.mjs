@@ -51,7 +51,7 @@ try {
     const result = await execute(
       `python -c \"from pathlib import Path; print(Path('${fixture.input}').read_text()); Path('result.txt').write_text('hello ${fixture.content}')\"`,
     );
-    assert.equal(result.exitCode, 0);
+    assert.equal(result.exitCode, 0, result.stderr);
     assert.match(result.stdout, new RegExp(fixture.content + " input"));
     assert.equal(
       await readFile(path.join(workspace, "result.txt"), "utf8"),
@@ -59,21 +59,20 @@ try {
     );
   });
   await check("stdout stderr and nonzero exit", async () => {
+    await writeFile(path.join(workspace, "original.txt"), "unchanged");
     const result = await execute(
-      "printf changed > result.txt; printf unexpected > failed.txt; printf stdout; printf stderr >&2; exit 7",
+      "printf changed > original.txt; printf unexpected > failed.txt; printf stdout; printf stderr >&2; exit 7",
     );
     assert.equal(result.exitCode, 7);
     assert.equal(result.stdout, "stdout");
     assert.equal(result.stderr, "stderr");
     assert.deepEqual(result.workspaceChanges, []);
-    assert.equal(
-      await readFile(path.join(workspace, "result.txt"), "utf8"),
-      `hello ${fixture.content}`,
-    );
+    assert.equal(await readFile(path.join(workspace, "original.txt"), "utf8"), "unchanged");
     await assert.rejects(readFile(path.join(workspace, "failed.txt")), { code: "ENOENT" });
   });
   await check("10 MiB output transferred outside Intent", async () => {
-    const result = await execute("python -c \"import sys; sys.stdout.write('A'*10485760)\"");
+    const result = await execute("printf '%10485760s' A");
+    assert.equal(result.exitCode, 0, result.stderr);
     assert.equal(result.stdoutBytes, 10485760);
     assert.equal((await readFile(result.stdoutPath)).length, 10485760);
   });

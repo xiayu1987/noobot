@@ -24,6 +24,7 @@ export async function runTransferCommand({
   command,
   cwd,
   timeoutMs,
+  onBegin,
   abortSignal,
   outputDirectory,
   mutationRoot,
@@ -98,6 +99,7 @@ export async function runTransferCommand({
       if (request.method === "GET" && request.url === "/job" && !claimed) {
         abortSignal?.throwIfAborted();
         claimed = true;
+        onBegin?.();
         response.setHeader("content-type", "application/json");
         response.end(
           JSON.stringify({
@@ -127,6 +129,7 @@ export async function runTransferCommand({
       failed(error);
     });
   });
+  server.requestTimeout = timeoutMs + TIME_THRESHOLDS.androidExecution.transportMs;
   try {
     await new Promise((resolve, reject) => {
       server.once("error", reject);

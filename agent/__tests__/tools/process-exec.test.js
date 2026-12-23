@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import test from "node:test";
+import { ChildProcess } from "node:child_process";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -118,6 +119,26 @@ test("run returns exit code and inline output, then removes its output dir", asy
   });
   const foregroundDir = path.join(root, ".execute-script-foreground");
   assert.deepEqual(await fs.readdir(foregroundDir), []);
+});
+
+test("an exited child with drained output settles even if close is lost", async (t) => {
+  const root = await createRoot(t);
+  const script = "process.stdout.write('drained\\n')";
+  const emit = ChildProcess.prototype.emit;
+  let suppressed = false;
+  t.mock.method(ChildProcess.prototype, "emit", function (event, ...args) {
+    if (event === "close" && this.spawnargs?.includes(script)) {
+      suppressed = true;
+      return false;
+    }
+    return emit.call(this, event, ...args);
+  });
+  const result = await run({ command: process.execPath, args: ["-e", script] }, root, 8000, null, {
+    generatedDataRoot: root,
+  });
+  assert.ok(suppressed);
+  assert.equal(result.ok, true);
+  assert.equal(result.stdout.trim(), "drained");
 });
 
 test("run passes object command args without shell interpretation", async (t) => {

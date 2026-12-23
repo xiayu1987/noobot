@@ -33,6 +33,7 @@ export async function runWorker({ endpoint, token }) {
   };
   let control;
   let timeout;
+  let output;
   try {
     const originals = validateManifest(job.files);
     for (const file of originals.values()) {
@@ -40,19 +41,20 @@ export async function runWorker({ endpoint, token }) {
       await mkdir(path.dirname(filename), { recursive: true });
       await writeFile(filename, Buffer.from(file.data, "base64"), { flag: "wx" });
     }
-    const output = http.request(`${endpoint}/events`, { method: "POST", headers });
-    output.on("error", () => stop("interrupted"));
+    output = http.request(`${endpoint}/events`, { method: "POST", headers });
     const completion = new Promise((resolve, reject) => {
       output.on("response", (result) => {
+        result.on("error", reject);
         result.resume();
-        result.on("end", () =>
-          result.statusCode === 200
-            ? resolve()
-            : reject(new Error("execution_worker_delivery_failed")),
-        );
+        if (result.statusCode !== 200 || !output.writableEnded) {
+          reject(new Error(`execution_worker_delivery_failed: HTTP ${result.statusCode}`));
+          return;
+        }
+        result.on("end", resolve);
       });
       output.on("error", reject);
     });
+    output.flushHeaders();
     const send = async (event) => {
       if (!output.write(JSON.stringify(event) + "\n")) await once(output, "drain");
     };
@@ -100,10 +102,9 @@ export async function runWorker({ endpoint, token }) {
         await send({ type, data: chunk.toString("base64") });
       }
     };
-    const [result] = await Promise.all([
-      closed,
-      stream(child.stdout, "stdout"),
-      stream(child.stderr, "stderr"),
+    const [result] = await Promise.race([
+      Promise.all([closed, stream(child.stdout, "stdout"), stream(child.stderr, "stderr")]),
+      completion,
     ]);
 
     signalGroup(child, "SIGKILL");
@@ -121,6 +122,7 @@ export async function runWorker({ endpoint, token }) {
     output.end();
     await completion;
   } finally {
+    output?.destroy();
     clearTimeout(control);
     clearTimeout(timeout);
     clearTimeout(forceTimer);

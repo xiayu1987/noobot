@@ -301,7 +301,10 @@ async function captureCommand({ cmd, cwd, timeoutMs, abortSignal, options, kind,
       };
       void finalize().then(resolve, reject);
     }
-    child.on("close", (code, signal) => settle(code, signal));
+    child.once("exit", (code, signal) => {
+      void Promise.allSettled(files.finished).then(() => settle(code, signal));
+    });
+    child.once("close", settle);
   });
 }
 

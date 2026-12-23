@@ -54,10 +54,16 @@ import { planScriptOutputs } from "./script-tool/output-files.js";
 
 export { buildExecutionWorkspaceMeta, buildScriptExecutionMeta };
 
-function resolveExecutionTimeout(managed) {
-  return managed
-    ? TIME_THRESHOLDS.tools.managedExecutionDeadlineMs
-    : TIME_THRESHOLDS.tools.inlineExecutionDeadlineMs;
+function resolveExecutionControls({ configurable, signal }) {
+  const managed = configurable?.managedExecution;
+  if (!managed)
+    return { timeout: TIME_THRESHOLDS.tools.inlineExecutionDeadlineMs, abortSignal: signal };
+  return {
+    timeout: TIME_THRESHOLDS.tools.managedExecutionDeadlineMs,
+    abortSignal: managed.signal,
+    onBegin: managed.begin,
+    onResource: managed.registerResource,
+  };
 }
 
 async function requireSandboxExecutable(provider, runtime) {
@@ -113,9 +119,7 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
       await mkdir(basePath, { recursive: true });
       const normalizedCommand = String(command || "");
       const shouldIncludeLineNumbers = includeLineNumbers === true;
-      const managed = toolConfig.configurable?.managedExecution;
-      const timeout = resolveExecutionTimeout(managed);
-      const abortSignal = managed ? managed.signal : toolConfig.signal;
+      const { timeout, abortSignal, onBegin, onResource } = resolveExecutionControls(toolConfig);
       const generatedDataRoot = text(runtime.systemRuntime.sessionDir);
       if (!generatedDataRoot) throw new Error("session directory is required for script output");
       const identity = toolConfig?.configurable?.transferIdentity;
@@ -152,6 +156,7 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
           command: normalizedCommand,
           cwd: basePath,
           timeoutMs: timeout,
+          onBegin,
           abortSignal,
           outputDirectory: path.join(
             resolveSessionGeneratedDataRoot(generatedDataRoot, "executeScriptForeground"),
@@ -190,14 +195,14 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
           isolation: executionPolicy.isolation,
           workdir: pathContext.directories.currentDirectory,
           abortSignal,
-          runnerOptions: { generatedDataRoot, onResource: managed?.registerResource },
+          runnerOptions: { generatedDataRoot, onResource },
           runner,
         });
       } else {
         abortSignal?.throwIfAborted();
         runResult = await runner(normalizedCommand, basePath, timeout, abortSignal, {
           generatedDataRoot,
-          onResource: managed?.registerResource,
+          onResource,
         });
       }
       const mode = plan.provider;
@@ -231,7 +236,7 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
       name: EXECUTE_SCRIPT_TOOL_NAME,
       manualSchemaParams: ["outputFiles"],
       metadata: {
-        executionCapability: transfer ? "inline" : "managed",
+        executionCapability: "managed",
         pathContract: TOOL_PATH_CONTRACTS.scriptOutput,
         workspaceAccess: plan.workspaceAccess,
       },

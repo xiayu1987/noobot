@@ -12,7 +12,7 @@ import {
 } from "./helpers/file-script-length-guards-helper.js";
 import { createTestAttachmentService } from "../helpers/test-runtime-context.js";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, readdir, writeFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, writeFile, rm } from "node:fs/promises";
 import { ubuntuAdapter } from "../../src/tools/execution/runtime/ubuntu-provider.js";
 import { termuxAdapter } from "../../src/tools/execution/runtime/termux-provider.js";
 import { execFileSync } from "node:child_process";
@@ -115,6 +115,8 @@ test("Ubuntu execute_script checks outputs before commit and publishes the worke
     agentContext,
     executionCapabilities: { provider: "ubuntu", shell: true },
   });
+  assert.equal(tool.metadata.executionCapability, "managed");
+  let pickups = 0;
   const invoke = (output, outputCapture) =>
     tool.invoke(
       {
@@ -125,6 +127,7 @@ test("Ubuntu execute_script checks outputs before commit and publishes the worke
       },
       {
         configurable: {
+          managedExecution: { begin: () => pickups++, signal: new AbortController().signal },
           transferIdentity: {
             ...identity,
             transferId: `transfer:${outputCapture}`,
@@ -145,6 +148,7 @@ test("Ubuntu execute_script checks outputs before commit and publishes the worke
     assert.equal(Buffer.from(captured.at(-1).contentBase64, "base64").toString(), mode);
     assert.equal(await readFile(path.join(cwd, "报告 1.txt"), "utf8"), mode);
   }
+  assert.equal(pickups, 3);
 });
 
 test("Ubuntu passes the guest directory and returns worker output and changes", async (context) => {
@@ -209,14 +213,22 @@ for (const provider of ["android", "termux", "ubuntu"]) {
           encoding: "utf8",
           input: `exec bash ${command}\n`,
         });
-        await writeFile(
-          path.join(directory, `${request.id}.result.json`),
-          JSON.stringify({ exitCode: 0, stdout }),
-        );
+        const resultFile = path.join(directory, `${request.id}.result.json`);
+        await writeFile(`${resultFile}.tmp`, JSON.stringify({ exitCode: 0, stdout }));
+        await rename(`${resultFile}.tmp`, resultFile);
       }
       const result = await pending;
       assert.equal(result.provider, provider);
       assert.equal(result.shell, provider !== "android");
+      if (result.shell) {
+        const [tool] = createScriptTool({
+          agentContext: buildAgentContext(directory, "primary-user", {
+            runtime: { systemRuntime: { isSuperUser: true } },
+          }),
+          executionCapabilities: result,
+        });
+        assert.equal(tool.metadata.executionCapability, "managed");
+      }
       assert.equal(result.adbShell, adbReady);
       assert.equal(result.adbSession, adbSession || undefined);
     });

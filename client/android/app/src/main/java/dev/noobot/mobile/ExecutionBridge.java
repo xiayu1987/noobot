@@ -8,6 +8,7 @@ package dev.noobot.mobile;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import java.io.File;
 import java.nio.file.Files;
@@ -192,6 +193,13 @@ public final class ExecutionBridge {
     }
 
     static PendingIntent launchTermux(Context context, String id, String executable, String[] args) {
+        try {
+            ApplicationInfo app = context.getPackageManager().getApplicationInfo("com.termux", 0);
+            if ((app.flags & ApplicationInfo.FLAG_STOPPED) != 0)
+                throw new IllegalStateException("Termux 处于停止状态，请先打开 Termux，再返回 Noobot 重试。");
+        } catch (PackageManager.NameNotFoundException missing) {
+            throw new IllegalStateException("未找到 Termux，请检查安装状态。", missing);
+        }
         Intent callback = new Intent(context, TermuxResultReceiver.class)
                 .setAction("dev.noobot.mobile.EXECUTION_RESULT." + id).putExtra("executionId", id);
         PendingIntent pending = PendingIntent.getBroadcast(context, 0, callback,
@@ -203,7 +211,8 @@ public final class ExecutionBridge {
                 .putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
                 .putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pending);
         try {
-            if (context.startService(command) == null) throw new IllegalStateException("Termux service unavailable");
+            if (context.startForegroundService(command) == null)
+                throw new IllegalStateException("无法启动 Termux 服务，请打开 Termux 后重试。如仍失败，请检查系统关联启动设置。");
             return pending;
         } catch (RuntimeException e) {
             pending.cancel();

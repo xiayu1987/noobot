@@ -213,7 +213,7 @@ export function readProcessStartToken(pid, platform = process.platform) {
       command,
     ]);
   }
-  if (normalized !== PLATFORM.LINUX) return "";
+  if (normalized !== PLATFORM.LINUX && normalized !== PLATFORM.ANDROID) return "";
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
     return (
