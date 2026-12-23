@@ -243,6 +243,18 @@ export function createProcessTreeResource(pid, platform = process.platform) {
   return { kind: "process-tree", pid, platform, startToken };
 }
 
+export function registerChildProcessResource({ pid }, register) {
+  if (pid === undefined) return;
+  let resource;
+  try {
+    resource = createProcessTreeResource(pid);
+  } catch (error) {
+    if (Number.isSafeInteger(pid) && pid > 0 && !isProcessAlive(pid)) return;
+    throw error;
+  }
+  register(resource);
+}
+
 async function processResourceAlreadyExited(resource, options) {
   if (
     resource?.kind !== "process-tree" ||

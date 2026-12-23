@@ -29,7 +29,7 @@ import { isFunction, isObjectLike } from "@noobot/shared/value";
 
 const admissions = new Map();
 const closedOwners = new WeakSet();
-const drains = new Set();
+const drains = new Map();
 const recovery = new Map();
 
 const active = new Map();
@@ -59,6 +59,8 @@ export function subscribeTasks(
   )
     throw new TypeError("Task subscription requires a valid revision cursor");
   const key = scope.sessionDir;
+  const removalError = drains.get(key);
+  if (removalError) throw removalError;
   if (!listeners.has(key)) listeners.set(key, new Set());
   const group = listeners.get(key);
   const revisions = new Map(snapshot?.tasks.map((task) => [task.taskId, task.revision]));
@@ -78,6 +80,7 @@ export function subscribeTasks(
   const subscriber = {
     receive,
     fail: (error) => {
+      if (closed) return;
       unsubscribe();
       onError(error);
     },
@@ -625,7 +628,8 @@ export async function reconcileUnownedTasks(scope) {
 export async function drainSessionTasks(scope, remove) {
   const key = scope.sessionDir;
   if (drains.has(key)) throw new Error("Session already draining");
-  drains.add(key);
+  // Stopping live tasks still needs revision subscriptions until settlement.
+  drains.set(key, null);
   try {
     await closeTaskAdmissions(scope);
     const session = admissions.get(key);
@@ -638,6 +642,9 @@ export async function drainSessionTasks(scope, remove) {
         failures.map((item) => item.reason),
         "Cannot confirm session tasks have stopped",
       );
+    const removalError = new Error("Session unavailable for task subscriptions during removal");
+    drains.set(key, removalError);
+    failTaskSubscriptions(scope, removalError);
     return await withTaskRemovalBarrier(scope, remove);
   } finally {
     drains.delete(key);

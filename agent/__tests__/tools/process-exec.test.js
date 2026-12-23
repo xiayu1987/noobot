@@ -142,6 +142,7 @@ test("run reports spawn failures as a failed outcome without an exit code", asyn
   const root = await createRoot(t);
   const result = await run({ command: MISSING_COMMAND }, root, 5000, null, {
     generatedDataRoot: root,
+    onResource: () => assert.fail("failed spawn registered a resource"),
   });
   assert.equal(result.ok, false);
   assert.equal(result.termination, "spawn_failed");
@@ -153,6 +154,31 @@ test("run reports spawn failures as a failed outcome without an exit code", asyn
 });
 
 for (const execute of [run, runFileBacked]) {
+  test(`${execute.name} preserves managed short command results`, async (t) => {
+    const root = await createRoot(t);
+    for (const code of [0, 7]) {
+      const result = await execute(
+        {
+          command: process.execPath,
+          args: [
+            "-e",
+            `process.stdout.write('out\\n'); process.stderr.write('err\\n'); process.exitCode = ${code}`,
+          ],
+        },
+        root,
+        5000,
+        null,
+        { generatedDataRoot: root, onResource: (resource) => assert.ok(resource.startToken) },
+      );
+      assert.equal(result.termination, "exited");
+      assert.equal(result.ok, code === 0);
+      assert.equal(result.exitCode, code);
+      const output = execute === run ? result : await readOutputs(result);
+      assert.equal(output.stdout.trim(), "out");
+      assert.equal(output.stderr.trim(), "err");
+    }
+  });
+
   test(`${execute.name} rejects missing executables before allocating output resources`, async (t) => {
     const root = await createRoot(t);
     await assert.rejects(
@@ -260,6 +286,7 @@ test("run propagates cleanup hook failure after terminating the native process",
 
 test("runFileBacked honors a pre-aborted signal on the native platform", async (t) => {
   const root = await createRoot(t);
+  const resources = [];
   const controller = new AbortController();
   controller.abort();
   const result = await runFileBacked(
@@ -267,8 +294,10 @@ test("runFileBacked honors a pre-aborted signal on the native platform", async (
     root,
     5000,
     controller.signal,
-    { generatedDataRoot: root },
+    { generatedDataRoot: root, onResource: (resource) => resources.push(resource) },
   );
+  assert.equal(resources.length, 1);
+  assert.ok(resources[0].startToken);
   assert.equal(result.code, SCRIPT_FAILURE_CODE.aborted);
 });
 

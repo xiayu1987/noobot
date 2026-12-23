@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import { spawn } from "node:child_process";
-import { mkdtempDisposable } from "node:fs/promises";
+import { mkdir, mkdtempDisposable, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TaskRepository } from "../../src/runtime/tool-tasks/task-repository.js";
@@ -37,8 +37,8 @@ import { getRuntimeThresholdSnapshot } from "../../../shared/runtime-threshold-s
 import {
   createProcessTreeResource,
   processResourceMatches,
-  terminateProcessTreeResource,
 } from "@noobot/platform-compatibility/process";
+import { terminateExecutionResource } from "../../src/runtime/tool-tasks/execution-resource.js";
 
 if (!getRuntimeThresholdSnapshot()) activateRuntimeParams(createDefaultRuntimeParamsDocument());
 
@@ -54,13 +54,23 @@ function setup(sessionDir) {
   };
   const events = new EventEmitter();
   const outcome = Promise.withResolvers();
+  const released = Promise.withResolvers();
   const execution = {
+    release: released.resolve,
     start: () => ({
       completion: outcome.promise,
       cancel: () => outcome.resolve({ status: "cancelled", result: { reason: "stop" } }),
     }),
   };
-  return { scope, events, execution, outcome, foregroundMs: 5, overdueMs: 1000 };
+  return {
+    scope,
+    events,
+    execution,
+    outcome,
+    released: released.promise,
+    foregroundMs: 5,
+    overdueMs: 1000,
+  };
 }
 
 test("short completion creates no task", async () => {
@@ -118,6 +128,7 @@ test("cross-process cancellation wins a concurrent completion without duplicate 
     terminationEvidence: { confirmedExited: true },
   });
   fixture.outcome.resolve({ status: "succeeded", result: { stdout: "late completion" } });
+  await fixture.released;
 
   const settled = await repository.detail(taskId);
   assert.equal(settled.status, "cancelled");
@@ -126,14 +137,13 @@ test("cross-process cancellation wins a concurrent completion without duplicate 
     reason: "external stop",
     terminationEvidence: { confirmedExited: true },
   });
-  await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(localChanges, 0);
 });
 
 test("a remote stop request preserves the live owner's final output and artifact references", async () => {
   await using directory = await mkdtempDisposable(join(tmpdir(), "task-test-"));
   const fixture = setup(directory.path);
-  const { taskId } = await superviseExecution(fixture);
+  const { taskId } = await superviseExecution({ ...fixture, overdueMs: 60_000 });
   const repository = new TaskRepository(fixture.scope);
   await repository.transition(await repository.detail(taskId), "stopping");
   const pending = queryTasks(fixture.scope, { id: taskId, "wait-ms": "2000" });
@@ -143,6 +153,7 @@ test("a remote stop request preserves the live owner's final output and artifact
     mutationRefs: [{ id: "test-mutation" }],
   };
   fixture.outcome.resolve({ status: "cancelled", result });
+  await fixture.released;
   const { task } = await pending;
   assert.equal(task.status, "cancelled");
   assert.deepEqual(task.result, result);
@@ -367,6 +378,29 @@ test("recovery marks unowned non-terminal tasks reconciling and is idempotent", 
   assert.equal((await repository.detail(terminal.taskId)).status, "failed");
 });
 
+test("session removal releases task directory watchers and blocks resubscription", async () => {
+  await using directory = await mkdtempDisposable(join(tmpdir(), "task-test-"));
+  const { scope } = setup(join(directory.path, "session"));
+  await mkdir(scope.sessionDir);
+  const repository = new TaskRepository(scope);
+  const task = await repository.accept(scope, { startedAt: 1, acceptedAt: 2, overdueAt: 3 });
+  await repository.transition(task, "succeeded", { ok: true });
+  const errors = [];
+  const subscribe = () =>
+    subscribeTasks(scope, () => {}, { onError: (error) => errors.push(error) });
+  const unsubscribe = subscribe();
+  try {
+    await drainSessionTasks(scope, async () => {
+      await rename(scope.sessionDir, join(directory.path, "staged"));
+      assert.equal(errors.length, 1);
+      assert.match(errors[0].message, /unavailable for task subscriptions/);
+      assert.throws(subscribe, (error) => error === errors[0]);
+    });
+  } finally {
+    unsubscribe();
+  }
+});
+
 test("deletion waits for join and rejects unconfirmed owners", async () => {
   await using directory = await mkdtempDisposable(join(tmpdir(), "task-test-"));
   const fixture = setup(directory.path);
@@ -553,19 +587,18 @@ test("recovery preserves a task owned by another live supervisor process", async
   assert.equal(recovered.taskId, accepted.taskId);
   assert.equal(recovered.status, "running");
   assert.equal(processResourceMatches(resource), true);
-  await terminateProcessTreeResource(resource, {
-    graceMs: 50,
-    settleMs: 50,
-    controlTimeoutMs: 1000,
-  });
+  await terminateExecutionResource(resource);
 });
 
-test("macOS process identity uses the host process start time", () => {
-  const resource = createProcessTreeResource(process.pid, "darwin");
-  assert.equal(resource.platform, "darwin");
+test("process identity requires the host platform and the current process start token", () => {
+  const resource = createProcessTreeResource(process.pid);
+  assert.equal(resource.platform, process.platform);
   assert.ok(resource.startToken);
   assert.doesNotMatch(resource.startToken, /^unverifiable:/u);
-  assert.equal(processResourceMatches(resource), false);
+  assert.equal(processResourceMatches(resource), true);
+  const foreignPlatform = resource.platform === "darwin" ? "win32" : "darwin";
+  assert.equal(processResourceMatches({ ...resource, platform: foreignPlatform }), false);
+  assert.equal(processResourceMatches({ ...resource, startToken: "stale" }), false);
 });
 
 test("task subscriptions observe and deduplicate a transition committed by another process", async () => {

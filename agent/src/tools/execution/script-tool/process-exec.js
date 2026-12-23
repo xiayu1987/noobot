@@ -19,7 +19,7 @@ import {
 import { resolveSessionGeneratedDataRoot } from "../../../session/session-generated-data.js";
 import {
   createProcessTreeTerminator,
-  createProcessTreeResource,
+  registerChildProcessResource,
   decodeCommandOutput,
   resolveCommandLookupExecutable,
   terminateProcessTree,
@@ -240,7 +240,7 @@ async function captureCommand({ cmd, cwd, timeoutMs, abortSignal, options, kind,
   let child;
   try {
     child = spawnCommandProcess(processCommand, cwd);
-    options?.onResource?.(createProcessTreeResource(child.pid));
+    if (options?.onResource) registerChildProcessResource(child, options.onResource);
   } catch (error) {
     const cleanupErrors = await cleanupStartedProcess(child);
     for (const stream of files.streams) stream.destroy();

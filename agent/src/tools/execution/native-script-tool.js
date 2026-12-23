@@ -56,7 +56,7 @@ import { parse } from "acorn";
 import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 import {
   buildRestrictedProcessEnv,
-  createProcessTreeResource,
+  registerChildProcessResource,
   createProcessTreeTerminator,
   resolveBrowserProfileRoot,
   resolveLibreOfficeExecutable,
@@ -351,7 +351,9 @@ function runGeneratedScript({
     child.on("close", (code, signal) => settle(code, signal));
     if (managedExecution) {
       try {
-        managedExecution.registerResource(createProcessTreeResource(child.pid));
+        registerChildProcessResource(child, (resource) =>
+          managedExecution.registerResource(resource),
+        );
       } catch (error) {
         setupError = error;
         terminate("resource-registration");
