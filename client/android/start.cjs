@@ -108,8 +108,11 @@ async function start() {
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
-  const proxy = await startAgentProxy({ port });
-  if (!port) {
+  const proxy = await startAgentProxy({ port }).catch((error) => {
+    if (!port || error.code !== "EADDRINUSE") throw error;
+    return startAgentProxy({ port: 0 });
+  });
+  if (port !== proxy.address().port) {
     fs.writeFileSync(`${portFile}.tmp`, String(proxy.address().port), { mode: 0o600 });
     fs.renameSync(`${portFile}.tmp`, portFile);
   }

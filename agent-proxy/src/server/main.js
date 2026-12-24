@@ -333,6 +333,11 @@ function startMaintenanceTimers(runtime) {
   }, TIME_THRESHOLDS.agentProxy.webSocketHeartbeatIntervalMs);
 
   heartbeatTimer.unref?.();
+  return () => {
+    clearInterval(cleanupTimer);
+    clearInterval(dataPlaneMetricsTimer);
+    clearInterval(heartbeatTimer);
+  };
 }
 
 export async function startAgentProxy({ port = config.proxyPort } = {}) {
@@ -360,8 +365,6 @@ export async function startAgentProxy({ port = config.proxyPort } = {}) {
   });
   httpServer.on("upgrade", createUpgradeHandler(runtime, websocketServer));
   websocketServer.on("connection", createConnectionHandler(runtime));
-  startMaintenanceTimers(runtime);
-
   await new Promise((resolve, reject) => {
     httpServer.once("error", reject);
     httpServer.listen(port, config.proxyHost, () => {
@@ -369,6 +372,7 @@ export async function startAgentProxy({ port = config.proxyPort } = {}) {
       resolve();
     });
   });
+  httpServer.once("close", startMaintenanceTimers(runtime));
   void writeAgentProxyHttpServerListenStartedEvent({
     host: config.proxyHost,
     port: httpServer.address().port,
