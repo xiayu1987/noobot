@@ -24,6 +24,7 @@ function requestClose() {
     :before-close="requestClose"
     :title="title"
     append-to-body
+    modal-class="noobot-side-drawer-overlay"
     :destroy-on-close="destroyOnClose"
     class="noobot-side-drawer"
     :class="[

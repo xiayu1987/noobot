@@ -5,11 +5,17 @@
  */
 import { ref } from "vue";
 import { text, isObjectLike } from "@noobot/shared/value";
-import { isOverlayRewindEvent, writeOverlayAwareRouteHistory } from "./useOverlayHistory.js";
+import {
+  afterOverlayHistoryRewind,
+  isOverlayRewindEvent,
+  OVERLAY_DEPTH_STATE_KEY,
+  writeOverlayAwareRouteHistory,
+} from "./useOverlayHistory.js";
 
 const PSEUDO_ROUTE_SESSION_KEY = "session";
 const PSEUDO_ROUTE_PANEL_KEY = "panel";
 const PSEUDO_ROUTE_TURN_KEY = "turn";
+const PSEUDO_ROUTE_PARENT_KEY = "noobotPseudoRouteParent";
 
 export const PSEUDO_PANEL = Object.freeze({
   WORKSPACE: "workspace",
@@ -76,18 +82,15 @@ export function parsePseudoRouteFromLocation(
   );
 }
 
-export function usePseudoRoute({
-  allowedPanels = DEFAULT_ALLOWED_PANELS,
-  resolveCurrentSessionId = () => "",
-  resolveCurrentPanel = () => "",
-  resolveCurrentTurn = () => "",
-  applyRoute = async () => {},
-} = {}) {
-  const allowedPanelSet =
-    allowedPanels instanceof Set ? allowedPanels : new Set(allowedPanels || []);
-  const applyingPseudoHistory = ref(false);
-  const initialPseudoRouteApplied = ref(false);
-
+function createPseudoRouteHistory({
+  allowedPanelSet,
+  initialPseudoRouteApplied,
+  resolveCurrentSessionId,
+  resolveCurrentPanel,
+  resolveCurrentTurn,
+  isClosingPanel,
+  applyPseudoRoute,
+}) {
   function normalizeRoute(route = {}) {
     return normalizePseudoRoute(route, { allowedPanels: allowedPanelSet });
   }
@@ -137,7 +140,8 @@ export function usePseudoRoute({
     return `${locationObject?.pathname || "/"}${query ? `?${query}` : ""}${locationObject?.hash || ""}`;
   }
 
-  function writePseudoRouteHistory(route = {}, { mode = "replace" } = {}) {
+  function writePseudoRouteHistory(route = {}, { mode = "replace", closeOverlays = false } = {}) {
+    if (isClosingPanel()) return;
     const windowObject = getSafeWindow();
     const historyObject = getSafeHistory();
     if (!windowObject || !historyObject) return;
@@ -157,26 +161,120 @@ export function usePseudoRoute({
       return;
     }
 
+    const statePatch = { noobotPseudoRoute: nextRoute };
+    if (mode === "push" && nextUrl !== currentUrl) {
+      statePatch[PSEUDO_ROUTE_PARENT_KEY] = isObjectLike(currentPseudoRoute)
+        ? normalizeRoute(currentPseudoRoute)
+        : parseFromLocation();
+    }
     writeOverlayAwareRouteHistory(
       mode === "push" && nextUrl !== currentUrl ? "push" : "replace",
-      { noobotPseudoRoute: nextRoute },
+      statePatch,
       () => buildUrlForRoute(nextRoute, windowObject.location),
+      { closeOverlays },
     );
   }
 
+  function handleNativeBack(event) {
+    const historyObject = getSafeHistory();
+    const state = historyObject?.state;
+    if (isClosingPanel()) {
+      event.preventDefault();
+    } else if (state?.[PSEUDO_ROUTE_PARENT_KEY] || Number(state?.[OVERLAY_DEPTH_STATE_KEY]) > 0) {
+      event.preventDefault();
+      historyObject.back();
+    } else if (resolveActiveRoute().panel) {
+      event.preventDefault();
+      const route = { ...resolveActiveRoute(), panel: "" };
+      writePseudoRouteHistory(route);
+      void applyPseudoRoute(route);
+    } else if (initialPseudoRouteApplied.value && isObjectLike(event.detail)) {
+      event.detail.atRoot = true;
+    }
+  }
+
+  return {
+    normalizeRoute,
+    parseFromLocation,
+    resolveActiveRoute,
+    buildRouteFromCurrentState,
+    writePseudoRouteHistory,
+    handleNativeBack,
+  };
+}
+
+function createPseudoRouteListeners(handlePseudoRoutePopState, handleNativeBack) {
+  return {
+    addPseudoRoutePopStateListener() {
+      getSafeWindow()?.addEventListener?.("popstate", handlePseudoRoutePopState);
+      getSafeWindow()?.addEventListener?.("noobot:navigate-back", handleNativeBack);
+    },
+    removePseudoRoutePopStateListener() {
+      getSafeWindow()?.removeEventListener?.("popstate", handlePseudoRoutePopState);
+      getSafeWindow()?.removeEventListener?.("noobot:navigate-back", handleNativeBack);
+    },
+  };
+}
+
+export function usePseudoRoute({
+  allowedPanels = DEFAULT_ALLOWED_PANELS,
+  resolveCurrentSessionId = () => "",
+  resolveCurrentPanel = () => "",
+  resolveCurrentTurn = () => "",
+  applyRoute = async () => {},
+} = {}) {
+  const allowedPanelSet =
+    allowedPanels instanceof Set ? allowedPanels : new Set(allowedPanels || []);
+  const applyingPseudoHistory = ref(false);
+  let applyingPseudoRouteCount = 0;
+  let closingPseudoRoutePanel = false;
+  let pendingNavigation = null;
+  const initialPseudoRouteApplied = ref(false);
+  const {
+    normalizeRoute,
+    parseFromLocation,
+    resolveActiveRoute,
+    buildRouteFromCurrentState,
+    writePseudoRouteHistory,
+    handleNativeBack,
+  } = createPseudoRouteHistory({
+    allowedPanelSet,
+    initialPseudoRouteApplied,
+    resolveCurrentSessionId,
+    resolveCurrentPanel,
+    resolveCurrentTurn,
+    isClosingPanel: () => closingPseudoRoutePanel,
+    applyPseudoRoute,
+  });
+
   async function applyPseudoRoute(route = {}) {
     const nextRoute = normalizeRoute(route);
+    applyingPseudoRouteCount += 1;
     applyingPseudoHistory.value = true;
     try {
       await applyRoute(nextRoute);
     } finally {
-      applyingPseudoHistory.value = false;
+      applyingPseudoRouteCount -= 1;
+      applyingPseudoHistory.value = applyingPseudoRouteCount > 0;
     }
   }
 
   function pushPseudoRoute(route = {}) {
-    if (applyingPseudoHistory.value) return;
-    writePseudoRouteHistory(route, { mode: "push" });
+    const nextRoute = buildRouteFromCurrentState(route);
+    if (closingPseudoRoutePanel) {
+      pendingNavigation = { route: nextRoute, mode: "push" };
+      return;
+    }
+    if (nextRoute.panel) {
+      openPseudoRoutePanel(nextRoute);
+      return;
+    }
+    const currentRoute = parseFromLocation();
+    if (currentRoute.panel && currentRoute.sessionId === nextRoute.sessionId) {
+      closePseudoRoutePanel(nextRoute);
+      return;
+    }
+    writePseudoRouteHistory(nextRoute, { mode: "push" });
   }
 
   function replacePseudoRoute(route = {}) {
@@ -184,24 +282,77 @@ export function usePseudoRoute({
     writePseudoRouteHistory(route, { mode: "replace" });
   }
 
+  function closePseudoRoutePanel(route = {}) {
+    pendingNavigation = {
+      route: buildRouteFromCurrentState({ ...route, panel: "" }),
+      mode: "replace",
+    };
+    if (closingPseudoRoutePanel) {
+      return false;
+    }
+    const historyObject = getSafeHistory();
+    const currentRoute = normalizeRoute(
+      historyObject?.state?.noobotPseudoRoute || parseFromLocation(),
+    );
+    if (!historyObject) return false;
+    closingPseudoRoutePanel = true;
+    afterOverlayHistoryRewind(() => {
+      const parentRoute = historyObject.state?.[PSEUDO_ROUTE_PARENT_KEY];
+      if (currentRoute.panel && isObjectLike(parentRoute)) {
+        historyObject.back();
+      } else {
+        void completePanelClose();
+      }
+    });
+    return Boolean(historyObject);
+  }
+
+  async function completePanelClose() {
+    closingPseudoRoutePanel = false;
+    const navigation = pendingNavigation;
+    pendingNavigation = null;
+    if (navigation === null) return;
+    if (navigation.mode === "push") pushPseudoRoute(navigation.route);
+    else writePseudoRouteHistory(navigation.route);
+    if (
+      !isSamePseudoRoute(navigation.route, resolveActiveRoute(), { allowedPanels: allowedPanelSet })
+    )
+      await applyPseudoRoute(navigation.route);
+  }
+
   async function handlePseudoRoutePopState(event) {
     if (isOverlayRewindEvent(event)) return;
+    if (closingPseudoRoutePanel) {
+      await completePanelClose();
+      return;
+    }
     const routeFromState =
       event?.state && typeof event.state === "object" ? event.state.noobotPseudoRoute : null;
     const route =
       routeFromState && typeof routeFromState === "object"
         ? normalizeRoute(routeFromState)
         : parseFromLocation();
-    if (isSamePseudoRoute(route, resolveActiveRoute(), { allowedPanels: allowedPanelSet })) return;
+    if (
+      !applyingPseudoHistory.value &&
+      isSamePseudoRoute(route, resolveActiveRoute(), { allowedPanels: allowedPanelSet })
+    )
+      return;
     await applyPseudoRoute(route);
   }
 
-  function addPseudoRoutePopStateListener() {
-    getSafeWindow()?.addEventListener?.("popstate", handlePseudoRoutePopState);
-  }
-
-  function removePseudoRoutePopStateListener() {
-    getSafeWindow()?.removeEventListener?.("popstate", handlePseudoRoutePopState);
+  function openPseudoRoutePanel(route = {}) {
+    if (closingPseudoRoutePanel) {
+      pendingNavigation = { route: buildRouteFromCurrentState(route), mode: "push" };
+      return;
+    }
+    const historyObject = getSafeHistory();
+    const currentRoute = normalizeRoute(
+      historyObject?.state?.noobotPseudoRoute || parseFromLocation(),
+    );
+    writePseudoRouteHistory(route, {
+      mode: currentRoute.panel ? "replace" : "push",
+      closeOverlays: true,
+    });
   }
 
   return {
@@ -213,9 +364,10 @@ export function usePseudoRoute({
     writePseudoRouteHistory,
     applyPseudoRoute,
     pushPseudoRoute,
+    openPseudoRoutePanel,
     replacePseudoRoute,
+    closePseudoRoutePanel,
     handlePseudoRoutePopState,
-    addPseudoRoutePopStateListener,
-    removePseudoRoutePopStateListener,
+    ...createPseudoRouteListeners(handlePseudoRoutePopState, handleNativeBack),
   };
 }

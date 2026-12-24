@@ -9,6 +9,13 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose' version '2.1.21'
 }
 
+abstract class NoobotBuildProcesses {
+    @javax.inject.Inject
+    abstract org.gradle.process.ExecOperations getExecOperations()
+}
+
+def buildProcesses = objects.newInstance(NoobotBuildProcesses)
+
 configurations { adbSources { transitive = false } }
 dependencies {
     testImplementation 'junit:junit:4.13.2'
@@ -85,7 +92,7 @@ def prepareNoobotRuntime = tasks.register('prepareNoobotRuntime') {
     outputs.file(nodeRuntimeHeader)
     outputs.file(new File(runtimeRoot, 'libnode.json'))
     doLast {
-        exec {
+        buildProcesses.execOperations.exec {
             workingDir repoRoot
             commandLine providers.gradleProperty('noobotPython').orElse('python3').get(),
                     'client/android/prepare-runtime.py', runtimeRoot.absolutePath
@@ -109,10 +116,10 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 android {
-    namespace 'dev.noobot.mobile'
+    namespace = 'dev.noobot.mobile'
     compileSdk 35
-    ndkVersion '27.3.13750724'
-    buildFeatures { compose true; buildConfig true }
+    ndkVersion = '27.3.13750724'
+    buildFeatures { compose = true; buildConfig = true }
     bundle {
         language { enableSplit = false }
     }
@@ -147,7 +154,7 @@ android {
     externalNativeBuild {
         cmake {
             path file('src/main/cpp/CMakeLists.txt')
-            version '3.22.1'
+            version = '3.22.1'
         }
     }
 
@@ -209,7 +216,7 @@ def registerNoobotRuntimeTasks = { String variantName, String capitalizedVariant
             def zipFile = new File(outputDir, 'runtime.zip')
             def publishFile = nativeOutput.get().file('publish.node').asFile
             if (!publishFile.isFile()) throw new GradleException("Missing ${publishFile}")
-            exec {
+            buildProcesses.execOperations.exec {
                 workingDir repoRoot
                 commandLine providers.gradleProperty('noobotPython').orElse('python3').get(), '-B',
                         'client/android/pack.py', zipFile.absolutePath, publishFile.absolutePath
@@ -229,7 +236,7 @@ def registerNoobotRuntimeTasks = { String variantName, String capitalizedVariant
         outputs.dir(generatedJni)
         outputs.file(generatedAssets.map { it.file('RIPGREP-LICENSE') })
         doLast {
-            exec {
+            buildProcesses.execOperations.exec {
                 workingDir repoRoot
                 commandLine providers.gradleProperty('noobotPython').orElse('python3').get(),
                         'client/android/prepare-search.py', runtimeRoot.absolutePath,
@@ -290,7 +297,7 @@ if (profile == 'lite') {
         doLast {
             def ubuntu = temporaryDir
             delete ubuntu
-            exec {
+            buildProcesses.execOperations.exec {
                 workingDir repoRoot
                 commandLine providers.gradleProperty('noobotPython').orElse('python3').get(),
                         'client/android/prepare-ubuntu.py', ubuntu.absolutePath
@@ -331,7 +338,7 @@ tasks.configureEach { task ->
     if (task.name in ['assembleDebug', 'assembleRelease']) {
         def apk = task.name == 'assembleDebug' ? 'debug/app-debug.apk' : 'release/app-release-unsigned.apk'
         task.doLast {
-            exec {
+            buildProcesses.execOperations.exec {
                 workingDir repoRoot
                 commandLine providers.gradleProperty('noobotPython').orElse('python3').get(),
                         'scripts/quality/android/package_check.py',

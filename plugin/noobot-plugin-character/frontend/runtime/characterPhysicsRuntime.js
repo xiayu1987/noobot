@@ -9,6 +9,7 @@ import * as THREE from "three";
 const PHYSICS_DT = 1 / 60;
 let rapierInitPromise;
 let RAPIER;
+const modelNodeIndexes = new WeakMap();
 
 async function loadRapier() {
   rapierInitPromise ||= import("@dimforge/rapier3d");
@@ -17,11 +18,16 @@ async function loadRapier() {
 }
 
 function findNode(root, name) {
-  let result;
-  root?.traverse((node) => {
-    if (!result && node.name === name) result = node;
-  });
-  return result;
+  if (!root) return undefined;
+  let nodes = modelNodeIndexes.get(root);
+  if (!nodes) {
+    nodes = new Map();
+    root.traverse((node) => {
+      if (!nodes.has(node.name)) nodes.set(node.name, node);
+    });
+    modelNodeIndexes.set(root, nodes);
+  }
+  return nodes.get(name);
 }
 
 function colliderWorldTransform(player, collider) {

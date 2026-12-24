@@ -288,7 +288,6 @@ chatMessageNavigatorPanel = useChatMessageNavigatorPanel({
   translate,
   chatNavigatorPanel: PSEUDO_PANEL.CHAT_NAVIGATOR,
   pushPseudoRoute: (route) => pushPseudoRoute(route),
-  replacePseudoRoute: (route) => replacePseudoRoute(route),
 });
 
 const {
@@ -368,7 +367,6 @@ const {
   parsePseudoRouteFromLocation,
   applyInitialPseudoRoute,
   pushPseudoRoute,
-  replacePseudoRoute,
   addPseudoRoutePopStateListener,
   removePseudoRoutePopStateListener,
   handleSelectSession,
@@ -666,6 +664,7 @@ const drawerPanels = computed(() =>
       @stop="stopSending"
     />
     <AppShellDrawers
+      :key="`${userId}:${isSuperAdmin}`"
       :drawer-panels="drawerPanels"
       :is-mobile="isMobile"
       :mobile-chat-navigator-visible="mobileChatNavigatorVisible"
@@ -673,8 +672,10 @@ const drawerPanels = computed(() =>
       :current-message-anchor-id="currentMessageAnchorId"
       :translate="translate"
       @drawer-model-update="handleDrawerModelUpdate"
-      @update:mobile-chat-navigator-visible="mobileChatNavigatorVisible = $event"
-      @mobile-chat-navigator-closed="handleMobileChatNavigatorClosed"
+      @update:mobile-chat-navigator-visible="
+        mobileChatNavigatorVisible = $event;
+        handleMobileChatNavigatorClosed();
+      "
       @select-chat-message-nav-item="handleSelectChatMessageNavItem"
     />
   </div>

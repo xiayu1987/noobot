@@ -49,6 +49,14 @@ describe("drawerPanelsState", () => {
       "config-params",
       "quarantined-sessions",
     ]);
+    expect(panels.map((panel) => panel.destroyOnClose === true)).toEqual([
+      false,
+      false,
+      true,
+      false,
+      false,
+    ]);
+
     expect(panels[0]).toMatchObject({
       model: workspaceVisible,
       title: "t:common.workspace",

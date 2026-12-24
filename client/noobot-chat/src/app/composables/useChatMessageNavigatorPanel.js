@@ -26,13 +26,11 @@ export function useChatMessageNavigatorPanel({
   translate,
   chatNavigatorPanel,
   pushPseudoRoute,
-  replacePseudoRoute,
 }) {
   requireFunctionDependencies("useChatMessageNavigatorPanel", {
     translate,
     shouldRenderMessageInChat,
     pushPseudoRoute,
-    replacePseudoRoute,
   });
   if (!isRef(activeSession) || !isRef(activeSessionId)) {
     throw new TypeError(
@@ -111,7 +109,7 @@ export function useChatMessageNavigatorPanel({
     closeChatMessageNavigator({
       activeSessionId,
       routedTurnScopeId,
-      replacePseudoRoute,
+      pushPseudoRoute,
     });
   }
 

@@ -48,6 +48,7 @@ function createRouteHarness() {
     isSuperAdmin: ref(false),
     closeAllPanels: () => {
       quarantinedSessionsVisible.value = false;
+      connectorVisible.value = false;
     },
     closeMobileSidebar: vi.fn(),
     closeComposerMorePanel: vi.fn(),
@@ -79,6 +80,40 @@ function createRouteHarness() {
 }
 
 describe("useAppShellPseudoRoute initial Session activation", () => {
+  it("pushes a session history entry without replacing its parent during selection", async () => {
+    window.history.replaceState({}, "", "/?session=local-session");
+    const { route } = createRouteHarness();
+    await route.applyInitialPseudoRoute();
+    const previousLength = window.history.length;
+
+    await route.handleSelectSession("next-session");
+    await nextTick();
+
+    expect(window.history.length).toBe(previousLength + 1);
+    expect(window.history.state.noobotPseudoRoute.sessionId).toBe("next-session");
+    expect(window.history.state.noobotPseudoRouteParent.sessionId).toBe("local-session");
+  });
+
+  it("keeps the current URL until an asynchronous session selection completes", async () => {
+    window.history.replaceState({}, "", "/?session=local-session");
+    const { route, selectSession, activeSessionId, activeSession } = createRouteHarness();
+    await route.applyInitialPseudoRoute();
+    const loading = Promise.withResolvers();
+    selectSession.mockImplementationOnce(async (sessionId) => {
+      activeSessionId.value = sessionId;
+      await loading.promise;
+      activeSession.value = { sessionId, loaded: true };
+    });
+
+    const selecting = route.handleSelectSession("slow-session");
+    await nextTick();
+    expect(new URL(window.location.href).searchParams.get("session")).toBe("local-session");
+    loading.resolve();
+    await selecting;
+    expect(window.history.state.noobotPseudoRouteParent.sessionId).toBe("local-session");
+    expect(window.history.state.noobotPseudoRoute.sessionId).toBe("slow-session");
+  });
+
   it("does not consume the requested Session before connection data is ready", async () => {
     window.history.replaceState({}, "", "/?session=requested-session");
     const { route, selectSession, activeSessionId, activeSession } = createRouteHarness();
@@ -151,6 +186,73 @@ describe("useAppShellPseudoRoute initial Session activation", () => {
     expect(chatNavigatorVisible.value).toBe(false);
     expect(connectorVisible.value).toBe(true);
     expect(openConnectorsRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the current panel visible until a slow routed session is ready", async () => {
+    const {
+      route,
+      selectSession,
+      connectorVisible,
+      quarantinedSessionsVisible,
+      activeSessionId,
+      activeSession,
+    } = createRouteHarness();
+    await route.applyInitialPseudoRoute({
+      sessionId: "local-session",
+      panel: "connectors",
+      turn: "",
+    });
+    let finishSelection;
+    selectSession.mockImplementation(
+      (sessionId) =>
+        new Promise((resolve) => {
+          finishSelection = () => {
+            activeSessionId.value = sessionId;
+            activeSession.value = { sessionId, loaded: true };
+            resolve();
+          };
+        }),
+    );
+
+    const restoring = route.applyPseudoRoute({
+      sessionId: "slow-session",
+      panel: PSEUDO_PANEL.QUARANTINED_SESSIONS,
+      turn: "",
+    });
+
+    expect(connectorVisible.value).toBe(true);
+    expect(quarantinedSessionsVisible.value).toBe(false);
+    finishSelection();
+    await restoring;
+    expect(connectorVisible.value).toBe(false);
+    expect(quarantinedSessionsVisible.value).toBe(true);
+  });
+
+  it("preserves chat position on same-session panel return", async () => {
+    const { route, selectSession, requestSessionNavigation } = createRouteHarness();
+    await route.applyInitialPseudoRoute({ sessionId: "local-session", panel: "connectors" });
+    selectSession.mockClear();
+    requestSessionNavigation.mockClear();
+    await route.applyPseudoRoute({ sessionId: "local-session", panel: "" });
+    expect(selectSession).not.toHaveBeenCalled();
+    expect(requestSessionNavigation).not.toHaveBeenCalled();
+  });
+
+  it("ignores late panel restoration after a newer selection", async () => {
+    const { route, selectSession, activeSessionId, connectorVisible, quarantinedSessionsVisible } =
+      createRouteHarness();
+    const slow = Promise.withResolvers();
+    selectSession.mockImplementationOnce((sessionId) => {
+      activeSessionId.value = sessionId;
+      return slow.promise;
+    });
+    const stale = route.applyPseudoRoute({ sessionId: "slow-session", panel: "connectors" });
+    await route.applyPseudoRoute({ sessionId: "local-session", panel: "quarantined-sessions" });
+    slow.resolve();
+    await stale;
+    expect(activeSessionId.value).toBe("local-session");
+    expect(connectorVisible.value).toBe(false);
+    expect(quarantinedSessionsVisible.value).toBe(true);
   });
 
   it("registers the URL turn before selecting the routed Session", async () => {

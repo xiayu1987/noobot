@@ -3,7 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { watch } from "vue";
+import { nextTick, watch } from "vue";
 import { PSEUDO_PANEL, usePseudoRoute } from "../../shared/composables/usePseudoRoute.js";
 import {
   buildClosePseudoPanelRoute,
@@ -140,10 +140,10 @@ export function useAppShellPseudoRoute({
     if (!targetSessionId || currentSession === null || !currentSession.loaded) return false;
     if (!matchesSessionDetailNavigation(currentSession.displaySnapshot, turnScopeId || undefined))
       return false;
-    const currentIds = [activeSessionId.value, currentSession.sessionId]
-      .map((value) => text(value))
-      .filter(Boolean);
-    return currentIds.includes(targetSessionId);
+    return (
+      text(activeSessionId.value) === targetSessionId &&
+      text(currentSession.sessionId) === targetSessionId
+    );
   }
 
   function resolveRoutableSessionId() {
@@ -157,9 +157,11 @@ export function useAppShellPseudoRoute({
     const revision = ++routeRevision;
     const targetSessionId = text(route.sessionId);
     const targetPanel = text(route.panel);
-    closeAllPseudoPanels();
 
     const turnScopeId = text(route.turn);
+    const navigationChanged =
+      (targetSessionId && activeSessionId.value !== targetSessionId) ||
+      routedTurnScopeId.value !== turnScopeId;
     applyRoutedTurn({ sessionId: targetSessionId, turnScopeId });
     const sessionId = targetSessionId || activeSessionId.value;
     if (sessionId && !isLoadedActiveSessionRouteTarget(sessionId, turnScopeId)) {
@@ -171,9 +173,15 @@ export function useAppShellPseudoRoute({
       });
     }
     if (revision !== routeRevision) return;
-    if (activeSessionId.value && (!targetSessionId || activeSessionId.value === targetSessionId)) {
+    if (
+      navigationChanged &&
+      activeSessionId.value &&
+      (!targetSessionId || activeSessionId.value === targetSessionId)
+    ) {
       requestSessionNavigation(activeSessionId.value);
     }
+    if (resolveActivePseudoPanel() === targetPanel) return;
+    closeAllPseudoPanels();
     if (targetPanel !== "") {
       const targetEntry = panelRegistry.find((entry) => entry.panel === targetPanel);
       if (targetEntry === undefined) {
@@ -187,8 +195,10 @@ export function useAppShellPseudoRoute({
     initialPseudoRouteApplied,
     parsePseudoRouteFromLocation,
     applyPseudoRoute,
-    pushPseudoRoute,
+    pushPseudoRoute: pushSessionPseudoRoute,
+    openPseudoRoutePanel,
     replacePseudoRoute,
+    closePseudoRoutePanel,
     addPseudoRoutePopStateListener,
     removePseudoRoutePopStateListener,
   } = usePseudoRoute({
@@ -207,36 +217,51 @@ export function useAppShellPseudoRoute({
     return true;
   }
 
+  let selectingSessionCount = 0;
   async function handleSelectSession(sessionId, options = {}) {
     const { fromHistory = false, ...selectOptions } = options;
+    const revision = fromHistory ? routeRevision : ++routeRevision;
     const previousSessionId = text(activeSessionId.value);
-    closeMobileSidebarOnSelect(isMobile, mobileSidebarOpen);
-    await selectSession(sessionId, selectOptions);
-    const nextSessionId = resolveRoutableSessionId();
-    if (
-      !fromHistory &&
-      !selectOptions.silent &&
-      nextSessionId &&
-      nextSessionId !== previousSessionId
-    ) {
-      pushPseudoRoute(buildSessionPseudoRoute(nextSessionId));
+    selectingSessionCount += 1;
+    try {
+      closeMobileSidebarOnSelect(isMobile, mobileSidebarOpen);
+      await selectSession(sessionId, selectOptions);
+      if (revision !== routeRevision || fromHistory) return;
+      const nextSessionId = resolveRoutableSessionId();
+      if (!selectOptions.silent && nextSessionId && nextSessionId !== previousSessionId) {
+        pushPseudoRoute(buildSessionPseudoRoute(nextSessionId));
+      } else {
+        replacePseudoRoute();
+      }
+    } finally {
+      await nextTick();
+      selectingSessionCount -= 1;
     }
   }
 
+  function pushPseudoRoute(route = {}) {
+    routeRevision += 1;
+    pushSessionPseudoRoute(route);
+  }
+
   function pushPanelPseudoRoute(panel = "") {
-    pushPseudoRoute({ panel });
+    routeRevision += 1;
+    openPseudoRoutePanel({ panel });
   }
 
   function pushPanelVisibilityPseudoRoute({ visible, panel }) {
-    pushPseudoRoute({ panel: visible ? panel : "" });
+    routeRevision += 1;
+    if (visible) openPseudoRoutePanel({ panel });
+    else closePseudoRoutePanel({ panel: "" });
   }
 
   function pushClosePseudoPanelRoute() {
-    pushPseudoRoute(buildClosePseudoPanelRoute());
+    routeRevision += 1;
+    closePseudoRoutePanel(buildClosePseudoPanelRoute());
   }
 
   watch([resolveRoutableSessionId, resolveActivePseudoPanel], () => {
-    if (!initialPseudoRouteApplied.value) return;
+    if (!initialPseudoRouteApplied.value || selectingSessionCount > 0) return;
     replacePseudoRoute();
   });
 

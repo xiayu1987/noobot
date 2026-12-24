@@ -281,8 +281,9 @@ public class Main extends ComponentActivity {
  private void navigateBack(){
   WebView target=web;
   if(target==null){moveTaskToBack(true);return;}
-  target.evaluateJavascript("(()=>{if(!window.navigation)return null;"+
-   "if(!navigation.canGoBack)return false;history.back();return true})()",handled->{
+  target.evaluateJavascript("(()=>{const event=new CustomEvent('noobot:navigate-back',{cancelable:true,detail:{atRoot:false}});"+
+   "if(!window.dispatchEvent(event))return true;if(event.detail.atRoot)return false;"+
+   "if(!window.navigation)return null;if(!navigation.canGoBack)return false;history.back();return true})()",handled->{
    if(isDestroyed() || isFinishing() || target!=web || "true".equals(handled)) return;
    if(!"false".equals(handled) && target.canGoBack()) target.goBack();
    else moveTaskToBack(true);

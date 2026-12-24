@@ -309,8 +309,8 @@ describe("AppShell chat message navigator", () => {
     expect(appShellLayoutSource).toContain('class="chat-message-nav-scroll"');
     expect(appShellLayoutSource).toContain("<ChatMessageNavigator");
     expect(appShellSource).toContain(':mobile-chat-navigator-visible="mobileChatNavigatorVisible"');
-    expect(appShellSource).toContain(
-      '@update:mobile-chat-navigator-visible="mobileChatNavigatorVisible = $event"',
+    expect(appShellSource).toMatch(
+      /@update:mobile-chat-navigator-visible="\s*mobileChatNavigatorVisible = \$event;\s*handleMobileChatNavigatorClosed\(\);?\s*"/,
     );
     expect(appShellDrawersSource).toContain('class="chat-message-nav-drawer"');
     expect(chatMessageNavigatorStateSource).toContain("if (isMobile.value) {");
@@ -411,12 +411,10 @@ describe("AppShell chat message navigator", () => {
     expect(chatMessageNavigatorPanelSource).toContain("function handleMobileChatNavigatorClosed()");
     expect(chatMessageNavigatorPanelSource).toContain("closeChatMessageNavigator({");
     expect(appShellDrawersSource).toContain('@closed="handleMobileNavigatorClose"');
-    expect(appShellDrawersSource).toContain('emit("mobile-chat-navigator-closed")');
-    expect(appShellSource).toContain(
-      '@mobile-chat-navigator-closed="handleMobileChatNavigatorClosed"',
-    );
+    expect(appShellDrawersSource).not.toContain('emit("mobile-chat-navigator-closed")');
+    expect(appShellSource).not.toContain("@mobile-chat-navigator-closed=");
     expect(chatMessageNavigatorStateSource).toMatch(
-      /replacePseudoRoute\(\s*buildChatMessageNavigatorCloseRoute\(\{/,
+      /pushPseudoRoute\(\s*buildChatMessageNavigatorCloseRoute\(\{/,
     );
     expect(appShellLayoutSource).toContain(
       'class="mobile-chat-message-nav-trigger mobile-floating-trigger noobot-floating-action-btn noobot-icon-button"',

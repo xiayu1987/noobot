@@ -20,7 +20,6 @@ defineProps({
 const emit = defineEmits([
   "drawer-model-update",
   "update:mobile-chat-navigator-visible",
-  "mobile-chat-navigator-closed",
   "select-chat-message-nav-item",
 ]);
 
@@ -32,7 +31,6 @@ function handleMobileNavigatorOpen() {
 
 function handleMobileNavigatorClose() {
   mobileNavigatorOpened.value = false;
-  emit("mobile-chat-navigator-closed");
 }
 </script>
 
@@ -43,7 +41,7 @@ function handleMobileNavigatorClose() {
     :model-value="drawer.model.value"
     @update:model-value="emit('drawer-model-update', drawer, $event)"
     :title="drawer.title"
-    destroy-on-close
+    :destroy-on-close="drawer.destroyOnClose === true"
   >
     <component :is="drawer.component" v-bind="drawer.props" v-on="drawer.listeners" />
   </SideDrawer>

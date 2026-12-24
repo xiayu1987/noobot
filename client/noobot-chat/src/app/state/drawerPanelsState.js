@@ -57,6 +57,7 @@ export function buildAppShellDrawerPanels({
     {
       key: "thinking-details",
       model: thinkingDetailsVisible,
+      destroyOnClose: true,
       title: getThinkingDetailsTitle(thinkingDetailsMessageItem),
       component: ThinkingPanel,
       props: {

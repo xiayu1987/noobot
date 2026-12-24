@@ -93,7 +93,19 @@ function discardQueuedReplacementsAndOverlays() {
   pendingOverlays.clear();
 }
 
-export function writeOverlayAwareRouteHistory(mode, statePatch, buildUrl) {
+export function afterOverlayHistoryRewind(write) {
+  discardQueuedReplacementsAndOverlays();
+  pendingRouteWrites.push({ mode: "back", write });
+  if (reconcilingHistory) {
+    closeOverlaysAbove(0);
+    return;
+  }
+  reconcilingHistory = true;
+  closeOverlaysAbove(0);
+  reconcileOverlayHistory(true);
+}
+
+export function writeOverlayAwareRouteHistory(mode, statePatch, buildUrl, { closeOverlays }) {
   const write = (route) => {
     const url = projectOverlayRoute(new URL(buildUrl(), window.location.href), route);
     const state = { ...history.state, ...statePatch };
@@ -105,16 +117,18 @@ export function writeOverlayAwareRouteHistory(mode, statePatch, buildUrl) {
       history.replaceState(state, "", url.href);
     }
   };
-  if (mode === "push") discardQueuedReplacementsAndOverlays();
-  if (mode === "push" && !reconcilingHistory && openOverlays.length) {
+  if (mode === "push" || closeOverlays) discardQueuedReplacementsAndOverlays();
+  if ((mode === "push" || closeOverlays) && !reconcilingHistory && openOverlays.length) {
     reconcilingHistory = true;
     closeOverlaysAbove(0);
     pendingRouteWrites.push({ mode, write });
     reconcileOverlayHistory(true);
     return;
   }
-  if (reconcilingHistory) pendingRouteWrites.push({ mode, write });
-  else write(currentOverlayRoute());
+  if (reconcilingHistory) {
+    if (closeOverlays) closeOverlaysAbove(0);
+    pendingRouteWrites.push({ mode, write });
+  } else write(currentOverlayRoute());
 }
 
 function pushOverlayEntry(entry, route) {

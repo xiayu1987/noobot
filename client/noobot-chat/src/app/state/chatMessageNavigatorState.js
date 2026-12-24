@@ -72,13 +72,9 @@ export function openChatMessageNavigator({
   );
 }
 
-export function closeChatMessageNavigator({
-  activeSessionId,
-  routedTurnScopeId,
-  replacePseudoRoute,
-}) {
-  requireFunctionDependencies("closeChatMessageNavigator", { replacePseudoRoute });
-  replacePseudoRoute(
+export function closeChatMessageNavigator({ activeSessionId, routedTurnScopeId, pushPseudoRoute }) {
+  requireFunctionDependencies("closeChatMessageNavigator", { pushPseudoRoute });
+  pushPseudoRoute(
     buildChatMessageNavigatorCloseRoute({
       sessionId: activeSessionId.value,
       turn: routedTurnScopeId.value,

@@ -79,7 +79,6 @@ describe("chatMessageNavigatorState", () => {
   it("opens and closes the mobile navigator keeping the routed turn", () => {
     const mobileChatNavigatorVisible = ref(false);
     const pushPseudoRoute = vi.fn();
-    const replacePseudoRoute = vi.fn();
 
     openChatMessageNavigator({
       mobileChatNavigatorVisible,
@@ -91,7 +90,7 @@ describe("chatMessageNavigatorState", () => {
     closeChatMessageNavigator({
       activeSessionId: ref("session-3"),
       routedTurnScopeId: ref(TURN),
-      replacePseudoRoute,
+      pushPseudoRoute,
     });
 
     expect(mobileChatNavigatorVisible.value).toBe(true);
@@ -100,7 +99,7 @@ describe("chatMessageNavigatorState", () => {
       panel: "chatNavigator",
       turn: TURN,
     });
-    expect(replacePseudoRoute).toHaveBeenCalledWith({
+    expect(pushPseudoRoute).toHaveBeenLastCalledWith({
       sessionId: "session-3",
       panel: "",
       turn: TURN,
