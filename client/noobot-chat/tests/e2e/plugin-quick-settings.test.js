@@ -17,11 +17,12 @@ const fixture = (catalog) => `<!doctype html><div id="app"></div><script type="m
   import { createApp, h, provide, ref } from 'vue';
   import ElementPlus from 'element-plus';
   import 'element-plus/dist/index.css';
-  import '/@fs/${fileURLToPath(new URL("../../../shared/styles/integrations/element-plus.css", import.meta.url))}';
+  import '/@fs/${fileURLToPath(new URL("../../../shared/styles/integrations/element-plus.css", import.meta.url)).replaceAll("\\", "/")}';
   import { AGENT_COMMAND, ROOT_PARENT_SESSION_ID } from '@noobot/agent-transport-protocol';
   import ComposerMoreOptions from '/src/modules/composer/components/ComposerMoreOptions.vue';
   import { COMPOSER_QUICK_SETTINGS, useComposerQuickSettings } from '/src/modules/composer/model/pluginQuickSettings.js';
-  import { loadPluginPreferences, persistPluginQuickSettings } from '/src/app/storage/uiPreferencesStorage.js';
+  import { bindPreferenceStorage, loadPluginPreferences, persistPluginQuickSettings } from '/src/app/storage/uiPreferencesStorage.js';
+  bindPreferenceStorage(localStorage);
   import { buildChatPayload } from '/src/modules/chat/runtime/engine/payload.js';
   import { registerExternalFrontendPlugins } from '/src/plugins/auto-register.js';
   await registerExternalFrontendPlugins();
@@ -69,6 +70,13 @@ async function serveComposer(t, catalog) {
     appType: "custom",
     root: fileURLToPath(new URL("../..", import.meta.url)),
     plugins: [vue()],
+    optimizeDeps: {
+      entries: [
+        "src/modules/composer/components/ComposerMoreOptions.vue",
+        "src/plugins/auto-register.js",
+      ],
+      include: ["vue", "element-plus"],
+    },
     resolve: { dedupe: ["vue"] },
     server: {
       host: "127.0.0.1",

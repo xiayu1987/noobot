@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import assert from "node:assert/strict";
+import { emptyPreferences } from "@noobot/shared/chat-preferences";
 import test from "node:test";
 import express from "express";
 import { registerAuthRoutes } from "../../routes/auth-routes.js";
@@ -22,6 +23,7 @@ for (const role of ["super_admin", "user"]) {
       next();
     });
     registerAuthRoutes(app, {
+      userPreferences: { load: emptyPreferences },
       runBotOperation: (operation) => operation(),
       workspaceService: { ensureUserWorkspace: async () => {} },
       loadUserConfigForUser: async () => ({

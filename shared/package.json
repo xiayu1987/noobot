@@ -33,6 +33,7 @@
     "./turn-thresholds": "./turn-thresholds.js",
     "./tool-name": "./tool-name.js",
     "./event-stream": "./event-stream.js",
+    "./chat-preferences": "./chat-preferences.js",
     "./value": "./value.js",
     "./secure-identity": "./secure-identity.js",
     "./session-caller": "./session-caller.js",

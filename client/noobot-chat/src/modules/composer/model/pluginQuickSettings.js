@@ -3,7 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { isPluginQuickSettingValue, pluginQuickSettingApplies } from "@noobot/plugin-protocol";
 
 export const COMPOSER_QUICK_SETTINGS = Symbol("composerQuickSettings");
@@ -16,6 +16,13 @@ export function sliderValue(definition, value) {
 
 export function useComposerQuickSettings({ catalog, scenario, selectedPlugins, load, persist }) {
   const stored = ref(load());
+  watch(
+    load,
+    (values) => {
+      stored.value = values;
+    },
+    { flush: "sync" },
+  );
   const definitions = computed(() => {
     const selected = new Set(selectedPlugins.value);
     return catalog.value.filter(

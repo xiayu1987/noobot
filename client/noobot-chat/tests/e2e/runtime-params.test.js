@@ -33,6 +33,10 @@ async function servePanel(t) {
     appType: "custom",
     root: fileURLToPath(new URL("../..", import.meta.url)),
     plugins: [vue()],
+    optimizeDeps: {
+      entries: ["src/modules/settings/panels/RuntimeParamsPanel.vue"],
+      include: ["vue", "element-plus"],
+    },
     server: { host: "127.0.0.1", port: 0 },
   });
   server.middlewares.use(PANEL_PATH, async (_req, res, next) => {
@@ -112,12 +116,13 @@ async function verifyPanel(browser, panelUrl, phase, probe) {
     });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    const loaded = page.waitForResponse(
-      (result) => result.url().endsWith(ENDPOINT) && result.request().method() === "GET",
-      { timeout: 10000 },
-    );
-    await page.goto(panelUrl);
-    const response = await loaded.catch((error) => {
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (result) => result.url().endsWith(ENDPOINT) && result.request().method() === "GET",
+        { timeout: 10000 },
+      ),
+      page.goto(panelUrl),
+    ]).catch((error) => {
       throw new Error(`Runtime parameters did not load: ${errors.join("; ")}`, { cause: error });
     });
     assert.equal(response.status(), 200);

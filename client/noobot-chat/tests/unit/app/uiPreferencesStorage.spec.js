@@ -9,6 +9,7 @@ import {
   PLUGIN_PREFERENCES_VERSION,
   applyPluginPreferenceDefaults,
   loadPluginPreferences,
+  readLegacyPluginPreferences,
   loadUiPreferences,
   persistBotScenarioPreference,
   persistPluginModelConfigPreferenceByScenario,
@@ -27,6 +28,7 @@ import {
   updateSanitizeOutputPreference,
   updatePluginModelConfigPreference,
   updateStreamOutputPreference,
+  bindPreferenceStorage,
   writeStorageValue,
 } from "../../../src/app/storage/uiPreferencesStorage.js";
 
@@ -40,6 +42,7 @@ describe("ui preferences storage", () => {
       setItem: vi.fn((key, value) => storage.set(key, String(value))),
       removeItem: vi.fn((key) => storage.delete(key)),
     });
+    bindPreferenceStorage(localStorage);
   });
 
   it("loads defaults and stored primitive preferences", () => {
@@ -154,8 +157,9 @@ describe("ui preferences storage", () => {
       }),
     });
 
-    expect(readStorageValue("x", "fallback")).toBe("fallback");
-    expect(writeStorageValue("x", "value")).toBe(false);
+    bindPreferenceStorage(localStorage);
+    expect(() => readStorageValue("x", "fallback")).toThrow("read failed");
+    expect(() => writeStorageValue("x", "value")).toThrow("write failed");
     expect(() => loadUiPreferences()).toThrow("read failed");
     expect(localStorage.setItem).toHaveBeenCalledTimes(1);
   });
@@ -217,7 +221,7 @@ describe("ui preferences storage", () => {
     ).toEqual({ value: "saved-only", persist: false });
   });
 
-  it("syncs bot scenario refs and only persists fallback selections", () => {
+  it("syncs bot scenario refs without persisting fallback selections", () => {
     const preferenceRef = { value: "missing" };
 
     syncBotScenarioWithConfig({
@@ -227,7 +231,7 @@ describe("ui preferences storage", () => {
     });
 
     expect(preferenceRef.value).toBe("workflow");
-    expect(localStorage.getItem(UI_PREFERENCE_STORAGE_KEYS.botScenario)).toBe("workflow");
+    expect(localStorage.getItem(UI_PREFERENCE_STORAGE_KEYS.botScenario)).toBeNull();
   });
 
   it("does not publish a preference when storage rejects the write", () => {
@@ -236,7 +240,7 @@ describe("ui preferences storage", () => {
       throw new Error("storage blocked");
     });
     expect(() => updateSafeConfirmPreference({ preferenceRef, value: false })).toThrow(
-      /preference_not_saved/,
+      /storage blocked/,
     );
     expect(preferenceRef.value).toBe(true);
     expect(storage.has(UI_PREFERENCE_STORAGE_KEYS.safeConfirm)).toBe(false);
@@ -365,7 +369,7 @@ describe("ui preferences storage", () => {
     });
   });
 
-  it("rebuilds versioned plugin preferences from legacy keys and removes them", () => {
+  it("decodes legacy plugin keys without changing storage before acknowledgement", () => {
     storage.set(
       "noobot_plugin_model_config_by_scenario_v2",
       JSON.stringify({ programming: { workflow: { semanticModel: "wf-programming" } } }),
@@ -375,18 +379,16 @@ describe("ui preferences storage", () => {
       JSON.stringify({ harness: { stepModels: { planning: "legacy-harness" } } }),
     );
 
-    expect(loadPluginPreferences()).toEqual({
+    expect(readLegacyPluginPreferences(storage)).toEqual({
       version: PLUGIN_PREFERENCES_VERSION,
       scenarios: {
         programming: { workflow: { semanticModel: "wf-programming" } },
         __default__: { harness: { stepModels: { planning: "legacy-harness" } } },
       },
     });
-    expect(storage.has("noobot_plugin_model_config_by_scenario_v2")).toBe(false);
-    expect(storage.has("noobot_plugin_model_config")).toBe(false);
-    expect(JSON.parse(storage.get(UI_PREFERENCE_STORAGE_KEYS.pluginPreferences)).version).toBe(
-      PLUGIN_PREFERENCES_VERSION,
-    );
+    expect(storage.has("noobot_plugin_model_config_by_scenario_v2")).toBe(true);
+    expect(storage.has("noobot_plugin_model_config")).toBe(true);
+    expect(storage.has(UI_PREFERENCE_STORAGE_KEYS.pluginPreferences)).toBe(false);
   });
 
   it.each(["versioned", "legacy"])("moves %s analysis choices out of model options", (source) => {
@@ -401,20 +403,15 @@ describe("ui preferences storage", () => {
     const scenarios = { programming: scenario };
     const original = JSON.stringify(source === "versioned" ? { version: 1, scenarios } : scenarios);
     storage.set(key, original);
-    const failure = globalThis.localStorage.setItem.mockImplementationOnce(() => {
-      throw new Error("storage blocked");
-    });
-    expect(() => loadPluginPreferences()).toThrow("plugin_preferences_migration_not_saved");
-    expect(failure).toHaveBeenCalled();
+    const migrated = readLegacyPluginPreferences(storage);
     expect(storage.get(key)).toBe(original);
-
-    const migrated = loadPluginPreferences();
+    expect(localStorage.setItem).not.toHaveBeenCalled();
     expect(migrated.quickSettings).toEqual({ programming: { "plugin:harness:analysisTurns": 8 } });
-    expect(readPluginModelConfigPreference("programming")).toEqual({
+    expect(migrated.scenarios.programming).toEqual({
       harness: { stepModels: { planning: "plan-a" } },
     });
+    storage.set(UI_PREFERENCE_STORAGE_KEYS.pluginPreferences, JSON.stringify(migrated));
     expect(loadPluginPreferences()).toEqual(migrated);
-    expect(storage.has(legacyKey)).toBe(false);
   });
 
   it("does not fall back to the legacy global key for other scenarios", () => {
@@ -424,7 +421,8 @@ describe("ui preferences storage", () => {
     );
 
     expect(readPluginModelConfigPreference("writing")).toEqual({});
-    expect(readPluginModelConfigPreference("")).toEqual({
+    expect(readPluginModelConfigPreference("")).toEqual({});
+    expect(readLegacyPluginPreferences(storage).scenarios.__default__).toEqual({
       harness: { stepModels: { planning: "legacy-harness" } },
     });
   });
@@ -438,7 +436,7 @@ describe("ui preferences storage", () => {
     const legacyKey = "noobot_plugin_model_config_by_scenario_v2";
     storage.set(key, original);
     storage.set(legacyKey, "{}");
-    expect(() => loadPluginPreferences()).toThrow(error);
+    expect(() => readLegacyPluginPreferences(storage)).toThrow(error);
     expect(storage.get(key)).toBe(original);
     expect(storage.get(legacyKey)).toBe("{}");
     expect(localStorage.setItem).not.toHaveBeenCalled();
@@ -454,7 +452,9 @@ describe("ui preferences storage", () => {
       };
       const original = JSON.stringify({ version: 1, scenarios });
       storage.set(key, original);
-      expect(() => loadPluginPreferences()).toThrow(/invalid legacy plugin quick setting/);
+      expect(() => readLegacyPluginPreferences(storage)).toThrow(
+        /invalid legacy plugin quick setting/,
+      );
       expect(storage.get(key)).toBe(original);
       expect(localStorage.setItem).not.toHaveBeenCalled();
     },

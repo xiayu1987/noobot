@@ -69,6 +69,10 @@ test(
       appType: "custom",
       root: fileURLToPath(new URL("../..", import.meta.url)),
       plugins: [vue()],
+      optimizeDeps: {
+        entries: ["src/modules/settings/panels/SystemConfigPanel.vue"],
+        include: ["vue", "element-plus"],
+      },
       server: { host: "127.0.0.1", port: 0 },
     });
     server.middlewares.use("/api", api);
@@ -240,6 +244,10 @@ test(
       appType: "custom",
       root: fileURLToPath(new URL("../..", import.meta.url)),
       plugins: [vue()],
+      optimizeDeps: {
+        entries: ["src/modules/settings/panels/ConfigParamsPanel.vue"],
+        include: ["vue", "element-plus"],
+      },
       server: { host: "127.0.0.1", port: 0 },
     });
     server.middlewares.use("/__params", async (_req, res) => {

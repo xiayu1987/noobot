@@ -51,7 +51,7 @@ for (const [locale, message, retry] of [
   });
 }
 
-test("startup retry preserves the old plugin preference until migration can be saved", async (t) => {
+test("startup does not rewrite unowned plugin preferences before authentication", async (t) => {
   const server = await createTestViteServer(t, {
     configFile: false,
     plugins: [vue()],
@@ -88,16 +88,7 @@ test("startup retry preserves the old plugin preference until migration can be s
   );
   await page.goto(server.resolvedUrls.local[0]);
   const panel = page.locator("#startup-error");
-  await panel.waitFor({ state: "visible" });
+  await page.waitForSelector("#app[data-v-app]");
   assert.equal(await page.evaluate((key) => localStorage.getItem(key), key), original);
-  await page.evaluate(() => sessionStorage.setItem("retry", "1"));
-  await panel.getByRole("button", { name: "Retry", exact: true }).click();
-  await page.waitForFunction((key) => JSON.parse(localStorage.getItem(key)).version === 2, key);
   assert.equal(await panel.isVisible(), false);
-  assert.deepEqual(
-    await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).quickSettings, key),
-    {
-      programming: { "plugin:harness:analysisTurns": 8 },
-    },
-  );
 });

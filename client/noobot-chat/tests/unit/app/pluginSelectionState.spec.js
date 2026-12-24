@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { bindPreferenceStorage } from "../../../src/app/storage/uiPreferencesStorage.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SELECTED_PLUGINS_STORAGE_KEY,
@@ -24,6 +25,7 @@ describe("plugin selection state", () => {
       getItem: vi.fn((key) => (storage.has(key) ? storage.get(key) : null)),
       setItem: vi.fn((key, value) => storage.set(key, String(value))),
     });
+    bindPreferenceStorage(localStorage);
   });
 
   it("parses string arrays from storage defensively", () => {
@@ -95,7 +97,7 @@ describe("plugin selection state", () => {
     expect(localStorage.getItem(`${SELECTED_PLUGINS_STORAGE_KEY}:admin`)).toBe(null);
   });
 
-  it("initializes and persists an unstored selection from backend plugin defaults", () => {
+  it("initializes without persisting backend plugin defaults", () => {
     const selectedPlugins = { value: [] };
     const hasStoredSelectedPlugins = { value: false };
     const pluginOptions = [
@@ -111,13 +113,11 @@ describe("plugin selection state", () => {
     });
 
     expect(selectedPlugins.value).toEqual(["harness"]);
-    expect(hasStoredSelectedPlugins.value).toBe(true);
-    expect(localStorage.getItem(selectedPluginsStorageKey("xiayu"))).toBe(
-      JSON.stringify(["harness"]),
-    );
+    expect(hasStoredSelectedPlugins.value).toBe(false);
+    expect(localStorage.setItem).not.toHaveBeenCalled();
   });
 
-  it("persists an explicit empty default so later backend changes do not select a plugin", () => {
+  it("persists only an explicit empty selection so later defaults cannot select a plugin", () => {
     const selectedPlugins = { value: [] };
     const hasStoredSelectedPlugins = { value: false };
 
@@ -132,6 +132,7 @@ describe("plugin selection state", () => {
     });
 
     expect(selectedPlugins.value).toEqual([]);
+    persistSelectedPlugins({ userId: "xiayu", selectedPlugins, hasStoredSelectedPlugins });
     expect(hasStoredSelectedPlugins.value).toBe(true);
     expect(localStorage.getItem(selectedPluginsStorageKey("xiayu"))).toBe("[]");
 
@@ -162,9 +163,7 @@ describe("plugin selection state", () => {
     });
 
     expect(selectedPlugins.value).toEqual(["workflow"]);
-    expect(localStorage.getItem(selectedPluginsStorageKey("xiayu"))).toBe(
-      JSON.stringify(["workflow"]),
-    );
+    expect(localStorage.setItem).not.toHaveBeenCalled();
   });
 
   it("returns early before plugin config is available", () => {

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import assert from "node:assert/strict";
+import { emptyPreferences } from "@noobot/shared/chat-preferences";
 import test from "node:test";
 import express from "express";
 import { registerAuthRoutes } from "../../routes/auth-routes.js";
@@ -13,6 +14,7 @@ test("connect exposes custom providers without requiring credentials or validati
   const app = express();
   app.use(express.json());
   registerAuthRoutes(app, {
+    userPreferences: { load: emptyPreferences },
     runBotOperation: (operation) => operation(),
     workspaceService: { ensureUserWorkspace: async () => {} },
     loadUserConfigForUser: async () => ({

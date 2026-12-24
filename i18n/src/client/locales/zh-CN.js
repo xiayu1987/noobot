@@ -468,6 +468,7 @@ export const zhCNMessages = {
       "缓存保留时长，可选值为已选缓存字段支持时长的交集；留空使用各字段默认时长。同时选择 prompt_cache_options 与 prompt_cache_retention 时无可选时长；Kimi 的 TTL 在首次写入缓存后锁定。",
   },
   infra: {
+    connectionStorageFailed: "无法读取或更新本地连接信息，请在关闭页面前检查已保存的登录信息。",
     inputUserAndCodeFirst: "请先输入用户名和连接码，点击连接",
     inputUserFirst: "请先输入用户名",
     inputConnectCodeFirst: "请输入连接码",

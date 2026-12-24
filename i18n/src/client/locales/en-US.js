@@ -477,6 +477,8 @@ export const enUSMessages = {
       "Cache retention duration. Options are the intersection of durations supported by the selected cache fields; leave empty to use each field's default. No duration is available when both prompt_cache_options and prompt_cache_retention are selected. Kimi locks the TTL after the first cache write.",
   },
   infra: {
+    connectionStorageFailed:
+      "Could not read or update local connection details. Check saved sign-in information before closing this page.",
     inputUserAndCodeFirst: "Please enter username and code, then connect",
     inputUserFirst: "Please enter username first",
     inputConnectCodeFirst: "Please enter connection code",

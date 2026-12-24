@@ -6,7 +6,7 @@
 import { ref } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { connectApi } from "../../../../../../src/infrastructure/api/chat/chatApi.js";
-import { useApiConnection } from "../../../../../../src/modules/chat/composables/connectivity/useApiConnection.js";
+import { useApiConnection as createConnection } from "../../../../../../src/modules/chat/composables/connectivity/useApiConnection.js";
 import {
   toolDisplayName,
   clearToolNameBindings,
@@ -16,6 +16,10 @@ vi.mock("../../../../../../src/infrastructure/api/chat/chatApi", () => ({ connec
 vi.mock("../../../../../../src/shared/i18n/useLocale", () => ({
   useLocale: () => ({ translate: (key) => key, locale: ref("zh-CN") }),
 }));
+
+function useApiConnection(options) {
+  return createConnection({ preferences: { connect: vi.fn(), clear: vi.fn() }, ...options });
+}
 
 describe("useApiConnection authentication recovery", () => {
   beforeEach(() => {
@@ -357,6 +361,33 @@ describe("useApiConnection authentication recovery", () => {
     expect(localStorage.getItem("noobot_connection_profile")).toBe(null);
     await expect(connection.tryAutoConnect()).resolves.toBe(false);
     expect(connectApi).not.toHaveBeenCalled();
+  });
+
+  it("reports unavailable profile storage without losing authenticated preferences", async () => {
+    const blocked = () => {
+      throw new Error("blocked");
+    };
+    vi.stubGlobal("localStorage", { getItem: blocked, removeItem: blocked, setItem: blocked });
+    const notify = vi.fn();
+    const preferences = { connect: vi.fn(), clear: vi.fn() };
+    const snapshot = { version: 1, revision: 1, values: { streamOutput: false } };
+    connectApi.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        userId: "admin",
+        apiKey: "key",
+        toolNameBindings: {},
+        preferences: snapshot,
+      }),
+    });
+    const connection = useApiConnection({ userId: ref("admin"), preferences, notify });
+    connection.connectCode.value = "admin-code";
+    await expect(connection.connectBackend({ silent: true })).resolves.toBe(true);
+    expect(connection.connected.value).toBe(true);
+    expect(preferences.connect).toHaveBeenCalledWith("admin", snapshot, connection.authFetch);
+    expect(notify).toHaveBeenCalledOnce();
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: "warning" }));
   });
 
   it("persists the system connection profile only after successful authentication", async () => {

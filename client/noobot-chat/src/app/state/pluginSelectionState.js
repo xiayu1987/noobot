@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { getStorage } from "../storage/uiPreferencesStorage.js";
 import { isPlainObject, text } from "@noobot/shared/value";
 
 export const SELECTED_PLUGINS_STORAGE_KEY = "noobot_selected_plugins";
@@ -23,12 +24,12 @@ export function safeParseStringArray(rawValue = "") {
 
 export function hasStoredSelectedPluginKeys(userId = "") {
   const storageKey = selectedPluginsStorageKey(userId);
-  return Boolean(storageKey) && localStorage.getItem(storageKey) !== null;
+  return Boolean(storageKey) && getStorage().getItem(storageKey) !== null;
 }
 
 export function loadSelectedPluginKeys(userId = "") {
   const storageKey = selectedPluginsStorageKey(userId);
-  return storageKey ? safeParseStringArray(localStorage.getItem(storageKey)) : [];
+  return storageKey ? safeParseStringArray(getStorage().getItem(storageKey)) : [];
 }
 
 export function normalizeAvailablePlugins(pluginDefinitions = {}) {
@@ -49,7 +50,7 @@ export function normalizeAvailablePlugins(pluginDefinitions = {}) {
 export function persistSelectedPlugins({ userId, selectedPlugins, hasStoredSelectedPlugins }) {
   const storageKey = selectedPluginsStorageKey(userId);
   if (!storageKey) return;
-  localStorage.setItem(storageKey, JSON.stringify(selectedPlugins.value));
+  getStorage().setItem(storageKey, JSON.stringify(selectedPlugins.value));
   hasStoredSelectedPlugins.value = true;
 }
 
@@ -65,7 +66,6 @@ export function syncSelectedPluginsWithConfig({
   pluginOptions,
   selectedPlugins,
   hasStoredSelectedPlugins,
-  userId,
 }) {
   if (!Array.isArray(pluginOptions)) throw new TypeError("Invalid plugin options");
   if (!pluginOptions.length) return;
@@ -76,5 +76,4 @@ export function syncSelectedPluginsWithConfig({
       .filter((item) => item.enabled === true && item.selectedByDefault === true)
       .map((item) => item.key);
   }
-  persistSelectedPlugins({ userId, selectedPlugins, hasStoredSelectedPlugins });
 }

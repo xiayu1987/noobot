@@ -13,6 +13,7 @@ import {
   projectToolBindingSettings,
 } from "@noobot/agent-config-protocol";
 import { isPlainObject, text } from "@noobot/shared/value";
+import { CHAT_PREFERENCES_ROUTE } from "@noobot/shared/chat-preferences";
 import { RESOURCE_ACCESS_ROUTE } from "@noobot/shared/resource-access";
 
 function resolveMergedPlugins(globalPlugins = {}, userPlugins = {}) {
@@ -82,9 +83,8 @@ function findDuplicateUserId(users) {
   return undefined;
 }
 
-export function registerAuthRoutes(
-  app,
-  {
+export function registerAuthRoutes(app, dependencies = {}) {
+  const {
     workspaceService,
     runBotOperation,
     loadUserConfigForUser,
@@ -92,16 +92,12 @@ export function registerAuthRoutes(
     issueApiKey,
     issueResourceAccess,
     readWorkspaceUsers,
-    readWorkspaceUsersConfig,
-    writeWorkspaceUsersConfig,
-    normalizeWorkspaceUsersConfig,
     requireApiKey,
-    requireSuperAdmin,
     translateText,
     connectorRuntime,
+    userPreferences,
     pluginQuickSettingsCatalog = [],
-  } = {},
-) {
+  } = dependencies;
   app.post(
     RESOURCE_ACCESS_ROUTE,
     requireApiKey,
@@ -112,6 +108,17 @@ export function registerAuthRoutes(
     }),
   );
   const withConnectionLease = (handler) => (req, res) => runBotOperation(() => handler(req, res));
+  app.patch(
+    CHAT_PREFERENCES_ROUTE,
+    requireApiKey,
+    withJsonError(
+      withConnectionLease(async (req, res) => {
+        const result = await userPreferences.update(req.auth.userId, req.body);
+        res.setHeader("Cache-Control", "no-store");
+        res.status(result.ok ? 200 : 409).json(result);
+      }),
+    ),
+  );
   app.post(
     "/internal/connect",
     withJsonError(
@@ -136,6 +143,7 @@ export function registerAuthRoutes(
         }
         const { role } = connectionUser;
         await workspaceService.ensureUserWorkspace(userId);
+        const preferences = await userPreferences.load(userId);
         const userConfig = await loadUserConfigForUser(userId);
         const scenarios = resolveLocalizedBuiltinScenarios(
           globalConfig.scenarios,
@@ -155,6 +163,7 @@ export function registerAuthRoutes(
           role,
           userId,
           apiKey,
+          preferences,
           permissions: buildClientPermissions(connectionUser),
           scenarios,
           plugins,
@@ -167,6 +176,19 @@ export function registerAuthRoutes(
     ),
   );
 
+  registerUserAdminRoutes(app, dependencies);
+}
+
+function registerUserAdminRoutes(app, dependencies) {
+  const {
+    readWorkspaceUsersConfig,
+    writeWorkspaceUsersConfig,
+    normalizeWorkspaceUsersConfig,
+    requireApiKey,
+    requireSuperAdmin,
+    translateText,
+    connectorRuntime,
+  } = dependencies;
   app.get(
     "/internal/admin/users",
     requireApiKey,

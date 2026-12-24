@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { emptyPreferences } from "@noobot/shared/chat-preferences";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -297,6 +298,7 @@ function activationApp(f) {
   app.use(express.json());
   registerAuthRoutes(app, {
     ...auth,
+    userPreferences: { load: emptyPreferences },
     translateText,
     runBotOperation: f.access.runOperation,
     workspaceService: { ensureUserWorkspace: async () => {} },

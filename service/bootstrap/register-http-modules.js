@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { createUserPreferencesService } from "../services/user-preferences-service.js";
 import { registerAuthRoutes } from "../routes/auth-routes.js";
 import { registerConfigAndTemplateRoutes } from "../routes/config-template-routes.js";
 import { registerConnectorRoutes } from "../routes/connectors-routes.js";
@@ -64,6 +65,7 @@ export async function registerHttpModules(
   };
 
   registerAuthRoutes(app, {
+    userPreferences: createUserPreferencesService(workspaceService.getWorkspacePath),
     pluginQuickSettingsCatalog: readRegisteredPluginQuickSettings(pluginRootDir),
     workspaceService,
     runBotOperation,

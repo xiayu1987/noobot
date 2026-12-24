@@ -32,20 +32,35 @@ function fetchWithAdmissionRetry(runFetch, { isStale } = {}) {
 }
 
 function readConnectionProfile() {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(CONNECTION_PROFILE_STORAGE_KEY) || "null");
-    if (!isPlainObject(parsed)) return null;
-    const userId = text(parsed.userId);
-    const connectCode = text(parsed.connectCode);
-    return userId && connectCode ? { userId, connectCode } : null;
-  } catch {
-    return null;
-  }
+  const raw = localStorage.getItem(CONNECTION_PROFILE_STORAGE_KEY);
+  if (raw === null) return null;
+  const parsed = JSON.parse(raw);
+  if (!isPlainObject(parsed) || !text(parsed.userId) || !text(parsed.connectCode))
+    throw new Error("invalid_connection_profile");
+  return { userId: text(parsed.userId), connectCode: text(parsed.connectCode) };
 }
 
-export function useApiConnection({ userId, onConnected = async () => {}, notify = () => {} }) {
+export function useApiConnection({
+  userId,
+  preferences,
+  onConnected = async () => {},
+  notify = () => {},
+}) {
   const { translate, locale } = useLocale();
-  const restoredConnectionProfile = readConnectionProfile();
+  let profileWarningShown = false;
+  function accessProfile(operation) {
+    try {
+      return operation();
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      if (!profileWarningShown) {
+        profileWarningShown = true;
+        notify({ type: "warning", message: translate("infra.connectionStorageFailed") });
+      }
+      return null;
+    }
+  }
+  const restoredConnectionProfile = accessProfile(readConnectionProfile);
   const initialUserId = text(userId.value);
   let restoredConnectCode = restoredConnectionProfile?.userId === initialUserId;
   const connectCode = ref(
@@ -105,7 +120,7 @@ export function useApiConnection({ userId, onConnected = async () => {}, notify 
   }
 
   function clearConnectionProfile() {
-    localStorage.removeItem(CONNECTION_PROFILE_STORAGE_KEY);
+    accessProfile(() => localStorage.removeItem(CONNECTION_PROFILE_STORAGE_KEY));
   }
 
   function clearApiAuth() {
@@ -124,6 +139,7 @@ export function useApiConnection({ userId, onConnected = async () => {}, notify 
     permissions.value = {
       canUseIDE: false,
     };
+    preferences.clear();
   }
 
   function snapshotCredentials() {
@@ -137,7 +153,7 @@ export function useApiConnection({ userId, onConnected = async () => {}, notify 
     };
   }
 
-  removeLegacyCredentials();
+  accessProfile(removeLegacyCredentials);
   if (restoredConnectionProfile && restoredConnectionProfile.userId !== initialUserId) {
     clearConnectionProfile();
   }
@@ -281,7 +297,8 @@ export function useApiConnection({ userId, onConnected = async () => {}, notify 
     permissions.value = {
       canUseIDE: text(data?.role) === "super_admin" || data?.permissions?.canUseIDE === true,
     };
-    persistConnectProfile();
+    preferences.connect(authenticatedUserId, data.preferences, authFetch);
+    accessProfile(persistConnectProfile);
     return true;
   }
 

@@ -31,31 +31,26 @@ export const UI_PREFERENCE_STORAGE_KEYS = Object.freeze({
 
 export const PLUGIN_PREFERENCES_VERSION = 2;
 
-const LEGACY_PLUGIN_PREFERENCE_STORAGE_KEYS = Object.freeze({
+export const LEGACY_PLUGIN_PREFERENCE_STORAGE_KEYS = Object.freeze({
   global: "noobot_plugin_model_config",
   byScenario: "noobot_plugin_model_config_by_scenario_v2",
 });
 
-function getStorage() {
-  return globalThis?.localStorage;
+let preferenceStorage;
+export function bindPreferenceStorage(storage) {
+  preferenceStorage = storage;
+}
+export function getStorage() {
+  return preferenceStorage;
 }
 
 export function readStorageValue(key, fallback = "") {
-  try {
-    const value = getStorage()?.getItem?.(key);
-    return value == null ? fallback : value;
-  } catch {
-    return fallback;
-  }
+  return getStorage()?.getItem(key) ?? fallback;
 }
 
 export function writeStorageValue(key, value) {
-  try {
-    getStorage().setItem(key, String(value));
-    return true;
-  } catch {
-    return false;
-  }
+  getStorage().setItem(key, String(value));
+  return true;
 }
 
 function normalizePreferenceString(value = "") {
@@ -282,27 +277,34 @@ export function persistMemoryModelPreference(value = "", scenarioKey = "") {
   );
 }
 
-function readPluginPreferenceRecord(key) {
-  const raw = getStorage()?.getItem(key);
+function parsePluginPreferenceRecord(key, raw) {
   if (raw == null) return undefined;
   const record = JSON.parse(raw);
   if (!isPlainObject(record)) throw new TypeError(`invalid plugin preference record: ${key}`);
   return record;
 }
 
-function rebuildPluginPreferencesFromLegacy() {
-  const scenarios = readPluginPreferenceRecord(LEGACY_PLUGIN_PREFERENCE_STORAGE_KEYS.byScenario);
-  const legacyGlobal = readPluginPreferenceRecord(LEGACY_PLUGIN_PREFERENCE_STORAGE_KEYS.global);
-  if (!scenarios && !legacyGlobal) return undefined;
+export function readLegacyPluginPreferences(entries) {
+  const read = (key) => parsePluginPreferenceRecord(key, entries.get(key));
+  const stored = read(UI_PREFERENCE_STORAGE_KEYS.pluginPreferences);
+  if (stored) {
+    if (stored.version === 1) {
+      validatePluginScenarios(stored.scenarios);
+      return migratePluginPreferences(stored.scenarios);
+    }
+    return decodePluginPreferences(stored);
+  }
+  const scenarios = read(LEGACY_PLUGIN_PREFERENCE_STORAGE_KEYS.byScenario);
+  const legacyGlobal = read(LEGACY_PLUGIN_PREFERENCE_STORAGE_KEYS.global);
   const defaultScenarioKey = normalizeScenarioPreferenceKey("");
-  return { ...(legacyGlobal && { [defaultScenarioKey]: legacyGlobal }), ...scenarios };
+  return migratePluginPreferences({
+    ...(legacyGlobal && { [defaultScenarioKey]: legacyGlobal }),
+    ...scenarios,
+  });
 }
 
 function writePluginPreferences(preferences) {
-  return (
-    Boolean(getStorage()) &&
-    writeJsonStorageValue(UI_PREFERENCE_STORAGE_KEYS.pluginPreferences, preferences)
-  );
+  return writeJsonStorageValue(UI_PREFERENCE_STORAGE_KEYS.pluginPreferences, preferences);
 }
 
 function migratePluginPreferences(scenarios) {
@@ -321,32 +323,32 @@ function migratePluginPreferences(scenarios) {
     modelOptions.set(scenario, normalizePluginModelConfig(options));
     if (Object.keys(selection).length) quickSettings.push([scenario, selection]);
   }
-  const migrated = {
+  return {
     version: PLUGIN_PREFERENCES_VERSION,
     scenarios: Object.fromEntries(modelOptions),
     ...(quickSettings.length ? { quickSettings: Object.fromEntries(quickSettings) } : {}),
   };
-  if (!writePluginPreferences(migrated)) throw new Error("plugin_preferences_migration_not_saved");
-  for (const key of Object.values(LEGACY_PLUGIN_PREFERENCE_STORAGE_KEYS))
-    getStorage().removeItem(key);
-  return migrated;
 }
 
 export function loadPluginPreferences() {
-  const stored = readPluginPreferenceRecord(UI_PREFERENCE_STORAGE_KEYS.pluginPreferences);
-  if (!stored) {
-    const legacy = rebuildPluginPreferencesFromLegacy();
-    return legacy
-      ? migratePluginPreferences(legacy)
-      : { version: PLUGIN_PREFERENCES_VERSION, scenarios: {} };
-  }
-  if (![1, PLUGIN_PREFERENCES_VERSION].includes(stored.version)) {
-    throw new TypeError(`unsupported plugin preferences version: ${stored.version}`);
-  }
-  if (!isPlainObject(stored.scenarios) || !Object.values(stored.scenarios).every(isPlainObject)) {
+  const key = UI_PREFERENCE_STORAGE_KEYS.pluginPreferences;
+  const stored = parsePluginPreferenceRecord(key, getStorage()?.getItem(key));
+  return stored
+    ? decodePluginPreferences(stored)
+    : { version: PLUGIN_PREFERENCES_VERSION, scenarios: {} };
+}
+
+function validatePluginScenarios(scenarios) {
+  if (!isPlainObject(scenarios) || !Object.values(scenarios).every(isPlainObject)) {
     throw new TypeError("invalid plugin preference scenarios");
   }
-  if (stored.version === 1) return migratePluginPreferences(stored.scenarios);
+}
+
+function decodePluginPreferences(stored) {
+  if (stored.version !== PLUGIN_PREFERENCES_VERSION) {
+    throw new TypeError(`unsupported plugin preferences version: ${stored.version}`);
+  }
+  validatePluginScenarios(stored.scenarios);
   if (
     Object.hasOwn(stored, "quickSettings") &&
     (!isPlainObject(stored.quickSettings) ||
@@ -364,7 +366,7 @@ export function persistPluginQuickSettings(scenario, values) {
     ...preferences.quickSettings,
     [normalizeScenarioPreferenceKey(scenario)]: values,
   };
-  if (!writePluginPreferences(preferences)) throw new Error("plugin_quick_settings_not_saved");
+  writePluginPreferences(preferences);
 }
 
 export function readPluginModelConfigPreference(scenarioKey = "") {
@@ -441,9 +443,6 @@ export function syncBotScenarioWithConfig({
     savedScenario: readStorageValue(UI_PREFERENCE_STORAGE_KEYS.botScenario, ""),
     availableBotScenarios,
   });
-  if (resolved.persist && !persistBotScenarioPreference(resolved.value)) {
-    throw new Error("bot_scenario_not_saved");
-  }
   preferenceRef.value = resolved.value;
   return resolved;
 }
@@ -452,7 +451,7 @@ function commitPreference(preferenceRef, key, nextValue, persist) {
   if (!isObjectLike(preferenceRef) || !("value" in preferenceRef)) {
     throw new TypeError(`invalid preference ref: ${key}`);
   }
-  if (!persist(nextValue)) throw new Error(`preference_not_saved:${key}`);
+  persist(nextValue);
   preferenceRef.value = nextValue;
   return nextValue;
 }

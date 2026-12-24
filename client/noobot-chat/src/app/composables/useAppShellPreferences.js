@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { createPreferenceSession } from "../storage/preferenceSession.js";
 import { computed, ref, watch } from "vue";
 import {
   hasStoredSelectedPluginKeys,
@@ -47,6 +48,8 @@ function usePluginSelection(userId, currentScenarioConfig) {
   const selectableKeys = computed(() => new Set(availablePlugins.value.map(({ key }) => key)));
 
   function syncSelectedPluginsWithConfig() {
+    hasStoredSelectedPlugins.value = hasStoredSelectedPluginKeys(userId.value);
+    selectedPlugins.value = loadSelectedPluginKeys(userId.value);
     syncSelectedPluginsWithConfigState({
       pluginOptions: availablePlugins.value,
       selectedPlugins,
@@ -69,9 +72,8 @@ function usePluginSelection(userId, currentScenarioConfig) {
     const nextUserId = text(value);
     if (nextUserId === userId.value) return;
     userId.value = nextUserId;
-    hasStoredSelectedPlugins.value = hasStoredSelectedPluginKeys(nextUserId);
-    selectedPlugins.value = loadSelectedPluginKeys(nextUserId);
-    syncSelectedPluginsWithConfig();
+    hasStoredSelectedPlugins.value = false;
+    selectedPlugins.value = [];
   }
 
   return {
@@ -113,10 +115,13 @@ function useExecutionPreferences(uiPreferences) {
   };
 }
 
-export function useAppShellPreferences() {
+export function useAppShellPreferences(onFailure) {
+  const savedQuickSettings = ref({});
+  const preferences = createPreferenceSession(hydrate, onFailure);
   const scenarioConfigRef = ref(null);
   const currentScenarioConfig = computed(() => scenarioConfigRef.value?.value || {});
   const uiPreferences = loadUiPreferences();
+  const execution = useExecutionPreferences(uiPreferences);
   const pluginPreferenceDefaults = resolvePluginPreferenceDefaults();
   const userId = ref(uiPreferences.userId);
   const botScenario = ref(uiPreferences.botScenario);
@@ -184,9 +189,7 @@ export function useAppShellPreferences() {
 
   function onMemoryModelUpdate(value) {
     const nextModel = text(value);
-    if (!persistMemoryModelPreference(nextModel, botScenario.value)) {
-      throw new Error("memory_model_not_saved");
-    }
+    persistMemoryModelPreference(nextModel, botScenario.value);
     memoryModel.value = nextModel;
   }
 
@@ -204,6 +207,24 @@ export function useAppShellPreferences() {
 
   function onFrontendThresholdsEnabledUpdate(value = false) {
     frontendThresholdsEnabled.value = value === true;
+  }
+
+  function hydrate(values) {
+    const restored = loadUiPreferences();
+    for (const key of [
+      "allowUserInteraction",
+      "safeConfirm",
+      "safeConfirmLevel",
+      "sanitizeOutput",
+      "streamOutput",
+    ])
+      execution[key].value = restored[key];
+    savedQuickSettings.value = values.quickSettings ?? {};
+    botScenario.value = restored.botScenario;
+    syncBotScenarioWithConfig();
+    syncSelectedPluginsWithConfig();
+    syncSelectedModelWithConfig();
+    syncPluginModelConfigWithPreference();
   }
 
   function bindScenarioConfig(nextScenarioConfig) {
@@ -231,7 +252,9 @@ export function useAppShellPreferences() {
 
   return {
     userId,
-    ...useExecutionPreferences(uiPreferences),
+    ...execution,
+    preferences,
+    savedQuickSettings,
     botScenario,
     selectedModel,
     memoryModel,

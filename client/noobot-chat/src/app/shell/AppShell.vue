@@ -9,10 +9,7 @@ import {
   COMPOSER_QUICK_SETTINGS,
   useComposerQuickSettings,
 } from "../../modules/composer/model/pluginQuickSettings.js";
-import {
-  loadPluginPreferences,
-  persistPluginQuickSettings,
-} from "../storage/uiPreferencesStorage.js";
+import { persistPluginQuickSettings } from "../storage/uiPreferencesStorage.js";
 import { SESSION_DISPLAY_CONTROLLER } from "../../modules/session/model/list/sessionDisplayController.js";
 import noobotLogo from "../../shared/assets/noobot.svg";
 import AppShellDrawers from "./AppShellDrawers.vue";
@@ -114,6 +111,8 @@ const {
   availableModelOptions,
   availablePlugins,
   bindScenarioConfig,
+  preferences,
+  savedQuickSettings,
   onAllowUserInteractionUpdate,
   onSafeConfirmUpdate,
   onSafeConfirmLevelUpdate,
@@ -127,7 +126,15 @@ const {
   onSummaryPolicyUpdate,
   onSelectedPluginsUpdate,
   onUserIdUpdate,
-} = useAppShellPreferences();
+} = useAppShellPreferences(({ phase }) =>
+  notifyUi({
+    type: "error",
+    message:
+      phase === "migration"
+        ? translate("composer.preferenceMigrationFailed")
+        : translate("composer.quickSettingSaveFailed"),
+  }),
+);
 
 const {
   connectCode,
@@ -145,6 +152,7 @@ const {
   tryAutoConnect,
 } = useApiConnection({
   userId,
+  preferences,
   notify: notifyUi,
   onConnected: async () => {
     const route = parsePseudoRouteFromLocation();
@@ -164,7 +172,7 @@ const composerQuickSettings = useComposerQuickSettings({
   catalog: computed(() => scenarioConfig.value.pluginQuickSettingsCatalog),
   scenario: botScenario,
   selectedPlugins,
-  load: () => loadPluginPreferences().quickSettings ?? {},
+  load: () => savedQuickSettings.value,
   persist: persistPluginQuickSettings,
 });
 const pluginQuickSettings = composerQuickSettings.selection;
