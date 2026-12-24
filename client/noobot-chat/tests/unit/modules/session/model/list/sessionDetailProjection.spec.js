@@ -13,6 +13,16 @@ import { canonicalActivityFact } from "../../../chat/helpers/messageEventFixture
 const identity = (item) => ({ ...item });
 
 describe("buildSessionDetailProjection", () => {
+  it("requires the detail document and message factory at the projection boundary", () => {
+    expect(() => buildSessionDetailProjection()).toThrow(TypeError);
+    expect(() =>
+      buildSessionDetailProjection({ sessionDetail: { sessionId: "session-1" } }),
+    ).toThrow(/makeViewMessage/);
+    expect(() => buildSessionDetailProjection({ makeViewMessage: identity })).toThrow(
+      /content projection/,
+    );
+  });
+
   it("projects a valid partial document with no messages as an empty view", () => {
     expect(
       buildSessionDetailProjection({

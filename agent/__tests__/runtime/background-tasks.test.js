@@ -628,13 +628,30 @@ test("task subscriptions observe and deduplicate a transition committed by anoth
     { taskId: accepted.taskId, afterRevision: accepted.revision, onError: changed.reject },
   );
   try {
-    const moduleUrl = new URL("../../src/runtime/tool-tasks/task-repository.js", import.meta.url)
-      .href;
-    const runtimeParamsUrl = new URL("../../../shared/runtime-params.js", import.meta.url).href;
-    const script = `import(${JSON.stringify(runtimeParamsUrl)}).then(async ({activateRuntimeParams,createDefaultRuntimeParamsDocument})=>{activateRuntimeParams(createDefaultRuntimeParamsDocument()); const {TaskRepository}=await import(${JSON.stringify(moduleUrl)}); const scope=${JSON.stringify(fixture.scope)}; const repo=new TaskRepository(scope); let task=await repo.detail(${JSON.stringify(accepted.taskId)}); task=await repo.transition(task,"overdue"); task=await repo.transition(task,"reconciling"); await repo.transition(task,"failed",{error:"test settlement"});}).catch(error=>{console.error(error);process.exitCode=1})`;
-    const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
-      stdio: "inherit",
-    });
+    const script = `
+      const [runtimeParamsUrl, moduleUrl, scope, taskId] = process.argv.slice(1);
+      const {activateRuntimeParams, createDefaultRuntimeParamsDocument} = await import(runtimeParamsUrl);
+      activateRuntimeParams(createDefaultRuntimeParamsDocument());
+      const {TaskRepository} = await import(moduleUrl);
+      const repo = new TaskRepository(JSON.parse(scope));
+      let task = await repo.detail(taskId);
+      task = await repo.transition(task, "overdue");
+      task = await repo.transition(task, "reconciling");
+      await repo.transition(task, "failed", {error: "test settlement"});
+    `;
+    const child = spawn(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        script,
+        new URL("../../../shared/runtime-params.js", import.meta.url).href,
+        new URL("../../src/runtime/tool-tasks/task-repository.js", import.meta.url).href,
+        JSON.stringify(fixture.scope),
+        accepted.taskId,
+      ],
+      { stdio: "inherit" },
+    );
     const exitCode = await new Promise((resolve, reject) => {
       child.once("error", reject);
       child.once("exit", (code) => resolve(code));

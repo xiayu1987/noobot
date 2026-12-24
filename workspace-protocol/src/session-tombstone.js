@@ -143,12 +143,47 @@ export function requireBranchDeletionDirectoriesAvailable(state, targets) {
   }
 }
 
+function createDirectoryIndexNode() {
+  return {
+    children: new Map(),
+    firstTargetIndex: Number.POSITIVE_INFINITY,
+    terminalTargetIndex: Number.POSITIVE_INFINITY,
+  };
+}
+
+function indexPendingDirectory(root, directory, index) {
+  let node = root;
+  node.firstTargetIndex = Math.min(node.firstTargetIndex, index);
+  for (const segment of directory) {
+    let child = node.children.get(segment);
+    if (!child) {
+      child = createDirectoryIndexNode();
+      node.children.set(segment, child);
+    }
+    node = child;
+    node.firstTargetIndex = Math.min(node.firstTargetIndex, index);
+  }
+  node.terminalTargetIndex = Math.min(node.terminalTargetIndex, index);
+}
+
+function firstOverlappingDirectoryIndex(root, directory) {
+  let node = root;
+  let firstTargetIndex = Number.POSITIVE_INFINITY;
+  for (const segment of directory) {
+    node = node.children.get(segment);
+    if (!node) return firstTargetIndex;
+    firstTargetIndex = Math.min(firstTargetIndex, node.terminalTargetIndex);
+  }
+  return Math.min(firstTargetIndex, node.firstTargetIndex);
+}
+
 function assertNoDirectoryOverlap(targets, pendingTargets, deletionKey) {
+  const root = createDirectoryIndexNode();
+  for (const [index, { directory }] of pendingTargets.entries())
+    indexPendingDirectory(root, directory, index);
   for (const { sessionId, directory } of targets) {
-    const existing = pendingTargets.find(({ directory: pending }) => {
-      const sharedLength = Math.min(directory.length, pending.length);
-      return directory.slice(0, sharedLength).every((segment, index) => segment === pending[index]);
-    });
+    const firstTargetIndex = firstOverlappingDirectoryIndex(root, directory);
+    const existing = Number.isFinite(firstTargetIndex) ? pendingTargets[firstTargetIndex] : null;
     if (!existing) continue;
     throw Object.assign(new Error("An unfinished branch deletion owns the requested directory"), {
       code: SESSION_TOMBSTONE_ERROR.DELETION_CONFLICT,

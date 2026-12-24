@@ -15,8 +15,6 @@ export {
 export {
   isTerminalOutcome,
   isTerminalRunState,
-  MESSAGE_TERMINAL_OUTCOME,
-  normalizeTerminalOutcome,
   resolveTerminalOutcome,
 } from "./run-state-machine/terminalOutcome.js";
 export {

@@ -16,9 +16,23 @@ export function monitorStartup(send) {
 }
 
 export async function consumeRestoreRequest(request, recover) {
-  const pending = fs.statSync(request, { throwIfNoEntry: false });
-  if (!pending) return recover(undefined);
-  const action = fs.readFileSync(request, "utf8");
+  let descriptor;
+  try {
+    descriptor = fs.openSync(
+      request,
+      fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
+    );
+  } catch (error) {
+    if (error.code === "ENOENT") return recover(undefined);
+    throw error;
+  }
+  let action;
+  try {
+    if (!fs.fstatSync(descriptor).isFile()) throw new Error("Invalid recovery request");
+    action = fs.readFileSync(descriptor, "utf8");
+  } finally {
+    fs.closeSync(descriptor);
+  }
   if (!action.startsWith(contract.RESTORE_PREFIX)) {
     fs.unlinkSync(request);
     throw new Error("Invalid recovery request");

@@ -8,14 +8,12 @@ import { useThinkingTimeline } from "./thinkingPanelTimeline.js";
 import { createThinkingPanelPresentation } from "./thinkingPanelPresentation.js";
 import { useThinkingRuntime } from "./thinkingPanelRuntime.js";
 
-export function useThinkingPanel(props, emit, { shouldLoadThinkingDetail = () => true } = {}) {
+export function useThinkingPanel(props, emit, options) {
   const { translate } = useLocale();
   const getRuntimeView = () =>
     props.runtime || { running: false, terminal: false, startedAt: "", finishedAt: "" };
 
-  const timeline = useThinkingTimeline(props, getRuntimeView, {
-    shouldLoadThinkingDetail,
-  });
+  const timeline = useThinkingTimeline(props, getRuntimeView, options);
   const runtime = useThinkingRuntime(props, getRuntimeView);
   const presentation = createThinkingPanelPresentation({
     props,

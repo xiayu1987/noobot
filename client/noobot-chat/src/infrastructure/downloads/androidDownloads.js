@@ -11,7 +11,13 @@ export let androidDownloads;
 export function connectAndroidDownloads() {
   if (location.hostname !== "127.0.0.1") return;
   window.addEventListener("message", function receive(event) {
-    if (event.data !== "noobot.download" || event.source || event.ports.length !== 1) return;
+    if (
+      event.origin !== "" ||
+      event.data !== "noobot.download" ||
+      event.source !== null ||
+      event.ports.length !== 1
+    )
+      return;
     window.removeEventListener("message", receive);
     const [port] = event.ports;
     let sequence = 0;

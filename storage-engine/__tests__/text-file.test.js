@@ -94,6 +94,26 @@ test("atomic replacement failure preserves the authoritative text", async (t) =>
   assert.equal(await fs.readFile(file, "utf8"), "old😀");
 });
 
+test("part consolidation rejects symbolic links, hard links and directories", async (t) => {
+  const { file, directory } = await fixture(t);
+  await fs.writeFile(file, "original");
+  const target = path.join(directory, "target");
+  const part = `${file}.part1`;
+  await fs.writeFile(target, "private");
+  for (const create of [
+    () => fs.symlink(target, part),
+    () => fs.link(target, part),
+    () => fs.mkdir(part),
+  ]) {
+    await create();
+    await assert.rejects(consolidateFileParts(file, [part]));
+    assert.equal(await fs.readFile(target, "utf8"), "private");
+    assert.equal(await fs.readFile(file, "utf8"), "original");
+    await fs.rm(part, { recursive: true });
+    await assert.rejects(fs.access(`${file}${STORAGE_CONSOLIDATION_SUFFIX}`), { code: "ENOENT" });
+  }
+});
+
 test("part consolidation resumes after publication without duplicating content", async (t) => {
   const { file, original } = await fixture(t);
   const parts = [file + ".part1", file + ".part2"];

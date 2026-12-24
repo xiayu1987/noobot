@@ -31,6 +31,59 @@ function fetchWithAdmissionRetry(runFetch, { isStale } = {}) {
   });
 }
 
+function normalizeScenarioDefinition(definitionItem) {
+  const sourceDefinition = isPlainObject(definitionItem) ? definitionItem : {};
+  return {
+    ...sourceDefinition,
+    name: text(sourceDefinition.name),
+    description: text(sourceDefinition.description),
+    model: text(sourceDefinition.model),
+    tools: Array.isArray(sourceDefinition.tools)
+      ? sourceDefinition.tools.map((toolName) => text(toolName)).filter(Boolean)
+      : [],
+    context: Array.isArray(sourceDefinition.context)
+      ? sourceDefinition.context.map((contextKey) => text(contextKey)).filter(Boolean)
+      : [],
+    services: Array.isArray(sourceDefinition.services)
+      ? sourceDefinition.services.map((serviceItem) => text(serviceItem)).filter(Boolean)
+      : [],
+    mcpServers: Array.isArray(sourceDefinition.mcpServers)
+      ? sourceDefinition.mcpServers.map((serverItem) => text(serverItem)).filter(Boolean)
+      : [],
+  };
+}
+
+function normalizeScenarioDefinitions(definitionsSource) {
+  const normalizedDefinitions = {};
+  for (const [scenarioKey, definitionItem] of Object.entries(definitionsSource)) {
+    const normalizedScenarioKey = text(scenarioKey);
+    if (!normalizedScenarioKey) continue;
+    normalizedDefinitions[normalizedScenarioKey] = normalizeScenarioDefinition(definitionItem);
+  }
+  return normalizedDefinitions;
+}
+
+function normalizePluginEntry(pluginValue) {
+  const sourcePlugin = isPlainObject(pluginValue) ? pluginValue : {};
+  const mode = text(sourcePlugin.mode).toLowerCase();
+  return {
+    ...sourcePlugin,
+    description: text(sourcePlugin.description),
+    enabled: sourcePlugin.enabled !== false,
+    mode: mode === "on" ? "on" : "off",
+  };
+}
+
+function normalizePlugins(pluginSource) {
+  const normalizedPlugins = {};
+  for (const [pluginKey, pluginValue] of Object.entries(pluginSource)) {
+    const normalizedPluginKey = text(pluginKey);
+    if (!normalizedPluginKey) continue;
+    normalizedPlugins[normalizedPluginKey] = normalizePluginEntry(pluginValue);
+  }
+  return normalizedPlugins;
+}
+
 function readConnectionProfile() {
   const raw = localStorage.getItem(CONNECTION_PROFILE_STORAGE_KEY);
   if (raw === null) return null;
@@ -161,48 +214,12 @@ export function useApiConnection({
   function normalizeScenarioConfig(input = {}) {
     const source = isPlainObject(input) ? input : {};
     const definitionsSource = isPlainObject(source?.definitions) ? source.definitions : {};
-    const normalizedDefinitions = {};
-    for (const [scenarioKey, definitionItem] of Object.entries(definitionsSource)) {
-      const normalizedScenarioKey = text(scenarioKey);
-      if (!normalizedScenarioKey) continue;
-      const sourceDefinition = isPlainObject(definitionItem) ? definitionItem : {};
-      normalizedDefinitions[normalizedScenarioKey] = {
-        ...sourceDefinition,
-        name: text(sourceDefinition?.name),
-        description: text(sourceDefinition?.description),
-        model: text(sourceDefinition?.model),
-        tools: Array.isArray(sourceDefinition?.tools)
-          ? sourceDefinition.tools.map((toolName) => text(toolName)).filter(Boolean)
-          : [],
-        context: Array.isArray(sourceDefinition?.context)
-          ? sourceDefinition.context.map((contextKey) => text(contextKey)).filter(Boolean)
-          : [],
-        services: Array.isArray(sourceDefinition?.services)
-          ? sourceDefinition.services.map((serviceItem) => text(serviceItem)).filter(Boolean)
-          : [],
-        mcpServers: Array.isArray(sourceDefinition?.mcpServers)
-          ? sourceDefinition.mcpServers.map((serverItem) => text(serverItem)).filter(Boolean)
-          : [],
-      };
-    }
+    const normalizedDefinitions = normalizeScenarioDefinitions(definitionsSource);
     const pluginSource = isPlainObject(source?.plugins) ? source.plugins : {};
-    const normalizedPlugins = {};
-    for (const [pluginKey, pluginValue] of Object.entries(pluginSource)) {
-      const normalizedPluginKey = text(pluginKey);
-      if (!normalizedPluginKey) continue;
-      const sourcePlugin = isPlainObject(pluginValue) ? pluginValue : {};
-      const normalizedMode = text(sourcePlugin?.mode).toLowerCase();
-      normalizedPlugins[normalizedPluginKey] = {
-        ...sourcePlugin,
-        description: text(sourcePlugin?.description),
-        enabled: sourcePlugin?.enabled !== false,
-        mode: normalizedMode === "on" ? "on" : "off",
-      };
-    }
     return {
       default: text(source?.default),
       definitions: normalizedDefinitions,
-      plugins: normalizedPlugins,
+      plugins: normalizePlugins(pluginSource),
       pluginQuickSettingsCatalog: source.pluginQuickSettingsCatalog,
       enabledModels: normalizeClientModelOptions(source?.enabledModels),
       defaultModelAlias: text(source?.defaultModelAlias),

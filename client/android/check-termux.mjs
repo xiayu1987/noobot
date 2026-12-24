@@ -52,7 +52,7 @@ try {
       `python -c \"from pathlib import Path; print(Path('${fixture.input}').read_text()); Path('result.txt').write_text('hello ${fixture.content}')\"`,
     );
     assert.equal(result.exitCode, 0, result.stderr);
-    assert.match(result.stdout, new RegExp(fixture.content + " input"));
+    assert.ok(result.stdout.includes(fixture.content + " input"));
     assert.equal(
       await readFile(path.join(workspace, "result.txt"), "utf8"),
       `hello ${fixture.content}`,

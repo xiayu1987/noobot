@@ -13,7 +13,6 @@ export const SESSION_RUN_MESSAGE_RUNTIME_ACTION = Object.freeze({
 export const SESSION_RUN_MESSAGE_RUNTIME_REASON = Object.freeze({
   IN_FLIGHT_MATCH: "in_flight_match",
   RUNTIME_STATE_NO_LONGER_MATCHES: "runtime_state_no_longer_matches",
-  OBSOLETE_PENDING_ASSISTANT: "obsolete_pending_assistant",
 });
 
 export { AGENT_CHANNEL_STATE };

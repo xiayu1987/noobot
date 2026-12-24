@@ -66,6 +66,43 @@ it("tombstones a confirmed deletion and rejects late replay for the same Session
   expect(resolveTurnRuntimeByScope(registry, "deleted-turn", { sessionId: "s1" })).toBeNull();
 });
 
+it("deletes a batch once per identity and preserves another session with the same scope", () => {
+  const registry = createTurnRuntimeRegistryState();
+  sendStart(registry, { sessionId: "s1", turnScopeId: "first" });
+  settleTerminal(registry, { sessionId: "s1", turnScopeId: "first" });
+  sendStart(registry, { sessionId: "s1", turnScopeId: "last" });
+  sendStart(registry, { sessionId: "s2", turnScopeId: "first" });
+
+  expect(
+    confirmTurnRuntimeDeletion(registry, ["first", "last", "first", "missing"], {
+      sessionId: "s1",
+    }),
+  ).toEqual({
+    applied: true,
+    confirmedTurnScopeIds: ["first", "last", "missing"],
+    removedTurnScopeIds: ["first", "last"],
+  });
+  expect(registry.sessions.s1).toBeUndefined();
+  expect(resolveTurnRuntimeByScope(registry, "first", { sessionId: "s2" })).not.toBeNull();
+  expect(isTurnRuntimeDeleted(registry, { sessionId: "s1", turnScopeId: "missing" })).toBe(true);
+});
+
+it("preserves authoritative snapshot sequencing after deleting every runtime in a batch", () => {
+  const registry = createTurnRuntimeRegistryState();
+  sendStart(registry, { sessionId: "s1", turnScopeId: "first" });
+  settleTerminal(registry, { sessionId: "s1", turnScopeId: "first" });
+  sendStart(registry, { sessionId: "s1", turnScopeId: "last" });
+  registry.sessions.s1.authoritativeSnapshotSequence = 0;
+
+  expect(
+    confirmTurnRuntimeDeletion(registry, ["first", "last"], { sessionId: "s1" })
+      .removedTurnScopeIds,
+  ).toEqual(["first", "last"]);
+  expect(registry.sessions.s1.turns).toEqual({});
+  expect(registry.sessions.s1.activeTurnScopeId).toBe("");
+  expect(registry.sessions.s1.authoritativeSnapshotSequence).toBe(0);
+});
+
 it("does not tombstone ordinary runtime pruning", () => {
   const registry = createTurnRuntimeRegistryState();
   sendStart(registry, { sessionId: "s1", turnScopeId: "pruned-turn" });

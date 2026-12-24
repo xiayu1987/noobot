@@ -13,9 +13,10 @@ import {
   selectAgentCommandIdentity,
 } from "@noobot/agent-transport-protocol";
 import { logThinkingReplayDebug } from "../../debug/loggers/thinkingReplayDebugLogger.js";
-import { text, isObjectLike } from "@noobot/shared/value";
+import { text, isObjectLike, requireFunctionDependencies } from "@noobot/shared/value";
 
-export function useAgentInteraction({ encryptPayloadBySessionId, sendJson } = {}) {
+export function useAgentInteraction({ encryptPayloadBySessionId, sendJson }) {
+  requireFunctionDependencies("useAgentInteraction", { encryptPayloadBySessionId, sendJson });
   const { translate } = useLocale();
   const chatStore = useChatStore();
   const {
@@ -61,7 +62,7 @@ export function useAgentInteraction({ encryptPayloadBySessionId, sendJson } = {}
     }
   }
 
-  function removePendingInteraction(predicate = () => false) {
+  function removePendingInteraction(predicate) {
     const beforeLength = pendingInteractionRequests.value.length;
     pendingInteractionRequests.value = pendingInteractionRequests.value.filter(
       (requestItem) => !predicate(requestItem),
@@ -90,43 +91,10 @@ export function useAgentInteraction({ encryptPayloadBySessionId, sendJson } = {}
     return true;
   }
 
-  function clearPendingInteractionIfObsolete({
-    sessionId = "",
-    dialogProcessId = "",
-    turnScopeId = "",
-    requestId = "",
-  } = {}) {
-    const normalizedSessionId = text(sessionId);
-    const normalizedDialogProcessId = text(dialogProcessId);
-    const normalizedTurnScopeId = text(turnScopeId);
+  function clearPendingInteractionIfObsolete({ requestId }) {
     const normalizedRequestId = text(requestId);
-    const removed = removePendingInteraction((requestItem) => {
-      if (!isObjectLike(requestItem)) return false;
-      if (normalizedRequestId) return requestItem.requestId === normalizedRequestId;
-      const pendingSessionId = text(requestItem?.sessionId);
-      const pendingDialogProcessId = text(requestItem?.dialogProcessId);
-      const pendingTurnScopeId = text(requestItem?.turnScopeId);
-      if (pendingSessionId && normalizedSessionId && pendingSessionId !== normalizedSessionId) {
-        return false;
-      }
-      if (
-        pendingDialogProcessId &&
-        normalizedDialogProcessId &&
-        pendingDialogProcessId !== normalizedDialogProcessId
-      ) {
-        return false;
-      }
-      if (
-        pendingTurnScopeId &&
-        normalizedTurnScopeId &&
-        pendingTurnScopeId !== normalizedTurnScopeId
-      ) {
-        return false;
-      }
-      return true;
-    });
-    if (!removed) syncCurrentPendingInteraction();
-    return removed;
+    if (!normalizedRequestId) throw new TypeError("Interaction cleanup requires requestId");
+    return clearPendingInteraction(normalizedRequestId);
   }
 
   function setPendingInteractionRequest(request = {}) {
@@ -164,29 +132,27 @@ export function useAgentInteraction({ encryptPayloadBySessionId, sendJson } = {}
       throw new Error(translate("infra.interactionChannelUnavailable"));
     }
     interactionSubmitting.value = true;
-    const requireEncryption = request?.requireEncryption === true;
-    const sessionId = text(request?.sessionId);
-    const responsePayload =
-      requireEncryption && sessionId
-        ? {
-            encrypted: true,
-            payload: encryptPayloadBySessionId(response || {}, sessionId),
-          }
-        : response || {};
     try {
+      const requireEncryption = request?.requireEncryption === true;
+      const sessionId = text(request?.sessionId);
+      const responsePayload =
+        requireEncryption && sessionId
+          ? {
+              encrypted: true,
+              payload: encryptPayloadBySessionId(response || {}, sessionId),
+            }
+          : response || {};
       sendJson(
         createInteractionResponseCommand({
           identity: selectAgentCommandIdentity(AGENT_COMMAND.INTERACTION_RESPONSE, request),
           interaction: { requestId: request.requestId, response: responsePayload },
         }),
       );
-    } catch (error) {
+      markInteractionRequestHandled(request);
+      clearPendingInteraction(request);
+    } finally {
       interactionSubmitting.value = false;
-      throw error;
     }
-    markInteractionRequestHandled(request);
-    clearPendingInteraction(request);
-    interactionSubmitting.value = false;
   }
 
   watch(activeSessionId, syncCurrentPendingInteraction);

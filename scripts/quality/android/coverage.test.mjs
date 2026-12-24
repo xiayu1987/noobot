@@ -49,6 +49,23 @@ test("Android retains restore approval until commit and never replays a complete
   await consumeRestoreRequest(request, (approval) => assert.equal(approval, undefined));
 });
 
+test("Android restore rejects links and nonregular files before recovery", async (context) => {
+  const root = mkdtempSync(join(tmpdir(), "noobot-restore-link-"));
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const target = join(root, "approval");
+  const request = join(root, contract.RESTORE_REQUEST);
+  writeFileSync(target, contract.RESTORE_PREFIX + "fingerprint");
+  fs.symlinkSync(target, request);
+  await assert.rejects(consumeRestoreRequest(request, () => assert.fail("unexpected recovery")));
+  assert.equal(readFileSync(target, "utf8"), contract.RESTORE_PREFIX + "fingerprint");
+  fs.unlinkSync(request);
+  mkdirSync(request);
+  await assert.rejects(
+    consumeRestoreRequest(request, () => assert.fail("unexpected recovery")),
+    /Invalid recovery request/,
+  );
+});
+
 test("Android startup treats the ready frame as a successful launch result", () => {
   const source = readFileSync(
     "client/android/app/src/main/java/dev/noobot/mobile/Main.java",

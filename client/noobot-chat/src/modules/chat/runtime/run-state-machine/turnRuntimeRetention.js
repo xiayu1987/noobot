@@ -18,7 +18,7 @@ import {
 
 const TERMINAL_RETAIN_PER_SESSION = 10;
 
-export function removeTurnRuntime(registry, turnScopeId, { sessionId }) {
+function removeTurnRuntimeEntry(registry, turnScopeId, { sessionId }) {
   const scope = requireOptionalCanonicalTurnScopeId(turnScopeId);
   const expectedSessionId = text(sessionId);
   const turn = resolveTurnRuntimeByScope(registry, scope, { sessionId: expectedSessionId });
@@ -29,9 +29,24 @@ export function removeTurnRuntime(registry, turnScopeId, { sessionId }) {
     delete registry.routeIndex[turn.dialogProcessId];
   }
   if (bucket.activeTurnScopeId === scope) bucket.activeTurnScopeId = "";
-  if (!Object.keys(bucket.turns).length && bucket.authoritativeSnapshotSequence === undefined)
-    delete registry.sessions[turn.sessionId];
   return true;
+}
+
+function removeEmptySessionBucket(registry, sessionId) {
+  const bucket = registry.sessions[sessionId];
+  if (
+    bucket &&
+    bucket.authoritativeSnapshotSequence === undefined &&
+    !Object.keys(bucket.turns).length
+  )
+    delete registry.sessions[sessionId];
+}
+
+export function removeTurnRuntime(registry, turnScopeId, { sessionId }) {
+  const id = text(sessionId);
+  const removed = removeTurnRuntimeEntry(registry, turnScopeId, { sessionId: id });
+  if (removed) removeEmptySessionBucket(registry, id);
+  return removed;
 }
 
 export function confirmTurnRuntimeDeletion(registry, turnScopeIds, { sessionId }) {
@@ -41,8 +56,9 @@ export function confirmTurnRuntimeDeletion(registry, turnScopeIds, { sessionId }
   const removedTurnScopeIds = [];
   for (const scope of scopes) {
     if (tombstoneTurnRuntime(registry, id, scope)) confirmedTurnScopeIds.push(scope);
-    if (removeTurnRuntime(registry, scope, { sessionId: id })) removedTurnScopeIds.push(scope);
+    if (removeTurnRuntimeEntry(registry, scope, { sessionId: id })) removedTurnScopeIds.push(scope);
   }
+  if (removedTurnScopeIds.length) removeEmptySessionBucket(registry, id);
   return {
     applied: confirmedTurnScopeIds.length > 0 || removedTurnScopeIds.length > 0,
     confirmedTurnScopeIds,
@@ -93,11 +109,12 @@ export function pruneTerminalTurns(
     const finishedAtMs = turn.finishedAtMs;
     const tooOld = maxAgeMs >= 0 && finishedAtMs > 0 && Number(nowMs) - finishedAtMs > maxAgeMs;
     const overCount = retainCount >= 0 && retainedUnprotectedCount >= retainCount;
-    if (tooOld || overCount) {
-      if (removeTurnRuntime(registry, scope, { sessionId: id })) removedTurnScopeIds.push(scope);
-    } else {
+    if (!tooOld && !overCount) {
       retainedUnprotectedCount += 1;
+      continue;
     }
+    if (removeTurnRuntimeEntry(registry, scope, { sessionId: id })) removedTurnScopeIds.push(scope);
   }
+  if (removedTurnScopeIds.length) removeEmptySessionBucket(registry, id);
   return { removedTurnScopeIds };
 }

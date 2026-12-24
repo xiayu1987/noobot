@@ -20,6 +20,67 @@ describe("useAgentInteraction", () => {
     useChatStore().activeSessionId = "s-1";
   });
 
+  it.each(["encryptPayloadBySessionId", "sendJson"])(
+    "requires the %s dependency before initialization",
+    (name) => {
+      const dependencies = { encryptPayloadBySessionId: vi.fn(), sendJson: vi.fn() };
+      dependencies[name] = null;
+      setActivePinia(undefined);
+      expect(() => useAgentInteraction(dependencies)).toThrow(name);
+    },
+  );
+
+  it("clears only the acknowledged request and rejects cleanup without requestId", () => {
+    const interaction = useAgentInteraction({
+      encryptPayloadBySessionId: (payload) => payload,
+      sendJson: vi.fn(),
+    });
+    const request = (requestId) => ({ requestId, sessionId: "s-1", channelSessionId: "s-1" });
+    interaction.setPendingInteractionRequest(request("req-a"));
+    interaction.setPendingInteractionRequest(request("req-b"));
+    for (const options of [undefined, {}, { requestId: " " }, { sessionId: "s-1" }]) {
+      expect(() => interaction.clearPendingInteractionIfObsolete(options)).toThrow(TypeError);
+      expect(interaction.pendingInteractionRequests.value).toHaveLength(2);
+    }
+    expect(interaction.clearPendingInteractionIfObsolete({ requestId: "req-unknown" })).toBe(false);
+    expect(interaction.clearPendingInteractionIfObsolete({ requestId: "req-a" })).toBe(true);
+    expect(interaction.pendingInteractionRequests.value).toEqual([request("req-b")]);
+    expect(interaction.pendingInteractionRequest.value).toEqual(request("req-b"));
+  });
+
+  it("keeps an interaction retryable after response preparation fails", () => {
+    const preparationError = new Error("response preparation failed");
+    const encryptPayloadBySessionId = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw preparationError;
+      })
+      .mockReturnValue("prepared-response");
+    const sendJson = vi.fn();
+    const interaction = useAgentInteraction({ encryptPayloadBySessionId, sendJson });
+    const request = {
+      requestId: "req-retry",
+      sessionId: "s-1",
+      channelSessionId: "s-1",
+      dialogProcessId: "dp-1",
+      turnScopeId: "turn-1",
+      requireEncryption: true,
+    };
+    interaction.setPendingInteractionRequest(request);
+    expect(() => interaction.submitInteractionResponse({ approved: true })).toThrow(
+      preparationError,
+    );
+    expect(sendJson).not.toHaveBeenCalled();
+    expect(interaction.interactionSubmitting.value).toBe(false);
+    expect(interaction.pendingInteractionRequest.value).toEqual(request);
+    interaction.submitInteractionResponse({ approved: true });
+    expect(sendJson).toHaveBeenCalledTimes(1);
+    expect(interaction.pendingInteractionRequest.value).toBeNull();
+    expect(interaction.interactionSubmitting.value).toBe(false);
+    interaction.setPendingInteractionRequest(request);
+    expect(interaction.pendingInteractionRequest.value).toBeNull();
+  });
+
   it("deduplicates replayed interaction by requestId after handled", () => {
     const sendJson = vi.fn();
     const interaction = useAgentInteraction({

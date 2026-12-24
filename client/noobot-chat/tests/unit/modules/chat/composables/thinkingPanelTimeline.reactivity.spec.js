@@ -64,6 +64,20 @@ function toolMessage(index) {
 describe("thinking panel round timeline reactivity", () => {
   let scope = null;
 
+  it("requires an explicit loading policy before initializing watchers or readers", () => {
+    const fetchThinkingDetail = vi.fn();
+    const props = { messageItem: toolMessage(0), fetchThinkingDetail };
+    for (const options of [undefined, {}, { shouldLoadThinkingDetail: null }]) {
+      expect(() => useThinkingTimeline(props, () => ({ running: false }), options)).toThrow(
+        TypeError,
+      );
+    }
+    expect(() =>
+      useThinkingTimeline(props, null, { shouldLoadThinkingDetail: () => true }),
+    ).toThrow(TypeError);
+    expect(fetchThinkingDetail).not.toHaveBeenCalled();
+  });
+
   it("releases an injected snapshot using its original reader and user", async () => {
     const messageItem = { ...toolMessage(0), pending: false };
     const cursor = { after: 1, scope: "original-snapshot" };
@@ -172,7 +186,11 @@ describe("thinking panel round timeline reactivity", () => {
         releaseThinkingDetail: vi.fn(async () => ({ released: true })),
       });
       scope = effectScope();
-      const timeline = scope.run(() => useThinkingTimeline(props, () => ({ running: false })));
+      const timeline = scope.run(() =>
+        useThinkingTimeline(props, () => ({ running: false }), {
+          shouldLoadThinkingDetail: () => true,
+        }),
+      );
       if (change === "reader") props.fetchThinkingDetail = newReader;
       else props.userId = "new-user";
       await nextTick();
@@ -245,7 +263,11 @@ describe("thinking panel round timeline reactivity", () => {
     const allMessages = reactive([toolMessage(0), toolMessage(1), live]);
     const props = reactive({ messageItem: allMessages[2], allMessages, variant: "panel" });
     scope = effectScope();
-    const timeline = scope.run(() => useThinkingTimeline(props, () => ({ running: true })));
+    const timeline = scope.run(() =>
+      useThinkingTimeline(props, () => ({ running: true }), {
+        shouldLoadThinkingDetail: () => true,
+      }),
+    );
     return { props, allMessages, live: allMessages[2], timeline };
   }
 

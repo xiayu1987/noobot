@@ -5,7 +5,21 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-import { buildNormalizedDetailMessages } from "../../../../../../src/modules/session/model/list/detailMessages.js";
+import {
+  buildNormalizedDetailMessages,
+  buildChildAttachmentsByParentDialogProcessId,
+  mergeChildTurnAttachmentsIntoRootMessages,
+} from "../../../../../../src/modules/session/model/list/detailMessages.js";
+
+it.each([
+  buildNormalizedDetailMessages,
+  buildChildAttachmentsByParentDialogProcessId,
+  mergeChildTurnAttachmentsIntoRootMessages,
+])("requires the message factory even for empty input in %s", (project) => {
+  expect(() => project({})).toThrow(/makeViewMessage/);
+  expect(() => project({ makeViewMessage: null })).toThrow(/makeViewMessage/);
+  expect(() => project()).toThrow(TypeError);
+});
 
 describe("buildNormalizedDetailMessages turnTimings", () => {
   it("hands the session envelope identity to the message factory", () => {

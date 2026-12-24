@@ -54,14 +54,6 @@ function isRunStateForActiveSession(stateSnapshot = {}, activeSession) {
   return Boolean(stateSessionId) && activeSession.sessionId === stateSessionId;
 }
 
-function getLatestAssistantMessage(activeSession) {
-  return (
-    [...activeSession.messages]
-      .reverse()
-      .find((item = {}) => getMessageRole(item) === "assistant") || null
-  );
-}
-
 export function resolveSessionRunStateForMessage({
   stateSnapshot = createInitialSessionRunState(),
   messageItem = {},
@@ -205,16 +197,6 @@ function buildStoppedMessageRuntimePatch({
   };
 }
 
-function isObsoletePendingAssistantMessage(messageItem = {}, activeSession) {
-  if (!messageItem || getMessageRole(messageItem) !== "assistant") return false;
-  if (messageItem.pending !== true) return false;
-  const latestAssistant = getLatestAssistantMessage(activeSession);
-  if (!latestAssistant || latestAssistant === messageItem) return false;
-  return MESSAGE_IN_FLIGHT_CHANNEL_STATES.includes(
-    normalizeState(getMessageRuntimeChannelState(messageItem)?.state),
-  );
-}
-
 export function resolveSessionRunMessageRuntimePatch({
   stateSnapshot = createInitialSessionRunState(),
   messageItem = {},
@@ -291,16 +273,6 @@ export function resolveSessionRunMessageRuntimePatch({
     return {
       action: SESSION_RUN_MESSAGE_RUNTIME_ACTION.PATCH_MESSAGE,
       reason: SESSION_RUN_MESSAGE_RUNTIME_REASON.RUNTIME_STATE_NO_LONGER_MATCHES,
-      patch: buildClearMessageRuntimePatch(),
-    };
-  }
-  if (
-    stateBelongsToActiveSession &&
-    isObsoletePendingAssistantMessage(messageItem, activeSession)
-  ) {
-    return {
-      action: SESSION_RUN_MESSAGE_RUNTIME_ACTION.PATCH_MESSAGE,
-      reason: SESSION_RUN_MESSAGE_RUNTIME_REASON.OBSOLETE_PENDING_ASSISTANT,
       patch: buildClearMessageRuntimePatch(),
     };
   }

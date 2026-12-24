@@ -12,6 +12,24 @@ import {
 import { AGENT_CHANNEL_STATE, FrontendRunState, STATUS_STEP_STAGE } from "./constants.js";
 import { isStageStatusStepState, resolvePendingCommandStatusStep } from "./statusStep.js";
 
+const RUNNING_TURN_STATES = new Set([
+  FrontendRunState.ACTION_REQUESTING,
+  FrontendRunState.PROCESSING,
+  FrontendRunState.FRONTEND_COMPLETION_REQUESTING,
+  FrontendRunState.USER_STOPPING,
+  AGENT_CHANNEL_STATE.SENDING,
+  AGENT_CHANNEL_STATE.RECONNECTING,
+  AGENT_CHANNEL_STATE.INTERACTION_PENDING,
+]);
+
+function isTurnRuntimeRunning(turn) {
+  return (
+    !turn.finishedAt &&
+    !turn.terminal &&
+    (turn.commandPending === true || RUNNING_TURN_STATES.has(turn.state))
+  );
+}
+
 export function turnRuntimeDisplayState(turn = null) {
   if (!turn || turn.terminal) return "";
   if (turn.commandPending === true)
@@ -50,13 +68,17 @@ export function selectReconcileTurnScopeIds(registry, sessionId) {
 }
 
 function latestObservedTurn(bucket) {
-  return Object.values(bucket.turns)
-    .filter((turn) => Boolean(turn?.state || turn?.terminal || turn?.commandPending))
-    .sort((left, right) => {
-      const sequenceDelta = right.lifecycleSeq - left.lifecycleSeq;
-      if (sequenceDelta) return sequenceDelta;
-      return right.updatedAtMs - left.updatedAtMs;
-    })[0];
+  let latest = null;
+  for (const turn of Object.values(bucket.turns)) {
+    if (!turn?.state && !turn?.terminal && !turn?.commandPending) continue;
+    if (latest === null || compareObservedTurnRecency(turn, latest) < 0) latest = turn;
+  }
+  return latest;
+}
+
+function compareObservedTurnRecency(left, right) {
+  const sequenceDelta = right.lifecycleSeq - left.lifecycleSeq;
+  return sequenceDelta || right.updatedAtMs - left.updatedAtMs;
 }
 
 export function selectCurrentTurnRuntime(registry, sessionId) {
@@ -108,7 +130,7 @@ export function projectTurnRuntimeView(sessionId, turn) {
 
 export function selectTurnMessageRuntime(
   registry,
-  { sessionId = "", turnScopeId = "", dialogProcessId = "" } = {},
+  { sessionId = "", turnScopeId = "", dialogProcessId = "" },
 ) {
   const normalizedSessionId = text(sessionId);
   const normalizedDialogProcessId = text(dialogProcessId);
@@ -154,19 +176,7 @@ export function selectTurnMessageRuntime(
     updatedAt: turn.updatedAt || "",
     updatedAtMs: turn.updatedAtMs,
     terminal: turn.terminal || null,
-    running:
-      !turn.finishedAt &&
-      !turn.terminal &&
-      (turn.commandPending === true ||
-        [
-          FrontendRunState.ACTION_REQUESTING,
-          FrontendRunState.PROCESSING,
-          FrontendRunState.FRONTEND_COMPLETION_REQUESTING,
-          FrontendRunState.USER_STOPPING,
-          AGENT_CHANNEL_STATE.SENDING,
-          AGENT_CHANNEL_STATE.RECONNECTING,
-          AGENT_CHANNEL_STATE.INTERACTION_PENDING,
-        ].includes(turn.state)),
+    running: isTurnRuntimeRunning(turn),
     startedAt: text(turn.startedAt),
     finishedAt: text(turn.finishedAt),
     thinkingFinishedAt: text(turn.timing?.thinkingFinishedAt),
@@ -176,29 +186,34 @@ export function selectTurnMessageRuntime(
 
 export function resolveLatestStoppedTurn(registry, sessionId) {
   const bucket = registry?.sessions?.[text(sessionId)];
-  return (
-    Object.values(bucket?.turns || {})
-      .filter((turn) => turn.terminal === "user_stopped")
-      .sort((left, right) => right.finishedAtMs - left.finishedAtMs)[0] || null
-  );
+  let latest = null;
+  for (const turn of Object.values(bucket?.turns || {})) {
+    if (turn.terminal !== "user_stopped") continue;
+    if (latest === null || turn.finishedAtMs > latest.finishedAtMs) latest = turn;
+  }
+  return latest;
 }
 
 export function resolveLatestContinuableStoppedTurn(registry, sessionId) {
-  const id = text(sessionId);
-  const bucket = registry?.sessions?.[id];
-  const consumedScopes = new Set(
-    Object.values(bucket?.turns || {})
-      .map((turn) => turn?.continuationSource?.turnScopeId)
-      .filter(Boolean),
-  );
-  return (
-    Object.values(bucket?.turns || {})
-      .filter((turn) => turn.terminal === "user_stopped")
-      .filter((turn) => !turn.continuedByTurnScopeId && !consumedScopes.has(turn.turnScopeId))
-      .sort((left, right) => {
-        const sequenceDelta = right.lifecycleSeq - left.lifecycleSeq;
-        if (sequenceDelta) return sequenceDelta;
-        return right.finishedAtMs - left.finishedAtMs;
-      })[0] || null
-  );
+  const bucket = selectSessionRuntimeBucket(registry, sessionId);
+  if (bucket === null) return null;
+  const turns = Object.values(bucket.turns);
+  const consumedScopes = new Set();
+  for (const turn of turns) {
+    const sourceScope = turn.continuationSource?.turnScopeId;
+    if (sourceScope) consumedScopes.add(sourceScope);
+  }
+  let latest = null;
+  for (const turn of turns) {
+    if (turn.terminal !== "user_stopped" || turn.continuedByTurnScopeId) continue;
+    if (consumedScopes.has(turn.turnScopeId)) continue;
+    if (latest === null || compareStoppedTurnRecency(turn, latest) > 0) latest = turn;
+  }
+  return latest;
+}
+
+function compareStoppedTurnRecency(left, right) {
+  const sequenceDelta = left.lifecycleSeq - right.lifecycleSeq;
+  if (sequenceDelta) return sequenceDelta;
+  return left.finishedAtMs - right.finishedAtMs;
 }

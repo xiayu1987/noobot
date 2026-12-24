@@ -17,6 +17,7 @@ import { ubuntuAdapter } from "../../src/tools/execution/runtime/ubuntu-provider
 import { termuxAdapter } from "../../src/tools/execution/runtime/termux-provider.js";
 import { execFileSync } from "node:child_process";
 import { runWorker } from "../../src/tools/execution/runtime/transfer-worker.js";
+import { runTransferCommand } from "../../src/tools/execution/runtime/transfer-runner.js";
 import os from "node:os";
 import path from "node:path";
 import { androidCapabilities } from "../../src/tools/execution/runtime/execution-runtime.js";
@@ -42,6 +43,78 @@ async function useBridge(context) {
   });
   return directory;
 }
+
+test("transfer authentication separates bootstrap, job and event capabilities", async (context) => {
+  const cwd = await useBridge(context);
+  const command = "printf authorized";
+  const result = await runTransferCommand({
+    command,
+    cwd,
+    timeoutMs: 5000,
+    outputDirectory: path.join(cwd, "output"),
+    mutationRoot: path.join(cwd, "mutations"),
+    authorize: () => assert.fail("unexpected mutation"),
+    authorizeInput: () => assert.fail("empty workspace"),
+    checkAvailable: async () => true,
+    provider: "test",
+    shell: "/bin/sh",
+    async launch(bootstrap) {
+      const endpoint = /http:\/\/127\.0\.0\.1:\d+/u.exec(bootstrap)[0];
+      const bootstrapToken = /Bearer ([a-f0-9]{64})/u.exec(bootstrap)[1];
+      const get = (route, token) =>
+        fetch(`${endpoint}${route}`, {
+          headers: token ? { authorization: `Bearer ${token}` } : {},
+        });
+      for (const token of [undefined, "wrong", bootstrapToken]) {
+        assert.equal((await get("/job", token)).status, 401);
+        assert.equal((await get("/control", token)).status, 401);
+        assert.equal(
+          (
+            await fetch(`${endpoint}/events`, {
+              method: "POST",
+              headers: token ? { authorization: `Bearer ${token}` } : {},
+            })
+          ).status,
+          401,
+        );
+      }
+      const response = await get("/worker", bootstrapToken);
+      assert.equal(response.status, 200);
+      const source = await response.text();
+      const token = /export const sessionToken = "([a-f0-9]{64})"/u.exec(source)[1];
+      assert.notEqual(token, bootstrapToken);
+      assert.equal((await get("/worker", bootstrapToken)).status, 401);
+      const job = await get("/job", token);
+      assert.equal(job.status, 200);
+      assert.equal((await job.json()).command, command);
+      assert.equal((await get("/job", token)).status, 409);
+      const completed = await fetch(`${endpoint}/events`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+        body:
+          JSON.stringify({
+            type: "result",
+            exitCode: 0,
+            signal: null,
+            termination: "exited",
+            files: [],
+          }) + "\n",
+      });
+      assert.equal(completed.status, 200);
+      assert.equal(
+        (
+          await fetch(`${endpoint}/events`, {
+            method: "POST",
+            headers: { authorization: `Bearer ${token}` },
+          })
+        ).status,
+        409,
+      );
+      return { inspect: async () => null, cleanup: async () => {} };
+    },
+  });
+  assert.equal(result.exitCode, 0);
+});
 
 test("worker requires an explicit absolute shell before staging files", async (context) => {
   for (const shell of [undefined, "bash"]) {

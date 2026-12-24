@@ -5,7 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, writeFile, rm, symlink } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile, rm, symlink, link } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -95,6 +95,31 @@ test("snapshot excludes runtime and private metadata", async (context) => {
     }),
     /denied/,
   );
+});
+
+test("snapshot rejects file links substituted during authorization", async (context) => {
+  for (const createLink of [symlink, link]) {
+    const options = await fixture(context);
+    const target = path.join(options.root, "input.txt");
+    const outside = path.join(path.dirname(options.root), "outside.txt");
+    await writeFile(target, "original");
+    await writeFile(outside, "private");
+    await assert.rejects(
+      snapshotWorkspace(options.root, async () => {
+        await rm(target);
+        await createLink(outside, target);
+      }),
+    );
+  }
+});
+
+test("snapshot preserves empty and binary files", async (context) => {
+  const options = await fixture(context);
+  await writeFile(path.join(options.root, "empty"), "");
+  await writeFile(path.join(options.root, "binary"), Buffer.from([0, 255, 128]));
+  const manifest = validateManifest(await snapshotWorkspace(options.root));
+  assert.equal(manifest.get("empty").data, "");
+  assert.deepEqual(Buffer.from(manifest.get("binary").data, "base64"), Buffer.from([0, 255, 128]));
 });
 
 test("manifest rejects traversal, duplicates and corrupted bytes", () => {

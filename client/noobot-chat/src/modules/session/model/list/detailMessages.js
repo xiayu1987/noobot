@@ -14,13 +14,15 @@ import {
   isAssistantWithoutTurnScope,
 } from "../../../chat/model/messageIdentity.js";
 import { getMessageAttachments } from "../../../chat/model/messageModel.js";
+import { requireFunctionDependencies } from "@noobot/shared/value";
 
 export function buildNormalizedDetailMessages({
   detailMessages = [],
   sessionDocs = [],
   rootSessionId = "",
   makeViewMessage,
-} = {}) {
+}) {
+  requireFunctionDependencies("buildNormalizedDetailMessages", { makeViewMessage });
   const sourceMessages = Array.isArray(detailMessages) ? detailMessages : [];
   const normalizedMessages = sourceMessages.map((messageItem) =>
     makeViewMessage(messageItem, { sessionId: rootSessionId }),
@@ -39,7 +41,8 @@ export function buildChildAttachmentsByParentDialogProcessId({
   rootSessionId = "",
   rootMessages = [],
   makeViewMessage,
-} = {}) {
+}) {
+  requireFunctionDependencies("buildChildAttachmentsByParentDialogProcessId", { makeViewMessage });
   const output = new Map();
   const rootDialogProcessIdSet = new Set(
     (Array.isArray(rootMessages) ? rootMessages : [])
@@ -75,7 +78,8 @@ export function mergeChildTurnAttachmentsIntoRootMessages({
   sessionDocs = [],
   rootSessionId = "",
   makeViewMessage,
-} = {}) {
+}) {
+  requireFunctionDependencies("mergeChildTurnAttachmentsIntoRootMessages", { makeViewMessage });
   const messages = Array.isArray(rootMessages) ? rootMessages : [];
   if (!messages.length) return messages;
   const childAttachmentsByParentDialogProcessId = buildChildAttachmentsByParentDialogProcessId({

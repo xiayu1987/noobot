@@ -321,44 +321,82 @@ describe("sessionRunStateMachine message runtime", () => {
     });
   });
 
-  it("resolves obsolete previous pending assistant as clear_runtime", () => {
-    const oldAssistant = {
-      role: "assistant",
-      pending: true,
-      channelState: { state: "sending" },
-      content: "old",
-    };
-    const latestAssistant = { role: "assistant", pending: false, content: "new" };
-    const activeSession = {
-      id: "s1",
-      sessionId: "s1",
-      messages: [
-        { role: "user", content: "old q" },
-        oldAssistant,
-        { role: "user", content: "new q" },
-        latestAssistant,
-      ],
-    };
+  it.each([false, true])(
+    "does not infer completion from assistant order, reversed=%s",
+    (reversed) => {
+      const oldAssistant = {
+        role: "assistant",
+        pending: true,
+        turnScopeId: "turn-old",
+        dialogProcessId: "dialog-old",
+        channelState: { state: "sending" },
+        content: "old",
+      };
+      const latestAssistant = { role: "assistant", pending: false, content: "new" };
+      const activeSession = {
+        id: "s1",
+        sessionId: "s1",
+        messages: [
+          { role: "user", content: "old q" },
+          oldAssistant,
+          { role: "user", content: "new q" },
+          latestAssistant,
+        ],
+      };
+      if (reversed) activeSession.messages.reverse();
 
-    expect(
-      resolveSessionRunMessageRuntimePatch({
-        stateSnapshot: createInitialSessionRunState({
-          state: AGENT_CHANNEL_STATE.SENDING,
-          sessionId: "s1",
+      expect(
+        resolveSessionRunMessageRuntimePatch({
+          stateSnapshot: createInitialSessionRunState({
+            state: AGENT_CHANNEL_STATE.SENDING,
+            sessionId: "s1",
+            turnScopeId: "turn-new",
+            dialogProcessId: "dialog-new",
+          }),
+          messageItem: oldAssistant,
+          activeSession,
         }),
-        messageItem: oldAssistant,
-        activeSession,
-      }),
-    ).toMatchObject({
-      action: SESSION_RUN_MESSAGE_RUNTIME_ACTION.PATCH_MESSAGE,
-      reason: SESSION_RUN_MESSAGE_RUNTIME_REASON.OBSOLETE_PENDING_ASSISTANT,
-      patch: {
-        clearRuntimeMark: true,
-        pending: false,
-        channelState: { state: FrontendRunState.FRONTEND_COMPLETED },
-      },
-    });
-  });
+      ).toEqual({ action: SESSION_RUN_MESSAGE_RUNTIME_ACTION.NONE });
+    },
+  );
+
+  it.each([false, true])(
+    "requires lifecycle evidence to complete an older message, observed=%s",
+    (lifecycleObserved) => {
+      const messageItem = {
+        role: "assistant",
+        pending: true,
+        turnScopeId: "turn-old",
+        channelState: { state: "sending" },
+      };
+      const effect = resolveSessionRunMessageRuntimePatch({
+        stateSnapshot: {
+          sessionId: "s1",
+          turnScopeId: "turn-old",
+          state: FrontendRunState.FRONTEND_COMPLETED,
+          lifecycleObserved,
+        },
+        messageItem,
+        activeSession: {
+          sessionId: "s1",
+          messages: [messageItem, { role: "assistant", turnScopeId: "turn-new" }],
+        },
+      });
+      if (!lifecycleObserved) {
+        expect(effect).toEqual({ action: SESSION_RUN_MESSAGE_RUNTIME_ACTION.NONE });
+        return;
+      }
+      expect(effect).toMatchObject({
+        action: SESSION_RUN_MESSAGE_RUNTIME_ACTION.PATCH_MESSAGE,
+        reason: SESSION_RUN_MESSAGE_RUNTIME_REASON.RUNTIME_STATE_NO_LONGER_MATCHES,
+        patch: {
+          pending: false,
+          channelState: { state: FrontendRunState.FRONTEND_COMPLETED },
+          terminalOutcome: "generated",
+        },
+      });
+    },
+  );
 
   it("treats settled assistant messages in any run terminal state as finalized", () => {
     const finalized = (state, pending = false, role = "assistant") =>

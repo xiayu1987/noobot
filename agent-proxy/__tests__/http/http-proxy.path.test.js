@@ -13,7 +13,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { config } from "../../src/shared/config.js";
-import { normalizeProxyPathname, proxyHttpRequest } from "../../src/http/http-proxy.js";
+import {
+  normalizeProxyPathname,
+  proxyHttpRequest,
+  writeProxyError,
+} from "../../src/http/http-proxy.js";
 
 function createMockRequest({ method = "POST", url = "/", headers = {}, body = "" } = {}) {
   const request = new PassThrough();
@@ -59,6 +63,28 @@ async function withUpstreamServer(handler, run) {
     });
   }
 }
+
+test("proxy exception details are delivered as JSON with MIME sniffing disabled", async () => {
+  const previous = config.exposeUpstreamErrorDetail;
+  config.exposeUpstreamErrorDetail = true;
+  const detail = '<script>alert("upstream")</script>\r\nContent-Type: text/html';
+  const server = http.createServer((_request, response) => {
+    writeProxyError(response, { statusCode: 502, code: "upstream", locale: "en-US", detail });
+  });
+  try {
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const response = await fetch(`http://127.0.0.1:${server.address().port}`);
+    assert.equal(response.status, 502);
+    assert.equal(response.headers.get("content-type"), "application/json");
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    assert.deepEqual(await response.json(), { ok: false, error: detail });
+  } finally {
+    config.exposeUpstreamErrorDetail = previous;
+    await new Promise((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
 
 test("normalizeProxyPathname strips /api prefix before forwarding to service", () => {
   assert.equal(

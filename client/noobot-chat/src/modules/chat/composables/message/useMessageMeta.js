@@ -3,9 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { computed, watch } from "vue";
-import { useLocale } from "../../../../shared/i18n/useLocale.js";
-import { logResendDebug, summarizeDebugMessage } from "../../../debug/loggers/resendDebugLogger.js";
+import { computed } from "vue";
 import { getMessageTurnScopeId } from "../../model/messageIdentity.js";
 import { storeToRefs } from "pinia";
 import { useChatStore } from "../../stores/useChatStore.js";
@@ -13,22 +11,11 @@ import {
   resolveTurnRuntimeByScope,
   turnRuntimeDisplayState,
 } from "../../runtime/run-state-machine/turnRuntimeRegistry.js";
-import {
-  MESSAGE_TERMINAL_OUTCOME,
-  normalizeTerminalOutcome,
-  STATUS_STEP_STAGE,
-} from "../../runtime/sessionRunStateMachine.js";
+import { STATUS_STEP_STAGE } from "../../runtime/sessionRunStateMachine.js";
 import { resolveStatusStepPresentation } from "../../model/messagePresentation.js";
 import { text } from "@noobot/shared/value";
 
-const SUB_TASK_STATUS_TEXT_KEY = Object.freeze({
-  [MESSAGE_TERMINAL_OUTCOME.STOPPED]: "message.subtaskStopped",
-  [MESSAGE_TERMINAL_OUTCOME.FAILED]: "message.subtaskFailed",
-  [MESSAGE_TERMINAL_OUTCOME.GENERATED]: "message.subtaskDone",
-});
-
 export function useMessageMeta({ getMessageItem = () => ({}), getRuntimeView = null } = {}) {
-  const { translate } = useLocale();
   const { turnRuntimeRegistry } = storeToRefs(useChatStore());
   const messageModelLabel = computed(() => {
     const messageItem = getMessageItem() || {};
@@ -41,36 +28,6 @@ export function useMessageMeta({ getMessageItem = () => ({}), getRuntimeView = n
     if (modelAlias && modelName) return `${modelAlias} (${modelName})`;
     return modelAlias || modelName || "";
   });
-
-  const subTaskStatusText = computed(() => {
-    const messageItem = getMessageItem() || {};
-    if (messageItem.pending) return translate("message.subtaskProcessing");
-    const terminalOutcome = normalizeTerminalOutcome(messageItem.terminalOutcome);
-    return translate(SUB_TASK_STATUS_TEXT_KEY[terminalOutcome] || "message.subtaskDone");
-  });
-
-  const subTaskStatusSignature = computed(() => {
-    const messageItem = getMessageItem() || {};
-    return [
-      messageItem.pending === true ? "pending" : "settled",
-      normalizeTerminalOutcome(messageItem.terminalOutcome),
-      subTaskStatusText.value,
-    ].join("|");
-  });
-
-  watch(
-    subTaskStatusSignature,
-    () =>
-      logResendDebug("ui.messageMeta", () => {
-        const messageItem = getMessageItem() || {};
-        return {
-          message: summarizeDebugMessage(messageItem),
-          terminalOutcome: normalizeTerminalOutcome(messageItem.terminalOutcome),
-          subTaskStatusText: subTaskStatusText.value,
-        };
-      }),
-    { immediate: true, flush: "post" },
-  );
 
   const statusStepState = computed(() => {
     const messageItem = getMessageItem() || {};
@@ -98,7 +55,6 @@ export function useMessageMeta({ getMessageItem = () => ({}), getRuntimeView = n
 
   return {
     messageModelLabel,
-    subTaskStatusText,
     statusStepState,
   };
 }

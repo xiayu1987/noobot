@@ -9,13 +9,10 @@ import { selectTurnPresentations } from "../../../chat/runtime/engine/turnPresen
 import { createTurnRuntimeRegistryState } from "../../../chat/runtime/run-state-machine/turnRuntimeRegistry.js";
 import { createWorkflowNodeStateRegistry } from "../../../chat/stores/workflowEventOperations.js";
 import { selectSessionContentMessages } from "@noobot/session-protocol/session-detail";
-import { text } from "@noobot/shared/value";
+import { requireFunctionDependencies, text } from "@noobot/shared/value";
 
-export function buildSessionDetailProjection({
-  sessionDetail = {},
-  sessionDocs = [],
-  makeViewMessage,
-} = {}) {
+export function buildSessionDetailProjection({ sessionDetail, sessionDocs = [], makeViewMessage }) {
+  requireFunctionDependencies("buildSessionDetailProjection", { makeViewMessage });
   const messages = selectSessionContentMessages(sessionDetail);
   const sessionId = text(sessionDetail.sessionId);
   const normalizedMessages = buildNormalizedDetailMessages({

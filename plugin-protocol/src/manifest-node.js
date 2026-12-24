@@ -3,7 +3,8 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import fs, { lstat, readFile, realpath } from "node:fs/promises";
+import fs, { lstat, open, realpath } from "node:fs/promises";
+import { constants } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { PLUGIN_PROTOCOL_VERSION, PLUGIN_SURFACE } from "./activation.js";
@@ -42,8 +43,12 @@ function manifestError(file, cause) {
 }
 
 async function readRegularFile(file) {
-  if (!(await lstat(file)).isFile()) throw new TypeError("expected a regular JSON file");
-  return readFile(file, "utf8");
+  await using handle = await open(
+    file,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  if (!(await handle.stat()).isFile()) throw new TypeError("expected a regular JSON file");
+  return handle.readFile("utf8");
 }
 
 function assertPluginFileInside(root, file, kind) {
@@ -88,7 +93,7 @@ export async function resolvePluginLocalModule(pluginDir, modulePath) {
 async function readFragment(root, ref) {
   const file = path.join(root, ref);
   try {
-    return JSON.parse(await readFile(await requirePluginFile(root, file, "fragment"), "utf8"));
+    return JSON.parse(await readRegularFile(await requirePluginFile(root, file, "fragment")));
   } catch (cause) {
     throw manifestError(file, cause);
   }

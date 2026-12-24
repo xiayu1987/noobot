@@ -113,6 +113,18 @@ test("optional discovery skips only a missing index, not a missing fragment", as
   await assert.rejects(loadPluginManifest(plugin, { optional: true }), /limits\.json.*ENOENT/);
 });
 
+test("manifest index rejects symbolic links and directories", async (context) => {
+  const { root, plugin } = await setup(context);
+  const index = path.join(plugin, "manifest.json");
+  await rm(index);
+  await symlink(path.join(root, "outside.json"), index);
+  await writeFile(path.join(root, "outside.json"), "{}");
+  await assert.rejects(loadPluginManifest(plugin));
+  await rm(index);
+  await mkdir(index);
+  await assert.rejects(loadPluginManifest(plugin), /regular JSON file/);
+});
+
 test("rejects wrong versions, inline overrides, recursive, repeated and escaping references", async (t) => {
   const { plugin, index, write } = await setup(t);
   await index(references, { manifestFormatVersion: 0 });

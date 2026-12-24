@@ -296,7 +296,7 @@ watch(
   { immediate: true, deep: true },
 );
 
-const { messageModelLabel, subTaskStatusText, statusStepState } = useMessageMeta({
+const { messageModelLabel, statusStepState } = useMessageMeta({
   getMessageItem: () => props.messageItem,
   getRuntimeView: () => messageRuntime.value,
 });
@@ -421,7 +421,6 @@ const extensionRendererContext = computed(() => {
     onCopyMessageRich: handleCopyAssistantMessageRich,
     onCopyMessageText: handleCopyMessageText,
     translate,
-    subTaskStatusText: subTaskStatusText.value,
     statusStepState: statusStepState.value,
     displayedAttachments: displayedAttachments.value,
     canPreviewAttachment,

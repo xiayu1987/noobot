@@ -256,6 +256,9 @@ export function createTerminalResolutionCoordinator({
     };
 
     const settleResolvedResponse = (response) => {
+      if (generation !== entry.generation || disposed) {
+        return { applied: false, reason: "terminal_resolution_cancelled" };
+      }
       const result = applyTurnTerminalResolution(response);
       traceApplyResult(result);
       if (generation !== entry.generation) return result;
@@ -274,14 +277,25 @@ export function createTerminalResolutionCoordinator({
       const delay = response.retryAfterMs;
       trace("stateMachine.terminal.retry", { ...identity, retry: retry + 1, delayMs: delay });
       let timerId;
+      let resolveRetryPromise;
       const retryPromise = new Promise((resolveRetry) => {
+        resolveRetryPromise = resolveRetry;
         timerId = setTimeout(() => {
           if (entry.timer?.id === timerId) entry.timer = null;
           if (entry.inFlight === request) entry.inFlight = null;
           resolveRetry(followUp({ retry: retry + 1 }));
         }, delay);
       });
-      entry.timer = { id: timerId, promise: retryPromise };
+      const timer = {
+        id: timerId,
+        promise: retryPromise,
+        cancel(reason) {
+          clearTimeout(timerId);
+          if (entry.timer === timer) entry.timer = null;
+          resolveRetryPromise({ applied: false, reason });
+        },
+      };
+      entry.timer = timer;
       return retryPromise;
     };
 
@@ -309,6 +323,9 @@ export function createTerminalResolutionCoordinator({
     };
 
     const settleResponse = (response) => {
+      if (generation !== entry.generation || disposed) {
+        return { applied: false, reason: "terminal_resolution_cancelled" };
+      }
       traceFetchResult(response);
       const validation = validateTurnTerminalResolution(response);
       if (!validation.valid) return settleInvalidResponse(response, validation.errors);
@@ -381,14 +398,16 @@ export function createTerminalResolutionCoordinator({
   const invalidate = (sessionId, turnScopeId) => {
     const key = keyOf(userId, sessionId, turnScopeId);
     const entry = entries.get(key);
-    if (entry?.timer?.id) clearTimeout(entry.timer.id);
+    if (entry) entry.generation += 1;
+    entry?.timer?.cancel("terminal_resolution_invalidated");
     entries.delete(key);
   };
 
   const dispose = () => {
     disposed = true;
     for (const entry of entries.values()) {
-      if (entry.timer?.id) clearTimeout(entry.timer.id);
+      entry.generation += 1;
+      entry.timer?.cancel("terminal_resolution_disposed");
     }
     entries.clear();
   };

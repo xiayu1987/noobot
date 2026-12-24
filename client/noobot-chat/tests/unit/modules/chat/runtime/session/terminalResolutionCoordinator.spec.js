@@ -519,6 +519,55 @@ describe("terminalResolutionCoordinator", () => {
     }
   });
 
+  it.each([
+    ["invalidate", "terminal_resolution_invalidated"],
+    ["dispose", "terminal_resolution_disposed"],
+  ])("settles a scheduled retry when the coordinator is %s", async (operation, reason) => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = vi.fn(async () => response({ resolved: false, retryable: true }));
+      const coordinator = createTerminalResolutionCoordinator({
+        userId: "u-1",
+        fetcher: serveTerminal(fetcher),
+        applyTurnTerminalResolution: vi.fn(),
+      });
+      const pending = coordinator.resolve("s-1", "t-1");
+      await vi.advanceTimersByTimeAsync(0);
+      coordinator[operation](...(operation === "invalidate" ? ["s-1", "t-1"] : []));
+      await expect(pending).resolves.toMatchObject({ applied: false, reason });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["invalidate", "dispose"])("ignores a response returned after %s", async (operation) => {
+    let returnResponse;
+    const fetcher = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          returnResponse = resolve;
+        }),
+    );
+    const apply = vi.fn(() => ({ applied: true }));
+    const coordinator = createTerminalResolutionCoordinator({
+      userId: "u-1",
+      fetcher: serveTerminal(fetcher),
+      applyTurnTerminalResolution: apply,
+    });
+    const pending = coordinator.resolve("s-1", "t-1");
+    await Promise.resolve();
+    await Promise.resolve();
+    coordinator[operation](...(operation === "invalidate" ? ["s-1", "t-1"] : []));
+    returnResponse({ ok: true, ...response() });
+    await expect(pending).resolves.toMatchObject({
+      applied: false,
+      reason: "terminal_resolution_cancelled",
+    });
+    expect(apply).not.toHaveBeenCalled();
+  });
+
   it("does not reproject a resolved response after the single authoritative commit is rejected", async () => {
     const fetcher = vi.fn(async () => response());
     const apply = vi.fn(() => ({

@@ -109,6 +109,35 @@ test("pending recursive cleanup owns overlapping directories in either direction
   }
 });
 
+test("directory overlap lookup ignores siblings and preserves first pending target", () => {
+  const child = {
+    sessionId: "child",
+    directory: ["runtime", "session", "parent", "child"],
+  };
+  const parent = { sessionId: "parent", directory: ["runtime", "session", "parent"] };
+  const deletionKey = sessionBranchDeletionKey(["child", "parent"]);
+  const state = {
+    sessions: { child: 1, parent: 1 },
+    branchDeletions: {
+      [deletionKey]: {
+        targets: [child, parent],
+        pluginHandlerIds: [],
+        nextStage: SESSION_DELETION_STAGE.DIRECTORIES,
+      },
+    },
+  };
+
+  assert.throws(() => requireBranchDeletionDirectoriesAvailable(state, [parent]), {
+    code: SESSION_TOMBSTONE_ERROR.DELETION_CONFLICT,
+    details: { sessionId: "parent", deletionKey, pendingSessionId: "child" },
+  });
+  assert.doesNotThrow(() =>
+    requireBranchDeletionDirectoriesAvailable(state, [
+      { sessionId: "sibling", directory: ["runtime", "session", "sibling"] },
+    ]),
+  );
+});
+
 test("branch deletion advances only the persisted stage that cleanup completed", () => {
   const operation = {
     targets: [{ sessionId: "s1", directory: ["runtime", "session", "s1"] }],

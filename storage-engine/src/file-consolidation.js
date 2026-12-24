@@ -4,22 +4,27 @@
  * SPDX-License-Identifier: MIT
  */
 import { createHash } from "node:crypto";
+import { constants } from "node:fs";
 import { filePath as path } from "@noobot/path-resolver";
 import {
   requireStorageConsolidationIntent,
   STORAGE_CONSOLIDATION_SUFFIX,
 } from "@noobot/storage-protocol";
-import { fsReadFile, fsLstat, fsUnlink } from "./fs-adapter.js";
+import { fsOpen, fsUnlink } from "./fs-adapter.js";
 import { writeDurableJsonFile, syncStorageDirectory } from "./durable-file.js";
 
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 async function readRegularFile(file, optional = false) {
   try {
-    const stat = await fsLstat(file);
+    await using handle = await fsOpen(
+      file,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    const stat = await handle.stat();
     if (!stat.isFile() || stat.nlink !== 1)
       throw new TypeError(`Consolidation requires a single-link regular file: ${file}`);
-    return await fsReadFile(file);
+    return await handle.readFile();
   } catch (error) {
     if (optional && error.code === "ENOENT") return null;
     throw error;

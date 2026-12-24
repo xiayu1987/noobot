@@ -52,12 +52,26 @@ test("@core PBE-052 回答显示后发送、锁失败、停止并删除的 canon
   await selectPlugins(noobot.page, []);
 
   const firstOffset = commandsForSession(protocolCapture, noobot.sessionId).length;
-  const commandDirectory = path.join(workspaceRoot(), noobot.userId, runOpsWorkdir());
-  await fs.mkdir(commandDirectory, { recursive: true });
+  const commandRoot = path.join(workspaceRoot(), noobot.userId, runOpsWorkdir());
+  await fs.mkdir(commandRoot, { recursive: true });
+  const commandDirectory = await fs.mkdtemp(path.join(commandRoot, "pbe052-"));
   const interjectionRelease = path.join(commandDirectory, "pbe052-interjection-release");
+  await fs.writeFile(
+    path.join(commandDirectory, "pbe052-interjection.json"),
+    JSON.stringify({ release: interjectionRelease, timeoutMs: PROTOCOL_TIMEOUTS.model }),
+    { flag: "wx" },
+  );
   const firstDelayedCommand = await nodeScriptCommand(
     commandDirectory,
-    `import fs from 'node:fs';import {setTimeout} from 'node:timers/promises';const deadline=Date.now()+${PROTOCOL_TIMEOUTS.model};while(!fs.existsSync(${JSON.stringify(interjectionRelease)})){if(Date.now()>deadline)throw new Error('interjection barrier timed out');await setTimeout(100)}process.stdout.write('PBE052-FIRST\\n')`,
+    `import fs from 'node:fs';
+import {setTimeout} from 'node:timers/promises';
+const {release, timeoutMs}=JSON.parse(fs.readFileSync(new URL('./pbe052-interjection.json',import.meta.url),'utf8'));
+const deadline=Date.now()+timeoutMs;
+while(!fs.existsSync(release)){
+  if(Date.now()>deadline)throw new Error('interjection barrier timed out');
+  await setTimeout(100);
+}
+process.stdout.write('PBE052-FIRST\\n');`,
   );
   await sendMessage(
     noobot.page,
@@ -149,9 +163,17 @@ test("@core PBE-052 回答显示后发送、锁失败、停止并删除的 canon
     "pbe052-tool-finished",
   );
   const secondOffset = commandsForSession(protocolCapture, noobot.sessionId).length;
+  await fs.writeFile(
+    path.join(commandDirectory, "pbe052-markers.json"),
+    JSON.stringify({ started: toolStartedMarker, finished: toolFinishedMarker }),
+    { flag: "wx" },
+  );
   const delayedCommand = await nodeScriptCommand(
     commandDirectory,
-    `import fs from 'node:fs';fs.writeFileSync(${JSON.stringify(toolStartedMarker)},'started');setTimeout(()=>{fs.writeFileSync(${JSON.stringify(toolFinishedMarker)},'finished');console.log('PBE052-DURABLE')},8000)`,
+    `import fs from 'node:fs';
+const {started,finished}=JSON.parse(fs.readFileSync(new URL('./pbe052-markers.json',import.meta.url),'utf8'));
+fs.writeFileSync(started,'started');
+setTimeout(()=>{fs.writeFileSync(finished,'finished');console.log('PBE052-DURABLE')},8000);`,
   );
   await sendMessage(
     noobot.page,

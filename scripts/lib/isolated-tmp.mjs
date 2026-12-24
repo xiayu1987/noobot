@@ -17,16 +17,8 @@ export const ISOLATED_TMP_ENV = "NOOBOT_TEST_TMP_DIR";
 const DEFAULT_TMP_MIN_AGE_MS = DEVELOPMENT_THRESHOLDS.time.isolatedTmpMinAgeMs;
 
 async function openPruneLock(file) {
-  try {
-    return await open(file, "wx+", 0o600);
-  } catch (error) {
-    if (error.code !== "EEXIST") throw error;
-  }
-  const flags =
-    process.platform === "win32"
-      ? constants.O_RDWR
-      : constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-  return open(file, flags);
+  const flags = constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  return open(file, flags, 0o600);
 }
 
 async function assertPruneLock(handle, file) {

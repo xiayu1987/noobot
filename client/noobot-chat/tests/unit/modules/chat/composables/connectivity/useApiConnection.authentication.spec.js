@@ -599,4 +599,61 @@ describe("useApiConnection authentication recovery", () => {
       vi.useRealTimers();
     }
   });
+  it("normalizes the server-projected scenario and plugin contract during authentication", async () => {
+    connectApi.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        userId: "admin",
+        apiKey: "scenario-key",
+        role: "user",
+        scenarios: {
+          default: "programming",
+          definitions: {
+            programming: {
+              name: "编程",
+              description: "编程场景",
+              model: "coder",
+              tools: [" help ", ""],
+              context: ["memory"],
+              services: ["workspace"],
+              mcpServers: ["local"],
+            },
+          },
+        },
+        plugins: {
+          "example-plugin": { description: " Example ", enabled: true, mode: "ON" },
+        },
+        pluginQuickSettingsCatalog: [{ pluginId: "example-plugin", settings: [] }],
+        enabledModels: [{ alias: "coder", model: "model-v1" }],
+        defaultModelAlias: "coder",
+        toolNameBindings: {},
+      }),
+    });
+    const connection = useApiConnection({ userId: ref("admin") });
+    connection.connectCode.value = "connect-code";
+
+    await expect(connection.connectBackend({ silent: true })).resolves.toBe(true);
+
+    expect(connection.scenarioConfig.value).toEqual({
+      default: "programming",
+      definitions: {
+        programming: {
+          name: "编程",
+          description: "编程场景",
+          model: "coder",
+          tools: ["help"],
+          context: ["memory"],
+          services: ["workspace"],
+          mcpServers: ["local"],
+        },
+      },
+      plugins: {
+        "example-plugin": { description: "Example", enabled: true, mode: "on" },
+      },
+      pluginQuickSettingsCatalog: [{ pluginId: "example-plugin", settings: [] }],
+      enabledModels: [expect.objectContaining({ alias: "coder", model: "model-v1" })],
+      defaultModelAlias: "coder",
+    });
+  });
 });

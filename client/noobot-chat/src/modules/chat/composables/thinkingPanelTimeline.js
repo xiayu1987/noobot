@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { computed, onWatcherCleanup, ref, watch } from "vue";
+import { requireFunctionDependencies } from "@noobot/shared/value";
 import {
   getMessageDialogProcessId,
   getMessageRole,
@@ -55,11 +56,8 @@ import { selectThinkingRoundTimeline } from "./thinkingRoundTimeline.js";
 
 const EMPTY_TIMELINE_MESSAGE = Object.freeze({});
 
-export function useThinkingTimeline(
-  props,
-  getRuntimeView,
-  { shouldLoadThinkingDetail = () => true } = {},
-) {
+export function useThinkingTimeline(props, getRuntimeView, { shouldLoadThinkingDetail }) {
+  requireFunctionDependencies("useThinkingTimeline", { getRuntimeView, shouldLoadThinkingDetail });
   const roundTimeline = computed(() =>
     getMessageTurnScopeId(props.messageItem) && Array.isArray(props.allMessages)
       ? selectThinkingRoundTimeline(props.allMessages, props.messageItem)
