@@ -5,7 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -90,6 +90,27 @@ test("ripgrep file search treats a leading-dash query as a literal pattern", asy
     assert.equal(result.matches.length, 1);
     assert.equal(result.matches[0].filePath, "theme.css");
     assert.match(result.matches[0].text, /--surface-color/);
+  } finally {
+    await rm(rootPath, { recursive: true, force: true });
+  }
+});
+test("ripgrep file search keeps system directory exclusions after a user glob", async () => {
+  const rootPath = await mkdtemp(path.join(tmpdir(), "noobot-excluded-file-search-"));
+  try {
+    const gitPath = path.join(rootPath, ".git");
+    await mkdir(gitPath, { recursive: true });
+    await writeFile(path.join(gitPath, "config"), "EXCLUDED_MARKER\n", "utf8");
+
+    const result = await searchFilesWithRipgrep({
+      ...SEARCH_INPUT,
+      abortSignal: new AbortController().signal,
+      rootPath,
+      query: "EXCLUDED_MARKER",
+      glob: "**/*",
+    });
+
+    assert.deepEqual(result.matches, []);
+    assert.equal(result.truncated, false);
   } finally {
     await rm(rootPath, { recursive: true, force: true });
   }

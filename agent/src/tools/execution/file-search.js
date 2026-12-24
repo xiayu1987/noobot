@@ -106,11 +106,11 @@ const RIPGREP_EXCLUDED_GLOBS = [
 
 function buildRipgrepArgs({ query, target, isRegex, caseSensitive, glob, contextLines, encoding }) {
   const args = ["--json", "--text", "--line-number", "--column", "--encoding", encoding];
-  for (const excluded of RIPGREP_EXCLUDED_GLOBS) args.push("--glob", excluded);
   if (contextLines > 0) args.push("--context", String(contextLines));
   if (!caseSensitive) args.push("-i");
   if (!isRegex) args.push("-F");
   if (glob) args.push("--glob", glob);
+  for (const excluded of RIPGREP_EXCLUDED_GLOBS) args.push("--glob", excluded);
   args.push("--", query, target);
   return args;
 }
