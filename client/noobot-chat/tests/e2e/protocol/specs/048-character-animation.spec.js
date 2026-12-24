@@ -10,7 +10,7 @@ import {
   RUNTIME_EVENT_CATEGORIES,
   RUNTIME_EVENT_SCOPES,
 } from "@noobot/runtime-events";
-import { test, expect, installE2eModelPreferences } from "../fixtures/noobot.fixture.js";
+import { test, expect } from "../fixtures/noobot.fixture.js";
 import { connectThroughUi, readE2eCredentials } from "../fixtures/auth.fixture.js";
 import {
   openComposerOptions,
@@ -340,7 +340,6 @@ test("@full PBE-048 导入勾选 GLB 后工具生成权威动画并渲染唯一�
     ...devices["iPhone 13"],
     launchOptions: { chromiumSandbox: false },
   });
-  await installE2eModelPreferences(mobileContext);
   const mobilePage = await mobileContext.newPage();
   protocolCapture.bindPage(mobilePage);
   try {

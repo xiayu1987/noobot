@@ -30,76 +30,52 @@ import { PROTOCOL_TIMEOUTS } from "../helpers/protocol-timeouts.js";
 import { text } from "@noobot/shared/value";
 import { PERF_HARNESS_MODELS } from "../../../../../../scripts/mock-model-service/performance-contract.mjs";
 
-const E2E_MODEL_ALIAS = text(process.env.NOOBOT_E2E_MODEL_ALIAS) || "GLM_5_3";
+import { CHAT_PREFERENCES_ROUTE, mergePreferences } from "@noobot/shared/chat-preferences";
+
+const E2E_MODEL_ALIAS = text(process.env.NOOBOT_E2E_MODEL_ALIAS);
 const E2E_STREAM_OUTPUT = text(process.env.NOOBOT_E2E_STREAM_OUTPUT).toLowerCase() === "true";
 
-export async function installE2eModelPreferences(pageOrContext) {
-  const e2eUserId = readE2eCredentials().userId;
-  await pageOrContext.addInitScript(
-    ({ modelAlias, userId, streamOutput, harnessModels }) => {
-      if (location.protocol !== "http:" && location.protocol !== "https:") return;
-      const setInitialValue = (key, value, { force = false } = {}) => {
-        if (force || localStorage.getItem(key) === null) localStorage.setItem(key, value);
-      };
-      const scenarioModels = { full: modelAlias, programming: modelAlias, text: modelAlias };
-      const scenarioSelections = Object.fromEntries(
-        Object.entries(scenarioModels).map(([scenario, value]) => [
-          scenario,
-          { value, source: "user" },
-        ]),
-      );
-      const pluginModels = Object.fromEntries(
-        Object.keys(scenarioModels).map((scenario) => [
-          scenario,
-          {
-            harness: {
-              stepModels: {
-                planning: modelAlias,
-                guidance: modelAlias,
-                acceptance: modelAlias,
-                default: modelAlias,
-                ...harnessModels,
-              },
-            },
-            workflow: { semanticModel: modelAlias },
-          },
-        ]),
-      );
-      setInitialValue("noobot_selected_model", modelAlias, { force: true });
-      setInitialValue("noobot_stream_output", streamOutput ? "true" : "false", { force: true });
-      setInitialValue("noobot_safe_confirm", "false", { force: true });
-      setInitialValue("noobot_selected_model_by_scenario", JSON.stringify(scenarioModels), {
-        force: true,
-      });
-      setInitialValue(
-        "noobot_selected_model_selection_by_scenario_v2",
-        JSON.stringify(scenarioSelections),
-        { force: true },
-      );
-      setInitialValue(
-        "noobot_plugin_preferences",
-        JSON.stringify({ version: 1, scenarios: pluginModels }),
-        { force: true },
-      );
-      setInitialValue("noobot_bot_scenario", "full");
-      setInitialValue(
-        "noobot_memory_model_by_scenario_v1",
-        JSON.stringify({ __default__: modelAlias, ...scenarioModels }),
-        { force: true },
-      );
-      const pluginBaselineKey = "noobot_e2e_plugin_baseline_initialized";
-      if (sessionStorage.getItem(pluginBaselineKey) !== "1") {
-        localStorage.setItem(`noobot_selected_plugins:${encodeURIComponent(userId)}`, "[]");
-        sessionStorage.setItem(pluginBaselineKey, "1");
-      }
-    },
-    {
-      modelAlias: E2E_MODEL_ALIAS,
-      userId: e2eUserId,
-      streamOutput: E2E_STREAM_OUTPUT,
-      harnessModels: process.env.NOOBOT_E2E_PERF === "1" ? PERF_HARNESS_MODELS : {},
-    },
+function baselinePreferences(scenarios) {
+  const value = E2E_MODEL_ALIAS;
+  const byScenario = (setting) => Object.fromEntries(scenarios.map((key) => [key, setting]));
+  const stepModels = {
+    planning: value,
+    guidance: value,
+    acceptance: value,
+    default: value,
+    ...(process.env.NOOBOT_E2E_PERF === "1" ? PERF_HARNESS_MODELS : {}),
+  };
+  return {
+    botScenario: "full",
+    streamOutput: E2E_STREAM_OUTPUT,
+    safeConfirm: false,
+    selectedPlugins: [],
+    models: byScenario({ value, source: "user" }),
+    memoryModels: { __default__: value, ...byScenario(value) },
+    pluginOptions: byScenario({ harness: { stepModels }, workflow: { semanticModel: value } }),
+  };
+}
+
+async function installE2eModelPreferences(request, credentials) {
+  const connection = await playwrightRequestWithHttpAdmission(() =>
+    request.post("/api/internal/connect", { data: credentials }),
   );
+  expect(connection.ok()).toBe(true);
+  const { apiKey, preferences, scenarios, enabledModels } = await connection.json();
+  expect(enabledModels.map(({ alias }) => alias)).toContain(E2E_MODEL_ALIAS);
+  const { version, revision, values } = preferences;
+  const changes = baselinePreferences(Object.keys(scenarios.definitions));
+  const expected = mergePreferences(values, changes);
+  const response = await playwrightRequestWithHttpAdmission(() =>
+    request.patch(`/api${CHAT_PREFERENCES_ROUTE}`, {
+      headers: { "x-api-key": apiKey },
+      data: { version, revision, changes },
+    }),
+  );
+  expect(response.ok()).toBe(true);
+  const saved = { version, revision: revision + 1, values: expected };
+  expect((await response.json()).preferences).toEqual(saved);
+  return saved;
 }
 
 function expectedModelAlias(invocation) {
@@ -283,18 +259,15 @@ async function auditSessionSummaryPersistence({
 
 export const test = artifactTest.extend({
   createClient: async ({ openClient }, use) => {
-    await use(async () => {
-      const client = await openClient();
-      await installE2eModelPreferences(client.context);
-      return client;
-    });
+    await use(openClient);
   },
-  noobot: async ({ page, baseURL }, use, testInfo) => {
+  noobot: async ({ page, baseURL, request }, use, testInfo) => {
     const credentials = readE2eCredentials();
     const policy = modelObservationPolicyForTitle(testInfo.title);
-    await installE2eModelPreferences(page);
+    const preferences = await installE2eModelPreferences(request, credentials);
     await page.goto(new URL("/", baseURL).href);
     const connectConfig = await connectThroughUi(page, credentials);
+    expect(connectConfig.preferences).toEqual(preferences);
     const { apiKey: _apiKey, ...publicConnectConfig } = connectConfig || {};
     const connectEvidenceDir = testInfo.outputPath("protocol-evidence");
     const connectEvidencePath = path.join(connectEvidenceDir, "connect-config.json");
