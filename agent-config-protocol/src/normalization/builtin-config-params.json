@@ -72,6 +72,10 @@
     "DASHSCOPE_API_KEY_MCP": {
       "zh-CN": "百炼 MCP 服务专用 API 密钥。",
       "en-US": "Dedicated API key for the DashScope MCP service."
+    },
+    "FLOO_KEY": {
+      "zh-CN": "Floo MCP 服务 API 密钥，启用 mcp_servers.floo 时填写。",
+      "en-US": "Floo API key for the Floo MCP server; set it when enabling mcp_servers.floo."
     }
   }
 }
