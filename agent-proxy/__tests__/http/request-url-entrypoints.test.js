@@ -4,6 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 import test from "node:test";
+import {
+  desktopProxyRoutes,
+  proxyRouteId,
+  desktopProxyMismatch,
+} from "@noobot/runtime-topology-protocol/desktop-proxy";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -60,7 +65,7 @@ async function waitForServer(child, port, errors) {
   assert.fail(`proxy did not start: ${errors()}`);
 }
 
-async function startProxy(t, upstreamHttpBase) {
+async function startProxy(t, upstreamHttpBase, overrides = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "proxy-url-contract-"));
   let child = null;
   t.after(async () => {
@@ -88,6 +93,7 @@ async function startProxy(t, upstreamHttpBase) {
         AGENT_PROXY_FRONTEND_ROOT: root,
         AGENT_PROXY_HTTP_RATE_LIMIT_ENABLED: "true",
         ...(upstreamHttpBase ? { AGENT_PROXY_UPSTREAM_HTTP_BASE: upstreamHttpBase } : {}),
+        ...overrides,
       },
       stdio: ["ignore", "ignore", "pipe"],
     },
@@ -99,6 +105,36 @@ async function startProxy(t, upstreamHttpBase) {
   await waitForServer(child, port, () => stderr);
   return { port, child, root };
 }
+
+test("proxy reports the effective desktop routes without exposing upstream URLs", async (t) => {
+  const servicePort = await availablePort();
+  const origin = `http://127.0.0.1:${servicePort}`;
+  const upstream = `ws://127.0.0.1:${servicePort}/chat/ws`;
+  const expected = proxyRouteId(desktopProxyRoutes(origin));
+  for (const overrides of [
+    {},
+    { AGENT_PROXY_FRONTEND_ROOT: "" },
+    { AGENT_PROXY_UPSTREAM_WS_URL: `${upstream}/other` },
+    { AGENT_PROXY_UPSTREAM_HTTP_BASE: `${origin}/private` },
+    { AGENT_PROXY_UPSTREAM_HTTP_STRIP_PREFIX: "/other" },
+  ]) {
+    const { port } = await startProxy(t, origin, {
+      AGENT_PROXY_UPSTREAM_WS_URL: upstream,
+      AGENT_PROXY_UPSTREAM_HTTP_STRIP_PREFIX: "/api",
+      ...overrides,
+    });
+    const response = await fetch(`http://127.0.0.1:${port}/health`);
+    const health = await response.json();
+    assert.equal(health.ok, true);
+    assert.equal(health.service, "agentProxy");
+    assert.equal(
+      desktopProxyMismatch(health, expected) === null,
+      Object.keys(overrides).length === 0,
+    );
+    if (overrides.AGENT_PROXY_FRONTEND_ROOT === "") assert.equal(health.desktopRouteId, null);
+    assert.ok(!JSON.stringify(health).includes(origin));
+  }
+});
 
 test("proxy entrypoints reject invalid URLs before frontend serving or WebSocket upgrade", async (t) => {
   const { port, child } = await startProxy(t);

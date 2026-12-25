@@ -344,6 +344,10 @@ export default {
       name: "文本输入字符上限",
       description: "桌面文本输入允许的最大字符数。",
     },
+    proxyHealthMaxBytes: {
+      name: "桌面代理健康检查响应字节上限",
+      description: "桌面代理健康检查允许读取的响应体最大字节数。",
+    },
   },
   rdp: {
     maxCredentialBytes: {

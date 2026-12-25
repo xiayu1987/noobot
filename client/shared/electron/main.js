@@ -20,7 +20,11 @@ import { createDesktopWindowManager } from "./runtime/window.js";
 import { createDesktopBootstrap } from "./runtime/bootstrap.js";
 import { createStartupConfigRequesters, registerStartupIpcHandlers } from "./ipc/startup.js";
 import { createDependencyProcessTools } from "./dependencies/process.js";
-import { resolveDesktopClientUrl, resolveDesktopPorts } from "./runtime/topology.js";
+import {
+  resolveDesktopClientUrl,
+  resolveDesktopService,
+  desktopProxyPolicy,
+} from "./runtime/topology.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,17 +35,10 @@ const packagedBackendRoot = path.join(process.resourcesPath, "backend");
 
 installEarlyDiagnostics({ app, filename: __filename, dirname: __dirname });
 
-const { servicePort, agentProxyPort } = await resolveDesktopPorts();
-appendEarlyLog(`[main:ports] service=${servicePort} proxy=${agentProxyPort}`);
-const serviceOrigin = String(
-  process.env.NOOBOT_SERVICE_URL || `http://127.0.0.1:${servicePort}`,
-).replace(/\/$/, "");
+const { port: servicePort, origin: serviceOrigin } = await resolveDesktopService(process.env);
+const proxyPolicy = desktopProxyPolicy(process.env);
+appendEarlyLog(`[main:service] ${serviceOrigin}`);
 const healthUrl = `${serviceOrigin}/health`;
-const agentProxyOrigin = String(
-  process.env.NOOBOT_AGENT_PROXY_URL || `http://127.0.0.1:${agentProxyPort}`,
-).replace(/\/$/, "");
-const agentProxyHealthUrl = `${agentProxyOrigin}/health`;
-const defaultClientUrl = resolveDesktopClientUrl(process.env);
 const agentProxyStartupTimeoutMs = TIME_THRESHOLDS.desktop.agentProxyStartupTimeoutMs;
 const pollIntervalMs = TIME_THRESHOLDS.desktop.startupPollIntervalMs;
 const startupDebugEnabled = /^(1|true|yes|on)$/i.test(
@@ -83,8 +80,7 @@ const {
   app,
   getLanguage: resolveDesktopLanguage,
   dirname: __dirname,
-  agentProxyOrigin,
-  defaultClientUrl,
+  getClientOrigin,
   appendEarlyLog,
   appendDesktopLog,
   sendStatus,
@@ -177,31 +173,38 @@ const { requestSuperAdminConfig, requestMissingConfigParams, requestDependencySe
     },
   });
 
-const { ensureServiceStarted, stopManagedService, setBackendRecoveredHandler } =
-  createDesktopServiceManager({
-    app,
-    repoRoot,
-    packagedBackendRoot,
-    servicePort,
-    agentProxyPort,
-    serviceOrigin,
-    healthUrl,
-    agentProxyHealthUrl,
-    agentProxyStartupTimeoutMs,
-    pollIntervalMs,
-    sendStatus,
-    getLogFilePath,
-    appendServiceLog,
-    appendAgentProxyLog,
-    ensureDesktopGlobalConfig,
-    getDesktopConfigState: () => desktopConfigState,
-    setDesktopConfigState,
-    prepareRuntimeParams: prepareDesktopRuntimeParams,
-    requestSuperAdminConfig,
-    requestMissingConfigParams,
-    requestDependencySetup,
-    inspectDependencies,
-  });
+const {
+  ensureServiceStarted,
+  stopManagedService,
+  setBackendRecoveredHandler,
+  getAgentProxyOrigin,
+} = createDesktopServiceManager({
+  app,
+  repoRoot,
+  packagedBackendRoot,
+  servicePort,
+  proxyPolicy,
+  serviceOrigin,
+  healthUrl,
+  agentProxyStartupTimeoutMs,
+  pollIntervalMs,
+  sendStatus,
+  getLogFilePath,
+  appendServiceLog,
+  appendAgentProxyLog,
+  ensureDesktopGlobalConfig,
+  getDesktopConfigState: () => desktopConfigState,
+  setDesktopConfigState,
+  prepareRuntimeParams: prepareDesktopRuntimeParams,
+  requestSuperAdminConfig,
+  requestMissingConfigParams,
+  requestDependencySetup,
+  inspectDependencies,
+});
+
+function getClientOrigin() {
+  return app.isPackaged ? getAgentProxyOrigin() : resolveDesktopClientUrl(process.env);
+}
 
 const { boot, openNoobot, recoverNoobot, hasBootStarted } = createDesktopBootstrap({
   createWindow,
@@ -214,7 +217,6 @@ const { boot, openNoobot, recoverNoobot, hasBootStarted } = createDesktopBootstr
   appendDesktopLog,
   appendStartupLog,
   healthUrl,
-  defaultClientUrl,
 });
 setBackendRecoveredHandler(recoverNoobot);
 

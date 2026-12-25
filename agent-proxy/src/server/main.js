@@ -39,6 +39,11 @@ import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { text } from "@noobot/shared/value";
 import { createFrontendStaticHandler } from "./frontend-static.js";
 import {
+  agentProxyHealth,
+  proxyRouteId,
+  PROXY_HEALTH_PATH,
+} from "@noobot/runtime-topology-protocol/desktop-proxy";
+import {
   agentProxyLogDiagnostic,
   isIdeProxyPath,
   isLogProxyPath,
@@ -136,15 +141,16 @@ function createHttpRequestHandler(runtime) {
       }
     }
 
-    if (pathname === "/health") {
+    if (pathname === PROXY_HEALTH_PATH) {
       response.writeHead(200, decorateProxyResponseHeaders({ "Content-Type": "application/json" }));
       response.end(
-        JSON.stringify({
-          ok: true,
-          service: "agentProxy",
-          channelCount: channelManager.channelCount,
-          activeConnections: downstreamConnections.size,
-        }),
+        JSON.stringify(
+          agentProxyHealth({
+            desktopRouteId: runtime.desktopRouteId,
+            channelCount: channelManager.channelCount,
+            activeConnections: downstreamConnections.size,
+          }),
+        ),
       );
       return;
     }
@@ -346,13 +352,17 @@ export async function startAgentProxy({ port = config.proxyPort } = {}) {
   const wsRouter = new WsRouter(channelManager);
   const downstreamConnections = new DownstreamConnectionRegistry({ now: nowMs });
   const serverInstanceId = randomUUID();
+  const { tryServeFrontend, shouldServeFrontend } = createFrontendStaticHandler(
+    text(process.env.AGENT_PROXY_FRONTEND_ROOT),
+  );
   const runtime = {
     channelManager,
     downstreamConnections,
     serverInstanceId,
     wsRouter,
     ...createRateLimiters(),
-    tryServeFrontend: createFrontendStaticHandler(text(process.env.AGENT_PROXY_FRONTEND_ROOT)),
+    tryServeFrontend,
+    desktopRouteId: shouldServeFrontend ? proxyRouteId(config) : null,
     logAgentProxyEvent: (apiKey = "", event = {}) =>
       sessionLogClient.log(apiKey, { ...event, scope: "system" }),
   };

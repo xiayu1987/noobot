@@ -5,8 +5,6 @@
  */
 import "dotenv/config";
 import express from "express";
-import fs from "node:fs";
-import path from "node:path";
 import { createHeadlessRuntime } from "./bootstrap/create-headless-runtime.js";
 import { registerGlobalMiddlewares } from "./bootstrap/register-global-middlewares.js";
 import { registerHttpModules } from "./bootstrap/register-http-modules.js";
@@ -41,12 +39,6 @@ const {
 const servicePluginHost = createServicePluginHost({
   pluginRootDir: startupContext.paths.pluginRootDir,
 });
-
-const desktopFrontendRoot = startupContext.paths.frontendRoot;
-const shouldServeDesktopFrontend =
-  startupContext.app.platform === "desktop" &&
-  Boolean(desktopFrontendRoot) &&
-  fs.existsSync(path.join(desktopFrontendRoot, "index.html"));
 
 const {
   resolveRequestLocale,
@@ -126,12 +118,6 @@ try {
   });
   startupController.signal.throwIfAborted();
   registerGlobalMiddlewares(app, { resolveRequestLocale, defaultLocale });
-  if (shouldServeDesktopFrontend) {
-    app.get(
-      /^\/(?:index\.html|noobot\.svg|assets\/.*|pdf-preview\/.*)?$/,
-      express.static(desktopFrontendRoot),
-    );
-  }
   await registerHttpModules(app, {
     ...buildHttpModuleDependencies(),
     connectorRuntime,
@@ -139,11 +125,6 @@ try {
   });
   startupController.signal.throwIfAborted();
   app.get("/health", (...[, res]) => res.json({ ok: true }));
-  if (shouldServeDesktopFrontend) {
-    app.get(/^\/(?!api\/|internal\/|agent-proxy\/ws|health$).*/, (...[, res]) => {
-      res.sendFile(path.join(desktopFrontendRoot, "index.html"));
-    });
-  }
   openVSCodeService?.startLifecycleManager?.();
   const reportProgress = createThrottledProgressReporter({
     write: writeStartupProgressEvent,

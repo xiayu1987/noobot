@@ -8,7 +8,9 @@ Electron-based Windows WebView shell for Noobot.
 - If Noobot service is not running:
   - development mode starts it with `npm run -w service start` from the repository root;
   - packaged mode starts the bundled backend from the installed app resources.
-- Waits until the service is healthy, then loads the Noobot UI.
+- The packaged client loads the UI from Agent Proxy. The backend serves the API and WebSocket connections. A missing or empty packaged `index.html` stops startup.
+- Before loading the UI, the client checks the proxy's `/health` response and retrieves `/` without following redirects. The [desktop proxy protocol](../../runtime-topology-protocol/src/desktop-proxy.js) defines `desktopRouteId` as a digest of the effective HTTP upstream, WebSocket upstream and API prefix. The digest must match the expected routes, and the HTML response must match the packaged `index.html` byte for byte. Startup, retries and crash recovery use the same checks.
+- Automatic selection starts at port `10062`. Windows skips reserved or incompatible ports in steps of 1000 and records the reason in the startup log. A second client can reuse a matching proxy on the selected port. The client keeps that origin during crash recovery.
 - The existing `client/noobot-chat` first-run connection/configuration UI is used directly; the desktop shell does not store duplicate configuration.
 
 ## Backend packaging
@@ -87,6 +89,7 @@ Optional environment variables:
 - `NOOBOT_SERVICE_URL` defaults to `http://127.0.0.1:10061`
 - `NOOBOT_SERVICE_PORT` defaults to `10061`
 - `NOOBOT_CLIENT_URL` defaults to `http://127.0.0.1:10060`
+- `AGENT_PROXY_PORT` or `NOOBOT_AGENT_PROXY_URL` pins the packaged client's proxy endpoint. An incompatible pinned endpoint fails startup with a diagnostic. URL overrides must specify an HTTP(S) origin, and any explicit port must match the URL.
 
 ## Windows build
 

@@ -6,7 +6,10 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readOptionalJsonObjectConfigSync } from "@noobot/shared/config-file";
-import { resolveRuntimeTopology } from "@noobot/runtime-topology-protocol/ports";
+import {
+  AGENT_PROXY_API_PREFIX,
+  resolveRuntimeTopology,
+} from "@noobot/runtime-topology-protocol/ports";
 import { isCanonicalText, text } from "@noobot/shared/value";
 
 export function loadFileConfig(
@@ -118,7 +121,11 @@ export const config = {
   ),
   replayOnReconnect: envBoolean("AGENT_PROXY_REPLAY_ON_RECONNECT", "replayOnReconnect", false),
   upstreamHttpStripPrefix: normalizePathPrefix(
-    envString("AGENT_PROXY_UPSTREAM_HTTP_STRIP_PREFIX", "upstreamHttpStripPrefix", "/api"),
+    envString(
+      "AGENT_PROXY_UPSTREAM_HTTP_STRIP_PREFIX",
+      "upstreamHttpStripPrefix",
+      AGENT_PROXY_API_PREFIX,
+    ),
   ),
   wsPaths: [
     "/chat/ws",

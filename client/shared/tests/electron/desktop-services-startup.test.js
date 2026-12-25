@@ -12,6 +12,7 @@ import test from "node:test";
 import {
   createFixture,
   mockServiceHealth,
+  mockProxyResponse,
   mockStartingService,
   withPlatform,
 } from "./desktop-service-fixture.js";
@@ -206,13 +207,9 @@ for (const proxyAlreadyHealthy of [false, true]) {
       managerOptions: {
         fetchImpl: async (url) => {
           const isProxy = String(url).includes(":10062");
-          if (isProxy) proxyChecks += 1;
-          return {
-            ok: true,
-            json: async () => ({
-              ok: !isProxy || proxyAlreadyHealthy || fixture.calls.length > 0,
-            }),
-          };
+          if (!isProxy) return mockServiceHealth(true);
+          if (url.endsWith("/health")) proxyChecks += 1;
+          return mockProxyResponse(url, proxyAlreadyHealthy || fixture.calls.length > 0);
         },
       },
     });
@@ -264,11 +261,9 @@ test("proxy timeout fails startup and retry waits for the existing process", asy
       agentProxyStartupTimeoutMs: 100,
       fetchImpl: async (url) => {
         const isProxy = String(url).includes(":10062");
-        if (isProxy && recovering) recoveryChecks += 1;
-        return {
-          ok: true,
-          json: async () => ({ ok: !isProxy || (recovering && recoveryChecks >= 3) }),
-        };
+        if (!isProxy) return mockServiceHealth(true);
+        if (recovering && url.endsWith("/health")) recoveryChecks += 1;
+        return mockProxyResponse(url, recovering && recoveryChecks >= 3);
       },
     },
   });
@@ -316,6 +311,12 @@ for (const failure of ["request", "body"]) {
       managerOptions: {
         prepareRuntimeParams: async (_config, { offline }) => preparations.push(offline),
         fetchImpl: async (url, { signal }) => {
+          if (url.includes(":10062")) {
+            return mockProxyResponse(
+              url,
+              fixture.calls.some((call) => call.args[0].endsWith("agent-proxy.js")),
+            );
+          }
           if (!failedUrls.has(url)) {
             failedUrls.add(url);
             if (failure === "request")
@@ -343,8 +344,8 @@ for (const failure of ["request", "body"]) {
       }
       await fixture.manager.ensureServiceStarted();
       assert.deepEqual(preparations, [failure === "request"]);
-      assert.equal(failedUrls.size, 2);
-      assert.equal(abortedUrls.size, failure === "body" ? 2 : 0);
+      assert.equal(failedUrls.size, 1);
+      assert.equal(abortedUrls.size, failure === "body" ? 1 : 0);
       assert.equal(timers.size, 0);
       assert.equal(fixture.calls.length, failure === "body" ? 1 : 2);
       assert.equal(fixture.statuses.at(-1).message, "Noobot agent proxy is ready.");
@@ -366,7 +367,9 @@ for (const phase of ["initial probe", "startup polling"]) {
         fetchImpl: async (url) => {
           const isProxy = String(url).includes(":10062");
           if (isProxy && ++proxyChecks === stopAtCheck) fixture.manager.stopManagedService();
-          return { ok: true, json: async () => ({ ok: !isProxy || proxyChecks >= stopAtCheck }) };
+          return isProxy
+            ? mockProxyResponse(url, proxyChecks >= stopAtCheck)
+            : mockServiceHealth(true);
         },
       },
     });

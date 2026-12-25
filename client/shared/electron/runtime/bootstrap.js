@@ -15,7 +15,6 @@ export function createDesktopBootstrap({
   appendDesktopLog = () => {},
   appendStartupLog = appendDesktopLog,
   healthUrl,
-  defaultClientUrl,
 } = {}) {
   let bootStarted = false;
 
@@ -34,7 +33,6 @@ export function createDesktopBootstrap({
           ? { messageKey: error.messageKey, messageParams: error.messageParams }
           : {}),
         healthUrl,
-        clientUrl: defaultClientUrl,
       });
     }
   }

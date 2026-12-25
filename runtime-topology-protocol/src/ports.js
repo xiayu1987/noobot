@@ -11,6 +11,9 @@ export const RUNTIME_PORT_TOPOLOGY = Object.freeze({
   agentProxyPort: 10062,
 });
 
+export const AGENT_PROXY_API_PREFIX = "/api";
+export const CHAT_WEBSOCKET_PATH = "/chat/ws";
+
 function pick(env, key, fallback) {
   const value = env[key];
   return value === undefined || value === null || value === "" ? String(fallback) : String(value);
@@ -41,7 +44,7 @@ export function resolveRuntimeTopology(env = {}) {
     agentProxyUpstreamWsUrl: pick(
       env,
       "AGENT_PROXY_UPSTREAM_WS_URL",
-      `ws://${loopbackHost}:${servicePort}/chat/ws`,
+      `ws://${loopbackHost}:${servicePort}${CHAT_WEBSOCKET_PATH}`,
     ),
     agentProxyUpstreamHttpBase: pick(
       env,

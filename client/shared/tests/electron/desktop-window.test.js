@@ -71,8 +71,7 @@ function createHarness(t, platform, { language = "zh-CN" } = {}) {
   const manager = createDesktopWindowManager({
     app: { isPackaged: false },
     dirname: path.resolve("test-desktop-runtime"),
-    agentProxyOrigin: appUrl,
-    defaultClientUrl: appUrl,
+    getClientOrigin: () => appUrl,
     platform,
     getLanguage: () => languageRef.value,
     electron: { BrowserWindow, Tray, Menu, shell },

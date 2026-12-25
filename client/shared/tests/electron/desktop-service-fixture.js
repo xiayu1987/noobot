@@ -10,6 +10,26 @@ import os from "node:os";
 import { clientFilePath as path } from "../../path-resolver.js";
 import { createDesktopServiceManager } from "../../electron/runtime/services.js";
 
+import { desktopProxyPolicy } from "../../electron/runtime/topology.js";
+import {
+  agentProxyHealth,
+  desktopProxyRoutes,
+  proxyRouteId,
+} from "@noobot/runtime-topology-protocol/desktop-proxy";
+
+export const TEST_INDEX = "<html></html>";
+export const TEST_PROXY_HEALTH = agentProxyHealth({
+  desktopRouteId: proxyRouteId(desktopProxyRoutes("http://127.0.0.1:10061")),
+  channelCount: 0,
+  activeConnections: 0,
+});
+export function mockProxyResponse(url, listening = true) {
+  if (!listening) return mockServiceHealth(false);
+  return new URL(url).pathname === "/"
+    ? new Response(TEST_INDEX, { headers: { "content-type": "text/html; charset=utf-8" } })
+    : Response.json(TEST_PROXY_HEALTH);
+}
+
 let nextMockPid = 3000;
 
 function createMockChildProcess() {
@@ -39,6 +59,8 @@ export async function createFixture({
   const userDataPath = path.join(rootDir, "user-data");
   const resourcesPath = path.join(rootDir, "resources");
   const packagedBackendRoot = path.join(resourcesPath, "backend");
+  await mkdir(path.join(resourcesPath, "frontend"), { recursive: true });
+  await writeFile(path.join(resourcesPath, "frontend", "index.html"), TEST_INDEX);
   await mkdir(repoRoot, { recursive: true });
   await mkdir(userDataPath, { recursive: true });
   await mkdir(path.join(packagedBackendRoot, "agent-proxy"), { recursive: true });
@@ -85,10 +107,10 @@ export async function createFixture({
     repoRoot,
     packagedBackendRoot,
     servicePort: 10061,
-    agentProxyPort: 10062,
+    proxyPolicy: desktopProxyPolicy({}, "win32"),
+    probePort: async () => {},
     serviceOrigin: "http://127.0.0.1:10061",
     healthUrl: "http://127.0.0.1:10061/health",
-    agentProxyHealthUrl: "http://127.0.0.1:10062/health",
     agentProxyStartupTimeoutMs: 200,
     pollIntervalMs: 1,
     getLogFilePath: (fileName = "desktop-startup.log") => path.join(userDataPath, "logs", fileName),
@@ -115,12 +137,7 @@ export async function createFixture({
           return mockServiceHealth(hasLiveChild("service/app.js"));
         }
         if (target.includes(":10062")) {
-          return {
-            ok: true,
-            json: async () => ({
-              ok: hasLiveChild("agent-proxy.js"),
-            }),
-          };
+          return mockProxyResponse(url, hasLiveChild("agent-proxy.js"));
         }
       }
       return mockServiceHealth(hasLiveChild());

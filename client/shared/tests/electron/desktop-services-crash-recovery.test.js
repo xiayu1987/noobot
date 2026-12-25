@@ -8,6 +8,7 @@ import test from "node:test";
 import {
   createFixture,
   mockServiceHealth,
+  mockProxyResponse,
   mockStartingService,
   withPlatform,
 } from "./desktop-service-fixture.js";
@@ -36,7 +37,7 @@ test("crash recovery clears the previous startup interruption", async () => {
           (call) => !call.child.exited && entry.test(call.args[0]),
         );
         return isProxy
-          ? Response.json({ ok: recovering && listening })
+          ? mockProxyResponse(url, recovering && listening)
           : mockServiceHealth(listening);
       },
     },

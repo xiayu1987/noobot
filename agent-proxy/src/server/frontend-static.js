@@ -4,6 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 import fs from "node:fs";
+import {
+  DESKTOP_INDEX_FILE,
+  PROXY_HEALTH_PATH,
+} from "@noobot/runtime-topology-protocol/desktop-proxy";
+import { AGENT_PROXY_API_PREFIX } from "@noobot/runtime-topology-protocol/ports";
 import path from "node:path";
 import { decorateProxyResponseHeaders } from "../http/http-proxy.js";
 
@@ -24,26 +29,26 @@ function getContentType(filePath) {
 
 function isFrontendBypassPath(pathname = "") {
   return (
-    pathname === "/health" ||
+    pathname === PROXY_HEALTH_PATH ||
     pathname === "/internal/connect" ||
-    pathname === "/api/internal/connect" ||
     pathname === "/agent-proxy/ws" ||
-    pathname === "/api/agent-proxy/ws" ||
     pathname === "/chat/ws" ||
-    pathname === "/api/chat/ws" ||
     pathname === "/logs/ws" ||
-    pathname === "/api/logs/ws" ||
-    pathname.startsWith("/api/") ||
+    pathname.startsWith(`${AGENT_PROXY_API_PREFIX}/`) ||
     pathname === "/ide" ||
     pathname.startsWith("/ide/")
   );
 }
 
 export function createFrontendStaticHandler(frontendRoot) {
-  const frontendIndexPath = frontendRoot ? path.join(frontendRoot, "index.html") : "";
-  const shouldServeFrontend = Boolean(frontendRoot && fs.existsSync(frontendIndexPath));
+  const frontendIndexPath = frontendRoot ? path.join(frontendRoot, DESKTOP_INDEX_FILE) : "";
+  const shouldServeFrontend = Boolean(frontendRoot);
+  if (shouldServeFrontend) {
+    const index = fs.statSync(frontendIndexPath);
+    if (!index.isFile() || !index.size) throw new Error("Invalid proxy frontend index");
+  }
 
-  return tryServeFrontend;
+  return { tryServeFrontend, shouldServeFrontend };
 
   function tryServeFrontend(request, response, pathname) {
     if (!shouldServeFrontend || isFrontendBypassPath(pathname)) return false;
@@ -60,7 +65,7 @@ export function createFrontendStaticHandler(frontendRoot) {
       return true;
     }
     const relativePath =
-      decodedPathname === "/" ? "index.html" : decodedPathname.replace(/^\/+/, "");
+      decodedPathname === "/" ? DESKTOP_INDEX_FILE : decodedPathname.replace(/^\/+/, "");
     const candidatePath = path.resolve(frontendRoot, relativePath);
     const normalizedRoot = path.resolve(frontendRoot);
     if (
@@ -86,7 +91,9 @@ export function createFrontendStaticHandler(frontendRoot) {
       response.end();
       return true;
     }
-    fs.createReadStream(filePath).pipe(response);
+    fs.createReadStream(filePath)
+      .once("error", (error) => response.destroy(error))
+      .pipe(response);
     return true;
   }
 }

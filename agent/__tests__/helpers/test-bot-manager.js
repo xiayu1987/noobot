@@ -9,7 +9,6 @@ export const testHeadlessStartupContext = Object.freeze({
   app: { name: "Noobot", platform: "web", channel: process.platform, packaged: false },
   paths: {
     backendRoot: "/tmp/noobot-test-backend",
-    frontendRoot: "",
     pluginRootDir: "/tmp/noobot-test-backend/plugin",
     userDataDir: "",
   },

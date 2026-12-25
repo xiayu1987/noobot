@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.js",
     "./ports": "./src/ports.js",
+    "./desktop-proxy": "./src/desktop-proxy.js",
     "./instance-paths": "./src/instance-paths.js",
     "./workspace-root": "./src/workspace-root.js",
     "./package.json": "./package.json"

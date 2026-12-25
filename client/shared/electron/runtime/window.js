@@ -16,8 +16,7 @@ const ERR_ABORTED = -3;
 export function createDesktopWindowManager({
   app,
   dirname,
-  agentProxyOrigin,
-  defaultClientUrl,
+  getClientOrigin,
   electron = require("electron"),
   platform = process.platform,
   getLanguage = () => "zh-CN",
@@ -260,14 +259,9 @@ export function createDesktopWindowManager({
   }
 
   async function resolveNoobotUrl() {
-    if (noobotUrl) return noobotUrl;
-    if (app.isPackaged) {
-      const packagedFrontendIndex = path.join(process.resourcesPath, "frontend", "index.html");
-      if (fs.existsSync(packagedFrontendIndex)) return agentProxyOrigin;
-      appendDesktopLog(`[main:frontend] packaged frontend not found: ${packagedFrontendIndex}`);
-    }
-
-    return defaultClientUrl;
+    const origin = getClientOrigin();
+    if (noobotUrl && new URL(noobotUrl).origin === new URL(origin).origin) return noobotUrl;
+    return origin;
   }
 
   return {

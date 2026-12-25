@@ -358,6 +358,10 @@ export default {
       name: "text input character limit",
       description: "Maximum characters accepted for desktop text input.",
     },
+    proxyHealthMaxBytes: {
+      name: "Desktop proxy health response byte limit",
+      description: "Maximum response body size in bytes for the desktop proxy health check.",
+    },
   },
   rdp: {
     maxCredentialBytes: {

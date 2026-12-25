@@ -35,7 +35,6 @@ function createDesktopStartupContext(backendRoot) {
     app: { name: "Noobot", platform: "desktop", channel: "darwin", packaged: true },
     paths: {
       backendRoot,
-      frontendRoot: path.join(backendRoot, "frontend"),
       pluginRootDir: path.join(backendRoot, "plugin"),
       userDataDir: path.join(backendRoot, "user-data"),
     },

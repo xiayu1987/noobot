@@ -35,7 +35,7 @@ async function start() {
     await import("./service/services/startup-context-service.js");
   const ctx = createDefaultStartupContext({ cwd: process.cwd(), env: process.env });
   Object.assign(ctx.app, { platform: "android", packaged: true });
-  Object.assign(ctx.paths, { frontendRoot: path.join(__dirname, "web"), userDataDir: root });
+  ctx.paths.userDataDir = root;
   Object.assign(ctx.service, { port: 0, host: "127.0.0.1" });
   const file = path.join(root, "context.json");
   fs.writeFileSync(file, JSON.stringify(ctx));
@@ -94,7 +94,7 @@ async function start() {
   const upstream = `127.0.0.1:${server.address().port}`;
   Object.assign(process.env, {
     AGENT_PROXY_HOST: "127.0.0.1",
-    AGENT_PROXY_FRONTEND_ROOT: ctx.paths.frontendRoot,
+    AGENT_PROXY_FRONTEND_ROOT: path.join(__dirname, "web"),
     AGENT_PROXY_UPSTREAM_HTTP_BASE: `http://${upstream}`,
     AGENT_PROXY_UPSTREAM_WS_URL: `ws://${upstream}/chat/ws`,
   });

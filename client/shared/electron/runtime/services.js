@@ -5,6 +5,9 @@
  */
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { HEALTH_PROBE_STATE, probeHealth } from "./health-probe.js";
+import { createDesktopProxy } from "./desktop-proxy.js";
+import { probeLoopbackPort } from "./topology.js";
+import { RUNTIME_PORT_TOPOLOGY } from "@noobot/runtime-topology-protocol/ports";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -34,10 +37,10 @@ export function createDesktopServiceManager({
   repoRoot,
   packagedBackendRoot,
   servicePort,
-  agentProxyPort,
+  proxyPolicy,
   serviceOrigin,
   healthUrl,
-  agentProxyHealthUrl,
+  probePort = probeLoopbackPort,
   agentProxyStartupTimeoutMs,
   pollIntervalMs,
   sendStatus = () => {},
@@ -67,6 +70,22 @@ export function createDesktopServiceManager({
 } = {}) {
   let managedServiceProcess = null;
   let managedAgentProxyProcess = null;
+  const proxy = app.isPackaged
+    ? createDesktopProxy({
+        policy: proxyPolicy,
+        serviceOrigin,
+        frontendRoot: path.join(process.resourcesPath, "frontend"),
+        fetchImpl,
+        probePort,
+        startProxy: startAgentProxy,
+        hasProcess: () => Boolean(managedAgentProxyProcess),
+        throwIfStartupInterrupted,
+        sendStatus,
+        sleep,
+        pollIntervalMs,
+        startupTimeoutMs: agentProxyStartupTimeoutMs,
+      })
+    : null;
   const managedProcessTrees = new Set();
   let serviceStartupPromise = null;
   let backendReadinessPromise = null;
@@ -156,8 +175,8 @@ export function createDesktopServiceManager({
   }
 
   function handleManagedChildExit(label, code, signal) {
+    proxy?.invalidate();
     if (stopping) return;
-    if (code === 0 && !signal) return;
     const detail = `code=${code ?? ""}, signal=${signal || ""}`;
     sendStatus({ phase: "error", message: `Noobot ${label} exited unexpectedly (${detail}).` });
     if (serviceStartupPromise) {
@@ -168,7 +187,6 @@ export function createDesktopServiceManager({
   }
 
   function syncPackagedProxyConfig(proxyName) {
-    if (!app.isPackaged) return;
     const examplePath = path.join(
       packagedBackendRoot,
       proxyName,
@@ -176,13 +194,6 @@ export function createDesktopServiceManager({
     );
     const configPath = path.join(packagedBackendRoot, proxyName, `${proxyName}.config.json`);
     if (fs.existsSync(configPath)) return;
-    if (!fs.existsSync(examplePath)) {
-      sendStatus({
-        phase: "warning",
-        message: `Skipped ${proxyName} config sync; example config not found: ${examplePath}`,
-      });
-      return;
-    }
     fs.copyFileSync(examplePath, configPath);
     sendStatus({
       phase: "config",
@@ -199,7 +210,6 @@ export function createDesktopServiceManager({
     const runtimeDir = path.join(userDataPath, "runtime");
     fs.mkdirSync(runtimeDir, { recursive: true });
     const backendRoot = isPackaged ? packagedBackendRoot : repoRoot;
-    const frontendRoot = isPackaged ? path.join(process.resourcesPath, "frontend") : "";
     const startupContextPath = path.join(runtimeDir, "startup-context.json");
     const dependencyProxyEnv = getDependencyProxyEnv(
       text(configState?.superAdmin?.dependencyProxyUrl),
@@ -226,7 +236,6 @@ export function createDesktopServiceManager({
       },
       paths: {
         backendRoot,
-        frontendRoot,
         pluginRootDir: path.join(backendRoot, "plugin"),
         userDataDir: userDataPath,
       },
@@ -363,22 +372,14 @@ export function createDesktopServiceManager({
     });
   }
 
-  function startAgentProxy() {
+  function startAgentProxy({ candidate, routes, frontendRoot }) {
     throwIfStartupInterrupted();
-    if (managedAgentProxyProcess) return;
-    const isPackaged = app.isPackaged;
+    syncPackagedProxyConfigs();
     const command = process.execPath;
-    const cwd = isPackaged ? packagedBackendRoot : repoRoot;
+    const cwd = packagedBackendRoot;
     const args = [path.join(cwd, "agent-proxy", "agent-proxy.js")];
-    const frontendRoot = isPackaged ? path.join(process.resourcesPath, "frontend") : "";
-    const configState =
-      getDesktopConfigState() ||
-      ensureDesktopGlobalConfig({ isPackaged, userDataPath: app.getPath("userData") });
-    setDesktopConfigState(configState);
-    const dependencyEnv = buildDependencyRuntimeEnv({
-      app,
-      backendRoot: isPackaged ? packagedBackendRoot : repoRoot,
-    });
+    const configState = getDesktopConfigState();
+    const dependencyEnv = buildDependencyRuntimeEnv({ app, backendRoot: cwd });
     const dependencySummary = {
       ...summarizeDependencyRuntimeEnv(dependencyEnv),
       sourceSummary: summarizeDependencySources({ runtimeEnv: dependencyEnv, app }),
@@ -390,9 +391,9 @@ export function createDesktopServiceManager({
         `command=${command}`,
         `args=${args.join(" ")}`,
         `cwd=${cwd}`,
-        `health=${agentProxyHealthUrl}`,
+        `proxy=${candidate.origin}`,
         `log=${getLogFilePath("agent-proxy.log")}`,
-        `frontend=${frontendRoot || "dev-server"}`,
+        `frontend=${frontendRoot}`,
         `dependencies=${JSON.stringify(dependencySummary)}`,
       ].join("\n"),
     });
@@ -402,10 +403,11 @@ export function createDesktopServiceManager({
         ...process.env,
         ...dependencyEnv,
         ELECTRON_RUN_AS_NODE: "1",
-        AGENT_PROXY_PORT: String(agentProxyPort),
-        AGENT_PROXY_HOST: "127.0.0.1",
-        AGENT_PROXY_UPSTREAM_HTTP_BASE: serviceOrigin,
-        AGENT_PROXY_UPSTREAM_WS_URL: `ws://127.0.0.1:${servicePort}/chat/ws`,
+        AGENT_PROXY_PORT: String(candidate.port),
+        AGENT_PROXY_HOST: RUNTIME_PORT_TOPOLOGY.loopbackHost,
+        AGENT_PROXY_UPSTREAM_HTTP_BASE: routes.upstreamHttpBase,
+        AGENT_PROXY_UPSTREAM_WS_URL: routes.upstreamWsUrl,
+        AGENT_PROXY_UPSTREAM_HTTP_STRIP_PREFIX: routes.upstreamHttpStripPrefix,
         AGENT_PROXY_FRONTEND_ROOT: frontendRoot,
         AGENT_PROXY_HTTP_RATE_LIMIT_ENABLED: "0",
         AGENT_PROXY_WS_RATE_LIMIT_ENABLED: "0",
@@ -428,9 +430,11 @@ export function createDesktopServiceManager({
     });
     managedAgentProxyProcess.once("error", (error) => {
       managedAgentProxyProcess = null;
+      proxy.invalidate();
+      startupInterruption = `Failed to start Noobot agent proxy process: ${error.message}`;
       sendStatus({
         phase: "error",
-        message: `Failed to start Noobot agent proxy process: ${error?.message || String(error)}`,
+        message: startupInterruption,
       });
     });
     managedAgentProxyProcess.once("exit", (code, signal) => {
@@ -474,18 +478,6 @@ export function createDesktopServiceManager({
     throw new Error("Noobot service exited before becoming healthy.");
   }
 
-  async function waitForHealthyAgentProxy() {
-    const startedAt = Date.now();
-    while (Date.now() - startedAt < agentProxyStartupTimeoutMs) {
-      throwIfStartupInterrupted();
-      const healthy = await isHealthy(agentProxyHealthUrl);
-      throwIfStartupInterrupted();
-      if (healthy) return true;
-      await sleep(pollIntervalMs);
-    }
-    return false;
-  }
-
   function throwIfStartupInterrupted() {
     if (stopping) throw new Error("Noobot backend startup stopped.");
     if (startupInterruption) throw new Error(startupInterruption);
@@ -494,15 +486,7 @@ export function createDesktopServiceManager({
   async function ensureAgentProxyStarted() {
     throwIfStartupInterrupted();
     sendStatus({ phase: "starting", message: "Starting Noobot agent proxy..." });
-    syncPackagedProxyConfigs();
-    if (!(await isHealthy(agentProxyHealthUrl))) {
-      startAgentProxy();
-      if (!(await waitForHealthyAgentProxy())) {
-        throw new Error(
-          `Noobot agent proxy did not become healthy within ${agentProxyStartupTimeoutMs}ms.`,
-        );
-      }
-    }
+    await proxy.ensureReady();
     throwIfStartupInterrupted();
     sendStatus({ phase: "ready", message: "Noobot agent proxy is ready." });
   }
@@ -562,6 +546,7 @@ export function createDesktopServiceManager({
 
   function stopManagedService() {
     stopping = true;
+    proxy?.invalidate();
     stopPromise ??= Promise.allSettled([...managedProcessTrees].map(stopManagedChildProcess)).then(
       (results) => {
         const errors = results
@@ -578,5 +563,10 @@ export function createDesktopServiceManager({
     return stopPromise;
   }
 
-  return { ensureServiceStarted, stopManagedService, setBackendRecoveredHandler };
+  return {
+    ensureServiceStarted,
+    stopManagedService,
+    setBackendRecoveredHandler,
+    getAgentProxyOrigin: proxy?.getOrigin,
+  };
 }

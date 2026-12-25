@@ -11,7 +11,8 @@ import { clientFilePath as path } from "../../path-resolver.js";
 import test from "node:test";
 import { createDesktopBootstrap } from "../../electron/runtime/bootstrap.js";
 import { createDesktopServiceManager } from "../../electron/runtime/services.js";
-import { mockServiceHealth } from "./desktop-service-fixture.js";
+import { desktopProxyPolicy } from "../../electron/runtime/topology.js";
+import { mockServiceHealth, mockProxyResponse, TEST_INDEX } from "./desktop-service-fixture.js";
 
 function withPlatform(platform, fn) {
   const original = Object.getOwnPropertyDescriptor(process, "platform");
@@ -47,7 +48,7 @@ async function createPackagedBackendFixture() {
     path.join(packagedBackendRoot, "model-proxy", "model-proxy.config.example.json"),
     "{}",
   );
-  await writeFile(path.join(resourcesPath, "frontend", "index.html"), "<html></html>");
+  await writeFile(path.join(resourcesPath, "frontend", "index.html"), TEST_INDEX);
   return { rootDir, resourcesPath, packagedBackendRoot, userDataPath };
 }
 
@@ -157,10 +158,10 @@ test("desktop boot flow reaches system after startup setup, config params, servi
         repoRoot: path.join(fixture.rootDir, "repo"),
         packagedBackendRoot: fixture.packagedBackendRoot,
         servicePort: 10061,
-        agentProxyPort: 10062,
+        proxyPolicy: desktopProxyPolicy({}, "darwin"),
+        probePort: async () => {},
         serviceOrigin: "http://127.0.0.1:10061",
         healthUrl: "http://127.0.0.1:10061/health",
-        agentProxyHealthUrl: "http://127.0.0.1:10062/health",
         agentProxyStartupTimeoutMs: 200,
         pollIntervalMs: 1,
         sendStatus,
@@ -177,7 +178,7 @@ test("desktop boot flow reaches system after startup setup, config params, servi
         fetchImpl: async (url) =>
           String(url).includes(":10061")
             ? mockServiceHealth(serviceSpawned)
-            : Response.json({ ok: proxySpawned }),
+            : mockProxyResponse(url, proxySpawned),
         sleep: async () => {},
         spawnProcess: (command, args, options) => {
           spawnCalls.push({ command, args, options });
@@ -195,14 +196,13 @@ test("desktop boot flow reaches system after startup setup, config params, servi
           return {};
         },
         ensureServiceStarted: serviceManager.ensureServiceStarted,
-        resolveNoobotUrl: async () => "http://127.0.0.1:10062",
+        resolveNoobotUrl: serviceManager.getAgentProxyOrigin,
         loadNoobotUrl: async (url) => {
           loadedUrls.push(url);
         },
         sendStatus,
         appendEarlyLog: (line) => earlyLogs.push(line),
         healthUrl: "http://127.0.0.1:10061/health",
-        defaultClientUrl: "http://127.0.0.1:10060",
       });
 
       await bootstrap.boot();
@@ -223,9 +223,9 @@ test("desktop boot flow reaches system after startup setup, config params, servi
           "service-log",
           "ready",
           "starting",
-          "config",
-          "config",
           "service-log",
+          "config",
+          "config",
           "starting",
           "service-log",
           "ready",
@@ -265,7 +265,6 @@ test("desktop boot flow reports error and keeps startup page when service startu
     loadNoobotUrl: async (url) => loadedUrls.push(url),
     sendStatus: (status) => statuses.push(status),
     healthUrl: "http://127.0.0.1:10061/health",
-    defaultClientUrl: "http://127.0.0.1:10060",
   });
 
   await bootstrap.boot();
@@ -277,7 +276,6 @@ test("desktop boot flow reports error and keeps startup page when service startu
       retryable: true,
       message: "service boom",
       healthUrl: "http://127.0.0.1:10061/health",
-      clientUrl: "http://127.0.0.1:10060",
     },
   ]);
 });
@@ -330,7 +328,6 @@ test("openNoobot reports retry failures through the status protocol", async () =
     loadNoobotUrl: async (url) => loadedUrls.push(url),
     sendStatus: (status) => statuses.push(status),
     healthUrl: "http://127.0.0.1:10061/health",
-    defaultClientUrl: "http://127.0.0.1:10060",
   });
 
   await bootstrap.openNoobot();

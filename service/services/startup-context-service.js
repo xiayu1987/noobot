@@ -146,7 +146,6 @@ export function normalizeStartupContext(input) {
     },
     paths: {
       backendRoot: readRequiredPath(paths.backendRoot, "paths.backendRoot"),
-      frontendRoot: readPath(paths.frontendRoot, "paths.frontendRoot"),
       pluginRootDir: readRequiredPath(paths.pluginRootDir, "paths.pluginRootDir"),
       userDataDir: readPath(paths.userDataDir, "paths.userDataDir"),
     },
@@ -179,7 +178,6 @@ export function createDefaultStartupContext({ cwd, env }) {
     app: { name: "Noobot", platform: "web", channel: process.platform, packaged: false },
     paths: {
       backendRoot,
-      frontendRoot: "",
       pluginRootDir: path.join(backendRoot, "plugin"),
       userDataDir: "",
     },
