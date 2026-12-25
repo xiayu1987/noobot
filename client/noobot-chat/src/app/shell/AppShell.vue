@@ -73,7 +73,6 @@ const {
   closeMobileSidebar,
   openMobileSidebar,
   closeAllDrawers,
-  closeAllPanels,
   openWorkspace: openWorkspaceRaw,
   openConnectors: openConnectorsRaw,
   openUserSettings: openUserSettingsRaw,
@@ -391,7 +390,7 @@ const {
   mobileChatNavigatorVisible,
   chatNavigatorVisible,
   isSuperAdmin,
-  closeAllPanels,
+  closeAllDrawers,
   closeMobileSidebar,
   openMobileSidebar,
   openWorkspaceRaw,
@@ -513,7 +512,8 @@ function openConnectors() {
 
 function toggleConnectorOverview() {
   if (connectorVisible.value) {
-    handleDrawerModelUpdate({ model: connectorVisible }, false);
+    if (isMobile.value) handleDrawerModelUpdate({ model: connectorVisible }, false);
+    else connectorVisible.value = false;
     return;
   }
   openConnectors();
@@ -521,9 +521,7 @@ function toggleConnectorOverview() {
 
 function toggleChatNavigatorOverview() {
   const nextVisible = !chatNavigatorVisible.value;
-  if (nextVisible && connectorVisible.value) {
-    handleDrawerModelUpdate({ model: connectorVisible }, false);
-  }
+  if (nextVisible) connectorVisible.value = false;
   chatNavigatorVisible.value = nextVisible;
 }
 

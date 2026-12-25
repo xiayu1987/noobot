@@ -46,9 +46,8 @@ function createRouteHarness() {
     mobileChatNavigatorVisible: ref(false),
     chatNavigatorVisible,
     isSuperAdmin: ref(false),
-    closeAllPanels: () => {
+    closeAllDrawers: () => {
       quarantinedSessionsVisible.value = false;
-      connectorVisible.value = false;
     },
     closeMobileSidebar: vi.fn(),
     closeComposerMorePanel: vi.fn(),
@@ -224,8 +223,12 @@ describe("useAppShellPseudoRoute initial Session activation", () => {
     expect(quarantinedSessionsVisible.value).toBe(false);
     finishSelection();
     await restoring;
-    expect(connectorVisible.value).toBe(false);
+    expect(connectorVisible.value).toBe(true);
     expect(quarantinedSessionsVisible.value).toBe(true);
+    await route.applyPseudoRoute({ sessionId: "slow-session", panel: "" });
+    expect(quarantinedSessionsVisible.value).toBe(false);
+    expect(connectorVisible.value).toBe(true);
+    expect(route.resolveActivePseudoPanel()).toBe("");
   });
 
   it("preserves chat position on same-session panel return", async () => {

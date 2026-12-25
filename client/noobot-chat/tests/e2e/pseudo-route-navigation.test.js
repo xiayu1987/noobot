@@ -82,7 +82,8 @@ test(
         ]);
         window.nav = { open: actions.openWorkspace, config: actions.openConfigParams,
           select: route.handleSelectSession,
-          close: () => { panels.closeAllPanels(); route.pushClosePseudoPanelRoute(); },
+          connectors: actions.openConnectors, connectorVisible: () => panels.connectorVisible.value,
+          close: () => { panels.closeAllDrawers(); route.pushClosePseudoPanelRoute(); },
           preview: () => overlay.value = true, finish: () => finish(),
           snapshot: () => ({ panel: route.resolveActivePseudoPanel(), session: activeSessionId.value,
             overlay: overlay.value }),
@@ -130,6 +131,16 @@ test(
       await page.setViewportSize({ width, height: 800 });
       await page.goto(`${base}?session=s1`);
       await page.waitForFunction(() => window.ready);
+      if (width === 1280) {
+        await page.evaluate(() => window.nav.connectors());
+        assert.equal(await page.evaluate(() => window.nav.snapshot().panel), "");
+        await page.click("#open");
+        await waitPanel("workspace");
+        await page.evaluate(() => history.back());
+        await waitPanel("");
+        await settled();
+        assert.equal(await page.evaluate(() => window.nav.connectorVisible()), true);
+      }
       const waitSession = (sessionId) =>
         page.waitForFunction(
           (id) =>

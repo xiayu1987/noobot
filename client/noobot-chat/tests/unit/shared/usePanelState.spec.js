@@ -55,13 +55,14 @@ describe("usePanelState", () => {
     expect(state.connectorVisible.value).toBe(false);
   });
 
-  it("closes the desktop connector when resetting every panel", () => {
+  it("preserves the desktop connector through quarantine drawer open and close", () => {
     const { state } = mountPanelState(false);
 
     state.openConnectors();
-    state.closeAllPanels();
+    state.openQuarantinedSessions();
+    state.closeAllDrawers();
 
-    expect(state.connectorVisible.value).toBe(false);
+    expect(state.connectorVisible.value).toBe(true);
   });
 
   it("replaces the mobile sidebar with the quarantine drawer", () => {

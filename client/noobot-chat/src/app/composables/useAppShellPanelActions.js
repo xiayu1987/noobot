@@ -65,7 +65,7 @@ export function useAppShellPanelActions({
     }
     closeComposerMorePanel();
     openConnectorsRaw();
-    pushPanelPseudoRoute(PSEUDO_PANEL.CONNECTORS);
+    if (isMobile.value) pushPanelPseudoRoute(PSEUDO_PANEL.CONNECTORS);
   }
 
   async function openUserSettings() {

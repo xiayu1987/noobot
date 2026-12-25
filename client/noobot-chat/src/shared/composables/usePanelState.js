@@ -48,18 +48,13 @@ export function usePanelState() {
     if (isMobile.value) connectorVisible.value = false;
   }
 
-  function closeAllPanels() {
-    closeAllDrawers();
-    connectorVisible.value = false;
-  }
-
   function openWorkspace() {
     closeAllDrawers();
     workspaceVisible.value = true;
   }
 
   function openConnectors() {
-    closeAllDrawers();
+    if (isMobile.value) closeAllDrawers();
     connectorVisible.value = true;
   }
 
@@ -74,7 +69,7 @@ export function usePanelState() {
   }
 
   function openQuarantinedSessions() {
-    closeAllPanels();
+    closeAllDrawers();
     closeMobileSidebar();
     quarantinedSessionsVisible.value = true;
   }
@@ -100,7 +95,6 @@ export function usePanelState() {
     closeMobileSidebar,
     openMobileSidebar,
     closeAllDrawers,
-    closeAllPanels,
     openWorkspace,
     openConnectors,
     openUserSettings,

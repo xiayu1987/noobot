@@ -13,6 +13,7 @@ import { readFile, mkdir, open } from "node:fs/promises";
 import { filePath as path, filePathModuleUrl } from "@noobot/path-resolver";
 import { setTimeout as delay } from "node:timers/promises";
 import { snapshotWorkspace, TRANSFER_LIMITS } from "./transfer-workspace.js";
+import { bundleWorker } from "./transfer-bundle.js";
 import { commitWorkspaceChanges } from "./transfer-commit.js";
 import {
   canPublishScriptOutputs,
@@ -199,20 +200,20 @@ async function readEvents(request, timeoutMs, writeOutput) {
   return result;
 }
 
-async function workerSource() {
-  const source = await readFile(new URL("./transfer-worker.js", import.meta.url), "utf8");
-  const workspaceSource = await readFile(
-    new URL("./transfer-workspace.js", import.meta.url),
-    "utf8",
-  );
-  const remoteModule = (code) =>
-    `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
+let workerBundle;
+function workerSource() {
+  if (workerBundle) return workerBundle;
   const externalImports = new Map([
     [
       "@noobot/shared/quantity-thresholds",
       `export const QUANTITY_THRESHOLDS=${JSON.stringify({ androidExecution: QUANTITY_THRESHOLDS.androidExecution })}`,
     ],
-    ["@noobot/path-resolver", await readFile(new URL(filePathModuleUrl), "utf8")],
+    ["@noobot/path-resolver", new URL(filePathModuleUrl)],
+    ["@noobot/shared/value", new URL(import.meta.resolve("@noobot/shared/value"))],
+    [
+      "@noobot/platform-compatibility/file-system",
+      new URL(import.meta.resolve("@noobot/platform-compatibility/file-system")),
+    ],
     [
       "@noobot/shared/time-thresholds",
       `export const TIME_THRESHOLDS=${JSON.stringify({ androidExecution: TIME_THRESHOLDS.androidExecution })}`,
@@ -226,17 +227,12 @@ async function workerSource() {
       `export const WORKSPACE_LAYOUT=${JSON.stringify({ RUNTIME_DIR: WORKSPACE_LAYOUT.RUNTIME_DIR })}`,
     ],
   ]);
-  function bundle(code) {
-    for (const [name, body] of externalImports)
-      code = code.replace(JSON.stringify(name), JSON.stringify(remoteModule(body)));
-    return code;
-  }
-  externalImports.set("./transfer-workspace.js", bundle(workspaceSource));
-  externalImports.set(
-    "./signal-group.js",
-    await readFile(new URL("./signal-group.js", import.meta.url), "utf8"),
-  );
-  return bundle(source);
+  const entry = new URL("./transfer-worker.js", import.meta.url);
+  workerBundle = bundleWorker(entry, externalImports).catch((error) => {
+    workerBundle = undefined;
+    throw error;
+  });
+  return workerBundle;
 }
 
 async function monitor({ timeoutMs, handle, provider, observedResult, isClaimed, abortSignal }) {

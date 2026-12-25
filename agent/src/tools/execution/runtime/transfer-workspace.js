@@ -39,9 +39,8 @@ export function isTransferPath(relative) {
   );
 }
 
-export function validateRelativePath(relative) {
+function validateRelativePath(relative) {
   if (!isTransferPath(relative)) throw new Error("execution_transfer_path_denied");
-  return relative;
 }
 
 export async function assertTransferPath(root, relative) {

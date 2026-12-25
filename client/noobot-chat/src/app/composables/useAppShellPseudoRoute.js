@@ -32,7 +32,7 @@ export function useAppShellPseudoRoute({
   mobileChatNavigatorVisible,
   chatNavigatorVisible,
   isSuperAdmin,
-  closeAllPanels,
+  closeAllDrawers,
   closeMobileSidebar,
   openMobileSidebar,
   openWorkspaceRaw,
@@ -47,7 +47,7 @@ export function useAppShellPseudoRoute({
   selectSession,
 }) {
   requireFunctionDependencies("useAppShellPseudoRoute", {
-    closeAllPanels,
+    closeAllDrawers,
     closeMobileSidebar,
     openMobileSidebar,
     openWorkspaceRaw,
@@ -65,7 +65,7 @@ export function useAppShellPseudoRoute({
   });
 
   function closeAllPseudoPanels() {
-    closeAllPanels();
+    closeAllDrawers();
     closeMobileSidebar();
     closeComposerMorePanel();
     closeThinkingDetailsPanel();
@@ -80,7 +80,7 @@ export function useAppShellPseudoRoute({
     },
     {
       panel: PSEUDO_PANEL.CONNECTORS,
-      isOpen: () => connectorVisible.value,
+      isOpen: () => isMobile.value && connectorVisible.value,
       open: () => {
         chatNavigatorVisible.value = false;
         openConnectorsRaw();
