@@ -10,7 +10,10 @@ import {
   selectUntransferredAttachments,
 } from "@noobot/semantic-transfer-protocol";
 import { ATTACHMENT_SOURCE } from "@noobot/attachment-protocol";
-import { readSessionMessageDraftAttachments } from "@noobot/session-protocol";
+import {
+  readSessionMessageDraftAttachments,
+  TOOL_RESULT_MESSAGE_TYPE,
+} from "@noobot/session-protocol";
 import {
   compactTransferEnvelopes,
   dedupeSessionAttachmentRefs,
@@ -54,14 +57,18 @@ function shouldPromoteTransferEnvelope(envelope = {}) {
   });
 }
 
-export function projectGeneratedArtifactsToFinalAssistant(messages = []) {
-  const sourceMessages = Array.isArray(messages) ? messages : [];
-  if (!sourceMessages.length) return sourceMessages;
-  const transferEnvelopes = dedupeTransferEnvelopes(
-    sourceMessages.flatMap((messageItem = {}) =>
-      resolveTransferEnvelopesFromMessage(messageItem).filter(shouldPromoteTransferEnvelope),
-    ),
-  );
+export function projectGeneratedArtifactsToFinalAssistant(finalAssistant, sourceMessages) {
+  const nativeTransfers = resolveTransferEnvelopesFromMessage(finalAssistant);
+  const delivery = [...nativeTransfers];
+  const durable = [...nativeTransfers];
+  for (const source of sourceMessages) {
+    if (source.messageUid === finalAssistant.messageUid) continue;
+    const transfers = resolveTransferEnvelopesFromMessage(source).filter(
+      shouldPromoteTransferEnvelope,
+    );
+    delivery.push(...transfers);
+    if (source.type !== TOOL_RESULT_MESSAGE_TYPE) durable.push(...transfers);
+  }
   const attachments = dedupeSessionAttachmentRefs(
     sourceMessages.flatMap((messageItem = {}) =>
       selectUntransferredAttachments(
@@ -70,27 +77,7 @@ export function projectGeneratedArtifactsToFinalAssistant(messages = []) {
       ).filter(shouldPromoteAttachmentToAssistant),
     ),
   );
-  if (!transferEnvelopes.length && !attachments.length) return sourceMessages;
-
-  let finalAssistantIndex = -1;
-  for (let index = sourceMessages.length - 1; index >= 0; index -= 1) {
-    const item = sourceMessages[index] || {};
-    if (
-      String(item?.role || "") === "assistant" &&
-      String(item?.type || "message") !== "tool_call"
-    ) {
-      finalAssistantIndex = index;
-      break;
-    }
-  }
-  if (finalAssistantIndex < 0) return sourceMessages;
-
-  const outputMessages = [...sourceMessages];
-  const finalAssistant = outputMessages[finalAssistantIndex] || {};
-  const mergedTransferEnvelopes = dedupeTransferEnvelopes([
-    ...resolveTransferEnvelopesFromMessage(finalAssistant),
-    ...transferEnvelopes,
-  ]);
+  const mergedTransferEnvelopes = dedupeTransferEnvelopes(delivery);
   const mergedAttachments = selectUntransferredAttachments(
     dedupeSessionAttachmentRefs([
       ...readSessionMessageDraftAttachments(finalAssistant),
@@ -98,10 +85,13 @@ export function projectGeneratedArtifactsToFinalAssistant(messages = []) {
     ]),
     mergedTransferEnvelopes,
   );
-  outputMessages[finalAssistantIndex] = {
-    ...finalAssistant,
-    ...(mergedTransferEnvelopes.length ? { transferEnvelopes: mergedTransferEnvelopes } : {}),
-    attachments: mergedAttachments,
+  return {
+    delivery: { attachments: mergedAttachments, transferEnvelopes: mergedTransferEnvelopes },
+    durable: {
+      ...(attachments.length ? { attachments: mergedAttachments } : {}),
+      ...(durable.length > nativeTransfers.length
+        ? { transferEnvelopes: dedupeTransferEnvelopes(durable) }
+        : {}),
+    },
   };
-  return outputMessages;
 }

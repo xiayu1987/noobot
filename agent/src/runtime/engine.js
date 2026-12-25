@@ -39,10 +39,10 @@ function finalMessageArtifacts(finalMessage) {
   };
 }
 
-function authoritativeFinalDiagnostics(result, runtime) {
+function authoritativeFinalDiagnostics(result, runtime, delivery) {
   const counts = requireCurrentTurnMessagesStore(runtime.currentTurnMessages).readCounts();
   const matches = authoritativeFinalMessages(result, runtime);
-  const artifacts = matches.length === 1 ? finalMessageArtifacts(matches[0]) : {};
+  const artifacts = matches.length === 1 ? finalMessageArtifacts(delivery ?? matches[0]) : {};
   return {
     modelMessageId: resultModelMessageId(result),
     outputChars: result.output.length,
@@ -62,14 +62,13 @@ export function commitAuthoritativeFinalOutput({ result, runtime }) {
   if (matches.length !== 1) return false;
   const updated = store.updateByUid(matches[0].messageUid, {
     content: result.output,
-    ...finalMessageArtifacts(matches[0]),
   });
   if (!updated) return false;
   result.turnMessages = store.readResultMessages();
   return true;
 }
 
-export async function emitAuthoritativeFinalMessageContent({ result, runtime }) {
+export async function emitAuthoritativeFinalMessageContent({ result, runtime, delivery }) {
   const { eventListener } = runtime;
   if (!hasEventListener(eventListener) || !result.output || !resultModelMessageId(result)) {
     return false;
@@ -80,7 +79,7 @@ export async function emitAuthoritativeFinalMessageContent({ result, runtime }) 
     text: result.output,
     dialogProcessId: text(runtime.systemRuntime.dialogProcessId),
     source: "before_final_output_committed",
-    ...finalMessageArtifacts(messages[0]),
+    ...finalMessageArtifacts(delivery ?? messages[0]),
   });
 }
 
@@ -89,25 +88,24 @@ export async function commitAuthoritativeFinalResult({ result, runtime }) {
   const store = requireCurrentTurnMessagesStore(runtime.currentTurnMessages);
   const { summaryCheckpointPromotionSources: promotionSources, eventListener } = runtime;
   const finalAssistant = store.readFinalAssistant();
+  let delivery;
   if (finalAssistant) {
-    const sources = store.readArtifactProjectionSources();
-    const target = sources.findIndex((message) => message.messageUid === finalAssistant.messageUid);
-    const projected = projectGeneratedArtifactsToFinalAssistant([...promotionSources, ...sources])[
-      promotionSources.length + target
-    ];
-    if (projected !== sources[target]) {
-      store.updateByUid(finalAssistant.messageUid, {
-        attachments: projected.attachments,
-        transferEnvelopes: projected.transferEnvelopes,
-      });
+    const projected = projectGeneratedArtifactsToFinalAssistant(finalAssistant, [
+      ...promotionSources,
+      ...store.readArtifactProjectionSources(),
+    ]);
+    if (Object.keys(projected.durable).length) {
+      store.updateByUid(finalAssistant.messageUid, projected.durable);
     }
+    if (finalAssistant.modelMessageId === resultModelMessageId(result))
+      delivery = projected.delivery;
   }
   applyTurnCompletionPolicy({
     modelMessages: result.modelMessages,
     turnMessageStore: store,
   });
   result.turnMessages = store.readResultMessages();
-  const diagnostics = authoritativeFinalDiagnostics(result, runtime);
+  const diagnostics = authoritativeFinalDiagnostics(result, runtime, delivery);
   emitEvent(eventListener, "authoritative_final_commit_started", diagnostics);
   const messages = authoritativeFinalMessages(result, runtime);
   if (result.output && messages.length !== 1) {
@@ -131,10 +129,17 @@ export async function commitAuthoritativeFinalResult({ result, runtime }) {
   if (!commitAuthoritativeFinalOutput({ result, runtime })) {
     throw new Error("authoritative final result failed to update the canonical message");
   }
-  const event = await emitAuthoritativeFinalMessageContent({ result, runtime });
+  if (delivery) {
+    result.turnMessages = result.turnMessages.map((message) =>
+      message.messageUid === finalAssistant.messageUid
+        ? { ...message, ...finalMessageArtifacts(delivery) }
+        : message,
+    );
+  }
+  const event = await emitAuthoritativeFinalMessageContent({ result, runtime, delivery });
   if (!event) throw new Error("authoritative final result failed to emit its message event");
   emitEvent(eventListener, "authoritative_final_commit_completed", {
-    ...authoritativeFinalDiagnostics(result, runtime),
+    ...authoritativeFinalDiagnostics(result, runtime, delivery),
     eventId: text(event.identity.eventId),
     presentationMessageId: text(event.payload.presentationMessageId),
   });

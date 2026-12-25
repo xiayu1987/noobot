@@ -297,7 +297,7 @@ test("unchanged retained messages are not rewritten when the final assistant is 
 });
 
 for (const checkpoint of [false, true]) {
-  test(`generated transfers reach the final assistant from ${checkpoint ? "checkpoint" : "active"} sources`, async () => {
+  test(`tool transfers remain on their ${checkpoint ? "checkpoint" : "active"} source and reach the result`, async () => {
     const source = scoped({
       messageUid: "sm_source",
       role: "tool",
@@ -312,14 +312,11 @@ for (const checkpoint of [false, true]) {
     h.runtime.currentTurnMessages.push(finalMessage());
     const result = await h.finish();
     const final = h.durable.get("sm_final");
-    assert.deepEqual(result.transferEnvelopes, final.transferEnvelopes);
-    assert.equal(
-      final.transferEnvelopes[0].payload.attachments[0].identity.attachmentId,
-      "att-generated",
-    );
-    assert.deepEqual(final.attachments, []);
+    assert.deepEqual(result.transferEnvelopes, source.transferEnvelopes);
+    assert.deepEqual(h.durable.get("sm_source").transferEnvelopes, source.transferEnvelopes);
+    assert.equal(final.transferEnvelopes?.length ?? 0, 0);
+    assert.equal(final.attachments?.length ?? 0, 0);
     assert.equal(final.attachmentMetas, undefined);
-    assert.deepEqual(h.durable.get("sm_final").transferEnvelopes, final.transferEnvelopes);
     if (checkpoint)
       assert.deepEqual(
         h.writes.map((item) => item.messageUid),
@@ -361,6 +358,33 @@ for (const checkpoint of [false, true]) {
     assert.deepEqual(h.durable.get("sm_final").attachments, final.attachments);
   });
 }
+
+test("long turns deliver checkpoint and active transfers without rewriting them on the final row", async () => {
+  const sources = Array.from({ length: 361 }, (_, index) => {
+    const envelope = transferEnvelope();
+    envelope.transferId += `:${index}`;
+    envelope.payload.attachments[0].identity.attachmentId += `-${index}`;
+    return scoped({
+      role: "tool",
+      type: "tool_result",
+      messageUid: `sm_tool_${index}`,
+      tool_call_id: `call-${index}`,
+      transferEnvelopes: [envelope],
+    });
+  });
+  const checkpoint = sources.slice(0, -1);
+  const h = harness({ durableMessages: checkpoint, promotionSources: checkpoint });
+  h.runtime.currentTurnMessages.push(sources.at(-1));
+  const native = transferEnvelope();
+  h.runtime.currentTurnMessages.push({ ...finalMessage(), transferEnvelopes: [native] });
+  const result = await h.finish();
+  assert.deepEqual(h.durable.get("sm_final").transferEnvelopes, [native]);
+  assert.deepEqual(
+    new Set(result.transferEnvelopes.map((item) => item.transferId)),
+    new Set([native.transferId, ...sources.map((item) => item.transferEnvelopes[0].transferId)]),
+  );
+  assert.ok(h.effects.includes("report"));
+});
 
 test("transferred attachment identities are removed while independent attachments survive", async () => {
   const h = harness();

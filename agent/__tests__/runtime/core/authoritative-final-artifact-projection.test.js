@@ -121,7 +121,7 @@ test("authoritative final event owns generated attachment envelopes before persi
     runtime.currentTurnMessages
       .toArray()
       .find((message) => message.modelMessageId === "assistant-message-1")?.transferEnvelopes,
-    [transferEnvelope],
+    undefined,
   );
   assert.deepEqual(
     result.turnMessages.find((message) => message.modelMessageId === "assistant-message-1")
