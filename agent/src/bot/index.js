@@ -129,8 +129,8 @@ export class BotManager {
     return this.workspaceService.resetUserWorkspace(userId, options);
   }
 
-  async syncUserWorkspace(userId) {
-    return this.workspaceService.syncUserWorkspace(userId);
+  async syncUserWorkspace(userId, options) {
+    return this.workspaceService.syncUserWorkspace(userId, options);
   }
 
   manageQuarantinedSessions(userId, id) {

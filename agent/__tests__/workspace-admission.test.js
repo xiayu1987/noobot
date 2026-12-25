@@ -5,7 +5,28 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { WorkspaceStorageBusyError } from "@noobot/workspace-protocol";
 import { createWorkspaceAdmission } from "../src/workspace-lifecycle/workspace-admission.js";
+
+test("a refused storage lock cannot reopen a previous maintenance failure", async () => {
+  const admission = createWorkspaceAdmission(async () => {});
+  const failure = new Error("maintenance interrupted");
+  await assert.rejects(
+    admission.withMaintenance("a", () => {
+      throw failure;
+    }),
+    failure,
+  );
+  await assert.rejects(
+    admission.withMaintenance("a", () => {
+      throw new WorkspaceStorageBusyError();
+    }),
+    WorkspaceStorageBusyError,
+  );
+  await assert.rejects(admission.run("a", assert.fail), { code: "WORKSPACE_MAINTENANCE" });
+  await admission.withMaintenance("a", async () => {});
+  await admission.run("a", async () => {});
+});
 
 test("maintenance drains already admitted work through nested workspace operations", async () => {
   const events = [];

@@ -101,7 +101,7 @@ export function createStorageFileLock(contract) {
     );
     await syncStorageDirectory(directory);
   }
-  async function acquire(file, { create = false, shared = false, signal } = {}) {
+  async function acquire(file, { create = false, shared = false, signal, wait } = {}) {
     signal?.throwIfAborted();
     const handle = create
       ? await requireFile(() => fsOpen(file, "a+", 0o600))
@@ -112,6 +112,7 @@ export function createStorageFileLock(contract) {
         pollMs,
         shared,
         signal,
+        wait,
         timeoutError: busyError,
       });
       return handle;

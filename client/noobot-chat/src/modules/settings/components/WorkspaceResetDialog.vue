@@ -4,6 +4,7 @@
   SPDX-License-Identifier: MIT
 -->
 <script setup>
+import { WORKSPACE_SECTION } from "@noobot/workspace-protocol/sections";
 import ModalDialog from "@noobot/client-shared/ui/modal-dialog";
 import { useOverlayHistory } from "../../../shared/composables/useOverlayHistory.js";
 
@@ -37,8 +38,7 @@ useOverlayHistory(
     @update:model-value="$emit('update:visible', $event)"
   >
     <div class="reset-dialog-tip noobot-flat-card">
-      {{ translate("settings.resetDialogTipPrefix") }}
-      <code>default-user</code> {{ translate("settings.resetDialogTipSuffix") }}
+      {{ translate("settings.resetDialogTip") }}
     </div>
     <div class="reset-dialog-toolbar">
       <el-button text size="small" @click="$emit('select-all')">{{
@@ -64,6 +64,12 @@ useOverlayHistory(
         {{ item.label }}
       </el-checkbox>
     </el-checkbox-group>
+    <el-alert
+      v-if="sections.includes(WORKSPACE_SECTION.USER_FILES)"
+      type="warning"
+      :closable="false"
+      :title="translate('settings.userFilesResetWarning')"
+    />
     <div class="reset-dialog-note">{{ translate("settings.resetDialogNote") }}</div>
     <template #footer>
       <el-button @click="$emit('update:visible', false)">{{
@@ -90,10 +96,6 @@ useOverlayHistory(
   line-height: var(--noobot-line-height-body);
   padding: var(--noobot-space-sm) var(--noobot-space-md);
   background: var(--noobot-panel-muted);
-}
-
-.reset-dialog-tip code {
-  color: var(--noobot-text-accent);
 }
 
 .reset-dialog-toolbar {

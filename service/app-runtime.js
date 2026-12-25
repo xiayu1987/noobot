@@ -10,7 +10,7 @@ import { registerGlobalMiddlewares } from "./bootstrap/register-global-middlewar
 import { registerHttpModules } from "./bootstrap/register-http-modules.js";
 import { startHttpServer } from "./bootstrap/start-http-server.js";
 import { prepareUserWorkspaces } from "./bootstrap/prepare-user-workspaces.js";
-import { openStartupWorkspaceStorage } from "noobot-agent/workspace-session-storage";
+import { openWorkspaceStorage } from "noobot-agent/workspace-session-storage";
 import { closeRuntimeResources } from "./bootstrap/close-runtime-resources.js";
 import { createServicePluginHost } from "./services/service-plugin-host.js";
 import {
@@ -113,13 +113,14 @@ process.once("SIGTERM", () => void shutdown("SIGTERM"));
 
 const stopStartupHeartbeat = startStartupHeartbeat();
 try {
-  storage = await openStartupWorkspaceStorage(workspaceRootPath(), {
+  storage = await openWorkspaceStorage(workspaceRootPath(), {
     signal: startupController.signal,
   });
   startupController.signal.throwIfAborted();
   registerGlobalMiddlewares(app, { resolveRequestLocale, defaultLocale });
   await registerHttpModules(app, {
     ...buildHttpModuleDependencies(),
+    workspaceStorage: storage,
     connectorRuntime,
     servicePluginHost,
   });
@@ -135,7 +136,7 @@ try {
     bot: getBot(),
     reportProgress,
     signal: startupController.signal,
-    startupStorage: storage,
+    workspaceStorage: storage,
   });
   workspacePreparationSettled = Promise.allSettled([preparingWorkspaces]);
   const preparation = await preparingWorkspaces;

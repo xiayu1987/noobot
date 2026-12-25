@@ -27,8 +27,10 @@ import {
   WORKSPACE_LAYOUT,
   WORKSPACE_ROOT_LAYOUT,
   isWorkspaceUserConfigRelativePath,
+  normalizeWorkspaceSections,
+  workspaceResetResult,
 } from "@noobot/workspace-protocol";
-import { text } from "@noobot/shared/value";
+import { isPlainObject, text } from "@noobot/shared/value";
 import { assertRuntimeParamsFileWriteAllowed } from "@noobot/shared/runtime-params-node";
 
 const RESERVED_WORKSPACE_ROOT_DIRS = new Set([
@@ -70,6 +72,18 @@ async function listWorkspaceUserDirs(root = "", globalConfig = {}) {
     userDirs.push(superAdminUserId);
   }
   return userDirs;
+}
+
+function readResetSections(body) {
+  if (body !== undefined && !isPlainObject(body)) {
+    throw createBadRequestError("Expected a workspace reset object");
+  }
+  try {
+    return normalizeWorkspaceSections(body?.sections);
+  } catch (error) {
+    if (error.code !== "WORKSPACE_SECTIONS_INVALID") throw error;
+    throw createBadRequestError(error.message, { code: error.code });
+  }
 }
 
 export function registerWorkspaceRoutes(
@@ -115,14 +129,9 @@ export function registerWorkspaceRoutes(
     jsonRoute(
       async (req, res) => {
         const { userId } = req.params;
-        const sections = Array.isArray(req.body?.sections) ? req.body.sections : [];
-        const basePath = await workspaceService.resetUserWorkspace(userId, { sections });
-        res.json({
-          ok: true,
-          userId,
-          root: basePath,
-          sections,
-        });
+        const sections = readResetSections(req.body);
+        const result = await workspaceService.resetUserWorkspace(userId, { sections });
+        res.json(workspaceResetResult(userId, result));
       },
       { fallbackErrorKey: "common.resetWorkspaceFailed" },
     ),
@@ -250,15 +259,16 @@ export function registerWorkspaceRoutes(
     requireSuperAdmin,
     jsonRoute(
       async (req, res) => {
-        const sections = Array.isArray(req.body?.sections) ? req.body.sections : [];
+        const sections = readResetSections(req.body);
         const root = workspaceRootPath();
         const userDirs = await listWorkspaceUserDirs(root, globalConfig);
-        const resetUsers = [];
+        const results = [];
         for (const userId of userDirs) {
           try {
-            await workspaceService.resetUserWorkspace(userId, { sections });
-            resetUsers.push(userId);
+            const result = await workspaceService.resetUserWorkspace(userId, { sections });
+            results.push(workspaceResetResult(userId, result));
           } catch (error) {
+            results.push({ userId, ok: false, errorCode: error.code, error: error.message });
             void writeRuntimeEvent({
               scope: "system",
               source: "service",
@@ -274,9 +284,11 @@ export function registerWorkspaceRoutes(
             });
           }
         }
+        const resetUsers = results.filter((result) => result.ok).map(({ userId }) => userId);
         res.json({
-          ok: true,
+          ok: resetUsers.length === userDirs.length,
           resetUsers,
+          results,
           total: userDirs.length,
           success: resetUsers.length,
           sections,

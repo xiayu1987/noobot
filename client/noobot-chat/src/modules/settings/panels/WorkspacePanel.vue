@@ -40,6 +40,11 @@ import {
 } from "../public-api.js";
 import { text, isFunction } from "@noobot/shared/value";
 import { readApiResponseEnvelope } from "@noobot/shared/request-error";
+import {
+  WORKSPACE_RESET_PRESELECTION,
+  WORKSPACE_RESET_SECTIONS,
+  WORKSPACE_SECTION,
+} from "@noobot/workspace-protocol/sections";
 
 const props = defineProps({
   userId: { type: String, default: "" },
@@ -86,14 +91,12 @@ const loadedSections = new Set();
 const pendingSections = new Map();
 let resourceGeneration = 0;
 const { translate } = useLocale();
-const RESET_SECTION_OPTIONS = [
-  { value: "memory", label: "memory" },
-  { value: "runtime", label: "runtime" },
-  { value: "service", label: "service" },
-  { value: "skill", label: "skill" },
-  { value: "config", label: "config" },
-];
-const RESET_SECTION_DEFAULTS = ["service", "config"];
+const resetSectionOptions = computed(() =>
+  WORKSPACE_RESET_SECTIONS.map((value) => ({
+    value,
+    label: value === WORKSPACE_SECTION.USER_FILES ? translate("settings.userFiles") : value,
+  })),
+);
 const resetDialogTitle = computed(() =>
   resetDialogMode.value === "all"
     ? translate("settings.resetAllWorkspaceTitle")
@@ -365,30 +368,6 @@ async function resetWorkspace() {
   openResetDialog("user");
 }
 
-async function doResetWorkspace(sections = []) {
-  clearFilePreview();
-  resetting.value = true;
-  try {
-    const res = await postResetWorkspaceApi(
-      { userId: props.userId, sections },
-      { fetcher: props.fetcher },
-    );
-    const data = await res.json();
-    if (!res.ok || !data.ok)
-      throw new Error(data.error || translate("settings.resetWorkspaceFailed"));
-    activePath.value = "";
-    activePathSource.value = "user";
-    activePathType.value = "";
-    await refreshAll();
-    emit("workspace-reset");
-    ElMessage.success(translate("settings.workspaceReset"));
-  } catch (error) {
-    ElMessage.error(error.message || translate("settings.resetWorkspaceFailed"));
-  } finally {
-    resetting.value = false;
-  }
-}
-
 async function syncWorkspace() {
   if (!props.connected || !props.userId) return;
   syncing.value = true;
@@ -433,38 +412,75 @@ async function resetAllWorkspace() {
   openResetDialog("all");
 }
 
-async function doResetAllWorkspace(sections = []) {
+function summarizeReset(results, includeFiles) {
+  const failures = [];
+  let removed = 0;
+  let failed = 0;
+  for (const result of results) {
+    if (includeFiles && result.report) {
+      removed += result.report.userFiles.removed;
+      failed += result.report.userFiles.failed;
+    }
+    if (result.ok || failures.length === 3) continue;
+    const reason =
+      result.error ||
+      result.report.userFiles.failures
+        .slice(0, 3)
+        .map(({ name, code }) => `${name} (${code})`)
+        .join(", ");
+    failures.push(`${result.userId}: ${reason}`);
+  }
+  return { removed, failed, failures };
+}
+
+async function doResetWorkspace(sections, all) {
+  const busy = all ? resettingAll : resetting;
+  const errorKey = all ? "settings.resetAllFailed" : "settings.resetWorkspaceFailed";
+  busy.value = true;
   clearFilePreview();
-  resettingAll.value = true;
+  activePath.value = "";
+  activePathSource.value = "user";
+  activePathType.value = "";
   try {
-    const res = await postResetAllWorkspaceApi({ sections }, { fetcher: props.fetcher });
+    const options = { fetcher: props.fetcher };
+    const res = all
+      ? await postResetAllWorkspaceApi({ sections }, options)
+      : await postResetWorkspaceApi({ userId: props.userId, sections }, options);
     const data = await res.json();
-    if (!res.ok || !data.ok) throw new Error(data.error || translate("settings.resetAllFailed"));
-    activePath.value = "";
-    activePathSource.value = "user";
-    activePathType.value = "";
-    await refreshAll();
-    ElMessage.success(
-      translate("settings.resetDoneWithCount", {
-        success: Number(data.success || 0),
-        total: Number(data.total || 0),
-      }),
-    );
+    if (!res.ok) throw new Error(data.error || translate(errorKey));
+    const results = all ? data.results : [data];
+    if (results.some((result) => (!all || result.userId === props.userId) && result.report)) {
+      emit("workspace-reset");
+    }
+    const messages = [];
+    if (all) messages.push(translate("settings.resetDoneWithCount", data));
+    const includeFiles = sections.includes(WORKSPACE_SECTION.USER_FILES);
+    const { removed, failed, failures } = summarizeReset(results, includeFiles);
+    if (includeFiles)
+      messages.push(translate("settings.userFilesResetResult", { removed, failed }));
+    else if (!all && data.ok) messages.push(translate("settings.workspaceReset"));
+    messages.push(...failures);
+    if (data.ok) ElMessage.success(messages.join(" "));
+    else ElMessage.error(messages.join(" "));
   } catch (error) {
-    ElMessage.error(error.message || translate("settings.resetAllFailed"));
+    ElMessage.error(error.message || translate(errorKey));
   } finally {
-    resettingAll.value = false;
+    try {
+      await refreshAll();
+    } finally {
+      busy.value = false;
+    }
   }
 }
 
 function openResetDialog(mode = "user") {
   resetDialogMode.value = mode === "all" ? "all" : "user";
-  resetDialogSections.value = [...RESET_SECTION_DEFAULTS];
+  resetDialogSections.value = [...WORKSPACE_RESET_PRESELECTION];
   resetDialogVisible.value = true;
 }
 
 function selectAllResetSections() {
-  resetDialogSections.value = RESET_SECTION_OPTIONS.map((item) => item.value);
+  resetDialogSections.value = [...WORKSPACE_RESET_SECTIONS];
 }
 
 function clearAllResetSections() {
@@ -478,11 +494,7 @@ async function confirmResetDialog() {
   }
   const sections = [...resetDialogSections.value];
   resetDialogVisible.value = false;
-  if (resetDialogMode.value === "all") {
-    await doResetAllWorkspace(sections);
-    return;
-  }
-  await doResetWorkspace(sections);
+  await doResetWorkspace(sections, resetDialogMode.value === "all");
 }
 
 async function insertParamAtCursor(key = "") {
@@ -607,7 +619,7 @@ watch(
       v-model:visible="resetDialogVisible"
       v-model:sections="resetDialogSections"
       :title="resetDialogTitle"
-      :section-options="RESET_SECTION_OPTIONS"
+      :section-options="resetSectionOptions"
       :confirm-loading="resetDialogConfirmLoading"
       :translate="translate"
       @select-all="selectAllResetSections"

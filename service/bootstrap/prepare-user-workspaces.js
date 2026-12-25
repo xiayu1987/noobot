@@ -24,7 +24,7 @@ export function prepareUserWorkspaces(options) {
   return withMutationRecovery(() => prepareWorkspaces(options));
 }
 
-async function prepareWorkspaces({ userIds, bot, reportProgress, startupStorage, signal }) {
+async function prepareWorkspaces({ userIds, bot, reportProgress, workspaceStorage, signal }) {
   const failures = [];
   let recoveredTurnCount = 0;
   for (const [index, userId] of userIds.entries()) {
@@ -32,7 +32,7 @@ async function prepareWorkspaces({ userIds, bot, reportProgress, startupStorage,
     const userProgress = { userId, userIndex: index + 1, userCount: userIds.length };
     try {
       const { report } = await bot.repairUserWorkspace(userId, {
-        startupStorage,
+        workspaceStorage,
         signal,
         onProgress: (upgrade) =>
           reportProgress({

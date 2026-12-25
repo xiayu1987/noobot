@@ -5,6 +5,14 @@
  */
 const WORKSPACE_MAINTENANCE = "WORKSPACE_MAINTENANCE";
 
+export class WorkspaceStorageBusyError extends Error {
+  constructor() {
+    super("Workspace session storage is in use");
+    this.code = "WORKSPACE_SESSION_STORAGE_BUSY";
+    this.statusCode = 409;
+  }
+}
+
 export function createWorkspaceMaintenanceError(userId) {
   return Object.assign(new Error("Workspace maintenance has stopped admission"), {
     code: WORKSPACE_MAINTENANCE,

@@ -74,7 +74,13 @@ test("plugin data path rejects traversal and invalid segments", () => {
 });
 
 test("sections normalize and reject unknown names", () => {
-  assert.deepEqual(normalizeWorkspaceSections(), Object.keys(WORKSPACE_SECTIONS));
+  const system = ["memory", "runtime", "service", "skill", "config"];
+  assert.deepEqual(normalizeWorkspaceSections(), system);
+  assert.deepEqual(normalizeWorkspaceSections([]), system);
+  assert.deepEqual(normalizeWorkspaceSections(["user-files"]), ["user-files"]);
+  for (const input of [null, "user-files", {}, [false], ["user-files", "invalid"]]) {
+    assert.throws(() => normalizeWorkspaceSections(input), { code: "WORKSPACE_SECTIONS_INVALID" });
+  }
   assert.deepEqual(normalizeWorkspaceSections([" Memory ", "memory"]), ["memory"]);
   assert.throws(() => normalizeWorkspaceSections(["template"]), {
     code: "WORKSPACE_SECTIONS_INVALID",

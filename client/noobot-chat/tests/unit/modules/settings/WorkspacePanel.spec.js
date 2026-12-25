@@ -178,6 +178,42 @@ it("resolves HTML and CSS resources from the document location and rejects exter
   );
 });
 
+it("requires explicit selection of user files and reports partial failures", async () => {
+  const userFiles = { removed: 2, failed: 1, failures: [{ name: "busy.txt", code: "EBUSY" }] };
+  const fetcher = vi.fn(async (_, options) =>
+    options?.method === "POST"
+      ? { ok: true, json: async () => ({ ok: false, userId: "admin", report: { userFiles } }) }
+      : response(),
+  );
+  await setup(fetcher);
+  resources().vm.$emit("reset-workspace");
+  await flushPromises();
+  const dialog = wrapper.findComponent(WorkspaceResetDialog);
+  expect(dialog.props("sections")).toEqual(["service", "config"]);
+  dialog.vm.$emit("select-all");
+  await flushPromises();
+  expect(dialog.props("sections")).toContain("user-files");
+  dialog.vm.$emit("confirm");
+  await flushPromises();
+  const [, post] = fetcher.mock.calls.find(([, options]) => options?.method === "POST");
+  expect(JSON.parse(post.body).sections).toContain("user-files");
+  expect(message.error).toHaveBeenCalledWith(expect.stringContaining("busy.txt (EBUSY)"));
+  expect(message.success).not.toHaveBeenCalled();
+  expect(wrapper.emitted("workspace-reset")).toHaveLength(1);
+});
+
+it("does not publish a workspace reset for a rejected batch", async () => {
+  await setup(async (_, options) =>
+    options?.method === "POST" ? { ok: false, json: async () => ({ error: "busy" }) } : response(),
+  );
+  resources().vm.$emit("reset-all-workspace");
+  await flushPromises();
+  wrapper.findComponent(WorkspaceResetDialog).vm.$emit("confirm");
+  await flushPromises();
+  expect(message.error).toHaveBeenCalledWith("busy");
+  expect(wrapper.emitted("workspace-reset")).toBeUndefined();
+});
+
 it("reset invalidates pending previews before the reset response arrives", async () => {
   let finish;
   let signal;

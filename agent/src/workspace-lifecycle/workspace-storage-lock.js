@@ -8,85 +8,120 @@ import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { createStorageFileLock } from "@noobot/storage-engine/file-lock";
 import { fsMkdir } from "@noobot/storage-engine/fs-adapter";
 import { withStorageCleanup } from "@noobot/storage-engine/durable-file";
+import { WorkspaceStorageBusyError } from "@noobot/workspace-protocol";
 
-function workspaceLock() {
-  return createStorageFileLock({
+const STORAGE_FILE = ".session-storage.lock";
+const TRANSITION_FILE = ".session-storage-startup.lock";
+
+async function acquireLocks(workspaceRoot, { shared, signal, startup = false }) {
+  signal?.throwIfAborted();
+  const workspaceLock = createStorageFileLock({
     pollMs: TIME_THRESHOLDS.fileMutation.lockPollIntervalMs,
     timeoutMs: TIME_THRESHOLDS.fileMutation.lockTimeoutMs,
     missingError: (cause) => new Error("Workspace lock file is missing", { cause }),
     identityError: () => new Error("Workspace lock file identity changed"),
-    busyError: () =>
-      Object.assign(new Error("Workspace session storage is in use"), {
-        code: "WORKSPACE_SESSION_STORAGE_BUSY",
-      }),
+    busyError: () => new WorkspaceStorageBusyError(),
   });
-}
-
-function acquireWorkspaceStorageLock(workspaceRoot, { shared = true, signal } = {}) {
-  return acquireWorkspaceLock(workspaceRoot, ".session-storage.lock", { shared, signal });
-}
-
-export { acquireWorkspaceStorageLock };
-
-async function acquireWorkspaceLock(workspaceRoot, name, { shared, signal }) {
-  signal?.throwIfAborted();
+  const transitionFile = path.join(workspaceRoot, TRANSITION_FILE);
+  const storageFile = path.join(workspaceRoot, STORAGE_FILE);
+  const acquireTransition = (options) =>
+    workspaceLock.acquire(transitionFile, { create: true, ...options });
+  const acquireStorage = (options) =>
+    workspaceLock.acquire(storageFile, { create: true, ...options });
   await fsMkdir(workspaceRoot, { recursive: true });
-  return workspaceLock().acquire(path.join(workspaceRoot, name), { create: true, shared, signal });
+  const transition = startup || !shared ? await acquireTransition({ signal }) : undefined;
+  try {
+    const lock = await acquireStorage({ shared, signal });
+    return { lock, transition, acquireTransition, acquireStorage };
+  } catch (error) {
+    return withStorageCleanup(
+      () => {
+        throw error;
+      },
+      () => transition?.close(),
+    );
+  }
 }
 
-export async function withExclusiveWorkspaceStorage({ base, startupStorage, signal }, operation) {
-  if (startupStorage) return startupStorage.withExclusive(operation);
+export async function acquireWorkspaceStorageLock(workspaceRoot, { shared = true, signal } = {}) {
+  const { lock, transition } = await acquireLocks(workspaceRoot, { shared, signal });
+  return {
+    close: () =>
+      withStorageCleanup(
+        () => lock.close(),
+        () => transition?.close(),
+      ),
+  };
+}
+
+export async function withExclusiveWorkspaceStorage({ base, workspaceStorage, signal }, operation) {
+  if (workspaceStorage) return workspaceStorage.withExclusive(operation);
   const lock = await acquireWorkspaceStorageLock(path.dirname(base), { shared: false, signal });
   return withStorageCleanup(operation, () => lock.close());
 }
 
-export async function openStartupWorkspaceStorage(workspaceRoot, { signal } = {}) {
-  let startup = await acquireWorkspaceLock(workspaceRoot, ".session-storage-startup.lock", {
-    shared: false,
+export async function openWorkspaceStorage(workspaceRoot, { signal } = {}) {
+  const lease = await acquireLocks(workspaceRoot, {
+    shared: true,
     signal,
+    startup: true,
   });
-  let shared;
-  async function releaseStartup() {
-    await startup?.close();
-    startup = undefined;
-  }
-  try {
-    shared = await acquireWorkspaceStorageLock(workspaceRoot, { signal });
-  } catch (error) {
-    return withStorageCleanup(() => {
-      throw error;
-    }, releaseStartup);
+  const { acquireTransition, acquireStorage } = lease;
+  let { lock: shared, transition } = lease;
+  let starting = true;
+  let settled = Promise.resolve();
+  async function releaseTransition() {
+    await transition?.close();
+    transition = undefined;
   }
   function assertOpen() {
-    if (!shared) throw new Error("Startup workspace storage lease is not held");
+    if (!shared) throw new Error("Workspace storage lease is not held");
+  }
+  function serialize(operation) {
+    const pending = settled.then(operation);
+    settled = Promise.allSettled([pending]);
+    return pending;
+  }
+  async function runExclusive(operation) {
+    assertOpen();
+    signal?.throwIfAborted();
+    if (!starting) transition = await acquireTransition({ signal, wait: false });
+    const reader = shared;
+    shared = undefined;
+    return withStorageCleanup(
+      async () => {
+        await reader.close();
+        const lock = await acquireStorage({ signal, wait: starting });
+        return withStorageCleanup(operation, () => lock.close());
+      },
+      async () => {
+        if (starting && signal?.aborted) return releaseTransition();
+        return withStorageCleanup(
+          async () => {
+            shared = await acquireStorage({ shared: true });
+          },
+          () => {
+            if (!starting || !shared) return releaseTransition();
+          },
+        );
+      },
+    );
   }
   return Object.freeze({
-    async withExclusive(operation) {
-      assertOpen();
-      if (!startup) throw new Error("Workspace startup preparation has finished");
-      await shared.close();
-      shared = undefined;
-      return withStorageCleanup(
-        async () => {
-          const lock = await acquireWorkspaceStorageLock(workspaceRoot, { shared: false, signal });
-          return withStorageCleanup(operation, () => lock.close());
-        },
-        async () => {
-          if (!signal?.aborted)
-            shared = await acquireWorkspaceStorageLock(workspaceRoot, { signal });
-        },
-      );
-    },
-    async finishStartup() {
-      assertOpen();
-      await releaseStartup();
-    },
-    async close() {
-      await withStorageCleanup(async () => {
-        await shared?.close();
-        shared = undefined;
-      }, releaseStartup);
-    },
+    withExclusive: (operation) => serialize(() => runExclusive(operation)),
+    finishStartup: () =>
+      serialize(async () => {
+        assertOpen();
+        await releaseTransition();
+        starting = false;
+      }),
+    close: () =>
+      serialize(() =>
+        withStorageCleanup(async () => {
+          await shared?.close();
+          shared = undefined;
+        }, releaseTransition),
+      ),
     assertOpen,
   });
 }

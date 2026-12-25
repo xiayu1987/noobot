@@ -61,31 +61,32 @@ export class WorkspaceService {
 
   async repairUserWorkspace(
     userId,
-    { onProgress, readSessionOperationInput, startupStorage, signal } = {},
+    { onProgress, readSessionOperationInput, workspaceStorage, signal } = {},
   ) {
     return this.workspaceAdmission.withMaintenance(userId, () =>
       repairUserWorkspace({
         ...this.lifecycleOptions(userId),
         onProgress,
-        startupStorage,
+        workspaceStorage,
         signal,
         readSessionOperationInput,
       }),
     );
   }
 
-  async resetUserWorkspace(userId, options = {}) {
+  async resetUserWorkspace(userId, { sections, workspaceStorage } = {}) {
     return this.workspaceAdmission.withMaintenance(userId, () =>
       resetUserWorkspace({
         ...this.lifecycleOptions(userId),
-        sections: Array.isArray(options?.sections) ? options.sections : [],
+        sections,
+        workspaceStorage,
       }),
     );
   }
 
-  async syncUserWorkspace(userId) {
+  async syncUserWorkspace(userId, { workspaceStorage } = {}) {
     return this.workspaceAdmission.withMaintenance(userId, () =>
-      syncUserWorkspace(this.lifecycleOptions(userId)),
+      syncUserWorkspace({ ...this.lifecycleOptions(userId), workspaceStorage }),
     );
   }
 

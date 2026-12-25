@@ -174,7 +174,7 @@ const loadAllNode = (node, resolve, reject) => loadDirectoryNode(node, resolve, 
               :disabled="
                 loadingAllTree || loadingFile || saving || resetting || syncing || syncingAll
               "
-              :title="translate('settings.resetAllWorkspaceKeepRuntime')"
+              :title="translate('settings.resetAllWorkspaceTitle')"
               @click="$emit('reset-all-workspace')"
             >
               {{ translate("settings.reset") }}

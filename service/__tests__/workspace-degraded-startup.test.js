@@ -23,6 +23,7 @@ import {
   WORKSPACE_LAYOUT,
   WORKSPACE_LAYOUT_VERSION,
   WORKSPACE_ROOT_LAYOUT,
+  WORKSPACE_SECTION,
 } from "@noobot/workspace-protocol";
 import { createDefaultStartupContext } from "../services/startup-context-service.js";
 import { createSessionFacade } from "noobot-agent/session";
@@ -30,7 +31,7 @@ import { createConfiguredSessionRuntime } from "../bootstrap/create-app-dependen
 import { listQuarantinedUnits } from "../../agent/src/workspace-lifecycle/migration-quarantine.js";
 import {
   acquireWorkspaceStorageLock,
-  openStartupWorkspaceStorage,
+  openWorkspaceStorage,
 } from "noobot-agent/workspace-session-storage";
 import { initializeUserWorkspace } from "../../agent/__tests__/helpers/user-workspace.js";
 import { committedAt, firstSend } from "./partition-bot-assembly.test-helpers.js";
@@ -67,7 +68,7 @@ async function waitForStartup({ child, eventFile, signal }) {
   signal.throwIfAborted();
 }
 
-test("startup with a relative workspace root permits a healthy user's login", async () => {
+test("a healthy user can reset after startup and config reload without reopening a broken workspace", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-degraded-startup-"));
   const workspace = path.join(root, "workspace");
   const config = path.join(root, "global.json");
@@ -183,6 +184,48 @@ test("startup with a relative workspace root permits a healthy user's login", as
       assert.equal(activation.state, SYSTEM_CONFIG_PARAMS_ACTIVATION.PENDING);
       await delay(20, undefined, { signal });
     }
+    const marker = path.join(workspace, "healthy", WORKSPACE_LAYOUT.RUNTIME_DIR, "reset-me");
+    await fs.writeFile(marker, "temporary runtime state");
+    const userFile = path.join(workspace, "healthy", "demo.txt");
+    await fs.writeFile(userFile, "keep until selected");
+    const resetWorkspace = (sections = []) =>
+      requestHttp(`${origin}/internal/workspace/reset/healthy`, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({ sections }),
+        signal,
+      });
+    const assertHealthy = async () => {
+      const sessions = await requestHttp(`${origin}/internal/session/healthy/session`, {
+        headers,
+        signal,
+      });
+      assert.equal(sessions.statusCode, 200, JSON.stringify(await json(sessions)));
+    };
+    assert.equal((await resetWorkspace(null)).statusCode, 400);
+    assert.equal(await fs.readFile(marker, "utf8"), "temporary runtime state");
+    const reader = await acquireWorkspaceStorageLock(workspace);
+    try {
+      const busy = await resetWorkspace();
+      assert.equal(busy.statusCode, 409);
+      assert.equal((await json(busy)).errorCode, "WORKSPACE_SESSION_STORAGE_BUSY");
+      assert.equal(await fs.readFile(marker, "utf8"), "temporary runtime state");
+      await assertHealthy();
+    } finally {
+      await reader.close();
+    }
+    const reset = await resetWorkspace();
+    const result = await json(reset);
+    assert.equal(reset.statusCode, 200, JSON.stringify(result));
+    assert.equal(result.ok, true);
+    await assert.rejects(fs.stat(marker), { code: "ENOENT" });
+    assert.equal(await fs.readFile(userFile, "utf8"), "keep until selected");
+    const explicit = await json(await resetWorkspace([WORKSPACE_SECTION.USER_FILES]));
+    assert.equal(explicit.ok, true, JSON.stringify(explicit));
+    assert.equal(explicit.root, path.dirname(userFile));
+    assert.ok(explicit.report.userFiles.removed >= 1);
+    await assert.rejects(fs.stat(userFile), { code: "ENOENT" });
+    await assertHealthy();
     await assertWorkspaceBlocked();
   } finally {
     child?.kill("SIGTERM");
@@ -348,6 +391,14 @@ test("startup isolates old session storage and keeps the healthy journal readabl
           code: "ENOENT",
         });
         assert.deepEqual(await listQuarantinedUnits({ base: userWorkspace }), []);
+        const reset = await requestHttp(`${origin}/internal/workspace/reset/${userId}`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ sections: [WORKSPACE_SECTION.SERVICE, WORKSPACE_SECTION.CONFIG] }),
+          signal,
+        });
+        assert.equal(reset.statusCode, 200);
+        assert.equal((await json(reset)).ok, true);
       }
       const response = await requestHttp(
         `${origin}/internal/session/${userId}/${sessionId}/detail-start`,
@@ -385,6 +436,34 @@ test("startup isolates old session storage and keeps the healthy journal readabl
       assert.equal(bodyResponse.statusCode, 200, body.error);
       const { bytes } = decodeMessageContentPage(body.page, selection, row.contentBytes);
       assert.equal(JSON.parse(new TextDecoder().decode(bytes)), "分区 Bot input");
+      if (restarting) {
+        await fs.writeFile(path.join(userWorkspace, "demo.txt"), "project");
+        const reset = await requestHttp(`${origin}/internal/admin/workspace-all/reset`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            sections: [WORKSPACE_SECTION.RUNTIME, WORKSPACE_SECTION.USER_FILES],
+          }),
+          signal,
+        });
+        assert.equal(reset.statusCode, 200);
+        const batch = await json(reset);
+        assert.deepEqual(batch.resetUsers, [userId]);
+        assert.equal(batch.results[0].userId, userId);
+        const { backupPath } = batch.results[0].report.userFiles;
+        assert.equal(
+          await fs.readFile(path.join(userWorkspace, backupPath, "demo.txt"), "utf8"),
+          "project",
+        );
+        assert.equal(JSON.parse(await fs.readFile(layoutFile)).version, WORKSPACE_LAYOUT_VERSION);
+        await assert.rejects(
+          fs.stat(path.join(userWorkspace, WORKSPACE_LAYOUT.SESSION_DIR, sessionId)),
+          {
+            code: "ENOENT",
+          },
+        );
+        assert.deepEqual(await listQuarantine(), []);
+      }
       await assert.rejects(
         acquireWorkspaceStorageLock(workspaceRoot, {
           shared: false,
@@ -402,12 +481,53 @@ test("startup isolates old session storage and keeps the healthy journal readabl
   }
 });
 
+test("live maintenance serializes writers, restores protection on failure and drains on close", async (context) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-live-storage-"));
+  context.after(() => fs.rm(root, { recursive: true, force: true }));
+  const storage = await openWorkspaceStorage(root);
+  try {
+    await storage.finishStartup();
+    const failure = new Error("live maintenance failed");
+    await assert.rejects(
+      storage.withExclusive(async () => {
+        throw failure;
+      }),
+      failure,
+    );
+    storage.assertOpen();
+    await assert.rejects(
+      acquireWorkspaceStorageLock(root, { shared: false, signal: AbortSignal.timeout(100) }),
+      { name: "TimeoutError" },
+    );
+    const order = [];
+    const first = storage.withExclusive(async () => {
+      await assert.rejects(
+        acquireWorkspaceStorageLock(root, { signal: AbortSignal.timeout(100) }),
+        { name: "TimeoutError" },
+      );
+      order.push("first");
+    });
+    const second = storage.withExclusive(() => order.push("second"));
+    const closed = storage.close().then(() => order.push("closed"));
+    await Promise.all([first, second, closed]);
+    assert.deepEqual(order, ["first", "second", "closed"]);
+    await assert.rejects(storage.withExclusive(assert.fail), /lease is not held/);
+    const writer = await acquireWorkspaceStorageLock(root, {
+      shared: false,
+      signal: AbortSignal.timeout(1000),
+    });
+    await writer.close();
+  } finally {
+    await storage.close();
+  }
+});
+
 test("startup migration restores its shared lock after failure and releases it on cancellation", async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "noobot-startup-storage-lock-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const workspaceRoot = path.join(root, "workspace");
   const controller = new AbortController();
-  const storage = await openStartupWorkspaceStorage(workspaceRoot, { signal: controller.signal });
+  const storage = await openWorkspaceStorage(workspaceRoot, { signal: controller.signal });
   try {
     const failure = new Error("migration failed");
     await assert.rejects(

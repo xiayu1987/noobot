@@ -50,6 +50,7 @@ export async function registerHttpModules(
     connectorRuntime,
     servicePluginHost,
     workspaceRootPath,
+    workspaceStorage,
     translateText,
     pluginRootDir,
   } = {},
@@ -58,8 +59,10 @@ export async function registerHttpModules(
 
   const workspaceService = {
     ensureUserWorkspace: (...args) => bot?.ensureUserWorkspace?.(...args),
-    resetUserWorkspace: (...args) => bot?.resetUserWorkspace?.(...args),
-    syncUserWorkspace: (...args) => bot?.syncUserWorkspace?.(...args),
+    resetUserWorkspace: (userId, { sections }) =>
+      runBotOperation(() => bot.resetUserWorkspace(userId, { sections, workspaceStorage })),
+    syncUserWorkspace: (userId) =>
+      runBotOperation(() => bot.syncUserWorkspace(userId, { workspaceStorage })),
     getWorkspacePath: (...args) => bot?.getWorkspacePath?.(...args),
     locateSessionScope: (...args) => bot.session.locateSessionScope(...args),
   };

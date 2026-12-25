@@ -35,13 +35,14 @@ export async function tryAcquireDescriptorLock(handle, { shared = false } = {}) 
 
 export async function acquireDescriptorLock(
   handle,
-  { deadline, pollMs, timeoutError, shared = false, signal },
+  { deadline, pollMs, timeoutError, shared = false, signal, wait = true },
 ) {
   for (;;) {
     signal?.throwIfAborted();
     const remaining = deadline - performance.now();
     if (remaining <= 0) throw timeoutError();
     if (await tryAcquireDescriptorLock(handle, { shared })) return;
+    if (!wait) throw timeoutError();
     try {
       await delay(Math.min(remaining, pollMs), undefined, { signal });
     } catch (error) {

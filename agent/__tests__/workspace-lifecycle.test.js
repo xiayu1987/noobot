@@ -4,7 +4,17 @@
  * SPDX-License-Identifier: MIT
  */
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+  symlink,
+  lstat,
+} from "node:fs/promises";
 import os from "node:os";
 import test from "node:test";
 import {
@@ -20,7 +30,11 @@ import {
 } from "@noobot/memory-protocol/defaults";
 import { MEMORY_DOCUMENT_KIND } from "@noobot/memory-protocol/document";
 import { renderDefaultExperienceModelText } from "@noobot/memory-protocol/experience/default-model";
-import { WORKSPACE_LAYOUT, WORKSPACE_RUNTIME_DIRECTORIES } from "@noobot/workspace-protocol";
+import {
+  WORKSPACE_LAYOUT,
+  WORKSPACE_RUNTIME_DIRECTORIES,
+  WORKSPACE_RESET_SECTIONS,
+} from "@noobot/workspace-protocol";
 import { TEST_SCOPED_SESSION_ROOTS } from "./helpers/scoped-session-roots.js";
 import { TEST_STORAGE_SERVICE } from "./helpers/storage-service.js";
 import { createTestPartitionStorageBudget } from "./helpers/partition-journal-cases.js";
@@ -75,6 +89,76 @@ async function createFixture() {
     },
   };
 }
+
+test("explicit user files reset moves only unmanaged roots and never follows links", async (t) => {
+  const f = await createFixture();
+  t.after(f.restore);
+  await ensureUserWorkspace(f.options);
+  const original = await f.read("config.json");
+  await f.write("config-params.json", "{}");
+  await f.write(".git/index", "hidden");
+  await f.write("项目/runtime/config.json", "project");
+  await symlink(f.assetPackagePath, path.join(f.userPath, "external"), "junction");
+  const reset = () => resetUserWorkspace({ ...f.options, sections: ["user-files"] });
+  const {
+    report: { userFiles },
+  } = await reset();
+  assert.equal(userFiles.removed, 3);
+  assert.deepEqual(JSON.parse(await f.read(`${userFiles.backupPath}.json`)).sort(), [
+    ".git",
+    "external",
+    "项目",
+  ]);
+  assert.equal(userFiles.failed, 0);
+  assert.equal(await f.read("config.json"), original);
+  assert.equal(await f.read("config-params.json"), "{}");
+  assert.equal(await f.read(`${userFiles.backupPath}/.git/index`), "hidden");
+  assert.equal(await f.read(`${userFiles.backupPath}/项目/runtime/config.json`), "project");
+  assert.ok(
+    (await lstat(path.join(f.userPath, userFiles.backupPath, "external"))).isSymbolicLink(),
+  );
+  assert.ok((await stat(f.assetPackagePath)).isDirectory());
+  assert.equal((await reset()).report.userFiles.matched, 0);
+});
+
+test("full reset honors directory case semantics and keeps previous backup contents", async (t) => {
+  const f = await createFixture();
+  t.after(f.restore);
+  await ensureUserWorkspace(f.options);
+  await f.write("CONFIG-PARAMS.JSON", "params");
+  await f.write("runtime/WORKSPACE-BACKUPS/previous/marker", "safe");
+  const aliases = await lstat(path.join(f.userPath, "config-params.json"), {
+    throwIfNoEntry: false,
+  }).catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  });
+  const { report } = await resetUserWorkspace({ ...f.options, sections: WORKSPACE_RESET_SECTIONS });
+  assert.equal(report.userFiles.failed, 0);
+  if (aliases) {
+    assert.equal(await f.read("config-params.json"), "params");
+    assert.equal(await f.read("runtime/workspace-backups/previous/marker"), "safe");
+  } else {
+    assert.equal(await f.read(`${report.userFiles.backupPath}/CONFIG-PARAMS.JSON`), "params");
+  }
+});
+
+test("reset rejects redirected backup directories before moving anything", async (t) => {
+  const f = await createFixture();
+  t.after(f.restore);
+  await ensureUserWorkspace(f.options);
+  await f.write("keep.txt", "safe");
+  await symlink(
+    f.assetPackagePath,
+    path.join(f.userPath, WORKSPACE_LAYOUT.WORKSPACE_BACKUPS_DIR),
+    "junction",
+  );
+  await assert.rejects(
+    resetUserWorkspace({ ...f.options, sections: ["user-files"] }),
+    /Unsafe reset/,
+  );
+  assert.equal(await f.read("keep.txt"), "safe");
+});
 
 async function listBackupFiles(userPath) {
   const backupRoot = path.join(userPath, WORKSPACE_LAYOUT.WORKSPACE_BACKUPS_DIR);

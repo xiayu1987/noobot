@@ -4,7 +4,10 @@
  * SPDX-License-Identifier: MIT
  */
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createWorkspaceMaintenanceError } from "@noobot/workspace-protocol";
+import {
+  createWorkspaceMaintenanceError,
+  WorkspaceStorageBusyError,
+} from "@noobot/workspace-protocol";
 import { text } from "@noobot/shared/value";
 
 export function createWorkspaceAdmission(releaseRetainedState, verifyWorkspace) {
@@ -52,12 +55,24 @@ export function createWorkspaceAdmission(releaseRetainedState, verifyWorkspace) 
     }
   }
 
+  async function runMaintenance(id, operation, previouslyBlocked) {
+    try {
+      const result = await operation();
+      scopes.delete(id);
+      return result;
+    } catch (error) {
+      if (!previouslyBlocked && error instanceof WorkspaceStorageBusyError) scopes.delete(id);
+      throw error;
+    }
+  }
+
   async function withMaintenance(userId, operation) {
     const id = key(userId);
     const scope = scopes.get(id) ?? { active: 0, maintenance: null };
     if (scope.maintenance?.running || holdsScope(scope, context.getStore()))
       throw createWorkspaceMaintenanceError(id);
     scopes.set(id, scope);
+    const previouslyBlocked = Boolean(scope.maintenance);
     const maintenance = { running: true, drained: null };
     scope.maintenance = maintenance;
     try {
@@ -66,9 +81,7 @@ export function createWorkspaceAdmission(releaseRetainedState, verifyWorkspace) 
           maintenance.drained = resolve;
         });
       await releaseRetainedState(id);
-      const result = await operation();
-      scopes.delete(id);
-      return result;
+      return await runMaintenance(id, operation, previouslyBlocked);
     } finally {
       maintenance.drained = null;
       maintenance.running = false;

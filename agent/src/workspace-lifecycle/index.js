@@ -3,12 +3,13 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { access, mkdir, stat } from "node:fs/promises";
+import { access, mkdir, lstat } from "node:fs/promises";
 import { filePath as path } from "@noobot/path-resolver";
 import {
   WORKSPACE_ASSET_SECTIONS,
   WORKSPACE_OPERATION,
   WORKSPACE_SECTION,
+  WORKSPACE_SYSTEM_SECTIONS,
   normalizeWorkspaceSections,
 } from "@noobot/workspace-protocol";
 import { fatalSystemError } from "../shared/errors/index.js";
@@ -42,7 +43,12 @@ function resolveWorkspaceMutationLockPath(workspaceRoot, userId) {
 async function resolveWorkspacePaths({ workspaceRoot, assetPackagePath, userId }) {
   const normalizedUserId = text(userId);
   const normalizedWorkspaceRoot = text(workspaceRoot);
-  if (!normalizedUserId || !normalizedWorkspaceRoot) {
+  if (
+    !normalizedUserId ||
+    !normalizedWorkspaceRoot ||
+    /[\\/:]/.test(normalizedUserId) ||
+    /^\.{1,2}$/.test(normalizedUserId)
+  ) {
     throw fatalSystemError(tSystem("common.workspaceRootUserIdRequired"), {
       code: ERROR_CODE.FATAL_WORKSPACE_PATH_INVALID,
       details: { userId: normalizedUserId, workspaceRoot: normalizedWorkspaceRoot },
@@ -80,7 +86,7 @@ async function resolveWorkspacePaths({ workspaceRoot, assetPackagePath, userId }
 async function requireWorkspaceDirectory(base) {
   let baseStat;
   try {
-    baseStat = await stat(base);
+    baseStat = await lstat(base);
   } catch (error) {
     if (error?.code === "ENOENT") return false;
     throw error;
@@ -118,7 +124,7 @@ async function runWorkspaceOperation({
   reportProgress,
   readSessionOperationInput,
   targetStorageBudget,
-  startupStorage,
+  workspaceStorage,
   signal,
 }) {
   const backupBase = resolveWorkspaceBackupBase(base);
@@ -128,6 +134,7 @@ async function runWorkspaceOperation({
   const layout = await prepareWorkspaceLayout({
     base,
     backupBase,
+    backup,
     resetSections: operation === WORKSPACE_OPERATION.RESET ? sections : [],
     created,
     scopedSessionRoots,
@@ -135,7 +142,7 @@ async function runWorkspaceOperation({
     reportProgress,
     readSessionOperationInput,
     targetStorageBudget,
-    startupStorage,
+    workspaceStorage,
     signal,
   });
   const report = { operation, ...layout };
@@ -152,7 +159,9 @@ async function runWorkspaceOperation({
     report.config = config;
     report.modelLibraryUpgrade = modelLibraryUpgrade;
   }
-  report.memory = await repairMemorySection(base, baseValues.preferences?.language);
+  if (selected.has(WORKSPACE_SECTION.MEMORY)) {
+    report.memory = await repairMemorySection(base, baseValues.preferences?.language);
+  }
   const assetSections = WORKSPACE_ASSET_SECTIONS.filter((name) => selected.has(name));
   report.assets = await applyWorkspaceAssets({
     base,
@@ -186,7 +195,7 @@ async function withWorkspace(options, operation, sections) {
       reportProgress: options.onProgress,
       readSessionOperationInput: options.readSessionOperationInput,
       targetStorageBudget: options.targetStorageBudget,
-      startupStorage: options.startupStorage,
+      workspaceStorage: options.workspaceStorage,
       signal: options.signal,
     });
     return { base, report };
@@ -194,20 +203,21 @@ async function withWorkspace(options, operation, sections) {
 }
 
 export async function ensureUserWorkspace(options) {
-  return (await withWorkspace(options, WORKSPACE_OPERATION.CREATE, normalizeSections())).base;
+  return (await withWorkspace(options, WORKSPACE_OPERATION.CREATE, WORKSPACE_SYSTEM_SECTIONS)).base;
 }
 
 export function repairUserWorkspace(options) {
-  return withWorkspace(options, WORKSPACE_OPERATION.REPAIR, normalizeSections());
+  return withWorkspace(options, WORKSPACE_OPERATION.REPAIR, WORKSPACE_SYSTEM_SECTIONS);
 }
 
 export async function syncUserWorkspace(options) {
-  return (await withWorkspace(options, WORKSPACE_OPERATION.SYNC, normalizeSections())).base;
+  return (await withWorkspace(options, WORKSPACE_OPERATION.SYNC, WORKSPACE_SYSTEM_SECTIONS)).base;
 }
 
-export async function resetUserWorkspace({ sections = [], ...options }) {
-  return (await withWorkspace(options, WORKSPACE_OPERATION.RESET, normalizeSections(sections)))
-    .base;
+export async function resetUserWorkspace({ sections, ...options }) {
+  const selected = normalizeSections(sections);
+  const { base, report } = await withWorkspace(options, WORKSPACE_OPERATION.RESET, selected);
+  return { base, sections: selected, report: { userFiles: report.userFiles } };
 }
 
 export async function manageQuarantinedSessions(options, id) {

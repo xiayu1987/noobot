@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { existsSync } from "node:fs";
-import { access, cp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { filePath as path } from "@noobot/path-resolver";
 import {
   CONFIG_DOCUMENT_SCOPE,
@@ -38,6 +38,7 @@ import { retireUnsupportedSessionStorage } from "./session-storage-retirement.js
 import { upgradeAttachmentCatalogs } from "./attachment-catalog-upgrade.js";
 import { upgradeWorkspacePartitionFormat } from "./upgrade-workspace-partition-format.js";
 import { withExclusiveWorkspaceStorage } from "./workspace-storage-lock.js";
+import { assertResetDirectories, listResetEntries, moveUserFilesToBackup } from "./user-files.js";
 import { writeDurableJsonFile } from "@noobot/storage-engine/durable-file";
 import { upgradeMemoryText } from "./memory-text-upgrade.js";
 import { rebuildUnpublishedExecutionLocations } from "./execution-location-upgrade.js";
@@ -139,7 +140,9 @@ async function withLayoutUpgrade(options, operation) {
   if (
     created ||
     (installedVersion === WORKSPACE_LAYOUT_VERSION &&
-      !options.resetSections?.includes(WORKSPACE_SECTION.RUNTIME))
+      !options.resetSections?.some(
+        (key) => key === WORKSPACE_SECTION.RUNTIME || key === WORKSPACE_SECTION.USER_FILES,
+      ))
   )
     return operation(installedVersion);
   return withExclusiveWorkspaceStorage(options, async () =>
@@ -153,8 +156,8 @@ export function upgradeWorkspaceLayout(options) {
 
 export function prepareWorkspaceLayout(options) {
   return withLayoutUpgrade(options, async (version) => {
-    const { base, backupBase, resetSections } = options;
-    const backup = createSectionBackup(backupBase, base);
+    const { base, backupBase, resetSections, backup } = options;
+    if (resetSections.length) await assertResetDirectories(base, backupBase);
     if (resetSections.includes(WORKSPACE_SECTION.RUNTIME)) {
       const upgrade = WORKSPACE_LAYOUT_UPGRADES.find(
         ({ owner }) => owner === WORKSPACE_LAYOUT_UPGRADE_OWNER.EXECUTION_LOCATIONS,
@@ -162,13 +165,19 @@ export function prepareWorkspaceLayout(options) {
       version = Math.min(version, upgrade.toVersion - 1);
       await writeLayoutVersion(base, version);
     }
-    for (const section of resetSections) await clearSection({ base, section, backup });
+    const result = {};
+    for (const section of resetSections) {
+      if (section !== WORKSPACE_SECTION.USER_FILES) await clearSection({ base, section, backup });
+    }
     const layoutMigrations = await migrateWorkspaceLayout({ base, backup });
     const layoutUpgrades = await applyLayoutUpgrades(options, version);
     assertWorkspaceLayoutReady(layoutUpgrades);
     await ensureRuntimeDirectories(base);
     const sessionTreeRecovery = await ensureSessionTree({ base, backupBase });
-    return { layoutMigrations, layoutUpgrades, sessionTreeRecovery };
+    if (resetSections.includes(WORKSPACE_SECTION.USER_FILES)) {
+      result.userFiles = await moveUserFilesToBackup(base, backupBase);
+    }
+    return { layoutMigrations, layoutUpgrades, sessionTreeRecovery, ...result };
   });
 }
 
@@ -338,13 +347,13 @@ export function createSectionBackup(backupBase, base) {
 }
 
 async function clearRuntimeSection(base) {
-  const preserved = new Set(WORKSPACE_SECTIONS[WORKSPACE_SECTION.RUNTIME].preserveOnReset);
+  const preserved = WORKSPACE_SECTIONS[WORKSPACE_SECTION.RUNTIME].preserveOnReset.map(
+    (relativePath) => path.relative(WORKSPACE_LAYOUT.RUNTIME_DIR, relativePath),
+  );
   const runtimeRoot = path.join(base, WORKSPACE_LAYOUT.RUNTIME_DIR);
   if (!(await pathExists(runtimeRoot))) return;
-  for (const name of await readdir(runtimeRoot)) {
-    const relativePath = `${WORKSPACE_LAYOUT.RUNTIME_DIR}/${name}`;
-    if (preserved.has(relativePath)) continue;
-    await rm(path.join(base, relativePath), { recursive: true, force: true });
+  for (const name of await listResetEntries(runtimeRoot, preserved)) {
+    await rm(path.join(runtimeRoot, name), { recursive: true, force: true });
   }
 }
 

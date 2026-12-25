@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: MIT
  */
 import { WORKSPACE_LAYOUT } from "./layout.js";
-import { text } from "@noobot/shared/value";
 
 export const WORKSPACE_OPERATION = Object.freeze({
   CREATE: "create",
@@ -19,6 +18,7 @@ export const WORKSPACE_SECTION = Object.freeze({
   SERVICE: "service",
   SKILL: "skill",
   CONFIG: "config",
+  USER_FILES: "user-files",
 });
 
 const WORKSPACE_SECTION_OWNER = Object.freeze({
@@ -26,6 +26,7 @@ const WORKSPACE_SECTION_OWNER = Object.freeze({
   CONFIG_PROTOCOL: "agent-config-protocol",
   WORKSPACE_LAYOUT: "workspace-layout",
   ASSET_PACKAGE: "asset-package",
+  USER: "user",
 });
 
 export const WORKSPACE_SECTIONS = Object.freeze({
@@ -66,6 +67,12 @@ export const WORKSPACE_SECTIONS = Object.freeze({
     backupOnReset: true,
     preserveOnReset: Object.freeze([]),
   }),
+  [WORKSPACE_SECTION.USER_FILES]: Object.freeze({
+    owner: WORKSPACE_SECTION_OWNER.USER,
+    paths: Object.freeze([]),
+    backupOnReset: true,
+    preserveOnReset: Object.freeze([]),
+  }),
 });
 
 export const WORKSPACE_ASSET_SECTIONS = Object.freeze(
@@ -74,15 +81,40 @@ export const WORKSPACE_ASSET_SECTIONS = Object.freeze(
     .map(([name]) => name),
 );
 
+export const WORKSPACE_RESET_SECTIONS = Object.freeze(Object.keys(WORKSPACE_SECTIONS));
+export const WORKSPACE_SYSTEM_SECTIONS = Object.freeze(
+  WORKSPACE_RESET_SECTIONS.filter(
+    (key) => WORKSPACE_SECTIONS[key].owner !== WORKSPACE_SECTION_OWNER.USER,
+  ),
+);
+export const WORKSPACE_MANAGED_ROOTS = Object.freeze([
+  ...new Set(Object.values(WORKSPACE_LAYOUT).map((entry) => entry.split("/")[0])),
+]);
+
+export const WORKSPACE_RESET_PRESELECTION = Object.freeze([
+  WORKSPACE_SECTION.SERVICE,
+  WORKSPACE_SECTION.CONFIG,
+]);
+
+export function workspaceResetResult(userId, { base, sections, report }) {
+  const ok = !sections.includes(WORKSPACE_SECTION.USER_FILES) || report.userFiles.failed === 0;
+  return { userId, root: base, sections, report, ok };
+}
+
 export function normalizeWorkspaceSections(input = []) {
-  const all = Object.keys(WORKSPACE_SECTIONS);
-  if (!Array.isArray(input) || !input.length) return all;
-  const normalized = [...new Set(input.map((item) => text(item).toLowerCase()).filter(Boolean))];
-  const invalid = normalized.filter((item) => !all.includes(item));
+  if (Array.isArray(input) && !input.length) return [...WORKSPACE_SYSTEM_SECTIONS];
+  const normalized = Array.isArray(input)
+    ? [
+        ...new Set(
+          Array.from(input, (item) => (typeof item === "string" ? item.trim().toLowerCase() : "")),
+        ),
+      ]
+    : [""];
+  const invalid = normalized.filter((item) => !WORKSPACE_RESET_SECTIONS.includes(item));
   if (invalid.length) {
-    const error = new TypeError(`invalid workspace sections: ${invalid.join(", ")}`);
+    const error = new TypeError("Expected an array of registered workspace section names");
     error.code = "WORKSPACE_SECTIONS_INVALID";
-    error.details = { invalid, allowed: all };
+    error.details = { invalid, allowed: WORKSPACE_RESET_SECTIONS };
     throw error;
   }
   return normalized;
