@@ -5,7 +5,7 @@
  */
 import { createHash } from "node:crypto";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
-import { constants } from "node:fs";
+import { readSingleLinkFile } from "@noobot/platform-compatibility/file-system";
 import { filePath as path } from "@noobot/path-resolver";
 
 import { WORKSPACE_LAYOUT } from "@noobot/workspace-protocol";
@@ -66,16 +66,23 @@ async function resolveTransferPath(canonicalRoot, relative) {
   return current;
 }
 
+const snapshotReader = {
+  lstat,
+  open,
+  denied: () => new Error("execution_transfer_link_denied"),
+};
+
 async function readSnapshotBytes(handle, info) {
-  const buffer = Buffer.alloc(info.size + 1);
+  const size = Number(info.size);
+  const buffer = Buffer.alloc(size + 1);
   let length = 0;
   while (length < buffer.length) {
     const { bytesRead } = await handle.read(buffer, length, buffer.length - length);
     if (bytesRead === 0) break;
     length += bytesRead;
   }
-  const after = await handle.stat();
-  if (length !== info.size || after.mtimeMs !== info.mtimeMs || after.ctimeMs !== info.ctimeMs)
+  const after = await handle.stat({ bigint: true });
+  if (length !== size || after.mtimeNs !== info.mtimeNs || after.ctimeNs !== info.ctimeNs)
     throw new Error("execution_transfer_size_changed");
   return buffer.subarray(0, length);
 }
@@ -96,19 +103,15 @@ export async function snapshotWorkspace(root, authorize, originals) {
         continue;
       }
       if (authorize) await authorize(filename);
-      await using handle = await open(
-        filename,
-        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-      );
-      const info = await handle.stat();
-      if (!info.isFile() || info.nlink !== 1) throw new Error("execution_transfer_link_denied");
-      if (info.size > TRANSFER_LIMITS.fileBytes) throw new Error("execution_transfer_file_limit");
-      if (
-        files.length >= QUANTITY_THRESHOLDS.androidExecution.maxFiles ||
-        totalBytes + info.size > TRANSFER_LIMITS.totalBytes
-      )
-        throw new Error("execution_transfer_quota");
-      const bytes = await readSnapshotBytes(handle, info);
+      const bytes = await readSingleLinkFile(filename, snapshotReader, (handle, info) => {
+        if (info.size > TRANSFER_LIMITS.fileBytes) throw new Error("execution_transfer_file_limit");
+        if (
+          files.length >= QUANTITY_THRESHOLDS.androidExecution.maxFiles ||
+          info.size > TRANSFER_LIMITS.totalBytes - totalBytes
+        )
+          throw new Error("execution_transfer_quota");
+        return readSnapshotBytes(handle, info);
+      });
       totalBytes += bytes.length;
       const sha256 = hashBytes(bytes);
       const data = originals?.get(relative)?.sha256 === sha256 ? null : bytes.toString("base64");

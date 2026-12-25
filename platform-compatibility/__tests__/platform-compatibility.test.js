@@ -27,6 +27,26 @@ import {
   writeFileAtomic,
   writeFileAtomicCreatingParents,
 } from "../src/index.js";
+import { readSingleLinkFile } from "../src/file-system.js";
+
+test("single-link reads close mismatched handles before any content is read", async () => {
+  const entry = { isFile: () => true, nlink: 1n, dev: 1n, ino: 1n };
+  for (const change of [{ dev: 2n }, { ino: 2n }, { nlink: 2n }]) {
+    let closed = false;
+    const operations = {
+      lstat: async () => entry,
+      open: async () => ({
+        stat: async () => ({ ...entry, ...change }),
+        async [Symbol.asyncDispose]() {
+          closed = true;
+        },
+      }),
+      denied: () => new Error("identity rejected"),
+    };
+    await assert.rejects(readSingleLinkFile("file", operations, assert.fail), /identity rejected/);
+    assert.equal(closed, true);
+  }
+});
 
 test("platform aliases normalize to one canonical identity", () => {
   assert.equal(normalizePlatform("win32"), PLATFORM.WINDOWS);

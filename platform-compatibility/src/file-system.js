@@ -3,11 +3,27 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { constants } from "node:fs";
 import path from "node:path";
 import { isFunction } from "@noobot/shared/value";
 import { normalizePlatform, PLATFORM } from "./platform.js";
 
 const WINDOWS_TRANSIENT_ATOMIC_RENAME_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
+
+const readFlags =
+  normalizePlatform(process.platform) === PLATFORM.WINDOWS
+    ? constants.O_RDONLY
+    : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+
+export async function readSingleLinkFile(file, { lstat, open, denied }, read) {
+  const entry = await lstat(file, { bigint: true });
+  if (!entry.isFile() || entry.nlink !== 1n) throw denied(file);
+  await using handle = await open(file, readFlags);
+  const info = await handle.stat({ bigint: true });
+  if (!info.isFile() || info.nlink !== 1n || info.dev !== entry.dev || info.ino !== entry.ino)
+    throw denied(file);
+  return await read(handle, info);
+}
 
 export function fileSyncOpenFlags(platform = process.platform) {
   return normalizePlatform(platform) === PLATFORM.WINDOWS ? "r+" : "r";
