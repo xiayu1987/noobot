@@ -69,11 +69,15 @@ export const elementPlusStubs = Object.freeze(
 );
 
 export function createElementPlusMountOptions(overrides = {}) {
-  const stubs = { ...elementPlusStubs, ...overrides };
+  const stubs = { ...elementPlusStubs };
   const components = { ...elementPlusStubs };
   for (const [name, component] of Object.entries(overrides)) {
-    if (component !== true && component !== false && typeof component !== "string") {
-      components[name] = component;
+    const tag = ELEMENT_PLUS_TAGS.find((tag) => tag === name || componentName(tag) === name);
+    for (const key of tag ? [tag, componentName(tag)] : [name]) {
+      stubs[key] = component;
+      if (component !== true && component !== false && typeof component !== "string") {
+        components[key] = component;
+      }
     }
   }
   return { components, stubs };

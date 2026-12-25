@@ -388,8 +388,8 @@ describe("ThinkingPanel canonical details", () => {
       turnScopeId: "turn-expand",
       toolTimeline: toolTimeline(),
     };
-    const wrapper = mountThinkingPanel(messageItem, { variant: "details" });
-    const group = wrapper.vm.groupExecutionLogs(messageItem)[0];
+    const wrapper = await mountSnapshotPanel(messageItem);
+    const group = wrapper.vm.groupExecutionLogs(wrapper.props("messageItem"))[0];
     const item = group.items[0];
     const key = wrapper.vm.getThinkingDetailItemKey(item);
 
@@ -399,15 +399,15 @@ describe("ThinkingPanel canonical details", () => {
     expect(wrapper.vm.isThinkingDetailExpanded(messageItem, key)).toBe(true);
   });
 
-  it("keeps expansion identity stable across refresh ordering and timestamp changes", () => {
+  it("keeps expansion identity stable across refresh ordering and timestamp changes", async () => {
     const messageItem = {
       role: "assistant",
       sessionId: "session-expand-refresh",
       turnScopeId: "turn-expand-refresh",
       toolTimeline: toolTimeline(),
     };
-    const wrapper = mountThinkingPanel(messageItem, { variant: "details" });
-    const group = wrapper.vm.groupExecutionLogs(messageItem)[0];
+    const wrapper = await mountSnapshotPanel(messageItem);
+    const group = wrapper.vm.groupExecutionLogs(wrapper.props("messageItem"))[0];
     const item = group.items[0];
     const beforeRefreshKey = wrapper.vm.getThinkingDetailItemKey(item);
     const afterRefreshKey = wrapper.vm.getThinkingDetailItemKey({
@@ -427,11 +427,10 @@ describe("ThinkingPanel canonical details", () => {
       turnScopeId: "turn-running-refresh",
       toolTimeline: toolTimeline(),
     };
-    const wrapper = mountThinkingPanel(messageItem, {
-      variant: "details",
+    const wrapper = await mountSnapshotPanel(messageItem, {
       runtime: { running: true, terminal: false },
     });
-    const group = wrapper.vm.groupExecutionLogs(messageItem)[0];
+    const group = wrapper.vm.groupExecutionLogs(wrapper.props("messageItem"))[0];
     const item = group.items[0];
     const beforeRefreshKey = wrapper.vm.getThinkingDetailItemKey(item);
     wrapper.vm.toggleThinkingDetailExpanded(messageItem, beforeRefreshKey);

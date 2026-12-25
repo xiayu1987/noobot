@@ -7,8 +7,9 @@
   <el-card class="log-panel noobot-card--flush" shadow="never">
     <template #header
       ><div class="log-header">
-        <span>{{ messages.hero.logTitle }}</span
-        ><span class="log-dots"><i></i><i></i><i></i></span></div
+        <span>{{ messages.hero.logTitle }}</span><span class="log-dots"
+          ><i></i><i></i><i></i
+        ></span></div
     ></template>
     <pre
       ref="logRef"

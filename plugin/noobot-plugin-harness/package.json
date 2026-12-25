@@ -27,11 +27,11 @@
     "@noobot/shared": "file:../../shared",
     "@noobot/storage-engine": "file:../../storage-engine",
     "@noobot/workspace-protocol": "file:../../workspace-protocol",
-    "@langchain/core": "^1.5.1",
+    "@langchain/core": "^1.5.7",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@vue/test-utils": "2.5.1"
+    "@vue/test-utils": "2.6.0"
   },
   "peerDependencies": {
     "noobot-chat": "^4.1.3"

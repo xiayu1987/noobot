@@ -166,8 +166,9 @@ watch(
 <template>
   <section class="character-animation-assets" :class="{ 'is-right-panel': mode === 'manage' }">
     <header v-if="mode === 'select'" class="character-animation-assets__header">
-      <strong>{{ translate(mode === "manage" ? "character.feature" : "character.select") }}</strong
-      ><button type="button" @click="collapsed = !collapsed">
+      <strong>{{
+        translate(mode === "manage" ? "character.feature" : "character.select")
+      }}</strong><button type="button" @click="collapsed = !collapsed">
         {{ translate(collapsed ? "character.expand" : "character.collapse") }}
       </button>
     </header>

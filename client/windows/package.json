@@ -21,7 +21,7 @@
     "@noobot/client-shared": "file:../shared"
   },
   "devDependencies": {
-    "electron": "45.5.0"
+    "electron": "45.8.2"
   },
   "build": {
     "appId": "com.noobot.windows-client",

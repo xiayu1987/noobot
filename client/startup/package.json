@@ -12,12 +12,12 @@
   "dependencies": {
     "@noobot/shared": "file:../../shared",
     "@noobot/client-shared": "file:../shared",
-    "element-plus": "^2.14.9",
+    "element-plus": "^2.14.10",
     "noobot-i18n": "file:../../i18n",
-    "vue": "^3.5.46"
+    "vue": "^3.5.48"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue": "^6.0.11",
-    "vite": "^8.4.0"
+    "@vitejs/plugin-vue": "^6.1.2",
+    "vite": "^8.4.6"
   }
 }

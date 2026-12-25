@@ -26,7 +26,7 @@ function single(parent, tag, name) {
 
 export function parseAndroidXml(source) {
   return new DOMParser({
-    errorHandler(level, message) {
+    onError(level, message) {
       throw new Error(`${level}: ${message}`);
     },
   }).parseFromString(source, "application/xml");
