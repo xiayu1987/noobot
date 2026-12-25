@@ -77,6 +77,29 @@ describe("ConnectorSelectorPanel", () => {
     expect(wrapper.text()).not.toContain("Offline");
   });
 
+  it("drops hidden selections on the next edit without mutating the saved selection", async () => {
+    const selectedConnectorIds = ["old", "keep", "removed"];
+    const connectors = ["old", "keep", "rdp"].map((connectorId) => ({
+      connectorId,
+      status: "connected",
+    }));
+    const wrapper = mountPanel({ selectedConnectorIds, connectors });
+    const group = wrapper.findComponent(CheckboxGroupStub);
+    expect(group.props("modelValue")).toEqual(["old", "keep"]);
+
+    await wrapper.setProps({
+      connectorPanelState: {
+        selectedConnectorIds,
+        connectors: [{ ...connectors[0], status: "disconnected" }, ...connectors.slice(1)],
+      },
+    });
+    expect(wrapper.emitted("selection-change")).toBeUndefined();
+    expect(group.props("modelValue")).toEqual(["keep"]);
+    group.vm.$emit("update:modelValue", [...group.props("modelValue"), "rdp"]);
+    expect(wrapper.emitted("selection-change")).toEqual([[["keep", "rdp"]]]);
+    expect(selectedConnectorIds).toEqual(["old", "keep", "removed"]);
+  });
+
   it("emits the complete checkbox id array without type-based collapsing", async () => {
     const wrapper = mountPanel({
       selectedConnectorIds: [],

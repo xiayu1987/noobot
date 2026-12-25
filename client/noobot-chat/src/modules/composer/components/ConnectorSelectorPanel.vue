@@ -18,7 +18,10 @@ const { translate } = useLocale();
 const connectedConnectors = computed(() =>
   props.connectorPanelState.connectors.filter((item) => item.status === "connected"),
 );
-const selectedConnectorIds = computed(() => props.connectorPanelState.selectedConnectorIds);
+const selectedConnectorIds = computed(() => {
+  const connectedIds = new Set(connectedConnectors.value.map((item) => item.connectorId));
+  return props.connectorPanelState.selectedConnectorIds.filter((id) => connectedIds.has(id));
+});
 </script>
 
 <template>
