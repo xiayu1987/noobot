@@ -129,6 +129,7 @@ function createUseChatListFixture(overrides = {}) {
   return {
     api,
     refs: {
+      connected,
       userId,
       sessions,
       activeSessionId,
@@ -147,6 +148,14 @@ function createUseChatListFixture(overrides = {}) {
 }
 
 describe("useChatList", () => {
+  it("initializes a local session without requesting connectors before login", async () => {
+    const { api, refs, mocks } = createUseChatListFixture();
+    refs.connected.value = false;
+    await api.initSessionsAfterMount();
+    expect(refs.activeSessionId.value).toBe("local-generated");
+    expect(mocks.refreshSessionConnectorsAsync).not.toHaveBeenCalled();
+  });
+
   it.each(["same account", "different account", "returned account", "different session"])(
     "validates live resources after the snapshot release: %s",
     async (destination) => {

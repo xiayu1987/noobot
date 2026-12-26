@@ -18,11 +18,15 @@ const readFlags =
 export async function readSingleLinkFile(file, { lstat, open, denied }, read) {
   const entry = await lstat(file, { bigint: true });
   if (!entry.isFile() || entry.nlink !== 1n) throw denied(file);
-  await using handle = await open(file, readFlags);
-  const info = await handle.stat({ bigint: true });
-  if (!info.isFile() || info.nlink !== 1n || info.dev !== entry.dev || info.ino !== entry.ino)
-    throw denied(file);
-  return await read(handle, info);
+  const handle = await open(file, readFlags);
+  try {
+    const info = await handle.stat({ bigint: true });
+    if (!info.isFile() || info.nlink !== 1n || info.dev !== entry.dev || info.ino !== entry.ino)
+      throw denied(file);
+    return await read(handle, info);
+  } finally {
+    await handle.close();
+  }
 }
 
 export function fileSyncOpenFlags(platform = process.platform) {

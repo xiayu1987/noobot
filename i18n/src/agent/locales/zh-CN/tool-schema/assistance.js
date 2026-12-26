@@ -233,7 +233,7 @@ export const ASSISTANCE_TOOL_SCHEMA = {
       },
       fields: {
         key: "tools.user_interaction.fieldFieldsPayload",
-        text: "字段定义（对象或 JSON 字符串）。",
+        text: '传入包含 fields 数组的对象或该对象的 JSON 字符串，不要直接传数组。参数示例："fields":{"fields":[{"name":"city","displayName":"城市","required":true}]}。',
       },
     },
     texts: {

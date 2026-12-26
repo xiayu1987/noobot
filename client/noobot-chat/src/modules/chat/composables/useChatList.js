@@ -111,7 +111,7 @@ export function useChatList({
     });
     sessions.value.unshift(newSessionItem);
     activeSessionId.value = id;
-    refreshSessionConnectorsAsync(id);
+    if (connected.value) refreshSessionConnectorsAsync(id);
   }
 
   const applicator = createSessionDisplayApplicator({

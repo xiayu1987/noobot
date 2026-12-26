@@ -125,17 +125,17 @@ async function prepareRun() {
   process.stdout.write(`RESULTS_DIR=${out}\n`);
   save();
   const distribution = values["wsl-distribution"];
+  const dockerCommand = distribution ? "wsl.exe" : "docker.exe";
+  const dockerPrefix = distribution ? ["-d", distribution, "--", "docker"] : [];
+  function invokeDocker(launch, args, options) {
+    return launch(dockerCommand, [...dockerPrefix, ...args], { windowsHide: true, ...options });
+  }
   function docker(args, input) {
-    const result = spawnSync(
-      distribution ? "wsl.exe" : "docker.exe",
-      distribution ? ["-d", distribution, "--", "docker", ...args] : args,
-      {
-        input,
-        encoding: "utf8",
-        timeout: DEVELOPMENT_THRESHOLDS.time.nativeE2eCommandTimeoutMs,
-        windowsHide: true,
-      },
-    );
+    const result = invokeDocker(spawnSync, args, {
+      input,
+      encoding: "utf8",
+      timeout: DEVELOPMENT_THRESHOLDS.time.nativeE2eCommandTimeoutMs,
+    });
     if (result.error) throw result.error;
     assert.equal(result.status, 0, `Docker ${args[0]} failed: ${result.stderr}`);
     return result.stdout.trim();
@@ -171,7 +171,7 @@ async function prepareRun() {
     configPath,
     status,
     save,
-    distribution,
+    invokeDocker,
     docker,
     container,
     owner,
@@ -203,7 +203,7 @@ async function startTestService(context) {
 }
 
 async function provisionDatabase(context) {
-  const { docker, container, owner, rootPassword, rootShell, password, distribution } = context;
+  const { docker, container, owner, rootPassword, rootShell, password, invokeDocker } = context;
   docker([
     "run",
     "-d",
@@ -221,6 +221,25 @@ async function provisionDatabase(context) {
   ]);
   context.containerCreated = true;
   context.status.container = container;
+  const watcher = invokeDocker(spawn, ["wait", container], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  let result = "";
+  watcher.stdout.setEncoding("utf8").on("data", (chunk) => {
+    result += chunk;
+  });
+  context.watcher = watcher;
+  context.watcherDone = new Promise((resolve) => {
+    watcher.once("error", (error) => resolve(error));
+    watcher.once("close", (code) => {
+      const expected = context.removingContainer && code === 0 && /^\d+$/.test(result.trim());
+      resolve(
+        expected
+          ? null
+          : new Error(`Unexpected MySQL exit: docker wait=${code}, container=${result.trim()}`),
+      );
+    });
+  });
   const mysqlPort = Number(
     docker(["port", container, "3306/tcp"]).match(/^127\.0\.0\.1:(\d+)$/)?.[1],
   );
@@ -228,22 +247,11 @@ async function provisionDatabase(context) {
   let ready = false;
   const deadline = Date.now() + DEVELOPMENT_THRESHOLDS.time.nativeE2eDatabaseReadyTimeoutMs;
   while (Date.now() < deadline) {
-    const probe = spawnSync(
-      distribution ? "wsl.exe" : "docker.exe",
-      [
-        ...(distribution ? ["-d", distribution, "--", "docker"] : []),
-        "exec",
-        "-i",
-        container,
-        "sh",
-      ],
-      {
-        input: `${rootShell}exec mysql -uroot -h127.0.0.1 --protocol=tcp -Nse 'SELECT 1'\n`,
-        encoding: "utf8",
-        timeout: DEVELOPMENT_THRESHOLDS.time.nativeE2eDatabaseProbeTimeoutMs,
-        windowsHide: true,
-      },
-    );
+    const probe = invokeDocker(spawnSync, ["exec", "-i", container, "sh"], {
+      input: `${rootShell}exec mysql -uroot -h127.0.0.1 --protocol=tcp -Nse 'SELECT 1'\n`,
+      encoding: "utf8",
+      timeout: DEVELOPMENT_THRESHOLDS.time.nativeE2eDatabaseProbeTimeoutMs,
+    });
     if (probe.error && probe.error.code !== "ETIMEDOUT") throw probe.error;
     if (probe.status === 0 && probe.stdout.trim() === "1") {
       ready = true;
@@ -514,8 +522,15 @@ async function cleanupRun(context) {
         docker(["inspect", "--format", "{{json .Config.Labels}}", container]),
       );
       assert.equal(labels["noobot.owner"], owner, "Container ownership mismatch");
+      context.removingContainer = true;
       docker(["rm", "-f", container]);
       status.containerCleanup = "passed";
+    });
+  if (context.watcher)
+    await cleanup("MySQL lifetime", async () => {
+      if (!status.containerCleanup) context.watcher.kill();
+      const error = await context.watcherDone;
+      if (error) throw error;
     });
   await cleanup("credentials", () => {
     for (const file of [

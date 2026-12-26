@@ -262,7 +262,8 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
     uniquePrompt(
       testInfo,
       [
-        `严格按顺序完成以下 ${EXPECTED_TOOLS.length} 次工具调用，每次等待结果后再继续：`,
+        `本轮总共且仅允许 ${EXPECTED_TOOLS.length} 次工具调用，每个编号只执行一次，按编号串行等待结果。`,
+        "续跑时先核对检查点和此后的工具回执，只执行首个尚未完成的编号。已成功的步骤禁止重放，包括写入、读取、搜索和补丁。",
         `1) write_file 写 ${generatedFilePath}，content=${JSON.stringify("CASE036-TOOL-CONTENT\n")}（末尾保留换行），overwrite=true，riskLevel=low；`,
         `2) read_file 读取 ${generatedFilePath}，riskLevel=low；`,
         `3) search 在 ${generatedFilePath} 中查 CASE036-TOOL-CONTENT，riskLevel=low；`,
@@ -272,7 +273,14 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
         ...EXTRA_SCRIPT_COMMANDS.map(
           (command, index) => `${index + 7}) execute_script 执行 ${command}，riskLevel=low；`,
         ),
-        `${EXPECTED_TOOLS.length}) user_interaction 显示 CASE036-INTERACTION，要求必填 verificationCode，显示名 Verification Code。`,
+        `${EXPECTED_TOOLS.length}) user_interaction 使用以下完整参数：${JSON.stringify({
+          content: "CASE036-INTERACTION",
+          fields: {
+            fields: [
+              { name: "verificationCode", displayName: "Verification Code", required: true },
+            ],
+          },
+        })}。`,
         "交互返回后回复 CASE036-UI-VALUE 和 read/search/script 的实际结果。",
       ].join(" "),
     ),

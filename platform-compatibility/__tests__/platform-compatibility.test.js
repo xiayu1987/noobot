@@ -37,7 +37,7 @@ test("single-link reads close mismatched handles before any content is read", as
       lstat: async () => entry,
       open: async () => ({
         stat: async () => ({ ...entry, ...change }),
-        async [Symbol.asyncDispose]() {
+        async close() {
           closed = true;
         },
       }),
@@ -45,6 +45,27 @@ test("single-link reads close mismatched handles before any content is read", as
     };
     await assert.rejects(readSingleLinkFile("file", operations, assert.fail), /identity rejected/);
     assert.equal(closed, true);
+  }
+});
+
+test("single-link reads close once after the asynchronous read settles", async () => {
+  const entry = { isFile: () => true, nlink: 1n, dev: 1n, ino: 1n };
+  for (const fail of [false, true]) {
+    const events = [];
+    const operations = {
+      lstat: async () => entry,
+      open: async () => ({ stat: async () => entry, close: async () => events.push("close") }),
+      denied: assert.fail,
+    };
+    const result = readSingleLinkFile("file", operations, async () => {
+      await Promise.resolve();
+      events.push("read");
+      if (fail) throw new Error("read failed");
+      return "content";
+    });
+    if (fail) await assert.rejects(result, /read failed/);
+    else assert.equal(await result, "content");
+    assert.deepEqual(events, ["read", "close"]);
   }
 });
 

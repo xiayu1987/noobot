@@ -250,7 +250,7 @@ export const ASSISTANCE_TOOL_SCHEMA = {
       },
       fields: {
         key: "tools.user_interaction.fieldFieldsPayload",
-        text: "Field definitions (object or JSON string).",
+        text: 'Pass an object containing a fields array or its JSON string, not a bare array. Example argument: "fields":{"fields":[{"name":"city","displayName":"City","required":true}]}.',
       },
     },
     texts: {

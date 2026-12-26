@@ -104,10 +104,17 @@ export const test = executablePath
         expect(pages, "native desktop must expose one chat window").toHaveLength(1);
         const [page] = pages;
         expect(await page.evaluate(() => navigator.userAgent)).toContain("Electron/");
-        await page.evaluate(() => {
-          localStorage.clear();
-          sessionStorage.clear();
-        });
+        await page.evaluate(() => sessionStorage.clear());
+        await page.goto("about:blank");
+        const session = await context.newCDPSession(page);
+        try {
+          await session.send("Storage.clearDataForOrigin", {
+            origin,
+            storageTypes: "local_storage",
+          });
+        } finally {
+          await session.detach();
+        }
         await use(page);
       },
     })
