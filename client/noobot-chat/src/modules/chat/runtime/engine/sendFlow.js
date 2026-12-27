@@ -179,7 +179,8 @@ export function createChatEngineSender({
       applySendErrorState({
         error,
         botMessage: botMsg,
-        clearPendingInteraction,
+        clearPendingInteraction: () =>
+          clearPendingInteraction({ channelSessionId: sessionId, turnScopeIds: [turnScopeId] }),
         notify,
         translate,
       });

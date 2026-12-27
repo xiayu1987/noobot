@@ -244,7 +244,7 @@ describe("useChatEngine.interaction-stop: interaction", () => {
     expect(setPendingInteractionRequest).not.toHaveBeenCalled();
   });
 
-  it("channel_state without an active session is reported as not applied and skips state handling", async () => {
+  it("settles an interaction without applying background state to the active view", async () => {
     const onConversationState = vi.fn();
     const clearPendingInteractionIfObsolete = vi.fn();
     let activeSessionIdRef = null;
@@ -273,6 +273,6 @@ describe("useChatEngine.interaction-stop: interaction", () => {
         applied: false,
       }),
     );
-    expect(clearPendingInteractionIfObsolete).not.toHaveBeenCalled();
+    expect(clearPendingInteractionIfObsolete).toHaveBeenCalledWith({ requestId: "req-no-active" });
   });
 });

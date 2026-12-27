@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: MIT
  */
 import { storeToRefs } from "pinia";
-import { watch } from "vue";
 import { useChatStore } from "../stores/useChatStore.js";
 import { useLocale } from "../../../shared/i18n/useLocale.js";
 import {
@@ -13,7 +12,7 @@ import {
   selectAgentCommandIdentity,
 } from "@noobot/agent-transport-protocol";
 import { logThinkingReplayDebug } from "../../debug/loggers/thinkingReplayDebugLogger.js";
-import { text, isObjectLike, requireFunctionDependencies } from "@noobot/shared/value";
+import { text, isCanonicalText, requireFunctionDependencies } from "@noobot/shared/value";
 
 export function useAgentInteraction({ encryptPayloadBySessionId, sendJson }) {
   requireFunctionDependencies("useAgentInteraction", { encryptPayloadBySessionId, sendJson });
@@ -25,84 +24,50 @@ export function useAgentInteraction({ encryptPayloadBySessionId, sendJson }) {
     interactionSubmitting,
     activeSessionId,
   } = storeToRefs(chatStore);
-  const handledInteractionRequestIds = new Set();
 
-  function requestIdOf(requestOrId) {
-    return isObjectLike(requestOrId) ? requestOrId.requestId : requestOrId;
-  }
-
-  function markInteractionRequestHandled(request) {
-    handledInteractionRequestIds.add(request.requestId);
-  }
-
-  function findPendingInteractionIndex(requestOrId) {
-    const requestId = requestIdOf(requestOrId);
-    return pendingInteractionRequests.value.findIndex(
-      (requestItem) => requestItem.requestId === requestId,
-    );
-  }
-
-  function syncCurrentPendingInteraction() {
-    const queue = Array.isArray(pendingInteractionRequests.value)
-      ? pendingInteractionRequests.value.filter(
-          (requestItem) => requestItem && typeof requestItem === "object",
-        )
-      : [];
-    if (queue.length !== pendingInteractionRequests.value.length) {
-      pendingInteractionRequests.value = queue;
-    }
-    const currentSessionId = text(activeSessionId.value);
-
-    pendingInteractionRequest.value = currentSessionId
-      ? queue.find((requestItem) => text(requestItem?.channelSessionId) === currentSessionId) ||
-        null
-      : queue[0] || null;
-    if (!pendingInteractionRequest.value) {
-      interactionSubmitting.value = false;
-    }
-  }
-
-  function removePendingInteraction(predicate) {
-    const beforeLength = pendingInteractionRequests.value.length;
-    pendingInteractionRequests.value = pendingInteractionRequests.value.filter(
-      (requestItem) => !predicate(requestItem),
-    );
-    syncCurrentPendingInteraction();
+  function logQueueChange(removed) {
     logThinkingReplayDebug("frontend.interaction.queueChanged", {
       sessionId: text(activeSessionId.value),
-      removed: beforeLength - pendingInteractionRequests.value.length,
+      removed,
       pendingCount: pendingInteractionRequests.value.length,
     });
-    return pendingInteractionRequests.value.length !== beforeLength;
   }
 
-  function clearPendingInteraction(requestOrId = null) {
-    if (requestOrId) {
-      const requestId = requestIdOf(requestOrId);
-      const removed = removePendingInteraction(
-        (requestItem) => requestItem.requestId === requestId,
-      );
-      if (!removed) syncCurrentPendingInteraction();
-      return removed;
+  function settleInteractions(matches) {
+    const removed = chatStore.settleInteractions(matches);
+    if (removed) logQueueChange(removed);
+    return removed > 0;
+  }
+
+  function clearPendingInteraction(target) {
+    if (Object.hasOwn(target, "requestId")) {
+      if (!isCanonicalText(target.requestId)) throw new TypeError("Invalid interaction requestId");
+      return settleInteractions((item) => item.requestId === target.requestId);
     }
-    pendingInteractionRequests.value = [];
-    pendingInteractionRequest.value = null;
-    interactionSubmitting.value = false;
-    return true;
+    const { channelSessionId, turnScopeIds } = target;
+    if (!isCanonicalText(channelSessionId)) throw new TypeError("Invalid interaction channel");
+    if (!Object.hasOwn(target, "turnScopeIds"))
+      return settleInteractions((item) => item.channelSessionId === channelSessionId);
+    if (!Array.isArray(turnScopeIds) || !turnScopeIds.every((id) => isCanonicalText(id)))
+      throw new TypeError("Invalid interaction turnScopeIds");
+    const turns = new Set(turnScopeIds);
+    return settleInteractions(
+      (item) => item.channelSessionId === channelSessionId && turns.has(item.turnScopeId),
+    );
   }
 
   function clearPendingInteractionIfObsolete({ requestId }) {
-    const normalizedRequestId = text(requestId);
-    if (!normalizedRequestId) throw new TypeError("Interaction cleanup requires requestId");
-    return clearPendingInteraction(normalizedRequestId);
+    return clearPendingInteraction({ requestId });
   }
 
-  function setPendingInteractionRequest(request = {}) {
-    if (!isObjectLike(request)) {
-      clearPendingInteraction();
-      return;
+  function setPendingInteractionRequest(request, { fromPendingSnapshot = false } = {}) {
+    if (!isCanonicalText(request?.requestId) || !isCanonicalText(request?.channelSessionId)) {
+      throw new TypeError("Interaction requires requestId and channelSessionId");
     }
-    if (handledInteractionRequestIds.has(request.requestId)) return;
+    if (chatStore.hasInteractionSubmission(request.requestId)) {
+      if (!fromPendingSnapshot) return;
+      chatStore.clearInteractionSubmission(request.requestId);
+    }
     logThinkingReplayDebug("frontend.interaction.requestMaterialization", {
       sessionId: text(request?.sessionId),
       channelSessionId: text(request?.channelSessionId),
@@ -111,51 +76,38 @@ export function useAgentInteraction({ encryptPayloadBySessionId, sendJson }) {
       requestId: request.requestId,
       source: "authoritative-replay-or-stream",
     });
-    const existingIndex = findPendingInteractionIndex(request);
-    if (existingIndex >= 0) {
-      const nextQueue = [...pendingInteractionRequests.value];
-      nextQueue[existingIndex] = { ...nextQueue[existingIndex], ...request };
-      pendingInteractionRequests.value = nextQueue;
-      syncCurrentPendingInteraction();
-      return;
-    }
-    pendingInteractionRequests.value = [...pendingInteractionRequests.value, request];
-    syncCurrentPendingInteraction();
+    const queue = pendingInteractionRequests.value;
+    const index = queue.findIndex((item) => item.requestId === request.requestId);
+    if (index < 0) queue.push(request);
+    else queue[index] = request;
   }
 
-  function submitInteractionResponse(response = {}, requestOverride = null) {
-    const request =
-      requestOverride && typeof requestOverride === "object"
-        ? requestOverride
-        : pendingInteractionRequest.value;
-    if (!request?.requestId) {
+  function submitInteractionResponse(response = {}) {
+    const request = pendingInteractionRequest.value;
+    if (interactionSubmitting.value || !request?.requestId) {
       throw new Error(translate("infra.interactionChannelUnavailable"));
     }
     interactionSubmitting.value = true;
     try {
       const requireEncryption = request?.requireEncryption === true;
       const sessionId = text(request?.sessionId);
-      const responsePayload =
-        requireEncryption && sessionId
-          ? {
-              encrypted: true,
-              payload: encryptPayloadBySessionId(response || {}, sessionId),
-            }
-          : response || {};
+      if (requireEncryption && !sessionId) {
+        throw new Error(translate("infra.interactionChannelUnavailable"));
+      }
+      const responsePayload = requireEncryption
+        ? { encrypted: true, payload: encryptPayloadBySessionId(response, sessionId) }
+        : response;
       sendJson(
         createInteractionResponseCommand({
           identity: selectAgentCommandIdentity(AGENT_COMMAND.INTERACTION_RESPONSE, request),
           interaction: { requestId: request.requestId, response: responsePayload },
         }),
       );
-      markInteractionRequestHandled(request);
-      clearPendingInteraction(request);
+      if (chatStore.recordInteractionSubmission(request)) logQueueChange(1);
     } finally {
       interactionSubmitting.value = false;
     }
   }
-
-  watch(activeSessionId, syncCurrentPendingInteraction);
 
   return {
     pendingInteractionRequest,

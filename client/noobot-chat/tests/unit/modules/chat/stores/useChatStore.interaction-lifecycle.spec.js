@@ -43,18 +43,19 @@ describe("useChatStore interaction lifecycle", () => {
     store.pendingInteractionRequests = [
       {
         requestId: "interaction-a",
+        channelSessionId: "session-a",
         sessionId: "session-a",
         dialogProcessId: "dialog-a",
         turnScopeId: "client-turn:a",
       },
       {
         requestId: "interaction-b",
+        channelSessionId: "session-b",
         sessionId: "session-b",
         dialogProcessId: "dialog-b",
         turnScopeId: "client-turn:b",
       },
     ];
-    store.pendingInteractionRequest = store.pendingInteractionRequests[0];
 
     expect(
       store.applyTurnLifecycleEnvelope(

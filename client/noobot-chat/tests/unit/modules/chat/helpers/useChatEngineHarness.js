@@ -323,6 +323,7 @@ export const createHarness = ({
     connectorTypeSet: new Set(),
     upsertConnectedConnectorInPanelState: vi.fn(),
     pendingInteractionRequest,
+    pendingInteractionRequests: computed(() => [pendingInteractionRequest.value].filter(Boolean)),
     interactionSubmitting,
     clearPendingInteraction: vi.fn(() => {
       pendingInteractionRequest.value = null;

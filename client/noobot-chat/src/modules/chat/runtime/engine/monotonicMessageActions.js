@@ -261,7 +261,10 @@ export function createMonotonicMessageActions({
         confirmedDeletedTurnScopeIds,
         messagesAfter: summarizeDeleteMessages(session.messages),
       }));
-      if (normalizeTrimmedString(activeSessionId.value) === sessionId) clearPendingInteraction();
+      clearPendingInteraction({
+        channelSessionId: sessionId,
+        turnScopeIds: confirmedDeletedTurnScopeIds,
+      });
       return true;
     } finally {
       messageOperationStore.completeOperation(deleteOperation.opId);

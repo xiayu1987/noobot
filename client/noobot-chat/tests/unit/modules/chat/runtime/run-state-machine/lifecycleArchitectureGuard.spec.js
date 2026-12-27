@@ -219,13 +219,15 @@ describe("lifecycle architecture guard", () => {
       .slice(functionStart)
       .match(/sendJson\s*\(\s*createInteractionResponseCommand\s*\(/);
     const send = sendMatch ? functionStart + sendMatch.index : -1;
-    const handled = code.indexOf("markInteractionRequestHandled(request)", send);
-    const cleared = code.indexOf("clearPendingInteraction(request)", send);
-    const catchBlock = code.slice(code.indexOf("} catch (error) {", send), handled);
+    const submitted = code.indexOf("chatStore.recordInteractionSubmission(request)", functionStart);
+    expect(functionStart).toBeGreaterThan(-1);
     expect(send).toBeGreaterThan(-1);
-    expect(handled).toBeGreaterThan(send);
-    expect(cleared).toBeGreaterThan(handled);
-    expect(catchBlock).not.toMatch(/markInteractionRequestHandled|clearPendingInteraction/);
+    expect(submitted).toBeGreaterThan(send);
+    expect(code.slice(send, submitted)).not.toMatch(/\bcatch\b|\bfinally\b/);
+    expect(code.slice(functionStart)).not.toMatch(
+      /removePendingInteraction|clearPendingInteraction\s*\(|settleInteractions\s*\(|pendingInteractionRequests\.value/,
+    );
+    expect(code).not.toMatch(/markInteractionRequestHandled|handledInteractionRequestIds/);
   });
 
   it("keeps the authority contracts, domain reducer and client projections as the lifecycle boundary", () => {

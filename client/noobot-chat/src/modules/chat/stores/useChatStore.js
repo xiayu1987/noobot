@@ -27,8 +27,50 @@ export const useChatStore = defineStore("chat", () => {
   const sessions = ref([]);
   const activeSessionId = ref("");
   const loadingSessions = ref(false);
-  const pendingInteractionRequest = ref(null);
   const pendingInteractionRequests = ref([]);
+  const submittedInteractions = new Map();
+  function recordInteractionSubmission(request) {
+    const index = pendingInteractionRequests.value.indexOf(request);
+    if (index < 0) return false;
+    const { requestId, channelSessionId, sessionId, dialogProcessId, turnScopeId } = request;
+    submittedInteractions.set(requestId, {
+      requestId,
+      channelSessionId,
+      sessionId,
+      dialogProcessId,
+      turnScopeId,
+    });
+    pendingInteractionRequests.value.splice(index, 1);
+    return true;
+  }
+  function hasInteractionSubmission(requestId) {
+    return submittedInteractions.has(requestId);
+  }
+  function clearInteractionSubmission(requestId) {
+    return submittedInteractions.delete(requestId);
+  }
+  function settleInteractions(matches) {
+    for (const [id, submission] of submittedInteractions) {
+      if (matches(submission)) clearInteractionSubmission(id);
+    }
+    const queue = pendingInteractionRequests.value;
+    const first = queue.findIndex(matches);
+    if (first < 0) return 0;
+    const remaining = queue.slice(0, first);
+    for (let i = first + 1; i < queue.length; i++) {
+      if (!matches(queue[i])) remaining.push(queue[i]);
+    }
+    pendingInteractionRequests.value = remaining;
+    if (!pendingInteractionRequest.value) interactionSubmitting.value = false;
+    return queue.length - remaining.length;
+  }
+  const pendingInteractionRequest = computed(() => {
+    const channel = text(activeSessionId.value);
+    if (!channel) return null;
+    return (
+      pendingInteractionRequests.value.find((item) => item.channelSessionId === channel) ?? null
+    );
+  });
   const interactionSubmitting = ref(false);
   const activeSession = computed(
     () => sessions.value.find((item) => item.sessionId === activeSessionId.value) ?? null,
@@ -40,21 +82,12 @@ export const useChatStore = defineStore("chat", () => {
     const dialogProcessId = text(turn?.dialogProcessId);
     const turnScopeId = text(turn?.turnScopeId);
     if (!sessionId || !turnScopeId) return 0;
-    const before = pendingInteractionRequests.value.length;
-    pendingInteractionRequests.value = pendingInteractionRequests.value.filter((request = {}) => {
-      if (text(request?.sessionId) !== sessionId) return true;
-      const requestDialogProcessId = text(request?.dialogProcessId);
-      if (dialogProcessId && requestDialogProcessId !== dialogProcessId) return true;
-      const requestTurnScopeId = text(request?.turnScopeId);
-      return requestTurnScopeId !== turnScopeId;
-    });
-    const activeId = text(activeSessionId.value);
-    pendingInteractionRequest.value =
-      pendingInteractionRequests.value.find(
-        (request = {}) => text(request?.channelSessionId) === activeId,
-      ) || null;
-    if (!pendingInteractionRequest.value) interactionSubmitting.value = false;
-    return before - pendingInteractionRequests.value.length;
+    return settleInteractions(
+      (request) =>
+        request.sessionId === sessionId &&
+        (!dialogProcessId || request.dialogProcessId === dialogProcessId) &&
+        request.turnScopeId === turnScopeId,
+    );
   }
   const turnActions = createTurnRuntimeStoreActions(
     turnRuntimeRegistry,
@@ -95,8 +128,8 @@ export const useChatStore = defineStore("chat", () => {
     sessions.value = [];
     activeSessionId.value = "";
     loadingSessions.value = false;
-    pendingInteractionRequest.value = null;
     pendingInteractionRequests.value = [];
+    submittedInteractions.clear();
     interactionSubmitting.value = false;
   }
   return {
@@ -112,6 +145,10 @@ export const useChatStore = defineStore("chat", () => {
     loadingSessions,
     pendingInteractionRequest,
     pendingInteractionRequests,
+    recordInteractionSubmission,
+    hasInteractionSubmission,
+    clearInteractionSubmission,
+    settleInteractions,
     interactionSubmitting,
     ...turnActions,
     ...workflows,

@@ -406,7 +406,7 @@ describe("useChatSession reconnect replay", () => {
     ];
     store.activeSessionId = "s-1";
     store.sending = true;
-    store.pendingInteractionRequest = { requestId: "r1" };
+    store.pendingInteractionRequests = [{ requestId: "r1", channelSessionId: "s-1" }];
     store.interactionSubmitting = true;
 
     wsClientMock.reconnect.mockImplementationOnce(async ({ onReconnectData }) => {

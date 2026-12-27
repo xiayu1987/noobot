@@ -48,13 +48,9 @@ export function useReconnectReplay({
 }) {
   const reconnectReplayContext = createReconnectReplayContext();
   const { replayCache } = reconnectReplayContext;
-  let { replayHydrationPromise } = reconnectReplayContext;
 
-  const isDeletedTurn = ({ sessionId = "", turnScopeId = "" } = {}) =>
-    isTurnRuntimeDeleted(turnRuntimeRegistry.value, {
-      sessionId,
-      turnScopeId,
-    });
+  const isDeletedTurn = ({ sessionId, turnScopeId }) =>
+    isTurnRuntimeDeleted(turnRuntimeRegistry.value, { sessionId, turnScopeId });
 
   function isCurrentActiveSession(sessionId) {
     return isCurrentActiveSessionWithContext(activeSession.value, sessionId);
@@ -105,7 +101,8 @@ export function useReconnectReplay({
       applyPendingInteraction: (interaction, { channelSessionId }) =>
         reduceInteractionRequest(interaction, {
           channelSessionId,
-          setPendingInteractionRequest,
+          setPendingInteractionRequest: (request) =>
+            setPendingInteractionRequest(request, { fromPendingSnapshot: true }),
           clearPendingInteraction,
         }),
     });
@@ -124,9 +121,8 @@ export function useReconnectReplay({
     const hydrated = await renderActiveSessionBeforeReplay({
       activeSession,
       chatList,
-      getReplayHydrationPromise: () => replayHydrationPromise,
+      getReplayHydrationPromise: () => reconnectReplayContext.replayHydrationPromise,
       setReplayHydrationPromise: (promise) => {
-        replayHydrationPromise = promise;
         reconnectReplayContext.replayHydrationPromise = promise;
       },
     });

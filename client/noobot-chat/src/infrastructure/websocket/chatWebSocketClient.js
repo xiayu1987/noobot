@@ -38,7 +38,7 @@ import { createSocketHandlerRegistry } from "./chatWebSocketSocketHandlers.js";
 import {
   createCommandResultError,
   isCommandFailureResult,
-  isCommandResultForPayload,
+  COMMAND_RESULT_EVENTS,
   isEventForStreamScope,
   normalizeTrimmedString,
 } from "./chatWebSocketProtocol.js";
@@ -59,16 +59,13 @@ export function createChatWebSocketClient({
     resolveTransportOwner,
     refreshAuthentication,
   });
-  let resolveCurrentStream = null;
-  let streamSerial = 0;
-  let activeStreamContext = null;
+  const streamContexts = new Map();
   let activeReconnectContext = null;
   let protocolRequestSerial = 0;
 
   let liveEventSubscriber = null;
   const transportClosedSubscribers = new Set();
 
-  const pendingStreamEvents = [];
   const RECONNECT_TIMEOUT_MS = TIME_THRESHOLDS.client.wsReconnectTimeoutMs;
   const sessions = createSessionEventRouter({
     connect,
@@ -212,22 +209,31 @@ export function createChatWebSocketClient({
 
   const recordEventProcessingTiming = createEventProcessingTimingRecorder();
 
-  function resolveEventOwner({ event, data, channelSessionId }, lifecycle, hasLiveSubscriber) {
+  function findStreamContext({ event, data, channelSessionId }, lifecycle = null) {
+    const identity = lifecycle || data?.identity || data;
+    if (COMMAND_RESULT_EVENTS.has(event)) {
+      const context = streamContexts.get(data.commandId);
+      if (context && isEventForStreamScope(identity, context.scope, channelSessionId))
+        return context;
+      return;
+    }
+    let scopeOwner;
+    for (const context of streamContexts.values()) {
+      if (!isEventForStreamScope(identity, context.scope, channelSessionId)) continue;
+      if (scopeOwner) return;
+      scopeOwner = context;
+    }
+    return scopeOwner;
+  }
+
+  function resolveEventOwner({ event, data }, streamContext, hasLiveSubscriber) {
     const reconnectControlEvent =
       event === StreamEventEnum.RECONNECT_DATA ||
       event === StreamEventEnum.RECONNECT_COMPLETE ||
       (event === AGENT_TRANSPORT_EVENT.ERROR &&
         data.code === AGENT_TRANSPORT_ERROR_CODE.RECONNECT_FAILED);
     if (activeReconnectContext && reconnectControlEvent) return "reconnect_handler";
-    if (
-      activeStreamContext?.handleProtocolEvent &&
-      (lifecycle === null ||
-        isEventForStreamScope(
-          lifecycle.sessionId === channelSessionId ? lifecycle : data,
-          activeStreamContext.payload,
-          channelSessionId,
-        ))
-    ) {
+    if (streamContext?.handleProtocolEvent) {
       return "stream_handler";
     }
     if (activeReconnectContext) return "reconnect_handler";
@@ -235,26 +241,22 @@ export function createChatWebSocketClient({
     return "unowned";
   }
 
-  function logCommandAccepted(lifecycleData) {
+  function logCommandAccepted(lifecycleData, streamContext) {
     if (
       lifecycleData?.eventType !== TURN_EVENT.ACTION_ACCEPTED ||
-      !activeStreamContext?.payload ||
-      activeStreamContext.agentTransportAcceptedLogged === true
+      !streamContext?.payload ||
+      streamContext.agentTransportAcceptedLogged === true
     )
       return;
-    activeStreamContext.agentTransportAcceptedLogged = true;
-    logAgentTransportCommand(
-      "frontend.agentTransport.commandAccepted",
-      activeStreamContext.payload,
-      {
-        accepted: true,
-        acknowledgedByBackend: true,
-        transport: "websocket",
-        lifecycleEventType: TURN_EVENT.ACTION_ACCEPTED,
-        lifecycleEventId: normalizeTrimmedString(lifecycleData.eventId),
-        lifecycleRevision: Number(lifecycleData.revision || 0),
-      },
-    );
+    streamContext.agentTransportAcceptedLogged = true;
+    logAgentTransportCommand("frontend.agentTransport.commandAccepted", streamContext.payload, {
+      accepted: true,
+      acknowledgedByBackend: true,
+      transport: "websocket",
+      lifecycleEventType: TURN_EVENT.ACTION_ACCEPTED,
+      lifecycleEventId: normalizeTrimmedString(lifecycleData.eventId),
+      lifecycleRevision: Number(lifecycleData.revision || 0),
+    });
   }
 
   function attachTransportHandlers(ws) {
@@ -271,7 +273,7 @@ export function createChatWebSocketClient({
           const admission = admitTurnLifecycleFrame(ws, transportEvent);
           if (!admission.admitted) return;
           const lifecycleData = admission.lifecycle;
-          const { event, data, channelSessionId } = transportEvent;
+          const { event, data } = transportEvent;
           parsedEvent = event;
           parsedData = data;
           const hasLiveSubscriber = isFunction(liveEventSubscriber);
@@ -281,7 +283,7 @@ export function createChatWebSocketClient({
             transportSequence: null,
             authoritativeSequence: resolveAuthoritativeSequence(data),
             reconnecting: Boolean(activeReconnectContext),
-            activeStream: Boolean(activeStreamContext),
+            activeStream: streamContexts.size > 0,
             hasLiveSubscriber,
           }));
           if (event === AGENT_TRANSPORT_EVENT.READY) {
@@ -291,19 +293,16 @@ export function createChatWebSocketClient({
           }
           if (sessions.route(ws, transportEvent)) return;
           commandRequests.settle(event, data);
-          const owner = resolveEventOwner(transportEvent, lifecycleData, hasLiveSubscriber);
+          const streamContext = findStreamContext(transportEvent, lifecycleData);
+          const owner = resolveEventOwner(transportEvent, streamContext, hasLiveSubscriber);
           const dispatchEligible = owner !== "unowned";
-          if (
-            owner === "unowned" &&
-            activeStreamContext?.payload &&
-            isEventForStreamScope(data, activeStreamContext.payload, channelSessionId)
-          ) {
+          if (owner === "unowned" && streamContext) {
             acknowledgeTurnLifecycleReceipt(ws, lifecycleData);
-            pendingStreamEvents.push(transportEvent);
+            streamContext.pendingEvents.push(transportEvent);
             return;
           }
           if (event === TURN_LIFECYCLE_WIRE_EVENT) {
-            logCommandAccepted(lifecycleData);
+            logCommandAccepted(lifecycleData, streamContext);
             logTransportDiagnostics("frontend.websocket.lifecycleDispatchEvaluated", () => ({
               sessionId: normalizeTrimmedString(lifecycleData?.sessionId),
               parentSessionId: normalizeTrimmedString(lifecycleData?.parentSessionId),
@@ -314,7 +313,7 @@ export function createChatWebSocketClient({
               transportSequence: Number(data?.seq || 0) || null,
               authoritativeSequence: Number(lifecycleData?.sequence || 0) || null,
               reconnecting: Boolean(activeReconnectContext),
-              activeStream: Boolean(activeStreamContext),
+              activeStream: streamContexts.size > 0,
               hasLiveSubscriber,
               dispatchEligible,
               owner,
@@ -325,7 +324,7 @@ export function createChatWebSocketClient({
           if (owner === "reconnect_handler") {
             activeReconnectContext.handleProtocolEvent(transportEvent);
           } else if (owner === "stream_handler") {
-            activeStreamContext.handleProtocolEvent(transportEvent);
+            streamContext.handleProtocolEvent(transportEvent);
           } else if (owner === "transport_live_subscriber") {
             liveEventSubscriber(transportEvent);
           }
@@ -363,7 +362,7 @@ export function createChatWebSocketClient({
             errorType: normalizeTrimmedString(error?.name || "Error"),
             errorMessage: normalizeTrimmedString(error?.message),
             reconnecting: Boolean(activeReconnectContext),
-            activeStream: Boolean(activeStreamContext),
+            activeStream: streamContexts.size > 0,
           }));
         }
       },
@@ -374,25 +373,17 @@ export function createChatWebSocketClient({
   }
 
   function cancelStreamForTurn({ sessionId = "", turnScopeId = "", dialogProcessId = "" } = {}) {
-    const context = activeStreamContext;
-    if (!context) return false;
-    const scope = context.scope || {};
-    const sameSession =
-      !sessionId || !scope.sessionId || String(sessionId) === String(scope.sessionId);
-    const sameTurn =
-      !turnScopeId || !scope.turnScopeId || String(turnScopeId) === String(scope.turnScopeId);
-    const sameDialog =
-      !dialogProcessId ||
-      !scope.dialogProcessId ||
-      String(dialogProcessId) === String(scope.dialogProcessId);
-    if (!sameSession || !sameTurn || !sameDialog) return false;
-    const pending = resolveCurrentStream;
-    if (pending?.serial === context.serial && typeof pending.fn === "function") {
-      pending.fn();
-      return true;
+    if (!sessionId || !turnScopeId) return false;
+    let cancelled = false;
+    for (const context of streamContexts.values()) {
+      const scope = context.scope;
+      if (sessionId !== scope.sessionId || turnScopeId !== scope.turnScopeId) continue;
+      if (dialogProcessId && scope.dialogProcessId && dialogProcessId !== scope.dialogProcessId)
+        continue;
+      context.cancel();
+      cancelled = true;
     }
-    activeStreamContext = null;
-    return true;
+    return cancelled;
   }
 
   function connect() {
@@ -403,16 +394,18 @@ export function createChatWebSocketClient({
 
   async function stream(payload = {}, onEvent = () => {}, options = {}) {
     return new Promise((resolve, reject) => {
-      const currentStreamSerial = ++streamSerial;
       const streamScope = normalizeScopeFromPayload(payload);
-      activeStreamContext = {
-        serial: currentStreamSerial,
+      const { commandId } = payload;
+      if (!commandId || streamContexts.has(commandId))
+        throw new TypeError("Stream requires a unique active commandId");
+      const wirePayload = JSON.stringify(payload);
+      const streamContext = {
         payload,
         scope: streamScope,
-        socket: null,
+        pendingEvents: [],
       };
+      streamContexts.set(commandId, streamContext);
       let settled = false;
-      let doneReceived = false;
       let handshakeTimeout = null;
       let authenticationRetryStarted = false;
       let unregisterStreamHandlers = () => {};
@@ -424,17 +417,15 @@ export function createChatWebSocketClient({
           clearTimeout(handshakeTimeout);
           handshakeTimeout = null;
         }
-        if (activeStreamContext?.serial === currentStreamSerial) {
-          activeStreamContext = null;
-        }
-        if (resolveCurrentStream?.serial === currentStreamSerial) {
-          resolveCurrentStream = null;
-        }
+        streamContexts.delete(commandId);
+        streamContext.pendingEvents.length = 0;
         unregisterHandshakeHandlers();
         unregisterStreamHandlers();
         fn();
       };
 
+      streamContext.cancel = () => finalize(() => resolve());
+      streamContext.reject = (error) => finalize(() => reject(error));
       let ws = null;
       beginHandshake();
 
@@ -443,8 +434,10 @@ export function createChatWebSocketClient({
       }
 
       async function recoverHandshakeAuthentication(failedSocket) {
-        if (settled || authenticationRetryStarted) return;
-        if (!isFunction(refreshAuthentication)) {
+        if (settled || failedSocket !== ws) return;
+        unregisterHandshakeHandlers();
+        ws = null;
+        if (authenticationRetryStarted || !isFunction(refreshAuthentication)) {
           rejectHandshake();
           return;
         }
@@ -457,30 +450,35 @@ export function createChatWebSocketClient({
         closeWebSocket(failedSocket, 1000, "authentication_retry");
         const refreshed = await transport.refreshCredentials();
         if (settled) return;
-        if (refreshed !== true) {
+        if (
+          refreshed !== true ||
+          !transport.scheduleReconnect(beginHandshake, { immediate: true })
+        ) {
           rejectHandshake();
-          return;
         }
-        transport.scheduleReconnect(beginHandshake, { immediate: true });
       }
 
       function bindHandshakeHandlers(candidate) {
         unregisterHandshakeHandlers();
-        unregisterHandshakeHandlers = registerSocketHandlers(
-          candidate,
-          `handshake:${currentStreamSerial}`,
-          {
-            open: () => {
-              if (!settled && candidate === getActiveSocket()) onSocketReady();
-            },
-            error: () => void recoverHandshakeAuthentication(candidate),
-            close: () => void recoverHandshakeAuthentication(candidate),
+        unregisterHandshakeHandlers = registerSocketHandlers(candidate, `handshake:${commandId}`, {
+          open: () => {
+            if (!settled && candidate === getActiveSocket()) onSocketReady();
           },
-        );
+          error: () => void recoverHandshakeAuthentication(candidate),
+          close: () => void recoverHandshakeAuthentication(candidate),
+        });
       }
 
       function beginHandshake() {
         if (settled) return;
+        try {
+          acquireStreamSocket();
+        } catch (error) {
+          streamContext.reject(error);
+        }
+      }
+
+      function acquireStreamSocket() {
         ws = getActiveSocket();
         if (!ws || ![WebSocket.OPEN, WebSocket.CONNECTING].includes(ws.readyState)) {
           connect();
@@ -514,25 +512,15 @@ export function createChatWebSocketClient({
           return;
         }
         transport.markOpen(ws);
-        if (activeStreamContext?.serial === currentStreamSerial) {
-          activeStreamContext = {
-            ...activeStreamContext,
-            socket: ws,
-          };
-        }
-        resolveCurrentStream = {
-          serial: currentStreamSerial,
-          fn: () => finalize(() => resolve()),
-          reject: (error) => finalize(() => reject(error)),
-        };
         bindStreamSocketHandlers(ws);
+        if (settled) return;
 
         try {
           logAgentTransportCommand("frontend.agentTransport.commandSending", payload, {
             transport: "websocket",
             stream: true,
           });
-          ws.send(JSON.stringify(payload || {}));
+          ws.send(wirePayload);
           logAgentTransportCommand("frontend.agentTransport.commandSent", payload, {
             transport: "websocket",
             stream: true,
@@ -549,8 +537,10 @@ export function createChatWebSocketClient({
           closeWebSocket(ws, WEB_SOCKET_CLOSE_CODE.CLIENT_TRANSPORT_FAILURE, "stream_send_failed");
           return;
         }
-        if (typeof options?.onPayloadSent === "function") {
-          options.onPayloadSent(payload || {});
+        try {
+          options?.onPayloadSent?.(payload);
+        } catch (error) {
+          streamContext.reject(error);
         }
       }
 
@@ -562,66 +552,34 @@ export function createChatWebSocketClient({
           if (settled) return;
           try {
             const { event, data } = transportEvent;
-            const { channelSessionId } = transportEvent;
-            if (event === AGENT_TRANSPORT_EVENT.READY) return;
-            const eventMatchesCurrentStream = isEventForStreamScope(
-              data,
-              payload,
-              channelSessionId,
-            );
-            if (!eventMatchesCurrentStream) return;
             onEvent(transportEvent);
-            if (!isCommandResultForPayload(event, data, payload)) return;
-            doneReceived = true;
+            if (!COMMAND_RESULT_EVENTS.has(event)) return;
             if (isCommandFailureResult(event, data)) {
               finalize(() => reject(createCommandResultError(event, data)));
             } else {
               finalize(() => resolve());
             }
           } catch (error) {
-            finalize(() => reject(error));
-            closeWebSocket(
-              streamSocket,
-              WEB_SOCKET_CLOSE_CODE.CLIENT_TRANSPORT_FAILURE,
-              "invalid_event",
-            );
+            streamContext.reject(error);
           }
         };
-        unregisterStreamHandlers = registerSocketHandlers(
-          streamSocket,
-          `stream:${currentStreamSerial}`,
-          {
-            error: () => cleanupSocketRef(streamSocket),
-            close: () => {
-              if (doneReceived) {
-                finalize(() => resolve());
-                return;
-              }
-              cleanupSocketRef(streamSocket);
-              if (!settled) {
-                finalize(() => reject(new Error(translateText("infra.websocketStreamError"))));
-              }
-            },
+        unregisterStreamHandlers = registerSocketHandlers(streamSocket, `stream:${commandId}`, {
+          error: () => cleanupSocketRef(streamSocket),
+          close: () => {
+            cleanupSocketRef(streamSocket);
+            if (!settled) {
+              finalize(() => reject(new Error(translateText("infra.websocketStreamError"))));
+            }
           },
-        );
-        if (activeStreamContext?.serial !== currentStreamSerial) return;
-        activeStreamContext = {
-          ...activeStreamContext,
-          socket: streamSocket,
+        });
+        Object.assign(streamContext, {
           rebindSocket: bindStreamSocketHandlers,
           handleProtocolEvent,
-        };
-        const pending = pendingStreamEvents.splice(0, pendingStreamEvents.length);
-        for (const packet of pending)
-          replayPendingStreamEvent(packet, payload, handleProtocolEvent);
+        });
+        const pending = streamContext.pendingEvents.splice(0);
+        for (const packet of pending) handleProtocolEvent(packet);
       }
     });
-  }
-
-  function replayPendingStreamEvent(packet, payload, handleProtocolEvent) {
-    if (isEventForStreamScope(packet.data, payload, packet.channelSessionId)) {
-      handleProtocolEvent(packet);
-    } else pendingStreamEvents.push(packet);
   }
 
   async function reconnect({ identity, knownLifecycleSequenceMap, onReconnectData = () => {} }) {
@@ -652,7 +610,7 @@ export function createChatWebSocketClient({
       }
       if (replacement?.socket) {
         attachTransportHandlers(ws);
-        activeStreamContext?.rebindSocket?.(ws);
+        for (const context of streamContexts.values()) context.rebindSocket?.(ws);
       }
       const retirePreviousSocket = () => {
         if (!previousSocket || previousSocket === ws) return;
@@ -783,9 +741,8 @@ export function createChatWebSocketClient({
     const error = new Error("websocket_client_disposed");
     if (activeReconnectContext) activeReconnectContext.fail(error);
     commandRequests.rejectAll(error);
+    for (const context of [...streamContexts.values()]) context.reject(error);
     transport.dispose();
-    resolveCurrentStream = null;
-    activeStreamContext = null;
     liveEventSubscriber = null;
   }
 

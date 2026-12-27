@@ -5,7 +5,6 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createChatWebSocketClient } from "../../../../src/infrastructure/websocket/chatWebSocketClient.js";
-import { WEB_SOCKET_CLOSE_CODE } from "../../../../src/infrastructure/websocket/closeWebSocket.js";
 import { setTransportDiagnosticsLogSink } from "../../../../src/modules/debug/loggers/transportDiagnosticsLogger.js";
 import {
   emitCommandReceipt,
@@ -586,7 +585,21 @@ describe("chatWebSocketClient transport lifecycle and failures", () => {
     expect(socket.readyState).toBe(MockWebSocket.CLOSED);
   });
 
-  it("closes the stream socket with a browser-valid code when an event handler throws", async () => {
+  it("rejects duplicate commands and incomplete cancellation without losing the owner", async () => {
+    const client = createChatWebSocketClient({ resolveWebSocketUrl: () => "ws://test" });
+    const payload = streamCommand({ sessionId: "s-original", turnScopeId: "turn-original" });
+    const original = client.stream(payload);
+    await expect(client.stream(payload)).rejects.toThrow("unique active commandId");
+    expect(client.cancelStreamForTurn()).toBe(false);
+    expect(client.cancelStreamForTurn({ sessionId: payload.identity.sessionId })).toBe(false);
+    const socket = MockWebSocket.instances[0];
+    expect(socket.sent).toHaveLength(1);
+    emitCommandReceipt(socket, payload);
+    await expect(original).resolves.toBeUndefined();
+    client.dispose();
+  });
+
+  it("isolates a throwing event handler from other streams on the same socket", async () => {
     const client = createChatWebSocketClient({ resolveWebSocketUrl: () => "ws://test" });
     const payload = streamCommand({ sessionId: "s-invalid-event", turnScopeId: "turn-invalid" });
     const handlerError = new Error("invalid_event_payload");
@@ -594,7 +607,8 @@ describe("chatWebSocketClient transport lifecycle and failures", () => {
       throw handlerError;
     });
     const socket = MockWebSocket.instances[0];
-    const closeSpy = vi.spyOn(socket, "close");
+    const other = streamCommand({ sessionId: "s-other", turnScopeId: "turn-other" });
+    const otherPromise = client.stream(other);
 
     socket.emitChannel(payload.identity.sessionId, "runtime_event", {
       sessionId: payload.identity.sessionId,
@@ -602,11 +616,11 @@ describe("chatWebSocketClient transport lifecycle and failures", () => {
     });
 
     await expect(streamPromise).rejects.toBe(handlerError);
-    expect(closeSpy).toHaveBeenCalledWith(
-      WEB_SOCKET_CLOSE_CODE.CLIENT_TRANSPORT_FAILURE,
-      "invalid_event",
-    );
-    expect(socket.readyState).toBe(MockWebSocket.CLOSED);
+    expect(client.cancelStreamForTurn(payload.identity)).toBe(false);
+    expect(socket.readyState).toBe(MockWebSocket.OPEN);
+    emitCommandReceipt(socket, other);
+    await expect(otherPromise).resolves.toBeUndefined();
+    client.dispose();
   });
 
   it("rejects a malformed reconnect control without leaving reconnect in progress", async () => {

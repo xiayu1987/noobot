@@ -31,6 +31,7 @@ are navigation aids; the PBE IDs in test titles identify scenarios. See the [run
 - `055`: refresh, reconnect, and click navigation land precisely on the URL `turn` or the latest turn (PBE-056).
 - `056`: mixed-session performance with character and Harness, twenty measured turns and two stop/continue cycles (PBE-058). The workload is defined in `scripts/mock-model-service/performance-contract.mjs`; see [storage performance criteria](../../../../../../docs/session-storage-architecture.md#5-性能与容量不变量).
 - `058`: background task handoff, completion, once-per-turn review, overdue reminders, reconnect and termination (PBE-062). Run with Node.js in the managed shell. The full/all suite applies `fixtures/task-runtime-profile.js` to the isolated workspace.
+- `059`: pending user interaction survives Session switching and another Session completing, both before and after background arrival (PBE-063, core).
 
 PBE-018, PBE-019, and PBE-020 are strict subsets of PBE-033, PBE-032, and PBE-028. PBE-047 covers
 connector creation, persisted-Session selection write ordering, database access, model context, and
@@ -69,6 +70,16 @@ exact, every `toolCallId` closes with arguments and a successful result, live co
 time, all seven call/result pairs remain expandable in details, and tool/interaction results reach
 the final answer.
 
+### PBE-063: Session-scoped pending interaction recovery
+
+Run both arrival orders in the same browser: receive A's interaction before switching to B, and
+switch to B before receiving A's interaction. A real short-lived script precedes the background
+request; the test asserts that the request has not arrived when B becomes active. Complete a real
+model turn in B while A is pending. B must never show A's form. Switch back to A twice, submit the
+restored form once, and assert the original request/turn identity, paired successful tool result,
+submitted value in the final answer, and no replay after switching or reloading. All Sessions are
+created through the UI and registered for suite cleanup; model and summary audits remain mandatory.
+
 ## 中文
 
 场景编号和验收条件以可执行 `*.spec.js`、协议包及 `../helpers/model-observation-policy.js` 为准。
@@ -95,6 +106,7 @@ the final answer.
 - `055`：刷新、重连与点击导航按 URL `turn`、最新轮次精确落位（PBE-056）。
 - `056`：启用角色与 Harness 的混合会话性能测试，二十个测量轮次及两次停止继续（PBE-058）。负载以 `scripts/mock-model-service/performance-contract.mjs` 为准，见[存储性能约束](../../../../../../docs/session-storage-architecture.md#5-性能与容量不变量)。
 - `058`：后台任务接管、自然完成、每轮一次结束提醒、跨轮超时、刷新恢复与终止（PBE-062）。受管脚本需能运行 Node.js。full/all 套件将 `fixtures/task-runtime-profile.js` 应用于隔离工作区。
+- `059`：待交互请求跨 Session 切换恢复，覆盖切换前收到、后台收到及另一 Session 完成后的队列隔离（PBE-063，core）。
 - PBE-018、PBE-019、PBE-020 已分别合并到 PBE-033、PBE-032、PBE-028；PBE-099 的重复组合审计已删除。
 - 当前场景均已落地；禁止提交永久 `skip` 或无业务断言的占位场景。
 
@@ -123,3 +135,9 @@ the final answer.
 步骤：启用 Harness 的真实 guidance analysis，但关闭 planning/acceptance，按固定顺序调用本场景声明的安全业务工具集合 `write_file/read_file/search/patch_file/execute_script/list_skills/user_interaction`。其中 `write_file` 创建文件，`patch_file(dryRun=false)` 对同一文件执行真实更新。浏览器在交互卡片填写固定验证码，并持续采样实时思考面板，而不是仅在完成后读取最终 DOM。模型/provider 若不输出工具调用前文本，不伪造主模型思考内容；分析区域由真实 Harness capability 事件驱动。
 
 断言：权威 execution-events 中实际工具集合与声明集合严格相等，每个 `toolCallId` 的调用、参数、成功返回一一配对；`write_file` 和 `patch_file` 的 canonical file mutation result 分别产生 create/update artifact，更新聚合 revision、diffCount 和增删行均闭合；完成后浏览器展示独立的“文件写入”和“文件更新” tab，写入项可预览其写入快照内容，更新项可打开左右分栏 diff 并展示 `-`/`+` 行；刷新后两个 tab 和预览数据仍可读取。实时面板至少出现两种不同内容签名，模型分析与执行记录都有内容；实时面板最近 10 条执行日志窗口内的调用/返回均可展开，思考详情则展示并可展开完整 7 对工具历史；思考内容标签有真实内容；交互标题、字段、提交值及工具返回闭合，读文件、搜索和脚本的实际结果进入最终回答。
+
+### PBE-063：待交互请求的会话隔离与切换恢复
+
+步骤：同一浏览器分别执行“A 已收到交互再切到 B”和“先切到 B，再后台收到 A 的交互”。后台到达分支先运行短暂的真实脚本，并断言 B 激活时请求尚未到达；A 待交互期间让 B 的真实模型轮次自然完成，再两次切回 A 并提交原交互。
+
+断言：B 始终不展示 A 的表单；B 完成不会清空 A 的待交互请求；切回 A 恢复正确标题和字段，响应保留原 request/turn 身份且仅提交一次；工具调用与成功返回配对，提交值进入最终回答；完成后再次切换、刷新均不重放。全部 Session 通过 UI 创建并登记统一清理，保留真实模型调用及摘要持久化审计。

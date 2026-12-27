@@ -71,6 +71,7 @@ export function useChatEngine({
   replaceSessionTurnApi,
   authFetch,
   pendingInteractionRequest,
+  pendingInteractionRequests,
   interactionSubmitting,
   clearPendingInteraction,
   clearPendingInteractionIfObsolete,
@@ -105,9 +106,10 @@ export function useChatEngine({
     requestTurnNavigation({ sessionId, turnScopeId });
   };
 
-  const navigateOnTurnTerminalCommit = (result) => {
+  const onTurnTerminalCommit = (result) => {
     if (result.applied === false || !result.turn?.terminal) return;
     const { sessionId, turnScopeId } = result.turn;
+    clearMissingInteractionPayloadTimer(result.turn);
     if (text(activeSession.value?.sessionId) !== sessionId) return;
     navigateToTurnOnTerminalOnce(sessionId, turnScopeId);
   };
@@ -132,7 +134,7 @@ export function useChatEngine({
     if (text(targetSession?.sessionId) === sessionId) {
       applyLatestSessionAggregateVersion(targetSession, response);
     }
-    navigateOnTurnTerminalCommit(result);
+    onTurnTerminalCommit(result);
     onTerminalResolutionCommitted(response);
     const projected = projectTurnRuntimeView(
       sessionId,
@@ -178,7 +180,7 @@ export function useChatEngine({
       const sessionItem = findSession(envelope.sessionId);
       if (sessionItem) confirmSessionIdentity({ sessionItem, sessionId: envelope.sessionId });
     }
-    navigateOnTurnTerminalCommit(lifecycleResult);
+    onTurnTerminalCommit(lifecycleResult);
     await terminalResolutionCoordinator.observe({
       ...envelope,
       type: SESSION_RUN_EVENT.BACKEND_TURN_LIFECYCLE,
@@ -218,7 +220,7 @@ export function useChatEngine({
       activeSessionId: activeSessionId.value,
     }));
     const turnResult = applyTurnRuntimeEvent(event);
-    navigateOnTurnTerminalCommit(turnResult);
+    onTurnTerminalCommit(turnResult);
     const runtime = projectTurnRuntimeView(turnResult?.canonicalSessionId, turnResult?.turn);
     logStateMachineDebug("stateMachine.reducer.decision", () => ({
       ...eventSummary,
@@ -264,7 +266,7 @@ export function useChatEngine({
     createChatEngineConversationState({
       activeSession,
       interactionSubmitting,
-      pendingInteractionRequest,
+      pendingInteractionRequests,
       clearPendingInteraction,
       clearPendingInteractionIfObsolete,
       onConversationState,

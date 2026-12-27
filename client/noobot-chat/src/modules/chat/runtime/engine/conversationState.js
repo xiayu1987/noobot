@@ -21,7 +21,7 @@ const MISSING_INTERACTION_PAYLOAD_WAIT_MS = 1200;
 export function createChatEngineConversationState({
   activeSession,
   interactionSubmitting,
-  pendingInteractionRequest,
+  pendingInteractionRequests,
   clearPendingInteraction,
   clearPendingInteractionIfObsolete,
   onConversationState,
@@ -37,34 +37,35 @@ export function createChatEngineConversationState({
   });
   const missingInteractionPayloadTimers = new Map();
 
-  function interactionPayloadWaitKey({ sessionId = "", turnScopeId = "" } = {}) {
-    return `${text(sessionId)}::${text(turnScopeId)}`;
+  function clearMissingInteractionPayloadTimer({ sessionId, turnScopeId }) {
+    const timers = missingInteractionPayloadTimers.get(sessionId);
+    if (!timers?.has(turnScopeId)) return;
+    clearTimeout(timers.get(turnScopeId));
+    timers.delete(turnScopeId);
+    if (!timers.size) missingInteractionPayloadTimers.delete(sessionId);
   }
 
-  function clearMissingInteractionPayloadTimer({ sessionId = "", turnScopeId = "" } = {}) {
-    const key = interactionPayloadWaitKey({ sessionId, turnScopeId });
-    const timer = missingInteractionPayloadTimers.get(key);
-    if (!timer) return;
-    clearTimeout(timer);
-    missingInteractionPayloadTimers.delete(key);
+  function clearSessionTimers(sessionId) {
+    const timers = missingInteractionPayloadTimers.get(sessionId);
+    if (!timers) return;
+    for (const timer of timers.values()) clearTimeout(timer);
+    missingInteractionPayloadTimers.delete(sessionId);
   }
 
-  function hasPendingInteractionForTurn(turnScopeId = "") {
-    const pendingRequest = pendingInteractionRequest.value;
-    if (!pendingRequest) return false;
-    return text(pendingRequest.turnScopeId) === text(turnScopeId);
-  }
-
-  function scheduleMissingInteractionPayloadFailure({ sessionId = "", turnScopeId = "" } = {}) {
-    if (hasPendingInteractionForTurn(turnScopeId)) return;
-    const key = interactionPayloadWaitKey({ sessionId, turnScopeId });
-    if (missingInteractionPayloadTimers.has(key)) return;
+  function scheduleMissingInteractionPayloadFailure({ sessionId, turnScopeId }) {
+    const hasPayload = () =>
+      pendingInteractionRequests.value.some(
+        (item) => item.sessionId === sessionId && item.turnScopeId === turnScopeId,
+      );
+    const timers = missingInteractionPayloadTimers.get(sessionId) ?? new Map();
+    if (timers.has(turnScopeId) || hasPayload()) return;
     const timer = setTimeout(() => {
-      missingInteractionPayloadTimers.delete(key);
-      if (hasPendingInteractionForTurn(turnScopeId)) return;
+      clearMissingInteractionPayloadTimer({ sessionId, turnScopeId });
+      if (hasPayload()) return;
       notify({ type: "error", message: translate("chat.interactionPayloadMissing") });
     }, MISSING_INTERACTION_PAYLOAD_WAIT_MS);
-    missingInteractionPayloadTimers.set(key, timer);
+    timers.set(turnScopeId, timer);
+    missingInteractionPayloadTimers.set(sessionId, timers);
   }
 
   function findTurnAssistantMessage(turnScopeId = "") {
@@ -79,7 +80,8 @@ export function createChatEngineConversationState({
 
   function applySessionChannelState({ state, sessionId }) {
     if (!isTerminalAgentChannelState(state)) return;
-    clearPendingInteraction();
+    clearSessionTimers(sessionId);
+    clearPendingInteraction({ channelSessionId: sessionId });
     logResendDebug("conversationState.session.terminal", () => ({ state, sessionId }));
   }
 
@@ -94,13 +96,6 @@ export function createChatEngineConversationState({
         targetAssistantMessage: summarizeDebugMessage(targetAssistantMessage),
       }));
       return;
-    }
-    if (
-      state === AGENT_CHANNEL_STATE.SENDING &&
-      channelState.sourceEvent === AGENT_COMMAND.INTERACTION_RESPONSE &&
-      text(channelState.requestId)
-    ) {
-      clearPendingInteractionIfObsolete({ requestId: text(channelState.requestId) });
     }
     if (state === AGENT_CHANNEL_STATE.INTERACTION_PENDING) {
       interactionSubmitting.value = false;
@@ -117,15 +112,7 @@ export function createChatEngineConversationState({
       turnScopeId,
       targetAssistantMessage: summarizeDebugMessage(targetAssistantMessage),
     }));
-    if (isInFlightAgentChannelState(state)) {
-      applyTurnInFlightState(channelState, targetAssistantMessage);
-      return;
-    }
-    if (!isTerminalAgentChannelState(state)) return;
-    clearMissingInteractionPayloadTimer({ sessionId, turnScopeId });
-    if (!pendingInteractionRequest.value) {
-      interactionSubmitting.value = false;
-    }
+    applyTurnInFlightState(channelState, targetAssistantMessage);
   }
 
   function applyConversationState(channelState) {
@@ -133,19 +120,26 @@ export function createChatEngineConversationState({
     const applied =
       isObjectLike(currentSession) && channelState.sessionId === text(currentSession.sessionId);
     onConversationState({ source: "stream", ...channelState, applied });
-    if (!applied) return;
     if (channelState.scope === AGENT_CHANNEL_STATE_SCOPE.SESSION) {
       applySessionChannelState(channelState);
       return;
     }
+    if (isTerminalAgentChannelState(channelState.state)) {
+      clearMissingInteractionPayloadTimer(channelState);
+      return;
+    }
+    if (!isInFlightAgentChannelState(channelState.state)) return;
+    if (channelState.sourceEvent === AGENT_COMMAND.INTERACTION_RESPONSE) {
+      clearPendingInteractionIfObsolete({ requestId: channelState.requestId });
+      if (channelState.state === AGENT_CHANNEL_STATE.SENDING)
+        clearMissingInteractionPayloadTimer(channelState);
+    }
+    if (!applied) return;
     applyTurnChannelState(channelState);
   }
 
   function disposeConversationState() {
-    for (const timer of missingInteractionPayloadTimers.values()) {
-      clearTimeout(timer);
-    }
-    missingInteractionPayloadTimers.clear();
+    for (const sessionId of missingInteractionPayloadTimers.keys()) clearSessionTimers(sessionId);
   }
 
   return {

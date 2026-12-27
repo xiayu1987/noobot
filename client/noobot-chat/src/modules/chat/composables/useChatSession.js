@@ -392,6 +392,7 @@ export function useChatSession({
 
   const {
     pendingInteractionRequest,
+    pendingInteractionRequests,
     interactionSubmitting,
     clearPendingInteraction,
     clearPendingInteractionIfObsolete,
@@ -511,6 +512,7 @@ export function useChatSession({
     replaceSessionTurnApi,
     authFetch,
     pendingInteractionRequest,
+    pendingInteractionRequests,
     interactionSubmitting,
     clearPendingInteraction,
     clearPendingInteractionIfObsolete,
