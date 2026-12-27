@@ -1,0 +1,11 @@
+<!--
+Copyright (c) 2026 xiayu
+Contact: 126240622+xiayu1987@users.noreply.github.com
+SPDX-License-Identifier: MIT
+-->
+<resources>
+    <string name="ui_scope_notice">仅用于非敏感应用。请选择应用和能力类别，默认勾选读取、节点和文本，其余类别须明确选择。旧版无类别授权须重新授予，不会自动扩权。标签及确认后的图片可能发送给 AI 并保存到聊天。普通操作可按应用、本轮确认，最长 5 分钟；截图、手势、系统动作及辅助控制修改单独确认。多个包名以逗号分隔，也可选择应用追加。持续授权在解锁、服务重连后恢复；停止后须明确恢复，撤销则移除同意。</string>
+    <string name="ui_long">持续授权这些应用直到撤销。解锁、服务重连后恢复，锁屏不执行。停止后必须明确恢复。</string>
+    <string name="ui_until_lock">授予持续授权</string>
+    <string name="ui_remove">撤销输入的应用</string>
+</resources>

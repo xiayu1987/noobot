@@ -36,8 +36,10 @@ import { TASK_ORCHESTRATION_MANUAL as enTaskOrchestration } from "./en-US/tool-m
 import { TASK_ORCHESTRATION_MANUAL as zhTaskOrchestration } from "./zh-CN/tool-manual/task-orchestration.js";
 import { HELP_MANUAL as enHelp } from "./en-US/tool-manual/help.js";
 import { HELP_MANUAL as zhHelp } from "./zh-CN/tool-manual/help.js";
+import { buildAccessibilityManual } from "../accessibility-manual.js";
 
 const manualGroups = [
+  [buildAccessibilityManual("en-US"), buildAccessibilityManual("zh-CN")],
   [enReadFile, zhReadFile],
   [enWriteFile, zhWriteFile],
   [enSearch, zhSearch],

@@ -73,6 +73,7 @@ test("tool schema rejects unknown top-level field", async () => {
   assert.equal(result.error.issues[0].code, "unrecognized_keys");
 });
 
+import { createAndroidAccessibilityTool } from "../../src/tools/execution/android-accessibility-tool.js";
 import { createAdbShellTool } from "../../src/tools/execution/adb-shell-tool.js";
 
 test("tool definitions sent to models are plain root objects", async () => {
@@ -131,7 +132,9 @@ test("tool definitions sent to models are plain root objects", async () => {
     adb.map((tool) => tool.name),
     [TOOL_NAME.EXECUTE_ADB_SHELL],
   );
-  const tools = [...local, ...adb];
+  assert.deepEqual(createAndroidAccessibilityTool(context, connected), []);
+  const ui = createAndroidAccessibilityTool(context, { accessibilitySession: crypto.randomUUID() });
+  const tools = [...local, ...adb, ...ui];
   const names = tools.map((tool) => tool.name);
   for (const name of Object.values(TOOL_NAME)) assert.ok(names.includes(name), name);
   const violations = projectToolsForModel(tools).flatMap(({ function: definition }) => {

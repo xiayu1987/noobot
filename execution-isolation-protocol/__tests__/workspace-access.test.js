@@ -40,6 +40,7 @@ test("workspace mapping is independent of host authorization", () => {
   assert.equal(access("read_file", "host"), "direct");
   assert.equal(access("execute_native_script", "host"), "explicit_inputs");
   assert.equal(access("execute_adb_shell", "host"), "none");
+  assert.equal(access("execute_android_accessibility", "host"), "none");
   const local = { provider: "local", shell: true };
   assert.equal(access("execute_script", "host", local), "direct");
   assert.equal(access("execute_script", "sandbox", local), "mounted");

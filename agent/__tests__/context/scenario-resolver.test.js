@@ -97,6 +97,7 @@ test("resolveScenarioProfile supports builtin text scenario without a hard-coded
     "multimodal_gen_vid",
     "multimodal_parse",
     "execute_adb_shell",
+    "execute_android_accessibility",
     "access_connector",
     "user_interaction",
     "task_check",

@@ -1,0 +1,10 @@
+<!--
+Copyright (c) 2026 xiayu
+Contact: 126240622+xiayu1987@users.noreply.github.com
+SPDX-License-Identifier: MIT
+-->
+<resources>
+    <string name="ui_pick">选择应用</string>
+    <string name="ui_scope_title">授权范围</string>
+    <string name="ui_ready_to_pick">服务已连接 · 暂无生效中的授权</string>
+</resources>

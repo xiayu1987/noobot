@@ -72,15 +72,16 @@
     "@noobot/session-protocol": "file:../session-protocol",
     "@noobot/session-repair": "file:../session-repair",
     "@noobot/shared": "file:../shared",
+    "@noobot/storage-engine": "file:../storage-engine",
     "@noobot/workspace-protocol": "file:../workspace-protocol",
     "@vscode/ripgrep": "^1.18.0",
     "acorn": "^8.19.2",
     "noobot-i18n": "file:../i18n",
     "pino": "^10.4.0",
+    "quickjs-emscripten": "0.32.0",
     "undici": "8.14.1",
     "uuid": "^14.0.3",
-    "zod": "^4.6.7",
-    "@noobot/storage-engine": "file:../storage-engine"
+    "zod": "^4.6.7"
   },
   "optionalDependencies": {
     "@mozilla/readability": "^0.6.0",

@@ -48,10 +48,7 @@ export function stage(payload, suffix = "request") {
 
 export function readRecord(id, suffix) {
   const file = recordPath(id, suffix);
-  try {
-    return JSON.parse(shell("cat", file));
-  } catch (error) {
-    if (error.status === 1 && error.stderr.includes("No such file or directory")) return null;
-    throw error;
-  }
+  return JSON.parse(
+    shell("sh", "-c", `'if test -e ${file}; then cat ${file}; else printf null; fi'`),
+  );
 }

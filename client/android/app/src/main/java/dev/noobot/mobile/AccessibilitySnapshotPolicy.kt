@@ -1,0 +1,15 @@
+/*
+ * Copyright (c) 2026 xiayu
+ * Contact: 126240622+xiayu1987@users.noreply.github.com
+ * SPDX-License-Identifier: MIT
+ */
+package dev.noobot.mobile
+
+internal object AccessibilitySnapshotPolicy {
+    private val focusIndependent = setOf(
+        "click", "longClick", "tap", "swipe", "scroll", "gesture", "showOnScreen", "setProgress"
+    )
+    fun ignoresScreenBounds(operation: String) = operation == "magnification"
+    fun ignoresInputFocus(operation: String) = operation in focusIndependent
+    fun retainsAction(operation: String, action: Int) = !ignoresInputFocus(operation) || action !in setOf(1, 2)
+}

@@ -270,6 +270,7 @@ export const enUSMessages = {
     patch_file: "Apply file patch",
     execute_script: "Execute script",
     execute_adb_shell: "Execute ADB shell",
+    execute_android_accessibility: "Execute Android accessibility operations",
     execute_native_script: "Execute native script",
     list_skills: "List skills",
     call_service: "Call service",

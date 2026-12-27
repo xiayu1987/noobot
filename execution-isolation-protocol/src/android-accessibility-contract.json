@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "riskLevel": "critical",
+  "taskScopePattern": "[0-9a-f]{64}",
+  "operations": {
+    "capabilities": { "required": [], "optional": [] },
+    "snapshot": { "required": [], "optional": ["windowId"] },
+    "windows": { "required": [], "optional": [] },
+    "events": { "required": [], "optional": ["cursor", "eventTypes", "timeoutMs"] },
+    "wait": { "required": ["snapshotId"], "optional": ["timeoutMs"] },
+    "screenshot": { "required": ["snapshotId"], "optional": [] },
+    "tap": { "required": ["snapshotId", "nodeId"], "optional": [] },
+    "swipe": { "required": ["snapshotId", "nodeId", "direction"], "optional": [] },
+    "gesture": { "required": ["snapshotId", "strokes"], "optional": [] },
+    "click": { "required": ["snapshotId", "nodeId"], "optional": [] },
+    "longClick": { "required": ["snapshotId", "nodeId"], "optional": [] },
+    "setText": { "required": ["snapshotId", "nodeId", "text"], "optional": [] },
+    "scroll": { "required": ["snapshotId", "nodeId", "direction"], "optional": [] },
+    "focus": { "required": ["snapshotId", "nodeId"], "optional": [] },
+    "clearFocus": { "required": ["snapshotId", "nodeId"], "optional": [] },
+    "accessibilityFocus": { "required": ["snapshotId", "nodeId"], "optional": [] },
+    "clearAccessibilityFocus": { "required": ["snapshotId", "nodeId"], "optional": [] },
+    "showOnScreen": { "required": ["snapshotId", "nodeId"], "optional": [] },
+    "selectText": {
+      "required": ["snapshotId", "nodeId", "selectionStart", "selectionEnd"],
+      "optional": []
+    },
+    "moveText": {
+      "required": ["snapshotId", "nodeId", "direction", "granularity"],
+      "optional": ["extendSelection"]
+    },
+    "setProgress": { "required": ["snapshotId", "nodeId", "progress"], "optional": [] },
+    "nodeAction": { "required": ["snapshotId", "nodeId", "actionId"], "optional": [] },
+    "globalAction": { "required": ["snapshotId", "actionId"], "optional": [] },
+    "back": { "required": ["snapshotId"], "optional": [] },
+    "home": { "required": ["snapshotId"], "optional": [] },
+    "magnification": {
+      "required": ["snapshotId"],
+      "optional": ["scale", "centerX", "centerY", "reset"]
+    },
+    "softKeyboard": { "required": ["snapshotId"], "optional": ["mode"] }
+  },
+  "categories": {
+    "read": ["capabilities", "snapshot", "windows", "events", "wait"],
+    "nodes": [
+      "click",
+      "longClick",
+      "scroll",
+      "focus",
+      "clearFocus",
+      "accessibilityFocus",
+      "clearAccessibilityFocus",
+      "showOnScreen",
+      "setProgress",
+      "nodeAction"
+    ],
+    "text": ["setText", "selectText", "moveText"],
+    "gestures": ["tap", "swipe", "gesture"],
+    "system": ["globalAction", "back", "home"],
+    "capture": ["screenshot"],
+    "assistive": ["magnification", "softKeyboard"]
+  },
+  "eventTypes": {
+    "viewClicked": 1,
+    "viewLongClicked": 2,
+    "viewSelected": 4,
+    "viewFocused": 8,
+    "viewTextChanged": 16,
+    "windowStateChanged": 32,
+    "windowContentChanged": 2048,
+    "viewScrolled": 4096,
+    "viewTextSelectionChanged": 8192,
+    "viewAccessibilityFocused": 32768,
+    "viewAccessibilityFocusCleared": 65536,
+    "windowsChanged": 4194304
+  },
+  "integerRanges": {
+    "windowId": [0, 2147483647],
+    "nodeId": [1, 300],
+    "actionId": [1, 2147483647],
+    "selectionStart": [0, 100000],
+    "selectionEnd": [0, 100000],
+    "cursor": [0, 9007199254740991],
+    "timeoutMs": [100, 10000],
+    "mode": [0, 2]
+  },
+  "longFields": ["cursor"],
+  "numberRanges": { "scale": [1, 8], "centerX": [0, 100000], "centerY": [0, 100000] },
+  "directions": ["forward", "backward"],
+  "granularities": [1, 2, 4, 8, 16],
+  "snapshotPattern": "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}",
+  "limits": {
+    "eventBuffer": 128,
+    "eventBatch": 64,
+    "strokes": 4,
+    "points": 32,
+    "gestureMs": 10000,
+    "textLength": 512
+  }
+}

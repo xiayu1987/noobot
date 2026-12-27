@@ -93,6 +93,7 @@ export const TOOL_EXECUTION_REGISTRY = Object.freeze({
   patch_file: TOOL_EXECUTION_CLASS.WORKSPACE_IO,
   search: TOOL_EXECUTION_CLASS.WORKSPACE_IO,
   execute_script: TOOL_EXECUTION_CLASS.WORKSPACE_COMPUTE,
+  execute_android_accessibility: TOOL_EXECUTION_CLASS.WORKSPACE_COMPUTE,
   execute_adb_shell: TOOL_EXECUTION_CLASS.WORKSPACE_COMPUTE,
   execute_native_script: TOOL_EXECUTION_CLASS.NATIVE_HOST,
 
@@ -410,7 +411,8 @@ export function resolveWorkspaceAccess({ toolName, policy, capabilities }) {
   if (resolveToolExecutionClass(toolName) !== executionClass)
     throw new Error("execution_tool_policy_mismatch");
   if (toolName === "execute_native_script") return WORKSPACE_ACCESS.EXPLICIT_INPUTS;
-  if (toolName === "execute_adb_shell") return WORKSPACE_ACCESS.NONE;
+  if (toolName === "execute_adb_shell" || toolName === "execute_android_accessibility")
+    return WORKSPACE_ACCESS.NONE;
   const mounted = isSandboxExecutionView(view);
   if (toolName === "execute_script") {
     if (capabilities?.shell !== true) throw new Error("execution_shell_required");

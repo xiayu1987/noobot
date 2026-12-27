@@ -330,6 +330,32 @@ test("help exposes the session artifact publication option and result for every 
   }
 });
 
+test("accessibility help resolves all category manuals through the public command", async () => {
+  const [tool] = createHelpTool({
+    agentContext: createScope({ toolNames: ["help", "execute_android_accessibility"] }),
+  });
+  const overview = JSON.parse(
+    await tool.invoke({ command: "--tools --name execute_android_accessibility" }),
+  );
+  assert.equal(overview.ok, true);
+  assert.deepEqual(
+    overview.capabilities.map(({ name }) => name),
+    ["read", "nodes", "text", "gestures", "system", "capture", "assistive"],
+  );
+  for (const { name } of overview.capabilities) {
+    const detail = JSON.parse(
+      await tool.invoke({
+        command: `--tools --name execute_android_accessibility --capability ${name}`,
+      }),
+    );
+    assert.equal(detail.ok, true);
+    assert.equal(detail.queriedCapability, name);
+    assert.ok(detail.manual.methods.length > 0);
+    for (const method of detail.manual.methods)
+      assert.ok(["android", "Page", "Node"].includes(method.receiver));
+  }
+});
+
 test("native script manual separates shared rules from mapped specialized capabilities", async () => {
   const toolNames = [...FIXTURE_TOOL_NAMES, TOOL_NAME.EXECUTE_NATIVE_SCRIPT];
   const [helpTool] = createHelpTool({ agentContext: createScope({ toolNames }) });

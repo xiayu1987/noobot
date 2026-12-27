@@ -17,18 +17,23 @@ function assertBridgeClock(value) {
   if (!Number.isSafeInteger(value) || value <= 0) throw new Error("execution_bridge_invalid_clock");
 }
 
+function validSession(ready, session) {
+  return (
+    typeof ready === "boolean" &&
+    typeof session === "string" &&
+    (ready
+      ? /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(session)
+      : session === "")
+  );
+}
+
 export function parseBridgeStatus(content, observedAt) {
   assertBridgeClock(observedAt);
   const status = JSON.parse(content);
   if (
     !androidProviders.has(status?.provider) ||
-    typeof status.adbReady !== "boolean" ||
-    typeof status.adbSession !== "string" ||
-    (status.adbReady
-      ? !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
-          status.adbSession,
-        )
-      : status.adbSession !== "") ||
+    !validSession(status.adbReady, status.adbSession) ||
+    !validSession(status.accessibilityReady, status.accessibilitySession) ||
     typeof status.ubuntuReady !== "boolean" ||
     (status.ubuntuReady && status.provider !== EXECUTION_PROVIDER.UBUNTU) ||
     typeof status.installed !== "boolean" ||

@@ -38,6 +38,13 @@ export const ADB_EXECUTION_TIME = deepFreeze({
   commandMs: 30 * SECOND_MS,
 });
 
+export const ANDROID_ACCESSIBILITY_SCRIPT_TIME = deepFreeze({
+  reviewMs: 45 * SECOND_MS,
+  durationMs: 2 * MINUTE_MS,
+  cpuMs: 5 * SECOND_MS,
+  monitorMs: 250,
+});
+
 export const ANDROID_VERIFICATION_TIME = deepFreeze({
   pollMs: 250,
   retryMs: 500,

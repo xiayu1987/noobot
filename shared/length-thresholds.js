@@ -11,6 +11,15 @@ const KiB = 1024;
 const MiB = 1024 * KiB;
 const MB = 1000 * 1000;
 
+export const ANDROID_ACCESSIBILITY_SCRIPT_LENGTH = deepFreeze({
+  sourceBytes: 64 * KiB,
+  argumentBytes: 64 * KiB,
+  resultBytes: 256 * KiB,
+  messageBytes: 512 * KiB,
+  memoryBytes: 64 * MiB,
+  stackBytes: 512 * KiB,
+});
+
 const LENGTH_TIERS = deepFreeze({
   chars: {
     persistedChunk: 40000,

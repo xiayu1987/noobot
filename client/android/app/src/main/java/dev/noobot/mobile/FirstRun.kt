@@ -63,7 +63,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.Proxy
-import java.net.URI
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -72,7 +71,6 @@ import org.json.JSONObject
 
 private const val CONNECT_MS = 5000
 private const val READ_MS = 10000
-private const val MAX_PORT = 65535
 
 internal class FirstRun(private val base: String, data: String) {
     private val payload = JSONObject(data)
@@ -106,7 +104,7 @@ private class SetupForm(val setup: FirstRun) {
     var user by mutableStateOf("")
     var code by mutableStateOf("")
     var model by mutableStateOf(setup.initial)
-    var address by mutableStateOf(model?.getString("url").orEmpty())
+    var address by mutableStateOf(readEndpoint("initial", model?.getString("url").orEmpty()))
     var token by mutableStateOf("")
     var busy by mutableStateOf(false)
     var error by mutableStateOf("")
@@ -186,7 +184,9 @@ private fun SetupForm.content(complete: () -> Unit) {
                 }
                 if (second) modelFields() else {
                     setupField(Strings.text(R.string.username), user, true) { user = it; error = "" }
-                    setupField(Strings.text(R.string.connection_code), code, true, true) { code = it; error = "" }
+                    setupField(Strings.text(R.string.connection_code), code, true, SetupInput.Secret) {
+                        code = it; error = ""
+                    }
                 }
                 if (error.isNotEmpty()) errorNotice(error)
                 actions(complete)
@@ -228,8 +228,11 @@ private fun SetupForm.modelFields() {
         action = SettingsAction(enabled = !busy, label = model?.let { Strings.text(R.string.change) }),
     ) { focus.clearFocus(); picking = true }
     if (picking) modelPicker { picking = false }
-    setupField(Strings.text(R.string.api_key), token, !busy, true) { token = it; error = "" }
-    setupField(Strings.text(R.string.api_url), address, !busy) { address = it; error = "" }
+    setupField(Strings.text(R.string.api_key), token, !busy, SetupInput.Secret) { token = it; error = "" }
+    setupField(Strings.text(R.string.api_url), address, !busy, SetupInput.Endpoint) {
+        address = readEndpoint("edit", it)
+        error = ""
+    }
 }
 
 @Composable
@@ -380,7 +383,7 @@ private fun SetupForm.modelRow(item: JSONObject, close: () -> Unit) {
             if (!selected) {
                 model = item
                 token = ""
-                address = item.getString("url")
+                address = readEndpoint("model", item.getString("url"))
                 error = ""
             }
             close()
@@ -408,21 +411,32 @@ private fun SetupForm.modelRow(item: JSONObject, close: () -> Unit) {
     }
 }
 
-private fun validEndpoint(value: String) = try {
-    val uri = URI(value)
-    uri.scheme?.lowercase() in listOf("http", "https") && uri.host != null &&
-        uri.userInfo == null && uri.port <= MAX_PORT
-} catch (_: java.net.URISyntaxException) {
-    false
+private fun readEndpoint(source: String, raw: String): String {
+    val value = endpointInput(raw)
+    val logChange = source != "edit" || raw.any { it == '\n' || it == '\r' }
+    if (BuildConfig.DEBUG && logChange) {
+        android.util.Log.d("SetupEndpoint",
+            "$source chars=${raw.length} lines=${raw.lineSequence().count()} stored=${value.length}")
+    }
+    return value
 }
+
+private enum class SetupInput { Text, Secret, Endpoint }
 
 @Composable
 private fun SetupForm.setupField(
-    label: String, value: String, enabled: Boolean, secret: Boolean = false, change: (String) -> Unit,
+    label: String, value: String, enabled: Boolean, kind: SetupInput = SetupInput.Text, change: (String) -> Unit,
 ) {
+    val secret = kind == SetupInput.Secret
+    val endpoint = kind == SetupInput.Endpoint
     var revealed by remember(label, model, enabled) { mutableStateOf(false) }
+    val multiline = endpoint && ('\n' in value || '\r' in value)
     OutlinedTextField(
-        value, change, Modifier.fillMaxWidth(), enabled = enabled, singleLine = true,
+        value, change, Modifier.fillMaxWidth(), enabled = enabled, singleLine = !endpoint,
+        maxLines = if (endpoint) 4 else 1, isError = multiline,
+        supportingText = if (multiline) {
+            { Text(Strings.text(R.string.invalid_url) + " (↵ × ${value.lineSequence().count() - 1})") }
+        } else null,
         shape = MaterialTheme.shapes.medium,
         label = { Text(label) },
         trailingIcon = if (secret) {
@@ -431,8 +445,14 @@ private fun SetupForm.setupField(
                     Text(if (revealed) Strings.text(R.string.hide) else Strings.text(R.string.show))
                 }
             }
+        } else if (endpoint && value.isNotEmpty()) {
+            { TextButton({ change("") }, enabled = enabled) { Text(Strings.text(R.string.clear)) } }
         } else null,
-        keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Ascii),
+        keyboardOptions = KeyboardOptions(keyboardType = when {
+            secret -> KeyboardType.Password
+            endpoint -> KeyboardType.Uri
+            else -> KeyboardType.Ascii
+        }),
         visualTransformation = if (secret && !revealed) PasswordVisualTransformation() else VisualTransformation.None,
     )
 }

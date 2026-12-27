@@ -127,9 +127,13 @@ private val dark = darkColorScheme(
     outlineVariant = Color(DARK_BORDER),
 )
 
+internal object NoobotPalette {
+    fun colors(night: Boolean) = if (night) dark else light
+}
+
 @Composable
 internal fun noobotTheme(content: @Composable () -> Unit) {
-    val base = if (isSystemInDarkTheme()) dark else light
+    val base = NoobotPalette.colors(isSystemInDarkTheme())
     val surface = colorResource(R.color.noobot_surface)
     MaterialTheme(
         colorScheme = base.copy(surface = surface, background = surface, onBackground = base.onSurface),

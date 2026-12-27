@@ -1,0 +1,15 @@
+<!--
+Copyright (c) 2026 xiayu
+Contact: 126240622+xiayu1987@users.noreply.github.com
+SPDX-License-Identifier: MIT
+-->
+<resources>
+    <string name="accessibility_categories">Capability categories</string>
+    <string name="accessibility_read">Read windows and events</string>
+    <string name="accessibility_nodes">Node actions and focus</string>
+    <string name="accessibility_text">Edit and navigate text</string>
+    <string name="accessibility_gestures">Touch gestures</string>
+    <string name="accessibility_system">System actions</string>
+    <string name="accessibility_capture">Window screenshots</string>
+    <string name="accessibility_assistive">Magnification and keyboard</string>
+</resources>

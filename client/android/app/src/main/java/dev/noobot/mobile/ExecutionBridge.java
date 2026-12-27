@@ -99,6 +99,12 @@ public final class ExecutionBridge {
             value = read(request);
             if (!id.equals(value.getString("id"))) throw new IllegalArgumentException("request id mismatch");
             Object target = value.get("target");
+            if ("accessibility".equals(target)) {
+                writeState(directory, id, "running", "ui_request");
+                Files.delete(request.toPath());
+                NoobotAccessibilityService.request(directory, id, value);
+                return;
+            }
             if ("adb".equals(target)) {
                 writeState(directory, id, "running", "adb_confirmation");
                 Files.delete(request.toPath());
@@ -154,7 +160,10 @@ public final class ExecutionBridge {
                     }
                     ExecutionSelection provider = ExecutionSelection.current(context);
                     String adbSession = AdbSession.connectedSession();
+                    String uiSession = NoobotAccessibilityService.session();
                     write(new File(directory, "status.json"), new JSONObject()
+                            .put("accessibilitySession", uiSession)
+                            .put("accessibilityReady", !uiSession.isEmpty())
                             .put("adbReady", !adbSession.isEmpty())
                             .put("adbSession", adbSession)
                             .put("installed", installed)

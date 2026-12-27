@@ -40,6 +40,16 @@ android.sourceSets.main.java.srcDir(adbJava)
 tasks.named('preBuild').configure { dependsOn(prepareAdb) }
 
 def repoRoot = file('../../..').canonicalFile
+def accessibilityContract = new File(repoRoot, 'execution-isolation-protocol/src/android-accessibility-contract.json')
+def accessibilityJava = layout.buildDirectory.dir('generated/accessibility/java')
+def prepareAccessibility = tasks.register('prepareAccessibility', Exec) {
+    inputs.files(accessibilityContract, file('../prepare-accessibility.py'))
+    outputs.dir(accessibilityJava)
+    commandLine providers.gradleProperty('noobotPython').orElse('python3').get(),
+            file('../prepare-accessibility.py'), accessibilityContract, accessibilityJava.get().asFile
+}
+android.sourceSets.main.java.srcDir(accessibilityJava)
+tasks.named('preBuild').configure { dependsOn(prepareAccessibility) }
 def appVersion = new groovy.json.JsonSlurper().parse(new File(repoRoot, 'package.json')).version
 if (!(appVersion ==~ /(?:0|[1-9][0-9]{0,3})(?:\.(?:0|[1-9][0-9]{0,2})){2}/)) {
     throw new GradleException("Expected a stable Android version (major.minor.patch): ${appVersion}")

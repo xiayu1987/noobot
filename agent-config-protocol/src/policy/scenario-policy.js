@@ -25,6 +25,7 @@ export const PROGRAMMING_REQUIRED_TOOL_NAMES = Object.freeze([
 ]);
 export const PROGRAMMING_AUXILIARY_TOOL_NAMES = Object.freeze([
   "execute_adb_shell",
+  "execute_android_accessibility",
   "access_connector",
   "user_interaction",
   "task_check",

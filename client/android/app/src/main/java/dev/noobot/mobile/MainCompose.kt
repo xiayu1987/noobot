@@ -311,7 +311,7 @@ object MainCompose {
     @Composable
     private fun deviceExtensions() {
         val context = LocalContext.current
-        val adbStatus by produceState<Int?>(null, context) {
+        val devices by produceState<Pair<Int, Boolean>?>(null, context) {
             val file = ExecutionBridge.root(context).resolve("status.json")
             while (true) {
                 value = withContext(Dispatchers.IO) {
@@ -319,7 +319,8 @@ object MainCompose {
                         val snapshot = org.json.JSONObject(file.readText())
                         val age = System.currentTimeMillis() - snapshot.getLong("updatedAt")
                         if (age !in 0L until STATUS_MAX_AGE_MS) null
-                        else if (snapshot.getBoolean("adbReady")) R.string.adb_ready else R.string.adb_off
+                        else Pair(if (snapshot.getBoolean("adbReady")) R.string.adb_ready else R.string.adb_off,
+                            snapshot.getBoolean("accessibilityReady"))
                     } catch (_: java.io.IOException) { null }
                     catch (_: org.json.JSONException) { null }
                 }
@@ -327,6 +328,12 @@ object MainCompose {
             }
         }
         statusTitle(Strings.text(R.string.device_extensions))
+        val adbStatus = devices?.first
+        settingsRow(Strings.text(R.string.ui_title), devices?.let {
+            Strings.text(if (it.second) R.string.ui_on else R.string.ui_off)
+        }, checked = devices?.second == true) {
+            context.startActivity(Intent(context, UiAccessActivity::class.java))
+        }
         settingsRow(Strings.text(R.string.adb_env), adbStatus?.let { Strings.text(it) },
             checked = adbStatus == R.string.adb_ready) {
             context.startActivity(Intent(context, AdbActivity::class.java))

@@ -253,6 +253,7 @@ const TOOLS_STRUCTURE = object({
   user_interaction: toolToggle(),
   execute_script: object({ enabled: boolean() }, { policy: GLOBAL_ONLY }),
   execute_adb_shell: object({ enabled: boolean() }, { policy: GLOBAL_ONLY }),
+  execute_android_accessibility: object({ enabled: boolean() }, { policy: GLOBAL_ONLY }),
   execute_native_script: toolToggle(),
   access_connector: toolToggle(),
   do_search_web: toolToggle({

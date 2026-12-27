@@ -61,6 +61,7 @@ const TOOL_BASELINE_PROFILES = Object.freeze({
   patch_file: SECURITY_RISK_LEVEL.MEDIUM,
   execute_script: SECURITY_RISK_LEVEL.MEDIUM,
   execute_adb_shell: SECURITY_RISK_LEVEL.CRITICAL,
+  execute_android_accessibility: SECURITY_RISK_LEVEL.CRITICAL,
   execute_native_script: SECURITY_RISK_LEVEL.MEDIUM,
 });
 

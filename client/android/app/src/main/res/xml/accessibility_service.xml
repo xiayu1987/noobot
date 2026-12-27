@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Copyright (c) 2026 xiayu
+Contact: 126240622+xiayu1987@users.noreply.github.com
+SPDX-License-Identifier: MIT
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/ui_disclosure"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewScrolled|typeViewTextChanged|typeViewClicked|typeViewLongClicked|typeViewSelected|typeViewFocused|typeViewTextSelectionChanged|typeViewAccessibilityFocused|typeViewAccessibilityFocusCleared|typeWindowsChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:canPerformGestures="true"
+    android:canControlMagnification="true"
+    android:canTakeScreenshot="true"
+    android:notificationTimeout="80"
+    android:canRetrieveWindowContent="true"
+    android:isAccessibilityTool="false" />

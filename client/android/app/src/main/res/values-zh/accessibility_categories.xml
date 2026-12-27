@@ -1,0 +1,15 @@
+<!--
+Copyright (c) 2026 xiayu
+Contact: 126240622+xiayu1987@users.noreply.github.com
+SPDX-License-Identifier: MIT
+-->
+<resources>
+    <string name="accessibility_categories">能力类别</string>
+    <string name="accessibility_read">读取窗口和事件</string>
+    <string name="accessibility_nodes">节点操作与焦点</string>
+    <string name="accessibility_text">文本编辑与导航</string>
+    <string name="accessibility_gestures">触摸手势</string>
+    <string name="accessibility_system">系统动作</string>
+    <string name="accessibility_capture">窗口截图</string>
+    <string name="accessibility_assistive">放大与软键盘</string>
+</resources>

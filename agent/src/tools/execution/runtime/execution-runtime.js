@@ -63,6 +63,7 @@ export async function androidCapabilities() {
   }
   return {
     provider: status.provider,
+    ...(status.accessibilityReady ? { accessibilitySession: status.accessibilitySession } : {}),
     adbShell: status.adbReady,
     ...(status.adbReady ? { adbSession: status.adbSession } : {}),
     shell: termuxReady(status) ? termux.shell : ubuntuAvailable(status),

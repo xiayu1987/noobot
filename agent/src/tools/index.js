@@ -5,6 +5,7 @@
  */
 import { createFileTool } from "./execution/file-tools.js";
 import { createScriptTool } from "./execution/script-tool.js";
+import { createAndroidAccessibilityTool } from "./execution/android-accessibility-tool.js";
 import { createAdbShellTool } from "./execution/adb-shell-tool.js";
 import { createNativeScriptTool } from "./execution/native-script-tool.js";
 import { createSkillTool } from "./execution/skill-tool.js";
@@ -89,6 +90,7 @@ async function buildToolsDefault(ctx) {
       ? fileTools
       : fileTools.filter((tool) => tool.name !== TOOL_NAME.SEARCH)),
     ...(executionCapabilities.shell ? createScriptTool({ ...ctx, executionCapabilities }) : []),
+    ...createAndroidAccessibilityTool(ctx, executionCapabilities),
     ...(executionCapabilities.adbShell ? createAdbShellTool(ctx, executionCapabilities) : []),
     ...(executionCapabilities.nativeScript ? createNativeScriptTool(ctx) : []),
     ...createSkillTool(ctx),

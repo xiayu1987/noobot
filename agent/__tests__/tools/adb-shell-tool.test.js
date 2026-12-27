@@ -13,6 +13,13 @@ import { decodeToolResultText } from "@noobot/event-protocol/tool-result";
 import { createTestRuntimeContext } from "../helpers/test-runtime-context.js";
 import { createTestAgentExecutionScope } from "../helpers/agent-execution-scope.js";
 import { createAdbShellTool } from "../../src/tools/execution/adb-shell-tool.js";
+import {
+  activateRuntimeParams,
+  createDefaultRuntimeParamsDocument,
+} from "../../../shared/runtime-params.js";
+import { getRuntimeThresholdSnapshot } from "../../../shared/runtime-threshold-state.js";
+
+if (!getRuntimeThresholdSnapshot()) activateRuntimeParams(createDefaultRuntimeParamsDocument());
 
 async function fixture(t) {
   const basePath = await mkdtemp(path.join(tmpdir(), "noobot-adb-test-"));
@@ -46,6 +53,8 @@ async function fixture(t) {
     authorized: false,
     ubuntuReady: false,
     adbReady: true,
+    accessibilityReady: false,
+    accessibilitySession: "",
     updatedAt: Date.now(),
   };
   await publish("status.json", status);

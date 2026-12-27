@@ -1,0 +1,24 @@
+<!--
+Copyright (c) 2026 xiayu
+Contact: 126240622+xiayu1987@users.noreply.github.com
+SPDX-License-Identifier: MIT
+-->
+<resources>
+    <string name="ui_title">Noobot accessibility</string>
+    <string name="ui_disclosure">Use non-sensitive apps only. Visible labels and approved screenshots may reach AI and chat history. Actions require local approval. Grant multiple apps for 5 minutes or persist access until revoked. Persistent access resumes after unlock and service reconnection; no actions run while locked. Stop pauses access across restarts until explicitly resumed. Android may disable the service.</string>
+    <string name="ui_settings">Open accessibility settings</string>
+    <string name="ui_package">App package names, separated by commas (up to 32)</string>
+    <string name="ui_start">Allow for 5 minutes</string>
+    <string name="ui_stop">Stop access</string>
+    <string name="ui_resume_selected">Resume persistent access for selected apps</string>
+    <string name="ui_revoke_all">Revoke all access and clear apps</string>
+    <string name="ui_permanent_apps">Persistent grants (may be paused)</string>
+    <string name="ui_no_permanent_apps">No persistent grants</string>
+    <string name="ui_on">Active</string>
+    <string name="ui_off">Connected · Not authorized</string>
+    <string name="ui_disconnected">Service disconnected. Enable Noobot in accessibility settings.</string>
+    <string name="ui_invalid">Service disconnected or package not allowed</string>
+    <string name="ui_allow_task">Allow typing, scrolling, search and basic navigation in this app for this turn (up to 5 min)</string>
+    <string name="ui_allow">Approve once</string>
+    <string name="ui_deny">Reject</string>
+</resources>

@@ -1,0 +1,242 @@
+/*
+ * Copyright (c) 2026 xiayu
+ * Contact: 126240622+xiayu1987@users.noreply.github.com
+ * SPDX-License-Identifier: MIT
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { decodeToolResultText } from "@noobot/event-protocol/tool-result";
+import { createTestRuntimeContext } from "../helpers/test-runtime-context.js";
+import { createTestAgentExecutionScope } from "../helpers/agent-execution-scope.js";
+import { createAndroidAccessibilityTool } from "../../src/tools/execution/android-accessibility-tool.js";
+import {
+  activateRuntimeParams,
+  createDefaultRuntimeParamsDocument,
+} from "../../../shared/runtime-params.js";
+import { getRuntimeThresholdSnapshot } from "../../../shared/runtime-threshold-state.js";
+import { ACCESSIBILITY_SCRIPT_METHODS as methods } from "@noobot/execution-isolation-protocol/android-accessibility-script";
+
+if (!getRuntimeThresholdSnapshot()) activateRuntimeParams(createDefaultRuntimeParamsDocument());
+
+function scriptFor(params) {
+  const [name, spec] = Object.entries(methods).find(
+    ([name, spec]) =>
+      spec.operation === params.operation &&
+      (!["magnification", "softKeyboard"].includes(params.operation) || name.endsWith(".set")),
+  );
+  const rest = Object.fromEntries(
+    Object.entries(params).filter(
+      ([key]) =>
+        ![
+          "operation",
+          "snapshotId",
+          "nodeId",
+          ...spec.args.filter((arg) => arg !== "options"),
+        ].includes(key),
+    ),
+  );
+  const args = spec.args.map((key) => (key === "options" ? rest : params[key]));
+  const receiver =
+    spec.scope === "android"
+      ? "android"
+      : spec.scope === "node"
+        ? `page.find({id:${params.nodeId}})`
+        : "page";
+  return `${spec.scope === "android" ? "" : "const page = await android.snapshot();"}
+    return await ${receiver}.${name}(${args.map((value) => JSON.stringify(value)).join(",")});`;
+}
+
+async function fixture(t, params = { operation: "snapshot" }) {
+  const basePath = await mkdtemp(path.join(tmpdir(), "noobot-ui-test-"));
+  const previous = process.env.NOOBOT_ANDROID_EXECUTION_BRIDGE;
+  process.env.NOOBOT_ANDROID_EXECUTION_BRIDGE = basePath;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.NOOBOT_ANDROID_EXECUTION_BRIDGE;
+    else process.env.NOOBOT_ANDROID_EXECUTION_BRIDGE = previous;
+    await rm(basePath, { recursive: true, force: true });
+  });
+  const agentContext = createTestAgentExecutionScope(
+    createTestRuntimeContext({
+      basePath,
+      identity: { sessionId: "ui-test", turnScopeId: "ui-turn" },
+      globalConfig: { security: { executionIsolation: { mode: "host" } } },
+      systemRuntime: { persistenceScope: null, isSuperUser: true },
+    }),
+    { tools: [{ name: "execute_android_accessibility" }] },
+  );
+  const capabilities = {
+    provider: "android",
+    accessibilitySession: crypto.randomUUID(),
+    adbReady: false,
+    adbSession: "",
+  };
+  const [tool] = createAndroidAccessibilityTool({ agentContext }, capabilities);
+  async function publish(name, value) {
+    const dest = path.join(basePath, name);
+    await writeFile(`${dest}.tmp`, JSON.stringify(value));
+    await rename(`${dest}.tmp`, dest);
+  }
+  const status = {
+    ...capabilities,
+    provider: "termux",
+    installed: false,
+    authorized: false,
+    ubuntuReady: false,
+    accessibilityReady: true,
+    updatedAt: Date.now(),
+  };
+  await publish("status.json", status);
+  const controller = new AbortController();
+  const pending = tool.invoke({ script_body: scriptFor(params) }, { signal: controller.signal });
+  const completed = new Set();
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const request = (await readdir(basePath)).find((file) => file.endsWith(".request.json"));
+    if (request) {
+      if (completed.has(request)) {
+        await delay(10);
+        continue;
+      }
+      const payload = JSON.parse(await readFile(path.join(basePath, request), "utf8"));
+      if (
+        payload.operation === "snapshot" &&
+        params.operation !== "snapshot" &&
+        payload.windowId === undefined &&
+        Object.values(methods).find((spec) => spec.operation === params.operation).scope !==
+          "android"
+      ) {
+        completed.add(request);
+        await publish(`${payload.id}.result.json`, {
+          exitCode: 0,
+          snapshotId: params.snapshotId,
+          nodes: [1, 2, 3, 4].map((id) => ({ id, label: `node-${id}` })),
+        });
+        continue;
+      }
+      assert.equal(payload.target, "accessibility");
+      assert.match(payload.taskScope, /^[a-f0-9]{64}$/);
+      for (const [key, value] of Object.entries(params)) assert.deepEqual(payload[key], value);
+      assert.equal(payload.session, capabilities.accessibilitySession);
+      const id = request.split(".")[0];
+      return {
+        complete: (value) => publish(`${id}.result.json`, value),
+        disconnect: () =>
+          publish("status.json", {
+            ...status,
+            accessibilityReady: false,
+            accessibilitySession: "",
+          }),
+        async cancel() {
+          controller.abort();
+          await assert.rejects(pending, { name: "AbortError" });
+          for (let i = 0; i < 100; i++) {
+            if ((await readdir(basePath)).length === 1) break;
+            await delay(10);
+          }
+          assert.deepEqual(await readdir(basePath), ["status.json"]);
+        },
+        async result() {
+          const value = decodeToolResultText(await pending);
+          assert.deepEqual(await readdir(basePath), ["status.json"]);
+          return value;
+        },
+      };
+    }
+    await delay(10);
+  }
+  controller.abort();
+  assert.fail("Missing UI request");
+}
+
+for (const action of [
+  { operation: "tap", nodeId: 1 },
+  { operation: "swipe", nodeId: 2, direction: "forward" },
+  { operation: "screenshot" },
+  { operation: "wait", timeoutMs: 500 },
+  { operation: "click", nodeId: 1 },
+  { operation: "longClick", nodeId: 2 },
+  { operation: "setText", nodeId: 3, text: "上海天气" },
+  { operation: "scroll", nodeId: 4, direction: "backward" },
+  { operation: "home" },
+  { operation: "back" },
+  { operation: "focus", nodeId: 1 },
+  { operation: "clearFocus", nodeId: 1 },
+  { operation: "accessibilityFocus", nodeId: 1 },
+  { operation: "clearAccessibilityFocus", nodeId: 1 },
+  { operation: "showOnScreen", nodeId: 1 },
+  { operation: "selectText", nodeId: 1, selectionStart: 0, selectionEnd: 2 },
+  { operation: "moveText", nodeId: 1, direction: "forward", granularity: 1, extendSelection: true },
+  { operation: "setProgress", nodeId: 1, progress: 3.5 },
+  { operation: "nodeAction", nodeId: 1, actionId: 0x01020000 },
+  { operation: "globalAction", actionId: 3 },
+  { operation: "magnification", scale: 1.5, centerX: 30, centerY: 40 },
+  { operation: "softKeyboard", mode: 0 },
+  { operation: "gesture", strokes: [{ startMs: 0, durationMs: 60, points: [{ x: 0.5, y: 0.5 }] }] },
+]) {
+  test(`UI ${action.operation} forwards the snapshot and preserves stale rejection`, async (t) => {
+    const bridge = await fixture(t, { ...action, snapshotId: crypto.randomUUID() });
+    await bridge.complete({ exitCode: 1, error: "UI_SNAPSHOT_STALE" });
+    const result = await bridge.result();
+    assert.equal(result.ok, false);
+    assert.equal(result.code, "UI_SNAPSHOT_STALE");
+  });
+}
+
+test("UI windows requires no snapshot", async (t) => {
+  const bridge = await fixture(t, { operation: "windows" });
+  await bridge.complete({ exitCode: 0, windows: [{ windowId: 7 }] });
+  assert.deepEqual((await bridge.result()).result.windows, [{ windowId: 7 }]);
+});
+
+for (const params of [
+  { operation: "capabilities" },
+  { operation: "snapshot", windowId: 7 },
+  { operation: "events", cursor: 0, eventTypes: [16, 32], timeoutMs: 100 },
+]) {
+  test(`accessibility ${params.operation} structured request`, async (t) => {
+    const bridge = await fixture(t, params);
+    await bridge.complete(
+      params.operation === "snapshot"
+        ? { exitCode: 0, snapshotId: crypto.randomUUID(), nodes: [] }
+        : { exitCode: 0 },
+    );
+    assert.equal((await bridge.result()).ok, true);
+  });
+}
+
+test("UI snapshot with ADB disabled", async (t) => {
+  const bridge = await fixture(t);
+  await bridge.complete({ exitCode: 0, snapshotId: crypto.randomUUID(), nodes: [{ id: 1 }] });
+  const result = await bridge.result();
+  assert.equal(result.ok, true);
+  assert.equal(result.result.nodes[0].id, 1);
+});
+test("UI cancellation removes lease", async (t) => {
+  await (await fixture(t)).cancel();
+});
+test("UI session revoked during request", async (t) => {
+  const bridge = await fixture(t);
+  await bridge.disconnect();
+  assert.equal((await bridge.result()).state, "unknown");
+});
+
+test("UI discards queued nodes when the grant was withdrawn", async (t) => {
+  const bridge = await fixture(t);
+  await bridge.disconnect();
+  await bridge.complete({ exitCode: 0, nodes: [{ id: 1, label: "test" }] });
+  const result = await bridge.result();
+  assert.equal(result.state, "unknown");
+  assert.equal(result.ok, false);
+  assert.equal(Object.hasOwn(result, "nodes"), false);
+});
+
+test("UI ambiguous native outcome is not an ordinary action failure", async (t) => {
+  const bridge = await fixture(t);
+  await bridge.complete({ exitCode: 1, error: "UI_RESULT_UNKNOWN" });
+  const result = await bridge.result();
+  assert.equal(result.state, "unknown");
+  assert.equal(result.code, "UI_RESULT_UNKNOWN");
+});
