@@ -144,7 +144,7 @@ function snapshotWithMessages(messages) {
   });
 }
 
-test("snapshot messages carry the record key and the role view key, never an alias", () => {
+test("snapshot messages require the role view key and validate any supplied record key", () => {
   const user = {
     role: "user",
     messageUid: "sm_user",
@@ -156,7 +156,11 @@ test("snapshot messages carry the record key and the role view key, never an ali
     presentationMessageId: "pm_1",
   };
   assert.equal(snapshotWithMessages([user, assistant]).payload.messages.length, 2);
+  const live = { role: "assistant", presentationMessageId: "pm_1" };
+  assert.deepEqual(snapshotWithMessages([user, live]).payload.messages, [user, live]);
   for (const message of [
+    { ...live, messageUid: "" },
+    { ...live, messageUid: " sm_ai" },
     { role: "assistant", messageUid: "sm_ai" },
     { role: "user", userMessageId: "um_1" },
     { ...user, [MESSAGE_REMOVED_FIELD_NAME.MESSAGE_ID]: "um_1" },

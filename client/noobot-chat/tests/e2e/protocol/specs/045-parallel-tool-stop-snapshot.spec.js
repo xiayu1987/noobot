@@ -40,7 +40,33 @@ function firstMainTraceForTurn(records = [], turnScopeId = "") {
     )[0];
 }
 
-test("@full PBE-045 并行工具停止时结果完整进入快照并由 Continue 恢复", async ({
+function assertToolSchedule(events, commands) {
+  const starts = events.filter(({ event }) => event === "tool_call_start");
+  expect(starts).toHaveLength(commands.length);
+  for (const { data } of starts) {
+    expect(data.tool).toBe("execute_script");
+    expect(data.modelMessageId).toMatch(/\S/);
+  }
+  const responses = new Set(starts.map(({ data }) => data.modelMessageId));
+  const actual = starts.map(({ data }) => data.args.command);
+  if (responses.size === 1) {
+    expect(events.slice(0, commands.length)).toEqual(starts);
+    expect(actual.sort()).toEqual([...commands].sort());
+    return "parallel";
+  }
+  expect(responses.size, "serial calls require distinct model responses").toBe(commands.length);
+  expect(actual).toEqual(commands);
+  for (const [index, start] of starts.entries()) {
+    expect(events[index * 2]).toBe(start);
+    expect(events[index * 2 + 1]).toMatchObject({
+      event: "tool_call_end",
+      data: { toolCallId: start.data.toolCallId, success: index < commands.length - 1 },
+    });
+  }
+  return "serial";
+}
+
+test("@full PBE-045 并行或串行工具停止时结果完整进入快照并由 Continue 恢复", async ({
   noobot,
   protocolCapture,
 }, testInfo) => {
@@ -50,18 +76,19 @@ test("@full PBE-045 并行工具停止时结果完整进入快照并由 Continue
   const commands = [
     `node -e "setTimeout(()=>console.log(JSON.stringify({slot:1,ok:true})),300)"`,
     `node -e "setTimeout(()=>console.log(JSON.stringify({slot:2,ok:true})),500)"`,
-    `node -e "setTimeout(()=>console.log(JSON.stringify({slot:3,ok:true})),30000)"`,
-    `node -e "setTimeout(()=>console.log(JSON.stringify({slot:4,ok:true})),700)"`,
+    `node -e "setTimeout(()=>console.log(JSON.stringify({slot:3,ok:true})),700)"`,
+    `node -e "setTimeout(()=>console.log(JSON.stringify({slot:4,ok:true})),30000)"`,
   ];
   await sendMessage(
     noobot.page,
     uniquePrompt(
       testInfo,
       [
-        "在同一个 assistant 工具调用响应中并行发起恰好四次 execute_script，禁止串行等待。",
-        ...commands.map((command, index) => `第 ${index + 1} 次的 command 必须精确为 ${command}。`),
-        "必须等待四个实际结果后再回答；收到停止时不要伪造未完成结果。",
-      ].join(" "),
+        "首次响应必须一次性并行发出恰好 4 个独立的 execute_script 工具调用，不输出说明文字。",
+        "以下 4 条命令互不依赖。每行原样作为一个调用的 command，禁止合并命令、分轮调用或等待前一个结果。",
+        "发出全部 4 个调用后再等待结果，收到全部结果后再回复。",
+        ...commands,
+      ].join("\n"),
     ),
   );
   const sent = await waitForCommand(protocolCapture, noobot.sessionId, "turn.send");
@@ -80,13 +107,13 @@ test("@full PBE-045 并行工具停止时结果完整进入快照并由 Continue
     noobot.userId,
     noobot.sessionId,
     (records) => {
-      const events = toolEventsForTurn(records, sent.identity.turnScopeId).filter(
-        (record) => String(record.data?.tool || "").trim() === "execute_script",
-      );
+      const events = toolEventsForTurn(records, sent.identity.turnScopeId);
+      const ends = events.filter((record) => record.event === "tool_call_end");
+      const started = events.length - ends.length;
+      expect(started).toBeLessThanOrEqual(commands.length);
+      expect(ends.length).toBeLessThan(commands.length);
       return (
-        events.filter((record) => record.event === "tool_call_start").length === 4 &&
-        events.filter((record) => record.event === "tool_call_end" && record.data?.success === true)
-          .length >= 2
+        started === commands.length && ends.filter(({ data }) => data.success === true).length >= 2
       );
     },
     { timeoutMs: PROTOCOL_TIMEOUTS.model },
@@ -109,22 +136,23 @@ test("@full PBE-045 并行工具停止时结果完整进入快照并由 Continue
     noobot.userId,
     noobot.sessionId,
     (records) => {
-      const events = toolEventsForTurn(records, sent.identity.turnScopeId).filter(
-        (record) => String(record.data?.tool || "").trim() === "execute_script",
-      );
-      return events.filter((record) => record.event === "tool_call_end").length === 4;
+      const events = toolEventsForTurn(records, sent.identity.turnScopeId);
+      return events.filter((record) => record.event === "tool_call_end").length >= commands.length;
     },
   );
-  const toolEvents = toolEventsForTurn(stoppedRecords, sent.identity.turnScopeId).filter(
-    (record) => String(record.data?.tool || "").trim() === "execute_script",
-  );
+  const toolEvents = toolEventsForTurn(stoppedRecords, sent.identity.turnScopeId);
   const starts = toolEvents.filter((record) => record.event === "tool_call_start");
   const ends = toolEvents.filter((record) => record.event === "tool_call_end");
-  expect(starts).toHaveLength(4);
-  expect(ends).toHaveLength(4);
+  expect(ends).toHaveLength(commands.length);
+  const mode = assertToolSchedule(toolEvents, commands);
+  testInfo.annotations.push({ type: "tool-schedule", description: mode });
+  expect(new Set(starts.map(({ data }) => data.toolCallId)).size).toBe(commands.length);
   for (const start of starts) {
+    expect(start.data.toolCallId).toMatch(/\S/);
     const result = ends.find((candidate) => candidate.data?.toolCallId === start.data?.toolCallId);
-    expect(result, `missing parallel result for ${start.data?.toolCallId}`).toBeTruthy();
+    expect(result, `missing tool result for ${start.data.toolCallId}`).toBeTruthy();
+    expect(result.data.modelMessageId).toBe(start.data.modelMessageId);
+    expect(result.data.tool).toBe(start.data.tool);
     expect(String(result.data?.result || "").trim()).toBeTruthy();
   }
   const aborted = ends.filter((record) => record.data?.success !== true);

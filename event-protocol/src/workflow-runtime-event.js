@@ -357,7 +357,7 @@ const SNAPSHOT_MESSAGE_FORBIDDEN_FIELDS = Object.freeze([
 function isCanonicalSnapshotMessage(message) {
   return (
     isPlainObject(message) &&
-    isCanonicalText(message.messageUid) &&
+    (!Object.hasOwn(message, "messageUid") || isCanonicalText(message.messageUid)) &&
     isCanonicalText(resolveMessageViewKey(message)) &&
     SNAPSHOT_MESSAGE_FORBIDDEN_FIELDS.every((field) => !Object.hasOwn(message, field))
   );

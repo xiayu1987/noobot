@@ -7,16 +7,19 @@ import {
   AGENT_COMMAND_RECEIPT_OUTCOME,
   AGENT_TRANSPORT_EVENT,
 } from "@noobot/agent-transport-protocol";
-import { text } from "@noobot/shared/value";
+import { isCanonicalText, text } from "@noobot/shared/value";
 
 export function normalizeTrimmedString(value = "") {
   return text(value);
 }
 
-export function isEventForStreamScope(data, identity, channelSessionId) {
-  if (channelSessionId !== undefined && channelSessionId !== identity.sessionId) return false;
+export function isEventForStreamScope(eventIdentity, scope, channelSessionId) {
+  if (channelSessionId !== undefined && channelSessionId !== scope.sessionId) return false;
+  if (isCanonicalText(eventIdentity.sessionId) && eventIdentity.sessionId !== scope.sessionId) {
+    return isCanonicalText(channelSessionId);
+  }
   return ["turnScopeId", "dialogProcessId"].every(
-    (key) => !identity[key] || !data[key] || data[key] === identity[key],
+    (key) => !scope[key] || !eventIdentity[key] || eventIdentity[key] === scope[key],
   );
 }
 

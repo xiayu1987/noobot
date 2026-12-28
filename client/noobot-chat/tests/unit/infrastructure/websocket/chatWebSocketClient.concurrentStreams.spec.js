@@ -5,6 +5,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { createChatWebSocketClient } from "../../../../src/infrastructure/websocket/chatWebSocketClient.js";
+import { isEventForStreamScope } from "../../../../src/infrastructure/websocket/chatWebSocketProtocol.js";
 import { canonicalMessageEvent } from "../../modules/chat/helpers/messageEventFixture.js";
 import { MESSAGE_EVENT_WIRE_EVENT } from "@noobot/event-protocol/message-event";
 import {
@@ -42,6 +43,15 @@ function emitMessage(socket, stream) {
 }
 
 describe("chatWebSocketClient concurrent stream ownership", () => {
+  it("matches child events by channel and compares turn identity only within a session", () => {
+    const root = { sessionId: "root", turnScopeId: "turn-a", dialogProcessId: "dialog-a" };
+    const child = { sessionId: "child", turnScopeId: "turn-b", dialogProcessId: "dialog-b" };
+    expect(isEventForStreamScope(child, root, "root")).toBe(true);
+    expect(isEventForStreamScope(child, root, "other")).toBe(false);
+    expect(isEventForStreamScope(child, root, undefined)).toBe(false);
+    expect(isEventForStreamScope({ ...child, sessionId: "root" }, root, "root")).toBe(false);
+  });
+
   it("isolates serialization failure from other streams on the shared socket", async () => {
     const client = createChatWebSocketClient({ resolveWebSocketUrl: () => "ws://test" });
     const other = startStream(client, "session-b");
