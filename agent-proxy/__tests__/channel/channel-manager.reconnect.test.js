@@ -5,14 +5,20 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 
 import { ChannelManager } from "../../src/channel/channel-manager.js";
+import { PENDING_COMMAND_KIND } from "../../src/channel/command-registry.js";
 import { CHANNEL_ACTIVITY_PHASE } from "../../src/shared/constants.js";
 import { createChannelKey } from "../../src/shared/utils.js";
 import {
   canonicalInteractionRequest,
   canonicalMessageEvent,
+  FakeUpstreamWebSocket,
+  observeReconnectCommands,
   createMockSocket,
+  deliverPendingCommand,
+  getEvent,
   reconnectControl,
 } from "./channel-manager.state-consistency.test-helpers.js";
 import { INTERACTION_EVENT_TYPE } from "@noobot/event-protocol";
@@ -27,7 +33,7 @@ function getReconnectCompleteEvent(socket) {
 }
 
 test("reconnect echoes requestId on data and completion envelopes", async () => {
-  const manager = new ChannelManager({ OPEN: 1 });
+  const manager = new ChannelManager(observeReconnectCommands([]));
   const socket = createMockSocket();
 
   await manager.handleReconnect(
@@ -43,10 +49,7 @@ test("reconnect echoes requestId on data and completion envelopes", async () => 
 });
 
 test("reconnect provisions a child session channel with the start_or_join key", async () => {
-  const manager = new ChannelManager({ OPEN: 1 });
-  manager.connectUpstreamChannel = (channel) => {
-    channel.transport.socket = { readyState: 1 };
-  };
+  const manager = new ChannelManager(observeReconnectCommands([]));
   const socket = createMockSocket({ userId: "user-1" });
 
   await manager.handleReconnect(
@@ -65,6 +68,135 @@ test("reconnect provisions a child session channel with the start_or_join key", 
   assert.deepEqual(Array.from(manager.channelStore.keys()), [expectedKey]);
   const { identity } = manager.channelStore.get(expectedKey);
   assert.equal(identity.parentSessionId, "parent-1");
+});
+
+test("reconnect rejects a failed connection and permits a clean retry", async () => {
+  const manager = new ChannelManager(FakeUpstreamWebSocket);
+  const socket = createMockSocket();
+  const control = reconnectControl({ sessionId: "session-unavailable" });
+  const failed = manager.handleReconnect(socket, control);
+  FakeUpstreamWebSocket.instances.at(-1).close(1011, "upstream unavailable");
+  await assert.rejects(failed, /reconnect_upstream_connect_failed/);
+  assert.equal(socket.__agentProxyReconnectTransaction, null);
+  assert.equal(socket.__agentProxyChannelKeys.size, 0);
+  assert.equal(manager.channelCount, 0);
+  assert.equal(getReconnectCompleteEvent(socket), undefined);
+  const retry = manager.handleReconnect(socket, control);
+  FakeUpstreamWebSocket.instances.at(-1).emit("open");
+  await retry;
+  assert.ok(getReconnectCompleteEvent(socket));
+});
+
+test("a stalled upstream reaches its deadline without publishing reconnect completion", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const manager = new ChannelManager(FakeUpstreamWebSocket);
+  const socket = createMockSocket();
+  const pending = manager.handleReconnect(socket, reconnectControl({ sessionId: "stalled" }));
+  t.mock.timers.tick(TIME_THRESHOLDS.agentProxy.reconnectSnapshotTimeoutMs);
+  await assert.rejects(pending, /reconnect_upstream_connect_failed/);
+  assert.equal(manager.channelCount, 0);
+  assert.equal(getReconnectCompleteEvent(socket), undefined);
+});
+
+test("superseding a reconnect during connection setup waits for the same upstream and completes once", async () => {
+  const manager = new ChannelManager(FakeUpstreamWebSocket);
+  const socket = createMockSocket();
+  const start = (requestId) =>
+    manager.handleReconnect(socket, reconnectControl({ sessionId: "shared", requestId }));
+  const first = start("first");
+  const upstream = FakeUpstreamWebSocket.instances.at(-1);
+  const second = start("second");
+  assert.equal(getReconnectDataEvent(socket), undefined);
+  assert.equal(FakeUpstreamWebSocket.instances.at(-1), upstream);
+  upstream.emit("open");
+  await Promise.all([first, second]);
+  assert.deepEqual(
+    socket.sentEvents
+      .filter(({ event }) => event === "reconnect_complete")
+      .map(({ data }) => data.requestId),
+    ["second"],
+  );
+});
+
+test("a disconnected requester cannot be resubscribed by a late upstream open", async () => {
+  const manager = new ChannelManager(FakeUpstreamWebSocket);
+  const socket = createMockSocket();
+  const pending = manager.handleReconnect(socket, reconnectControl({ sessionId: "detached" }));
+  manager.releaseSocket(socket);
+  FakeUpstreamWebSocket.instances.at(-1).emit("open");
+  await pending;
+  assert.equal(socket.__agentProxyChannelKeys.size, 0);
+  assert.equal(getReconnectCompleteEvent(socket), undefined);
+  assert.equal(manager.channelCount, 0);
+});
+
+test("reusing a subscribed socket includes the requested channel and other active channels of its owner", async () => {
+  const manager = new ChannelManager({ OPEN: 1 });
+  const socket = createMockSocket();
+  const ensure = (sessionId, userId = "user-1") =>
+    manager.ensureChannel(createChannelKey({ userId, sessionId }));
+  manager.attachSubscriber(ensure("previous"), socket);
+  ensure("current");
+  ensure("running").activity.phase = CHANNEL_ACTIVITY_PHASE.RUNNING;
+  ensure("foreign", "user-2").activity.phase = CHANNEL_ACTIVITY_PHASE.RUNNING;
+  ensure("idle");
+  await manager.handleReconnect(socket, reconnectControl({ sessionId: "current" }));
+  const sessions = getReconnectDataEvent(socket).data.sessions;
+  assert.deepEqual(sessions.map((entry) => entry.sessionId).sort(), [
+    "current",
+    "previous",
+    "running",
+  ]);
+});
+
+test("channel cleanup settles a reconnect waiting for its snapshot", async () => {
+  const forwarded = [];
+  const manager = new ChannelManager(observeReconnectCommands(forwarded));
+  const sessionId = "removed-during-snapshot";
+  const client = createMockSocket();
+  const channel = manager.ensureChannel(createChannelKey({ userId: "user-1", sessionId }));
+  const reconnect = manager.handleReconnect(
+    client,
+    reconnectControl({ sessionId, knownLifecycleSequenceMap: { [sessionId]: 1 } }),
+  );
+  await Promise.resolve();
+  assert.equal(forwarded.length, 1);
+  manager.deleteChannel(channel.key);
+  manager.cleanupExpiredChannels();
+  await assert.rejects(
+    reconnect,
+    /authoritative_snapshot_failed:removed-during-snapshot:channel_missing/,
+  );
+  assert.equal(client.__agentProxyReconnectTransaction, null);
+  assert.equal(getEvent(client, "reconnect_complete"), null);
+});
+
+test("a late deletion reply cannot remove a replacement channel with the same key", async () => {
+  const forwarded = [];
+  const manager = new ChannelManager(observeReconnectCommands(forwarded));
+  const sessionId = "replaced-during-snapshot";
+  const client = createMockSocket();
+  const channel = manager.ensureChannel(createChannelKey({ userId: "user-1", sessionId }));
+  const reconnect = manager.handleReconnect(
+    client,
+    reconnectControl({ sessionId, knownLifecycleSequenceMap: { [sessionId]: 1 } }),
+  );
+  await Promise.resolve();
+  manager.deleteChannel(channel.key);
+  const replacement = manager.ensureChannel(channel.key);
+  deliverPendingCommand(
+    manager,
+    channel,
+    forwarded[0].commandId,
+    PENDING_COMMAND_KIND.TURN_SNAPSHOT,
+    {
+      ok: false,
+      reason: "session_not_found",
+    },
+  );
+  await assert.rejects(reconnect, /reconnect_channel_changed/);
+  assert.equal(manager.channelStore.get(channel.key), replacement);
+  assert.equal(getEvent(client, "reconnect_complete"), null);
 });
 
 test("reconnect should not replay resolved interaction_request", () => {

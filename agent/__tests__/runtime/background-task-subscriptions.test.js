@@ -38,7 +38,7 @@ test("snapshot subscriptions skip history and include changes committed before a
   const repository = new TaskRepository(scope);
   const accepted = await repository.accept(scope, { startedAt: 1, acceptedAt: 2, overdueAt: 3 });
   const snapshot = await withTaskSnapshot(scope, {}, (tasks, sequence) => ({ tasks, sequence }));
-  const overdue = await repository.transition(accepted, "overdue");
+  const overdue = await repository.transition(accepted, { health: "overdue" });
   const updates = [];
   const ready = Promise.withResolvers();
   const unsubscribe = subscribeTasks(
@@ -96,14 +96,14 @@ test("durable session event cursors return only committed changes across tasks",
     snapshot.changes.map(({ taskId }) => taskId),
     [first.taskId, second.taskId],
   );
-  const overdue = await repository.transition(first, "overdue");
+  const overdue = await repository.transition(first, { health: "overdue" });
   await repository.transition(second, "succeeded", { output: { ok: true } });
   const delta = await readTaskChanges(scope, snapshot.sequence);
   assert.equal(delta.sequence, 4);
   assert.deepEqual(
     delta.changes.map(({ taskId, status, revision }) => ({ taskId, status, revision })),
     [
-      { taskId: first.taskId, status: "overdue", revision: 2 },
+      { taskId: first.taskId, status: "running", revision: 2 },
       { taskId: second.taskId, status: "succeeded", revision: 2 },
     ],
   );
@@ -135,7 +135,7 @@ test(
     };
     const repository = new TaskRepository(scope);
     const accepted = await repository.accept(scope, { startedAt: 1, acceptedAt: 2, overdueAt: 3 });
-    const overdue = await repository.transition(accepted, "overdue");
+    const overdue = await repository.transition(accepted, { health: "overdue" });
     const first = [];
     const second = [];
     const firstReady = Promise.withResolvers();

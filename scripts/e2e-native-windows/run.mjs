@@ -106,12 +106,14 @@ async function prepareRun() {
   );
   const resultsRoot = path.join(repo, "test-results");
   fs.mkdirSync(resultsRoot, { recursive: true });
-  const out = fs.mkdtempSync(path.join(resultsRoot, "native-windows-e2e-"));
+  const resultPrefix = path.join(resultsRoot, "native-windows-e2e-");
+  const out = fs.mkdtempSync(resultPrefix);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "noobot-native-e2e-"));
   const profile = path.join(root, "profile");
   const workspace = path.join(profile, "workspace");
   const configPath = path.join(profile, "config/global.config.json");
   const status = {
+    runId: out.slice(resultPrefix.length),
     startedAt: new Date().toISOString(),
     platform: process.platform,
     executable: values.executable,
@@ -127,8 +129,13 @@ async function prepareRun() {
   const distribution = values["wsl-distribution"];
   const dockerCommand = distribution ? "wsl.exe" : "docker.exe";
   const dockerPrefix = distribution ? ["-d", distribution, "--", "docker"] : [];
+  const dockerEnv = distribution ? { ...process.env, WSL_UTF8: "1" } : process.env;
   function invokeDocker(launch, args, options) {
-    return launch(dockerCommand, [...dockerPrefix, ...args], { windowsHide: true, ...options });
+    return launch(dockerCommand, [...dockerPrefix, ...args], {
+      env: dockerEnv,
+      windowsHide: true,
+      ...options,
+    });
   }
   function docker(args, input) {
     const result = invokeDocker(spawnSync, args, {
@@ -137,7 +144,16 @@ async function prepareRun() {
       timeout: DEVELOPMENT_THRESHOLDS.time.nativeE2eCommandTimeoutMs,
     });
     if (result.error) throw result.error;
-    assert.equal(result.status, 0, `Docker ${args[0]} failed: ${result.stderr}`);
+    if (result.status !== 0) {
+      const diagnostic = [result.stderr.trim(), result.stdout.trim()]
+        .filter(Boolean)
+        .join("\n")
+        .replaceAll(password, "[Redacted]")
+        .replaceAll(rootPassword, "[Redacted]");
+      throw new Error(
+        `${dockerCommand} ${args[0]} failed (${result.signal ?? result.status}): ${diagnostic}`,
+      );
+    }
     return result.stdout.trim();
   }
   const container = `noobot-native-e2e-${crypto.randomBytes(8).toString("hex")}`;
@@ -390,6 +406,7 @@ async function executeSuite(context) {
     NOOBOT_SERVICE_PORT: servicePort,
     NOOBOT_CLIENT_URL: baseUrl,
     NOOBOT_E2E_BASE_URL: baseUrl,
+    NOOBOT_E2E_RUN_ID: status.runId,
     NOOBOT_E2E_USER_ID: "native_e2e",
     NOOBOT_E2E_CONNECT_CODE: code,
     NOOBOT_E2E_MODEL_ALIAS: alias,
@@ -438,6 +455,11 @@ async function executeSuite(context) {
   } finally {
     fs.closeSync(log);
   }
+  assert.equal(
+    status.exitCode,
+    0,
+    `Native protocol suite exited with ${status.exitCode}; inspect run.log`,
+  );
   const effective = readJson(configPath);
   const expected = { ...config, workspace_template_path: packagedTemplate };
   assert(
@@ -464,7 +486,6 @@ async function executeSuite(context) {
     runtimeParamsEffectiveSchemaVersion: runtimeParams.expected.schemaVersion,
     templateContentsIdentical: true,
   });
-  assert.equal(status.exitCode, 0, "Native protocol suite failed; inspect run.log");
   status.state = "passed";
 }
 

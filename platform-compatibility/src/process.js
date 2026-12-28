@@ -9,6 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { normalizePlatform, PLATFORM } from "./platform.js";
 import { text } from "@noobot/shared/value";
+import { windowsStartToken } from "./windows-job.js";
 import { forceStopWindowsTree } from "./windows-process-tree.js";
 
 const WINDOWS_PROCESS_ENV_KEYS = Object.freeze([
@@ -203,16 +204,7 @@ export function readProcessStartToken(pid, platform = process.platform) {
   const normalized = normalizePlatform(platform);
   if (normalized === PLATFORM.MACOS)
     return readProcessIdentityCommand("ps", ["-p", String(pid), "-o", "lstart="]);
-  if (normalized === PLATFORM.WINDOWS) {
-    const command = `$p=Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}'; if ($p) { $p.CreationDate.ToUniversalTime().ToString('o') }`;
-    return readProcessIdentityCommand("powershell.exe", [
-      "-NoLogo",
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      command,
-    ]);
-  }
+  if (normalized === PLATFORM.WINDOWS) return windowsStartToken(pid);
   if (normalized !== PLATFORM.LINUX && normalized !== PLATFORM.ANDROID) return "";
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
@@ -272,7 +264,7 @@ export async function terminateProcessTreeResource(resource, options) {
       throw new Error(`Process tree ${resource?.pid} identity cannot be confirmed`);
     return { confirmedExited: true, confirmedAt: Date.now(), resource };
   }
-  await terminateProcessTree(resource.pid, { ...options, platform: resource.platform });
+  await terminateProcessTree(resource.pid, { ...options, platform: resource.platform, resource });
   if (processResourceMatches(resource))
     throw new Error(`Process tree ${resource.pid} remains alive`);
   return { confirmedExited: true, confirmedAt: Date.now(), resource };
@@ -324,6 +316,8 @@ export async function terminateProcessTree(
     controlTimeoutMs,
     platform = process.platform,
     execFileImpl = execFile,
+    windowsProcessesImpl,
+    resource,
     processKill = process.kill,
   },
 ) {
@@ -335,7 +329,8 @@ export async function terminateProcessTree(
     throw new TypeError("Process tree termination requires a positive controlTimeoutMs");
   }
   if (!usesDetachedProcessGroup(platform)) {
-    return forceStopWindowsTree(pid, { execFileImpl, settleMs, controlTimeoutMs });
+    await forceStopWindowsTree(pid, { windowsProcessesImpl, settleMs, controlTimeoutMs, resource });
+    return;
   }
   const target = -pid;
   const confirmExited = () => confirmProcessGroupExited(target, execFileImpl, controlTimeoutMs);
@@ -384,4 +379,20 @@ export function createProcessTreeTerminator(
       return operation;
     },
   };
+}
+
+export { stopIdentifiedWindowsTree } from "./windows-process-tree.js";
+
+export { ownedWindowsJob, bindWindowsJob } from "./windows-job.js";
+
+export { launchWindowsTask } from "./windows-launch.js";
+export function requestScriptStop(child, job, force) {
+  if (job) return force ? job.stop(TIME_THRESHOLDS.tools.taskForceMs) : job.interrupt();
+  if (child.pid && child.exitCode === null && child.signalCode === null) {
+    if (!usesDetachedProcessGroup()) throw new Error("Missing job ownership");
+    const target = -child.pid;
+    const confirmExited = () =>
+      confirmProcessGroupExited(target, execFile, TIME_THRESHOLDS.tools.processControlTimeoutMs);
+    return signalProcessGroup(target, force ? "SIGKILL" : "SIGTERM", process.kill, confirmExited);
+  }
 }

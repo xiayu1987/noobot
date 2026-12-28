@@ -314,6 +314,12 @@ export default {
       name: "后台任务前台等待时间",
       description: "后台任务转入后台前，工具调用等待执行完成的时长。",
     },
+    taskStopMs: { name: "正常终止等待时间", description: "后台任务管理的正常终止等待时间" },
+    taskForceMs: { name: "强制终止确认时间", description: "后台任务管理的强制终止确认时间" },
+    taskReconcileMs: { name: "主动核查时限", description: "后台任务管理的主动核查时限" },
+    taskHeartbeatMs: { name: "执行器心跳间隔", description: "后台任务管理的执行器心跳间隔" },
+    taskStaleMs: { name: "执行器心跳异常阈值", description: "后台任务管理的执行器心跳异常阈值" },
+    taskRecoveryMs: { name: "异常任务恢复间隔", description: "后台任务管理的异常任务恢复间隔" },
     backgroundOverdueMs: {
       name: "后台任务逾期时长",
       description: "后台任务超过此执行时长后标记为逾期。",
@@ -333,6 +339,10 @@ export default {
     processSettleGraceMs: {
       name: "工具进程收尾宽限",
       description: "强制终止后等待进程退出的最长时间。",
+    },
+    processExitPollMs: {
+      name: "进程退出检查间隔",
+      description: "检查 Windows 作业和进程树是否已退出的间隔。",
     },
     processControlTimeoutMs: {
       name: "进程控制命令超时",
@@ -355,10 +365,6 @@ export default {
     upstreamCloseGraceMs: {
       name: "智能体代理上游关闭宽限",
       description: "智能体代理上游关闭宽限使用的等待时长。",
-    },
-    reconnectPollIntervalMs: {
-      name: "智能体代理重连轮询间隔",
-      description: "智能体代理重连轮询间隔使用的执行间隔。",
     },
     channelRetentionMs: {
       name: "智能体代理通道保留",
@@ -469,6 +475,10 @@ export default {
     micDurationRefreshIntervalMs: {
       name: "客户端麦克风持续时间刷新间隔",
       description: "客户端麦克风持续时间刷新间隔使用的执行间隔。",
+    },
+    taskElapsedRefreshIntervalMs: {
+      name: "任务时长刷新间隔",
+      description: "运行中后台任务的用时刷新间隔。",
     },
     thinkingElapsedRefreshIntervalMs: {
       name: "客户端思考耗时刷新间隔",

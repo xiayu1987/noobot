@@ -20,6 +20,7 @@ import {
   createAgentTransportError,
 } from "@noobot/agent-transport-protocol";
 import { isTransientMessageEvent } from "@noobot/event-protocol/message-event";
+import { INTERACTION_EVENT_TYPE, isTerminalInteractionLifecycle } from "@noobot/event-protocol";
 import { text } from "@noobot/shared/value";
 
 const LIFECYCLE_SUPERSEDED = "superseded";
@@ -409,6 +410,12 @@ class SubscriberBroadcastMethods {
 
   replayChannelEvents(channel, targetSocket, lastSequence) {
     for (const eventEnvelope of channel.eventJournal.after(lastSequence)) {
+      if (
+        eventEnvelope.event === INTERACTION_EVENT_TYPE.REQUEST &&
+        !isTerminalInteractionLifecycle(eventEnvelope.data.payload.lifecycle) &&
+        !channel.pendingInteractionRequests.has(eventEnvelope.data.payload.requestId)
+      )
+        continue;
       const sendResult = this.sendChannelEvent(channel, targetSocket, eventEnvelope);
       if (
         !isAcceptedChannelDelivery(sendResult) ||

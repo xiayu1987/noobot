@@ -52,6 +52,7 @@ import {
   readPartitionArtifactPageAnchor,
   readPartitionOutboxPage,
   readPartitionOutboxEvent,
+  readPartitionTaskCalls,
   readPartitionLatestThinking,
   readPartitionSessionArtifactPage,
 } from "./partition-outbox.js";
@@ -319,6 +320,11 @@ export class PartitionSessionMessages {
     return message.attachments;
   }
 
+  readTaskCalls({ snapshot, tasks }) {
+    return this.#transactions.read(snapshot, (read, scope) =>
+      readPartitionTaskCalls(read, scope, snapshot, tasks),
+    );
+  }
   readOutboxEvent({ snapshot, eventId }) {
     return this.#transactions.read(snapshot, (read, scope) =>
       readPartitionOutboxEvent(read, scope, snapshot, eventId),

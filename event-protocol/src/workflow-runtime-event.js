@@ -7,7 +7,7 @@ import { isCanonicalText, isPlainObject } from "@noobot/shared/value";
 import { isCanonicalTurnScopeId } from "@noobot/session-protocol/turn-scope-identity";
 import { validateTurnLifecycleSnapshot } from "@noobot/session-protocol/turn-lifecycle";
 import { createEventEnvelope } from "./envelope.js";
-import { resolveMessageViewKey } from "./message-event.js";
+import { hasCanonicalMessageViewKey } from "./message-event.js";
 
 export const WORKFLOW_RUNTIME_FAMILY = "workflow.runtime";
 export const WORKFLOW_RUNTIME_SCHEMA_VERSION = 1;
@@ -358,7 +358,7 @@ function isCanonicalSnapshotMessage(message) {
   return (
     isPlainObject(message) &&
     (!Object.hasOwn(message, "messageUid") || isCanonicalText(message.messageUid)) &&
-    isCanonicalText(resolveMessageViewKey(message)) &&
+    hasCanonicalMessageViewKey(message) &&
     SNAPSHOT_MESSAGE_FORBIDDEN_FIELDS.every((field) => !Object.hasOwn(message, field))
   );
 }

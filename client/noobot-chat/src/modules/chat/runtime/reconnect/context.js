@@ -7,6 +7,6 @@
 export function createReconnectReplayContext() {
   return {
     replayCache: {},
-    replayHydrationPromise: null,
+    hydrationsBySession: new Map(),
   };
 }

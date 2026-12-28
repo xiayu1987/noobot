@@ -263,7 +263,7 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
       testInfo,
       [
         `本轮总共且仅允许 ${EXPECTED_TOOLS.length} 次工具调用，每个编号只执行一次，按编号串行等待结果。`,
-        "续跑时先核对检查点和此后的工具回执，只执行首个尚未完成的编号。已成功的步骤禁止重放，包括写入、读取、搜索和补丁。",
+        "续跑时按检查点记录的进度接续；若有更新的工具回执，先据此更新进度。每次从首个未完成编号继续到交互，不重放已完成步骤。",
         `1) write_file 写 ${generatedFilePath}，content=${JSON.stringify("CASE036-TOOL-CONTENT\n")}（末尾保留换行），overwrite=true，riskLevel=low；`,
         `2) read_file 读取 ${generatedFilePath}，riskLevel=low；`,
         `3) search 在 ${generatedFilePath} 中查 CASE036-TOOL-CONTENT，riskLevel=low；`,

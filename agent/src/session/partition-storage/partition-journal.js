@@ -6,6 +6,7 @@
 import { randomBytes } from "node:crypto";
 import { setImmediate as yieldToMaintenance } from "node:timers/promises";
 import { filePath as path } from "@noobot/path-resolver";
+import { isTransientAtomicRenameError } from "@noobot/platform-compatibility/file-system";
 import { isFunction } from "@noobot/shared/value";
 import {
   PARTITION_JOURNAL_PUBLICATION_LOCK,
@@ -84,6 +85,21 @@ function errorChainReports(error, matches, seen = new Set()) {
   );
 }
 
+function canRecoverPublication(error) {
+  return (
+    error?.code === "SESSION_COMMIT_UNCERTAIN" &&
+    !errorChainReports(error, (cause) => cause.code === "SESSION_STORAGE_CORRUPT")
+  );
+}
+
+function retryablePublicationCause(cause) {
+  return (
+    cause.code === "SESSION_COMMIT_UNCERTAIN" ||
+    cause.code === "EBUSY" ||
+    isTransientAtomicRenameError(cause)
+  );
+}
+
 export class PartitionJournal {
   static async create({
     root,
@@ -143,6 +159,7 @@ export class PartitionJournal {
       await discardUnpublishedJournalHead(this.root);
       await recoverSnapshotRetentions(this, head);
       this.head = head;
+      this.receipts = null;
     });
   }
 
@@ -318,13 +335,35 @@ export class PartitionJournal {
     this.queuedBytes = 0;
   }
 
+  async #commitBatch(batch) {
+    try {
+      return await commitJournalBatch(this, batch);
+    } catch (failure) {
+      const { recoverPendingPublication } = this.coordinatePublication;
+      if (
+        this.failure ||
+        !recoverPendingPublication ||
+        !canRecoverPublication(failure) ||
+        !errorChainReports(failure.cause, retryablePublicationCause)
+      )
+        throw failure;
+      try {
+        await recoverPendingPublication();
+        await this.#recoverPublication({ sessionId: this.head.sessionId, previous: this.head });
+      } catch (cause) {
+        throw Object.assign(partitionJournalError(failure.code, failure.message), {
+          cause: new AggregateError([failure, cause], "Journal publication recovery failed"),
+        });
+      }
+      if (this.failure) throw this.failure;
+      return commitJournalBatch(this, batch);
+    }
+  }
+
   async publishBatch(batch, progress) {
     while (progress.settled < batch.length) {
       if (this.failure) throw this.failure;
-      const { settled, needsProjection } = await commitJournalBatch(
-        this,
-        batch.slice(progress.settled),
-      );
+      const { settled, needsProjection } = await this.#commitBatch(batch.slice(progress.settled));
       progress.settled += settled;
       if (needsProjection) {
         await yieldToMaintenance();
@@ -424,16 +463,15 @@ export class PartitionJournal {
     await retryUnclaimedSnapshotReleases(this);
   }
 
+  get publicationRecoveryRequired() {
+    return canRecoverPublication(this.failure);
+  }
+
   async retire() {
     try {
       await this.close();
     } catch (failure) {
-      if (
-        failure !== this.failure ||
-        failure.code !== "SESSION_COMMIT_UNCERTAIN" ||
-        errorChainReports(failure, (cause) => cause.code === "SESSION_STORAGE_CORRUPT")
-      )
-        throw failure;
+      if (failure !== this.failure || !this.publicationRecoveryRequired) throw failure;
       try {
         await this.#recoverPublication({ sessionId: this.head.sessionId, previous: this.head });
         await retryUnclaimedSnapshotReleases(this);

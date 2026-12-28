@@ -5,6 +5,7 @@
  */
 import {
   processResourceMatches,
+  ownedWindowsJob,
   terminateProcessTreeResource,
 } from "@noobot/platform-compatibility/process";
 import { requireBackgroundTaskResource } from "@noobot/session-protocol";
@@ -19,7 +20,7 @@ export async function executionResourceMatches(source) {
   if (!resource) return false;
   if (resource.kind === "docker-exec")
     return (await isDockerExecutionRunning(resource)) || processResourceMatches(resource.process);
-  return processResourceMatches(resource);
+  return ownedWindowsJob(resource)?.active() ?? processResourceMatches(resource);
 }
 
 export async function terminateExecutionResource(source) {

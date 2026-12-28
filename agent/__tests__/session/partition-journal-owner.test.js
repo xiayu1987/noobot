@@ -501,14 +501,13 @@ test("resident admission retries failed retirement without leasing the closing j
 });
 
 for (const published of [false, true]) {
-  test(`retirement resolves CURRENT I/O failure (rename completed: ${published}) before releasing its slot`, async (t) => {
+  test(`admission recovers an idle journal after CURRENT I/O failure (rename completed: ${published})`, async (t) => {
     const { owner, scope, create } = await fixture(t, 1, () => {});
     const { sessionDir } = scope("one");
     const workspace = dirname(sessionDir);
     const current = join(sessionDir, "CURRENT");
     const lease = await owner.acquire(scope("one"), { create: true });
     const failedJournal = lease.journal;
-    await lease.release();
     const adapter = getFsAdapter();
     const publicationFault = Object.assign(new Error("CURRENT publication interrupted"), {
       code: "EIO",
@@ -529,8 +528,10 @@ for (const published of [false, true]) {
         failure = error;
         return true;
       });
+      await assert.rejects(owner.acquire(scope("one")), (error) => error === failure);
     } finally {
       setFsAdapter(adapter);
+      await lease.release();
     }
 
     const recoveryFault = Object.assign(new Error("Cannot open publication lock for recovery"), {
@@ -544,29 +545,37 @@ for (const published of [false, true]) {
       },
     });
     try {
-      const assertOriginalFailure = (error) => error === failure;
-      await assert.rejects(owner.acquire(scope("one")), assertOriginalFailure);
+      const assertRetirementFailure = (error) => {
+        assert.equal(error.code, "SESSION_JOURNAL_RETIREMENT_FAILED");
+        assert.deepEqual(error.cause.errors, [failure, recoveryFault]);
+        return true;
+      };
+      await assert.rejects(owner.acquire(scope("one")), assertRetirementFailure);
       await assert.rejects(owner.releaseWorkspace(workspace), (error) => {
         assert.deepEqual(error.errors[0].errors, [failure, recoveryFault]);
         return true;
       });
-      await assert.rejects(owner.acquire(scope("one")), assertOriginalFailure);
-      await assert.rejects(create("two"), (error) => {
-        assert.equal(error.code, "SESSION_JOURNAL_RETIREMENT_FAILED");
-        assert.deepEqual(error.cause.errors, [failure, recoveryFault]);
-        return true;
-      });
+      await assert.rejects(create("two"), assertRetirementFailure);
       assert.equal(owner.entries.size, 1);
     } finally {
       setFsAdapter(adapter);
     }
 
     const authoritativeHead = await readFile(current);
-    await owner.releaseWorkspace(workspace);
-    assert.equal(owner.entries.size, 0);
+    const retire = t.mock.method(failedJournal, "retire");
+    const [first, second] = await Promise.all([
+      owner.acquire(scope("one")),
+      owner.acquire(scope("one")),
+    ]);
+    try {
+      assert.equal(retire.mock.callCount(), 1);
+      assert.equal(first.journal, second.journal);
+      assert.notEqual(first.journal, failedJournal);
+    } finally {
+      await Promise.all([first.release(), second.release()]);
+    }
     assert.equal(failedJournal.closed, true);
     assert.deepEqual(await readFile(current), authoritativeHead);
-    await create("two");
     const result = await create("one");
     assert.equal(result.generation, 1);
     assert.equal(result.replayed, published);

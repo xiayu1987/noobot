@@ -20,7 +20,15 @@ const control = createReconnectControl({
   identity: { sessionId: "child-1", parentSessionId: "root-1" },
   knownLifecycleSequenceMap: {},
 });
-const session = { sessionId: "child-1", replayBatch: { events: [] } };
+const session = { sessionId: "child-1", replayBatch: { sessionId: "child-1", events: [] } };
+
+test("each reconnect session owns exactly one replay batch for its own identity", () => {
+  assert.throws(() => createReconnectData(control, [session, session]), /duplicate_session_id:1/);
+  assert.throws(
+    () => createReconnectData(control, [{ ...session, sessionId: "another" }]),
+    /replay_batch_session_mismatch:0/,
+  );
+});
 
 test("reconnect data echoes request identity and carries sessions", () => {
   assert.deepEqual(createReconnectData(control, [session]), {

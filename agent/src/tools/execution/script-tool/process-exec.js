@@ -20,6 +20,8 @@ import { resolveSessionGeneratedDataRoot } from "../../../session/session-genera
 import {
   createProcessTreeTerminator,
   registerChildProcessResource,
+  launchWindowsTask,
+  requestScriptStop,
   decodeCommandOutput,
   resolveCommandLookupExecutable,
   terminateProcessTree,
@@ -89,12 +91,30 @@ async function readOutputPreview(filePath, overflowed) {
   }
 }
 
-function createTerminationController({ child, abortSignal, timeoutMs, onTerminate, onSettle }) {
+function createTerminationController({
+  child,
+  job,
+  options,
+  abortSignal,
+  timeoutMs,
+  onTerminate,
+  onSettle,
+}) {
   let timedOut = false;
   let aborted = abortSignal?.aborted === true;
   let outputLimitExceeded = false;
   let terminalReason = "";
+  let requested = false;
+  let forced = false;
+  options.onControl?.(async (force) => {
+    if (child.exitCode !== null && !job) return;
+    requested = true;
+    forced = force;
+    if (options.onDockerStop) return options.onDockerStop(force);
+    await requestScriptStop(child, job, force);
+  });
   const processTermination = createProcessTreeTerminator(child, {
+    ...(job ? { terminateProcess: () => job.stop(TIME_THRESHOLDS.tools.taskForceMs) } : {}),
     graceMs: TIME_THRESHOLDS.tools.processForceKillGraceMs,
     settleMs: TIME_THRESHOLDS.tools.processSettleGraceMs,
     controlTimeoutMs: TIME_THRESHOLDS.tools.processControlTimeoutMs,
@@ -118,7 +138,11 @@ function createTerminationController({ child, abortSignal, timeoutMs, onTerminat
       return timedOut;
     },
     get aborted() {
-      return aborted;
+      const stopped =
+        child.signalCode === "SIGTERM" ||
+        child.signalCode === "SIGKILL" ||
+        [130, 137, 143, 0xc000013a].includes(child.exitCode);
+      return aborted || (requested && (stopped || (forced && child.exitCode !== 0)));
     },
     get outputLimitExceeded() {
       return outputLimitExceeded;
@@ -234,15 +258,34 @@ async function cleanupStartedProcess(child) {
   }
 }
 
+async function confirmCommandStartup(launch, cwd, onResource) {
+  const { job } = launch;
+  const error = await launch.startup;
+  if (!error) onResource(job.identity, cwd);
+  return error;
+}
+
 async function captureCommand({ cmd, cwd, timeoutMs, abortSignal, options, kind, project }) {
   const processCommand = resolveProcessCommand(cmd);
   const files = await openOutputFiles(options?.generatedDataRoot, kind);
-  let child;
+  let child, job;
+  let spawnError = null;
   try {
-    child = spawnCommandProcess(processCommand, cwd);
-    if (options?.onResource) registerChildProcessResource(child, options.onResource);
+    const launch =
+      options.onResource && !usesDetachedProcessGroup()
+        ? launchWindowsTask(processCommand, { cwd })
+        : { child: spawnCommandProcess(processCommand, cwd) };
+    ({ child, job } = launch);
+    if (job) spawnError = await confirmCommandStartup(launch, cwd, options.onResource);
+    else if (options.onResource)
+      registerChildProcessResource(child, (resource) => options.onResource(resource, cwd));
   } catch (error) {
-    const cleanupErrors = await cleanupStartedProcess(child);
+    const cleanupErrors = job
+      ? await job.stop(TIME_THRESHOLDS.tools.taskForceMs).then(
+          () => [],
+          (error) => [error],
+        )
+      : await cleanupStartedProcess(child);
     for (const stream of files.streams) stream.destroy();
     const results = await Promise.allSettled(files.finished);
     const errors = [
@@ -259,15 +302,20 @@ async function captureCommand({ cmd, cwd, timeoutMs, abortSignal, options, kind,
     throw error;
   }
   return new Promise((resolve, reject) => {
-    let spawnError = null;
     let settled = false;
     const termination = createTerminationController({
       child,
+      job,
+      options,
       abortSignal,
       timeoutMs,
       onTerminate: options.onTerminate,
       onSettle: () => settle(child.exitCode, child.signalCode),
     });
+    if (options.onOutput) {
+      child.stdout.on("data", (chunk) => options.onOutput("stdout", chunk));
+      child.stderr.on("data", (chunk) => options.onOutput("stderr", chunk));
+    }
     const onLimit = () => termination.terminate("output_limit");
     pipeReadableToWritable(child.stdout, files.stdoutStream, onLimit);
     pipeReadableToWritable(child.stderr, files.stderrStream, onLimit);
@@ -280,7 +328,11 @@ async function captureCommand({ cmd, cwd, timeoutMs, abortSignal, options, kind,
       const finalize = async () => {
         try {
           detachChildOutput(child, files.streams);
-          const results = await Promise.allSettled([termination.wait(), ...files.finished]);
+          const results = await Promise.allSettled([
+            termination.wait(),
+            job?.finished,
+            ...files.finished,
+          ]);
           const errors = results.filter((result) => result.status === "rejected");
           if (errors.length === 1) throw errors[0].reason;
           if (errors.length > 1) {

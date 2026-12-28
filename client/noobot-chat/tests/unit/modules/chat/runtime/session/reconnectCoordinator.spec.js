@@ -122,7 +122,9 @@ describe("createReconnectCoordinator", () => {
         });
         onReconnectData({
           event: StreamEventEnum.RECONNECT_DATA,
-          data: createReconnectData(control, [{ sessionId: "s-1", replayBatch: {} }]),
+          data: createReconnectData(control, [
+            { sessionId: "s-1", replayBatch: { sessionId: "s-1" } },
+          ]),
         });
       }),
     };
@@ -150,7 +152,7 @@ describe("createReconnectCoordinator", () => {
     expect(notify).toHaveBeenCalledWith({ type: "warning", message: "infra.reconnectFailed" });
   });
 
-  it("does not replay a direct execution restore response delivered to the live subscriber", async () => {
+  it("applies each requested execution restore response once", async () => {
     const registry = createTurnRuntimeRegistryState();
     registry.sessions["s-1"] = {
       activeTurnScopeId: "turn-1",
@@ -168,7 +170,6 @@ describe("createReconnectCoordinator", () => {
       state: "processing",
     };
     expect(applyExecutionProjection(registry, execution).applied).toBe(true);
-    let liveSubscriber = null;
     const reconnectReplay = {
       applyReconnectData: vi.fn(),
       applyReconnectEvent: vi.fn(async () => ({ applied: true })),
@@ -184,9 +185,7 @@ describe("createReconnectCoordinator", () => {
           }
         : { event: StreamEventEnum.EXECUTION_SNAPSHOT, payload: { execution } };
     const chatWebSocketClient = {
-      reconnect: vi.fn(async ({ onReconnectData }) => {
-        liveSubscriber = onReconnectData;
-      }),
+      reconnect: vi.fn(async () => {}),
       requestJson: vi.fn(async (command) => {
         const { event, payload } = responseFor(command);
         const data = createExecutionQueryEnvelope({
@@ -196,18 +195,18 @@ describe("createReconnectCoordinator", () => {
           payload,
           occurredAt: "2026-01-01T00:00:00.000Z",
         });
-        liveSubscriber({ event, data });
         return { event, data };
       }),
     };
     const requestSessionNavigation = vi.fn();
+    const activeSession = ref({
+      sessionId: "s-1",
+      parentSessionId: ROOT_PARENT_SESSION_ID,
+      messages: [],
+    });
     const coordinator = createReconnectCoordinator({
       requestSessionNavigation,
-      activeSession: ref({
-        sessionId: "s-1",
-        parentSessionId: ROOT_PARENT_SESSION_ID,
-        messages: [],
-      }),
+      activeSession,
       turnRuntimeRegistry: ref(registry),
       chatWebSocketClient,
       reconnectReplay,
@@ -217,8 +216,7 @@ describe("createReconnectCoordinator", () => {
       translate: (key) => key,
     });
 
-    await coordinator.handleReconnect();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await expect(coordinator.handleReconnect()).resolves.toBe(true);
 
     expect(chatWebSocketClient.requestJson).toHaveBeenCalledTimes(2);
     expect(requestSessionNavigation).toHaveBeenCalledTimes(1);
@@ -226,6 +224,16 @@ describe("createReconnectCoordinator", () => {
       StreamEventEnum.EXECUTION_TREE,
       StreamEventEnum.EXECUTION_SNAPSHOT,
     ]);
+
+    const pending = Promise.withResolvers();
+    chatWebSocketClient.requestJson.mockReturnValueOnce(pending.promise);
+    const restoring = coordinator.handleReconnect();
+    await vi.waitFor(() => expect(chatWebSocketClient.requestJson).toHaveBeenCalledTimes(3));
+    activeSession.value = { sessionId: "s-2", messages: [] };
+    pending.resolve(await chatWebSocketClient.requestJson.mock.results[0].value);
+    await expect(restoring).resolves.toBe(false);
+    expect(chatWebSocketClient.requestJson).toHaveBeenCalledTimes(3);
+    expect(reconnectReplay.applyReconnectEvent).toHaveBeenCalledTimes(2);
   });
 
   it.each([false, true])(

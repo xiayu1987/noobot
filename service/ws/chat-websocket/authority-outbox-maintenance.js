@@ -35,8 +35,7 @@ async function compactIdleOutbox(work) {
     await recordServiceWebSocketRuntimeError({
       event: "service.authorityOutbox.compactionFailed",
       userId: identity.userId,
-      sessionId: identity.sessionId,
-      data: { persistenceScope: identity.persistenceScope },
+      data: { sessionId: identity.sessionId, persistenceScope: identity.persistenceScope },
       error,
     });
   } finally {

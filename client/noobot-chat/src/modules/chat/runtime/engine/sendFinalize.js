@@ -20,9 +20,3 @@ export function applySendErrorState({
   }
   notify({ type: "error", message: errorMessage });
 }
-
-export function finalizeSendCleanup({ pendingInteractionRequest, interactionSubmitting }) {
-  if (!pendingInteractionRequest.value) {
-    interactionSubmitting.value = false;
-  }
-}

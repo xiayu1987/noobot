@@ -86,6 +86,7 @@ export function createPartitionBotRuntime(
   const service = createRuntimeConfigService({
     startupContext: { paths: { pluginRootDir } },
     readWorkspaceConfigParams: async () => ({ values: {} }),
+    writeWorkspaceConfigParams: async (payload) => payload,
     runConfigWrite: createConfigWriteQueue(),
     globalConfigBuilder: createGlobalConfigBuilder({
       source: {
@@ -109,9 +110,10 @@ export function createPartitionBotRuntime(
     now: () => committedAt,
     connectorAccessPort: { access() {}, listUserConnectors() {} },
     getBot: () => state.bot,
+    retainBackgroundTask: access.retainBackgroundTask,
     setBot(bot) {
       state.bot = bot;
-      bots.push(bot);
+      if (bot !== null) bots.push(bot);
     },
     withBotRetirement: access.withRetirement,
     isBotRetirementFailed: access.isRetirementFailed,

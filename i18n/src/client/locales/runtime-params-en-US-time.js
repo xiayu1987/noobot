@@ -338,6 +338,30 @@ export default {
       description:
         "How long a tool call waits for completion before the task moves to the background.",
     },
+    taskStopMs: {
+      name: "Graceful stop timeout",
+      description: "Background tasks · Graceful stop timeout",
+    },
+    taskForceMs: {
+      name: "Forced stop timeout",
+      description: "Background tasks · Forced stop timeout",
+    },
+    taskReconcileMs: {
+      name: "Reconciliation timeout",
+      description: "Background tasks · Reconciliation timeout",
+    },
+    taskHeartbeatMs: {
+      name: "Executor heartbeat interval",
+      description: "Background tasks · Executor heartbeat interval",
+    },
+    taskStaleMs: {
+      name: "Executor heartbeat timeout",
+      description: "Background tasks · Executor heartbeat timeout",
+    },
+    taskRecoveryMs: {
+      name: "Task recovery interval",
+      description: "Background tasks · Task recovery interval",
+    },
     backgroundOverdueMs: {
       name: "Background task overdue duration",
       description: "Execution duration after which a background task is marked overdue.",
@@ -357,6 +381,10 @@ export default {
     processSettleGraceMs: {
       name: "Tools process settle grace",
       description: "Maximum wait for process exit after forced termination.",
+    },
+    processExitPollMs: {
+      name: "Process exit polling interval",
+      description: "Interval between checks for Windows job and process tree exit.",
     },
     processControlTimeoutMs: {
       name: "Process control command timeout",
@@ -380,10 +408,6 @@ export default {
     upstreamCloseGraceMs: {
       name: "Agent proxy upstream close grace",
       description: "Waiting period used by agent proxy upstream close grace.",
-    },
-    reconnectPollIntervalMs: {
-      name: "Agent proxy reconnect poll interval",
-      description: "Execution interval for agent proxy reconnect poll interval.",
     },
     channelRetentionMs: {
       name: "Agent proxy channel retention",
@@ -494,6 +518,10 @@ export default {
     micDurationRefreshIntervalMs: {
       name: "Client mic duration refresh interval",
       description: "Execution interval for client mic duration refresh interval.",
+    },
+    taskElapsedRefreshIntervalMs: {
+      name: "Task duration refresh interval",
+      description: "Refresh interval for elapsed time on running background tasks.",
     },
     thinkingElapsedRefreshIntervalMs: {
       name: "Client thinking elapsed refresh interval",

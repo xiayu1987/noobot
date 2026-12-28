@@ -395,12 +395,11 @@ export function useChatSession({
     pendingInteractionRequests,
     interactionSubmitting,
     clearPendingInteraction,
-    clearPendingInteractionIfObsolete,
     setPendingInteractionRequest,
     submitInteractionResponse,
   } = useAgentInteraction({
     encryptPayloadBySessionId,
-    sendJson: (payload) => chatWebSocketClient.sendJson(payload),
+    requestJson: chatWebSocketClient.requestJson,
   });
 
   const connectorPanel = useConnectorPanel({
@@ -515,7 +514,6 @@ export function useChatSession({
     pendingInteractionRequests,
     interactionSubmitting,
     clearPendingInteraction,
-    clearPendingInteractionIfObsolete,
     setPendingInteractionRequest,
     onConversationState: trackConversationState,
     chatWebSocketClient,
@@ -543,6 +541,8 @@ export function useChatSession({
   pendingTerminalResolutionDiscoveries.clear();
 
   const reconnectReplay = useReconnectReplay({
+    replacePendingInteractions: chatStore.replacePendingInteractions,
+    applyConversationState: chatEngine.applyConversationState,
     sessions,
     activeSession,
     turnRuntimeRegistry,

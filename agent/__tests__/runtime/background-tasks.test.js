@@ -91,7 +91,7 @@ test("receipt, overdue, authorized query and a single durable settlement", async
   assert.equal(receipt.kind, "accepted");
   const { taskId } = receipt;
   const [overdue] = await once(events, "change");
-  assert.equal(overdue.status, "overdue");
+  assert.equal(overdue.health, "overdue");
   assert.equal((await queryTasks(scope, { status: "overdue" })).tasks.length, 1);
   await assert.rejects(stopTask({ ...scope, userId: "bob" }, taskId), /Unknown/);
   assert.deepEqual(await queryTasks({ ...scope, turnScopeId: "next" }, { scope: "turn" }), {
@@ -125,7 +125,12 @@ test("cross-process cancellation wins a concurrent completion without duplicate 
   let localChanges = 0;
   fixture.events.on("change", () => localChanges++);
 
-  const stopping = await repository.transition(accepted, "stopping");
+  const stopping = await repository.transition(accepted, {
+    operation: "stopping",
+    operationId: "manual",
+    deadlineAt: Date.now() + 5000,
+    stopRequestedAt: Date.now(),
+  });
   await stopRequested.promise;
   const cancelled = await repository.transition(stopping, "cancelled", {
     reason: "external stop",
@@ -150,7 +155,12 @@ test("a remote stop request preserves the live owner's final output and artifact
   const fixture = setup(directory.path, stopRequested.resolve);
   const { taskId } = await superviseExecution(fixture);
   const repository = new TaskRepository(fixture.scope);
-  await repository.transition(await repository.detail(taskId), "stopping");
+  await repository.transition(await repository.detail(taskId), {
+    operation: "stopping",
+    operationId: "manual",
+    deadlineAt: Date.now() + 5000,
+    stopRequestedAt: Date.now(),
+  });
   await stopRequested.promise;
   const pending = queryTasks(fixture.scope, { id: taskId, "wait-ms": "2000" });
   const result = {
@@ -216,7 +226,7 @@ test("task controls deduplicate from the restored turn ledger, not process memor
   const { scope } = setup(directory.path);
   const repo = new TaskRepository(scope);
   const accepted = await repo.accept(scope, { startedAt: 1, acceptedAt: 2, overdueAt: 3 });
-  const record = await repo.transition(accepted, "overdue");
+  const record = await repo.transition(accepted, { health: "overdue" });
   const messages = [];
   async function consume(options) {
     const runtime = {
@@ -331,8 +341,9 @@ test("real cancellation joins the child before publishing cancelled", async () =
   await using directory = await mkdtempDisposable(join(tmpdir(), "task-test-"));
   const fixture = setup(directory.path);
   const controller = new AbortController();
-  fixture.execution.start = () => ({
-    cancel: () => controller.abort(),
+  let control;
+  fixture.execution.start = ({ onResource }) => ({
+    cancel: (force) => (control ? control(force) : controller.abort()),
     completion: run(
       {
         command: process.execPath,
@@ -341,7 +352,13 @@ test("real cancellation joins the child before publishing cancelled", async () =
       directory.path,
       12000,
       controller.signal,
-      { generatedDataRoot: directory.path },
+      {
+        generatedDataRoot: directory.path,
+        onResource,
+        onControl: (fn) => {
+          control = fn;
+        },
+      },
     ).then((result) => ({
       status: result.termination === SCRIPT_TERMINATION.ABORTED ? "cancelled" : "failed",
       result,
@@ -368,14 +385,14 @@ test("recovery marks unowned non-terminal tasks reconciling and is idempotent", 
   const recovered = await reconcileUnownedTasks({ ...fixture.scope, sessionDir: directory.path });
   assert.equal(recovered.length, 1);
   assert.equal(recovered[0].taskId, accepted.taskId);
-  assert.equal(recovered[0].status, "reconciling");
+  assert.equal(recovered[0].operation, "reconcile_failed");
 
   const repeated = await reconcileUnownedTasks({ ...fixture.scope, sessionDir: directory.path });
   assert.equal(repeated.length, 1);
   assert.equal(repeated[0].taskId, recovered[0].taskId);
   assert.equal(repeated[0].status, recovered[0].status);
   assert.equal(repeated[0].revision, recovered[0].revision);
-  assert.equal((await repository.detail(accepted.taskId)).status, "reconciling");
+  assert.equal((await repository.detail(accepted.taskId)).status, "unknown");
 
   const terminal = await repository.transition(recovered[0], "failed", {
     error: "execution owner unavailable",
@@ -452,12 +469,18 @@ test("retrying termination during reconciliation preserves history and confirms 
       overdueAt: 1000,
       resource: createProcessTreeResource(child.pid),
     });
-    const stopping = await repository.transition(accepted, "stopping");
-    await repository.transition(stopping, "reconciling");
-    const settled = await stopTask(scope, accepted.taskId);
+    const stopping = await repository.transition(accepted, {
+      operation: "stopping",
+      operationId: "manual",
+      deadlineAt: Date.now() + 5000,
+      stopRequestedAt: Date.now(),
+    });
+    await repository.transition(stopping, { operation: "reconciling", deadlineAt: 0 });
+    await reconcileUnownedTasks(scope);
+    const settled = await stopTask(scope, accepted.taskId, { force: true });
     assert.deepEqual(
-      settled.changes.map((change) => change.status),
-      ["running", "stopping", "reconciling", "cancelled"],
+      settled.changes.map((change) => change.operation),
+      ["idle", "stopping", "reconciling", "stop_failed", "stopping", "idle"],
     );
     assert.equal(settled.result.terminationEvidence.confirmedExited, true);
     assert.deepEqual(await stopTask(scope, accepted.taskId), settled);
@@ -466,7 +489,7 @@ test("retrying termination during reconciliation preserves history and confirms 
   }
 });
 
-test("recovery terminates the persisted process tree and stores exit evidence", async () => {
+test("recovery checks the persisted tree without killing it", async () => {
   await using directory = await mkdtempDisposable(join(tmpdir(), "task-test-"));
   const fixture = setup(directory.path);
   const child = spawn(process.execPath, ["-e", "setTimeout(()=>{},10000)"], {
@@ -484,11 +507,11 @@ test("recovery terminates the persisted process tree and stores exit evidence", 
   });
   const [recovered] = await reconcileUnownedTasks(fixture.scope);
   assert.equal(recovered.taskId, accepted.taskId);
-  assert.equal(recovered.status, "failed");
-  const detail = await repository.detail(accepted.taskId);
-  assert.equal(detail.result.terminationEvidence.confirmedExited, true);
-  assert.equal(detail.result.terminationEvidence.resource.startToken, resource.startToken);
-  assert.throws(() => process.kill(child.pid, 0), { code: "ESRCH" });
+  assert.equal(recovered.status, "running");
+  assert.equal(recovered.health, "overdue");
+  assert.ok(processResourceMatches(resource));
+  const stopped = await stopTask(fixture.scope, accepted.taskId, { force: true });
+  assert.equal(stopped.result.terminationEvidence.confirmedExited, true);
 });
 test("a separate process requests cancellation through the live execution owner and retains output", async () => {
   await using directory = await mkdtempDisposable(join(tmpdir(), "task-remote-stop-"));
@@ -563,7 +586,8 @@ test("cross-process stop terminates the persisted owner and publishes a terminal
     resource,
   });
 
-  const stopped = await stopTask(fixture.scope, accepted.taskId);
+  await reconcileUnownedTasks(fixture.scope);
+  const stopped = await stopTask(fixture.scope, accepted.taskId, { force: true });
   assert.equal(stopped.status, "cancelled");
   assert.equal(stopped.result.terminationEvidence.confirmedExited, true);
   assert.equal((await repository.detail(accepted.taskId)).status, "cancelled");
@@ -623,7 +647,7 @@ test("task subscriptions observe and deduplicate a transition committed by anoth
     fixture.scope,
     (record) => {
       changes.push(record);
-      if (record.taskId === accepted.taskId && record.status === "overdue") changed.resolve(record);
+      if (record.taskId === accepted.taskId && record.health === "overdue") changed.resolve(record);
     },
     { taskId: accepted.taskId, afterRevision: accepted.revision, onError: changed.reject },
   );
@@ -635,8 +659,8 @@ test("task subscriptions observe and deduplicate a transition committed by anoth
       const {TaskRepository} = await import(moduleUrl);
       const repo = new TaskRepository(JSON.parse(scope));
       let task = await repo.detail(taskId);
-      task = await repo.transition(task, "overdue");
-      task = await repo.transition(task, "reconciling");
+      task = await repo.transition(task,{health:"overdue"});
+      task = await repo.transition(task,{operation:"reconciling",deadlineAt:0});
       await repo.transition(task, "failed", {error: "test settlement"});
     `;
     const child = spawn(
@@ -668,7 +692,10 @@ test("task subscriptions observe and deduplicate a transition committed by anoth
     assert.deepEqual(
       changes
         .filter((item) => item.taskId === accepted.taskId)
-        .map(({ revision, status }) => ({ revision, status })),
+        .map(({ revision, status, health, operation }) => ({
+          revision,
+          status: operation !== "idle" ? operation : health === "overdue" ? health : status,
+        })),
       [
         { revision: 2, status: "overdue" },
         { revision: 3, status: "reconciling" },

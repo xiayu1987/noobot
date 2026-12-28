@@ -21,6 +21,7 @@ import {
 } from "@noobot/path-resolver";
 import { structuredTool } from "../core/structured-tool.js";
 import { z } from "zod";
+import { taskPurposeSchema } from "./task-purpose.js";
 import {
   getRuntimeFromAgentContext,
   resolveRuntimeUserId,
@@ -57,6 +58,8 @@ import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 import {
   buildRestrictedProcessEnv,
   registerChildProcessResource,
+  launchWindowsTask,
+  requestScriptStop,
   createProcessTreeTerminator,
   resolveBrowserProfileRoot,
   resolveLibreOfficeExecutable,
@@ -99,6 +102,14 @@ function projectNativeResult(value, roots) {
   );
 }
 
+function validateMember(node, location) {
+  if (node.computed && node.property.type !== "Literal")
+    throw new Error(`script_body contains forbidden dynamic property access${location()}`);
+  const propertyName = node.computed ? String(node.property.value) : node.property.name;
+  if (FORBIDDEN_PROPERTIES.has(propertyName))
+    throw new Error(`script_body contains forbidden property access: ${propertyName}${location()}`);
+}
+
 function validateScriptBody(value) {
   const body = String(value || "");
   if (!body.trim()) throw new Error("script_body is required");
@@ -128,21 +139,7 @@ function validateScriptBody(value) {
         `script_body contains forbidden runtime capability: ${node.name}${location()}`,
       );
     }
-    if (node.type === "MemberExpression") {
-      const propertyName =
-        node.computed && node.property?.type === "Literal"
-          ? String(node.property.value || "")
-          : !node.computed && node.property?.type === "Identifier"
-            ? node.property.name
-            : "";
-      if (FORBIDDEN_PROPERTIES.has(propertyName))
-        throw new Error(
-          `script_body contains forbidden property access: ${propertyName}${location()}`,
-        );
-      if (node.computed && node.property?.type !== "Literal") {
-        throw new Error(`script_body contains forbidden dynamic property access${location()}`);
-      }
-    }
+    if (node.type === "MemberExpression") validateMember(node, location);
     if (node.type === "Literal" && FORBIDDEN_PROPERTIES.has(String(node.value || ""))) {
       throw new Error(`script_body contains forbidden property name: ${node.value}${location()}`);
     }
@@ -218,6 +215,29 @@ function createNativeExecutionDeadline(timeoutMs, expire, isSettled) {
   return { stop, start };
 }
 
+function launchNativeScript({ executable, scriptPath, cwd, env, managedExecution }) {
+  if (managedExecution && !usesDetachedProcessGroup())
+    return launchWindowsTask({ executable, args: [scriptPath] }, { cwd, env }, { native: true });
+  const child = spawn(executable, [scriptPath], {
+    cwd,
+    env,
+    shell: false,
+    detached: usesDetachedProcessGroup(),
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe", "ipc"],
+  });
+  return { child };
+}
+
+function registerNativeResource({ job, child, managedExecution, cwd }) {
+  if (!managedExecution) return;
+  if (job) managedExecution.registerResource(job.identity, cwd);
+  else
+    registerChildProcessResource(child, (resource) =>
+      managedExecution.registerResource(resource, cwd),
+    );
+}
+
 function runGeneratedScript({
   scriptPath,
   cwd,
@@ -229,13 +249,12 @@ function runGeneratedScript({
   ipcHandlers = {},
 }) {
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, [scriptPath], {
+    const { child, job } = launchNativeScript({
+      executable,
+      scriptPath,
       cwd,
       env,
-      shell: false,
-      detached: usesDetachedProcessGroup(process.platform),
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe", "ipc"],
+      managedExecution,
     });
     const stdout = [];
     const stderr = [];
@@ -247,7 +266,14 @@ function runGeneratedScript({
     let scriptResult = null;
     let protocolError = "";
     let setupError = null;
+    let requested = false;
+    managedExecution?.registerControl?.(async (force) => {
+      if (scriptResult || (!job && child.exitCode !== null)) return;
+      requested = true;
+      await requestScriptStop(child, job, force);
+    });
     const capture = (target, chunk) => {
+      managedExecution?.onOutput?.(target === stdout ? "stdout" : "stderr", chunk);
       if (bytes < LENGTH_THRESHOLDS.nativeScript.processOutputBytes) {
         target.push(
           Buffer.from(chunk).subarray(0, LENGTH_THRESHOLDS.nativeScript.processOutputBytes - bytes),
@@ -258,6 +284,7 @@ function runGeneratedScript({
     child.stdout.on("data", (chunk) => capture(stdout, chunk));
     child.stderr.on("data", (chunk) => capture(stderr, chunk));
     const processTermination = createProcessTreeTerminator(child, {
+      ...(job ? { terminateProcess: () => job.stop(TIME_THRESHOLDS.tools.taskForceMs) } : {}),
       graceMs: TIME_THRESHOLDS.tools.nativeScriptForceKillGraceMs,
       settleMs: TIME_THRESHOLDS.tools.processSettleGraceMs,
       controlTimeoutMs: TIME_THRESHOLDS.tools.processControlTimeoutMs,
@@ -303,7 +330,8 @@ function runGeneratedScript({
       settled = true;
       deadline.stop();
       abortSignal?.removeEventListener?.("abort", onAbort);
-      await processTermination.wait();
+      await Promise.all([processTermination.wait(), job?.finished]);
+      if (requested && !scriptResult && code !== 0) aborted = true;
       if (setupError) throw setupError;
       if (terminationError) throw terminationError;
       const exitCode = spawnError || code === null ? null : code;
@@ -349,15 +377,11 @@ function runGeneratedScript({
       spawnError = error;
     });
     child.on("close", (code, signal) => settle(code, signal));
-    if (managedExecution) {
-      try {
-        registerChildProcessResource(child, (resource) =>
-          managedExecution.registerResource(resource),
-        );
-      } catch (error) {
-        setupError = error;
-        terminate("resource-registration");
-      }
+    try {
+      registerNativeResource({ job, child, managedExecution, cwd });
+    } catch (error) {
+      setupError = error;
+      terminate("resource-registration");
     }
   });
 }
@@ -554,6 +578,7 @@ async function cleanupNativeTask(directories) {
 
 function createNativeScriptSchema(runtime) {
   return z.strictObject({
+    purpose: taskPurposeSchema,
     script_body: z.string().describe(tToolTemplate(runtime, "tools.nativeScript.fieldScriptBody")),
     inputs: z
       .array(

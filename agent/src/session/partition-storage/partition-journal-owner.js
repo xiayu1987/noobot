@@ -96,8 +96,7 @@ export class PartitionJournalOwner {
     let entry = this.entries.get(root);
     if (entry && entry.sessionId !== scope.sessionId)
       throw partitionJournalError("SESSION_STORAGE_IDENTITY", "Journal belongs to another session");
-    if (entry?.journal.failure) throw entry.journal.failure;
-    if (entry?.retiring) return { retirement: this.#retire(entry) };
+    if (entry?.journal.failure || entry?.retiring) return this.#awaitRetirement(entry);
     if (!storageRoot && !create)
       throw partitionJournalError(
         "SESSION_STORAGE_CORRUPT",
@@ -169,6 +168,13 @@ export class PartitionJournalOwner {
         { residentJournal: entry?.journal, removalDirectory: sessionDir },
       );
     });
+  }
+
+  #awaitRetirement(entry) {
+    const { journal, users } = entry;
+    if (journal.failure && (users > 0 || !journal.publicationRecoveryRequired))
+      throw journal.failure;
+    return { retirement: this.#retire(entry) };
   }
 
   #retire(entry) {

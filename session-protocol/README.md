@@ -121,7 +121,12 @@ resumes with the owner that still holds the reader.
 The resident journal limit counts owned journals, including a journal whose
 retirement has not completed. Admission never leases a retiring journal. When
 admission needs an idle slot or the same closing journal, it joins retirement
-or retries it after a failure. No idle journal at capacity reports
+or retries it after a failure. Same-session admission also uses retirement to
+resolve an uncertain publication once the failed journal has no active leases
+and no committed corruption was reported. While leases remain, admission
+reports the journal failure rather than waiting for a lease the caller might
+hold. Recovery reconciles the published state; admission does not replay the
+failed request. No idle journal at capacity reports
 `SESSION_MUTATION_BUSY` (409). A failed retirement during admission reports
 `SESSION_JOURNAL_RETIREMENT_FAILED` (503), retains the original cause and keeps
 the slot owned. That error describes admission, not the requested journal's

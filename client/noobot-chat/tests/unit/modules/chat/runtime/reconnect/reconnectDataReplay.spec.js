@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { turnRecordFixture } from "../../helpers/turnRecordFixture.js";
 import { applyReconnectDataReplay } from "../../../../../../src/modules/chat/runtime/reconnect/reconnectDataReplay.js";
+import { ensureReconnectSessionActive } from "../../../../../../src/modules/chat/runtime/reconnect/sessionActivation.js";
 import {
   createEventEnvelope,
   createReplayBatch,
@@ -155,12 +156,31 @@ function fixture(overrides = {}) {
     hydrateActiveSessionBeforeReplay: vi.fn(async () => true),
     applyTurnLifecycleEnvelope: vi.fn(async () => ({ applied: true })),
     applyTurnLifecycleSnapshot: vi.fn(() => ({ applied: true })),
-    applyPendingInteraction: vi.fn(async () => {}),
+    applyPendingInteractionSnapshot: vi.fn(async () => {}),
     ...overrides,
   };
 }
 
 describe("applyReconnectDataReplay", () => {
+  it("preserves a selection changed while the recoverable session is loading", async () => {
+    const activeSession = { value: { sessionId: "requested" } };
+    const sessions = { value: [activeSession.value] };
+    const loaded = Promise.withResolvers();
+    const chatList = { fetchSessions: vi.fn(() => loaded.promise), selectSession: vi.fn() };
+    const activation = ensureReconnectSessionActive({
+      activeSession,
+      sessions,
+      chatList,
+      sessionId: "recovered",
+      requestedSessionId: "requested",
+    });
+    activeSession.value = { sessionId: "selected" };
+    sessions.value.push({ sessionId: "recovered" }, activeSession.value);
+    loaded.resolve();
+    await expect(activation).resolves.toBe(false);
+    expect(chatList.selectSession).not.toHaveBeenCalled();
+  });
+
   it("leaves session entry shape to the reconnect data protocol", () => {
     const data = { ...reconnectData([]), sessions: [{ sessionId: "s-1" }] };
     expect(validateReconnectData(data).errors).toEqual(["replay_batch_not_object:0"]);
@@ -176,7 +196,7 @@ describe("applyReconnectDataReplay", () => {
   it("reconciles a session whose Authority Replay Batch is invalid", async () => {
     const f = fixture();
     await applyReconnectDataReplay({
-      reconnectData: reconnectData([{ sessionId: "s-1", replayBatch: {} }]),
+      reconnectData: reconnectData([{ sessionId: "s-1", replayBatch: { sessionId: "s-1" } }]),
       ...f,
     });
     expect(f.reconcileSessionState).toHaveBeenCalledWith({
@@ -200,9 +220,9 @@ describe("applyReconnectDataReplay", () => {
     await applyReconnectDataReplay({
       reconnectData: reconnectData([
         { sessionId: "s-2", replayBatch: batch({ sessionId: "s-2" }) },
-        { sessionId: "invalid-2", replayBatch: {} },
+        { sessionId: "invalid-2", replayBatch: { sessionId: "invalid-2" } },
         { sessionId: "s-1", replayBatch: batch() },
-        { sessionId: "invalid-1", replayBatch: {} },
+        { sessionId: "invalid-1", replayBatch: { sessionId: "invalid-1" } },
       ]),
       ...f,
     });
@@ -295,17 +315,16 @@ describe("applyReconnectDataReplay", () => {
       ]),
       ...f,
     });
-    expect(f.applyPendingInteraction).toHaveBeenCalledWith(
+    expect(f.applyPendingInteractionSnapshot).toHaveBeenCalledWith("s-1", [
       {
         ...interaction.payload,
         sessionId: interaction.identity.sessionId,
         turnScopeId: interaction.identity.turnScopeId,
       },
-      { channelSessionId: "s-1" },
-    );
+    ]);
   });
 
-  it("materializes pending interactions after session activation and hydration", async () => {
+  it("materializes pending interactions before asynchronous session activation and hydration", async () => {
     const interaction = pendingInteraction("request-order");
     const order = [];
     const f = fixture({
@@ -315,7 +334,7 @@ describe("applyReconnectDataReplay", () => {
       hydrateActiveSessionBeforeReplay: vi.fn(async () => {
         order.push("hydrate");
       }),
-      applyPendingInteraction: vi.fn(async () => {
+      applyPendingInteractionSnapshot: vi.fn(async () => {
         order.push("interaction");
       }),
     });
@@ -325,6 +344,6 @@ describe("applyReconnectDataReplay", () => {
       ]),
       ...f,
     });
-    expect(order).toEqual(["activate", "hydrate", "interaction"]);
+    expect(order).toEqual(["interaction", "activate", "hydrate"]);
   });
 });

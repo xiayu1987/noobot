@@ -3,7 +3,9 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { text } from "@noobot/shared/value";
+import { isCanonicalText, text } from "@noobot/shared/value";
+
+const INTERACTION_COMMAND_PREFIX = "interaction:";
 
 function requireSource(value, code) {
   const source = text(value);
@@ -20,7 +22,16 @@ export function deriveStopCommandId(turnScopeId) {
 }
 
 export function deriveInteractionCommandId(requestId) {
-  return `interaction:${requireSource(requestId, "interaction_command_id_requires_request_id")}`;
+  return `${INTERACTION_COMMAND_PREFIX}${requireSource(requestId, "interaction_command_id_requires_request_id")}`;
+}
+
+export function requireInteractionRequestId(commandId) {
+  if (!isCanonicalText(commandId) || !commandId.startsWith(INTERACTION_COMMAND_PREFIX)) {
+    throw new TypeError("invalid_interaction_command_id");
+  }
+  const requestId = commandId.slice(INTERACTION_COMMAND_PREFIX.length);
+  if (!isCanonicalText(requestId)) throw new TypeError("invalid_interaction_command_id");
+  return requestId;
 }
 
 export function deriveAttachmentBindCommandId(turnScopeId) {

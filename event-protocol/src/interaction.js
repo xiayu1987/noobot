@@ -3,7 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { isPlainObject, text, isObjectLike } from "@noobot/shared/value";
+import { isCanonicalText, isPlainObject, text, isObjectLike } from "@noobot/shared/value";
 import {
   createSessionPersistenceScope,
   validateSessionPersistenceScope,
@@ -104,7 +104,9 @@ const invalidInteractionPayload = (errors) =>
   Object.freeze({ valid: false, errors: Object.freeze(errors) });
 
 function collectInteractionIdentityErrors(data) {
-  return INTERACTION_IDENTITY_ERRORS.filter(([key]) => !text(data[key])).map(([, code]) => code);
+  return INTERACTION_IDENTITY_ERRORS.filter(([key]) => !isCanonicalText(data[key])).map(
+    ([, code]) => code,
+  );
 }
 
 export function validateInteractionRequestPayload(data) {

@@ -15,6 +15,7 @@ import {
   canonicalInteractionRequest,
   canonicalMessageEvent,
   getEvent,
+  observeReconnectCommands,
   sortReconnectSessions,
   reconnectControl,
 } from "./channel-manager.state-consistency.test-helpers.js";
@@ -100,8 +101,8 @@ test("reconnect state should be consistent for all same-user clients across chan
   }
 });
 
-test("reconnect state should be isolated between different users", () => {
-  const manager = new ChannelManager({ OPEN: 1 });
+test("a same-named session of another owner cannot block or supply reconnect", async () => {
+  const manager = new ChannelManager(observeReconnectCommands([]));
   const channelKey = createChannelKey({ userId: "user-1", sessionId: "session-1" });
   const channel = manager.ensureChannel(channelKey, { userId: "user-1", sessionId: "session-1" });
   channel.activity.phase = CHANNEL_ACTIVITY_PHASE.RUNNING;
@@ -112,7 +113,7 @@ test("reconnect state should be isolated between different users", () => {
   );
 
   const otherUserClient = createMockSocket({ apiKey: "api-key-2", userId: "user-2" });
-  manager.handleReconnect(
+  await manager.handleReconnect(
     otherUserClient,
     reconnectControl({
       sessionId: "session-1",
@@ -121,7 +122,14 @@ test("reconnect state should be isolated between different users", () => {
 
   const reconnectData = getEvent(otherUserClient, "reconnect_data");
   assert.ok(reconnectData);
-  assert.deepEqual(reconnectData?.data?.sessions || [], []);
+  assert.deepEqual(
+    reconnectData.data.sessions.map(({ sessionId }) => sessionId),
+    ["session-1"],
+  );
+  const ownKey = createChannelKey({ userId: "user-2", sessionId: "session-1" });
+  assert.deepEqual([...otherUserClient.__agentProxyChannelKeys], [ownKey]);
+  assert.equal(channel.subscribers.size, 0);
+  assert.equal(manager.channelStore.get(ownKey).subscribers.has(otherUserClient), true);
 });
 
 test("reconnect should include pending interactions without a conversationStates snapshot", () => {

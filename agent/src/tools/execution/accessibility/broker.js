@@ -66,7 +66,7 @@ export function createAccessibilityBroker({ execute, signal, assertSession }) {
   };
   const convertResult = (params, result) => {
     try {
-      if (consumesAccessibilitySnapshot(params)) handles.clear();
+      if (consumesAccessibilitySnapshot(params, result)) handles.clear();
       if (params.operation === "screenshot") return artifacts.stage(result);
       if (params.operation === "snapshot") return handles.snapshot(result);
       return result;

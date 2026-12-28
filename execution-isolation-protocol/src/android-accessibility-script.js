@@ -30,8 +30,12 @@ function method(operation, scope, args = []) {
   });
 }
 
-export function consumesAccessibilitySnapshot(params) {
+export function consumesAccessibilitySnapshot(params, result) {
   const { operation } = params;
+  if (operation === "wait") {
+    if (typeof result?.changed !== "boolean") throw accessibilityError("INVALID_NATIVE_WAIT");
+    return result.changed;
+  }
   if (contract.categories.read.includes(operation)) return false;
   if (!contract.categories.assistive.includes(operation)) return true;
   return contract.operations[operation].optional.some((field) => Object.hasOwn(params, field));
@@ -147,8 +151,9 @@ function validField(key, value) {
     case "granularity":
       return contract.granularities.includes(value);
     case "extendSelection":
-    case "reset":
       return typeof value === "boolean";
+    case "reset":
+      return value === true;
     case "progress":
       return finite(value);
     case "eventTypes":
@@ -163,6 +168,20 @@ function validField(key, value) {
       return false;
   }
 }
+export function validateAccessibilitySnapshot({ snapshotId, nodes }) {
+  const [first, last] = integers.nodeId;
+  if (
+    !validField("snapshotId", snapshotId) ||
+    !Array.isArray(nodes) ||
+    nodes.length > last - first + 1
+  )
+    throw accessibilityError("INVALID_NATIVE_SNAPSHOT");
+  for (let rowIndex = 0; rowIndex < nodes.length; rowIndex++) {
+    if (nodes[rowIndex]?.id !== first + rowIndex)
+      throw accessibilityError("INVALID_NATIVE_SNAPSHOT");
+  }
+}
+
 export function validateAccessibilityRequest(params) {
   const definition =
     Object.hasOwn(contract.operations, params.operation) && contract.operations[params.operation];

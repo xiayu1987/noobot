@@ -26,7 +26,14 @@ export function createBackgroundTaskStore(owner, sessionId, rows, onSettlement) 
     function merge(task) {
       if (task.userId !== owner || task.sessionId !== sessionId || removed.has(task.taskId))
         return false;
-      if (tasks.get(task.taskId)?.revision >= task.revision) return false;
+      const previous = tasks.get(task.taskId);
+      if (previous?.revision > task.revision) return false;
+      if (
+        previous?.revision === task.revision &&
+        !((task.heartbeatAt ?? 0) > (previous.heartbeatAt ?? 0))
+      )
+        return false;
+      if (previous?.title && !task.title) task = { ...task, title: previous.title };
       tasks.set(task.taskId, task);
       if (task.settledAt !== null) settled = true;
       return true;

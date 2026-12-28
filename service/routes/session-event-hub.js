@@ -30,7 +30,7 @@ export async function subscribeSessionEvents(session, scope, res) {
   res.setHeader("Cache-Control", "no-store, no-transform");
   res.setHeader("X-Accel-Buffering", "no");
   sequence = subscription.sequence;
-  send(SESSION_EVENT.SNAPSHOT, { tasks: subscription.tasks.map(projectTaskSummary) });
+  send(SESSION_EVENT.SNAPSHOT, { tasks: subscription.tasks });
   subscription.pending.forEach(upsert);
   queued.forEach(upsert);
   queued.length = 0;

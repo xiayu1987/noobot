@@ -40,15 +40,14 @@ def pinned_archive(release: str, asset: str, sha256: str) -> Path:
 
 
 def run_posix_tool(tool, *arguments):
-    command = [tool]
-    if os.name == 'nt':
-        command = ['wsl', '-d', 'Debian', '--exec', tool]
+    launcher = ['wsl', '--exec'] if os.name == 'nt' else []
+    command = [*launcher, tool]
     for argument in arguments:
         if isinstance(argument, Path):
             argument = argument.resolve().as_posix()
             if os.name == 'nt':
                 argument = subprocess.check_output(
-                    ['wsl', '-d', 'Debian', '--exec', 'wslpath', '-a', argument],
+                    [*launcher, 'wslpath', '-a', argument],
                     text=True, timeout=30,
                 ).strip()
         command.append(str(argument))

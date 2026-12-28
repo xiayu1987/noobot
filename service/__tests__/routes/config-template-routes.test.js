@@ -136,6 +136,7 @@ function createParamsRuntime(pluginRootDir, params) {
     },
     setGlobalConfigRaw() {},
     setGlobalConfig() {},
+    retainBackgroundTask: access.retainBackgroundTask,
     withBotRetirement: access.withRetirement,
     isBotRetirementFailed: access.isRetirementFailed,
   });

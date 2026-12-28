@@ -17,7 +17,13 @@ import {
   reconnectControl,
 } from "./channel-manager.state-consistency.test-helpers.js";
 import { TURN_EVENT } from "@noobot/session-protocol";
-import { AGENT_COMMAND, createInteractionResponseCommand } from "@noobot/agent-transport-protocol";
+import {
+  AGENT_COMMAND,
+  AGENT_COMMAND_RECEIPT_OUTCOME,
+  AGENT_TRANSPORT_EVENT,
+  createAgentCommandReceipt,
+  createInteractionResponseCommand,
+} from "@noobot/agent-transport-protocol";
 import { rootCommandIdentity } from "../shared/command-identity.js";
 import { INTERACTION_EVENT_TYPE } from "@noobot/event-protocol";
 import { authoritativeLifecycle } from "./channel-manager.state-consistency.reconnect.fixtures.js";
@@ -95,16 +101,39 @@ test("interaction_request resolved by one client should be consistent across all
     assert.equal(hasPendingRequest(data?.sessions?.[0]?.replayBatch, "req-1"), true);
   }
 
-  const forwarded = manager.forwardToUpstream(
-    channel,
-    interactionResponse({
-      sessionId: "session-1",
-      dialogProcessId: "dp-1",
-      turnScopeId: "turn-1",
-      requestId: "req-1",
-    }),
-  );
+  const command = interactionResponse({
+    sessionId: "session-1",
+    dialogProcessId: "dp-1",
+    turnScopeId: "turn-1",
+    requestId: "req-1",
+  });
+  const forwarded = manager.forwardToUpstream(channel, command);
   assert.equal(forwarded, true, "interaction_response should be forwarded");
+  const { requestId } = command.interaction;
+  function receiveReceipt(outcome, error, responseCommand = command) {
+    manager.handleUpstreamMessage(
+      channel,
+      JSON.stringify({
+        event: AGENT_TRANSPORT_EVENT.COMMAND_RECEIPT,
+        data: createAgentCommandReceipt({
+          command: responseCommand,
+          outcome,
+          error,
+          occurredAt: new Date().toISOString(),
+        }),
+      }),
+    );
+  }
+  assert.equal(channel.pendingInteractionRequests.has(requestId), true);
+  const wrongTurn = interactionResponse({ ...command.identity, turnScopeId: "other", requestId });
+  assert.throws(
+    () => receiveReceipt(AGENT_COMMAND_RECEIPT_OUTCOME.COMPLETED, undefined, wrongTurn),
+    /interaction_receipt_identity_mismatch/,
+  );
+  assert.equal(channel.pendingInteractionRequests.has(requestId), true);
+  receiveReceipt(AGENT_COMMAND_RECEIPT_OUTCOME.FAILED, { code: "rejected", message: "Rejected" });
+  assert.equal(channel.pendingInteractionRequests.has(requestId), true);
+  receiveReceipt(AGENT_COMMAND_RECEIPT_OUTCOME.COMPLETED);
 
   const clientBAfterResolve = createMockSocket({ apiKey: "api-key-2", userId: "user-1" });
   manager.handleReconnect(
@@ -209,7 +238,11 @@ test("failed interaction lifecycle closes the pending request across proxy and r
   );
   assert.ok(terminal);
   assert.equal(channel.pendingInteractionRequests.has("req-timeout"), false);
-  assert.equal(channel.conversationStateByScope.get("turn-timeout")?.state, "sending");
+  assert.equal(
+    channel.conversationStateByScope.get(JSON.stringify(["session-timeout", "turn-timeout"]))
+      ?.state,
+    "sending",
+  );
 
   const client = createMockSocket({ apiKey: "api-key-1", userId: "user-1" });
   manager.handleReconnect(client, reconnectControl({ sessionId: "session-timeout" }));
@@ -261,17 +294,34 @@ test("resolving one concurrent interaction atomically publishes the remaining pe
     }),
   );
   const stateEventsBeforeResponse = listEvents(client, "channel_state").length;
-  const forwarded = manager.forwardToUpstream(
-    channel,
-    interactionResponse({
-      sessionId: "session-concurrent",
-      dialogProcessId: "dp-concurrent",
-      turnScopeId: "turn-concurrent",
-      requestId: "req-a",
-    }),
-  );
+  const command = interactionResponse({
+    sessionId: "session-concurrent",
+    dialogProcessId: "dp-concurrent",
+    turnScopeId: "turn-concurrent",
+    requestId: "req-a",
+  });
+  const forwarded = manager.forwardToUpstream(channel, command);
 
   assert.equal(forwarded, true);
+  const { requestId } = command.interaction;
+  function receiveReceipt(outcome, error) {
+    manager.handleUpstreamMessage(
+      channel,
+      JSON.stringify({
+        event: AGENT_TRANSPORT_EVENT.COMMAND_RECEIPT,
+        data: createAgentCommandReceipt({
+          command,
+          outcome,
+          error,
+          occurredAt: new Date().toISOString(),
+        }),
+      }),
+    );
+  }
+  assert.equal(channel.pendingInteractionRequests.has(requestId), true);
+  receiveReceipt(AGENT_COMMAND_RECEIPT_OUTCOME.FAILED, { code: "rejected", message: "Rejected" });
+  assert.equal(channel.pendingInteractionRequests.has(requestId), true);
+  receiveReceipt(AGENT_COMMAND_RECEIPT_OUTCOME.COMPLETED);
   const stateEventsAfterResponse = listEvents(client, "channel_state");
   assert.equal(stateEventsAfterResponse.length, stateEventsBeforeResponse + 1);
   const latestState = stateEventsAfterResponse.at(-1);
@@ -375,6 +425,113 @@ test("workflow child terminal events cannot discard a pending interaction owned 
   assert.equal("conversationStates" in rootSession, false);
 });
 
+test("shared turn IDs keep independent states and only the terminal child loses its requests", async () => {
+  const manager = new ChannelManager({ OPEN: 1 });
+  const channel = manager.ensureChannel(createChannelKey({ userId: "user-1", sessionId: "root" }));
+  channel.activity.phase = CHANNEL_ACTIVITY_PHASE.RUNNING;
+  const child = {
+    sessionId: "child",
+    parentSessionId: "root",
+    turnScopeId: "shared",
+    dialogProcessId: "child-dialog",
+  };
+  const push = (requestId, scope) =>
+    manager.pushChannelEvent(
+      channel,
+      INTERACTION_EVENT_TYPE.REQUEST,
+      canonicalInteractionRequest({ requestId, ...scope }),
+    );
+  push("root-action", { sessionId: "root", turnScopeId: "shared", dialogProcessId: "root-dialog" });
+  push("first", child);
+  push("second", child);
+  assert.throws(
+    () =>
+      push("first", {
+        ...child,
+        sessionId: "sibling",
+        lifecycle: "failed",
+        resolvedBy: "system",
+        sequence: 2,
+      }),
+    /interaction_lifecycle_identity_mismatch/,
+  );
+  assert.equal(channel.pendingInteractionRequests.has("first"), true);
+  push("first", { ...child, lifecycle: "failed", resolvedBy: "system", sequence: 2 });
+  const states = () =>
+    manager
+      .buildChannelStateSnapshot(channel)
+      .map(({ data }) => data)
+      .filter((state) => state.turnScopeId === "shared");
+  assert.deepEqual(
+    states()
+      .map(({ sessionId, state }) => [sessionId, state])
+      .sort(),
+    [
+      ["child", "interaction_pending"],
+      ["root", "interaction_pending"],
+    ],
+  );
+  assert.equal(states().find((item) => item.sessionId === "child").parentSessionId, "root");
+  manager.pushChannelEvent(
+    channel,
+    "turn_lifecycle",
+    authoritativeLifecycle({
+      ...child,
+      eventId: "child-terminal",
+      eventType: TURN_EVENT.COMPLETED,
+      sequence: 1,
+      revision: 1,
+    }),
+  );
+  assert.deepEqual([...channel.pendingInteractionRequests.keys()], ["root-action"]);
+  push("second", { ...child, lifecycle: "failed", resolvedBy: "system", sequence: 3 });
+  assert.equal(states().find((item) => item.sessionId === "child").state, "completed");
+  assert.equal(channel.activity.phase, CHANNEL_ACTIVITY_PHASE.RUNNING);
+  const socket = createMockSocket();
+  await manager.handleReconnect(socket, reconnectControl({ sessionId: "root" }));
+  const [session] = getEvent(socket, "reconnect_data").data.sessions;
+  assert.deepEqual(
+    session.replayBatch.pendingInteractions.map(({ payload }) => payload.requestId),
+    ["root-action"],
+  );
+});
+
+test("root retention starts when the last outstanding child interaction ends", () => {
+  const manager = new ChannelManager({ OPEN: 1 });
+  const channel = manager.ensureChannel(createChannelKey({ userId: "user-1", sessionId: "root" }));
+  channel.activity.phase = CHANNEL_ACTIVITY_PHASE.RUNNING;
+  const child = {
+    sessionId: "child",
+    parentSessionId: "root",
+    turnScopeId: "shared",
+    dialogProcessId: "child-dialog",
+  };
+  manager.pushChannelEvent(
+    channel,
+    INTERACTION_EVENT_TYPE.REQUEST,
+    canonicalInteractionRequest({ ...child, requestId: "pending" }),
+  );
+  const complete = (scope) =>
+    manager.pushChannelEvent(
+      channel,
+      "turn_lifecycle",
+      authoritativeLifecycle({
+        ...scope,
+        eventId: scope.sessionId + "-done",
+        eventType: TURN_EVENT.COMPLETED,
+        sequence: 1,
+        revision: 1,
+      }),
+    );
+  complete({ sessionId: "root", turnScopeId: "shared", dialogProcessId: "root-dialog" });
+  assert.equal(channel.activity.phase, CHANNEL_ACTIVITY_PHASE.RUNNING);
+  assert.equal(channel.pendingInteractionRequests.size, 1);
+  complete(child);
+  assert.equal(channel.activity.phase, CHANNEL_ACTIVITY_PHASE.IDLE);
+  assert.equal(channel.retention.terminalStatus, "completed");
+  assert.equal(channel.pendingInteractionRequests.size, 0);
+});
+
 test("workflow child terminal state does not own root channel retention", () => {
   const manager = new ChannelManager({ OPEN: 1 });
   const channelKey = createChannelKey({ userId: "user-1", sessionId: "root-session" });
@@ -401,7 +558,10 @@ test("workflow child terminal state does not own root channel retention", () => 
 
   assert.equal(channel.activity.phase, "running");
   assert.equal(channel.retention.phase, "active");
-  assert.equal(channel.conversationStateByScope.get("child-turn")?.state, "completed");
+  assert.equal(
+    channel.conversationStateByScope.get(JSON.stringify(["child-session", "child-turn"]))?.state,
+    "completed",
+  );
 });
 
 test("authoritative terminal lifecycle closes pending interactions for the same turn", () => {
@@ -478,7 +638,10 @@ test("invalid upstream interaction_request is rejected at the entry with no jour
   assert.equal(channel.eventJournal.events.length, 0);
   assert.equal(channel.pendingInteractionRequests.has("req-invalid"), false);
   assert.equal(manager.getChannelByRequestId("req-invalid"), null);
-  assert.equal(channel.conversationStateByScope.has("turn-invalid"), false);
+  assert.equal(
+    channel.conversationStateByScope.has(JSON.stringify(["session-invalid", "turn-invalid"])),
+    false,
+  );
 });
 
 test("only an authoritative lifecycle envelope projects conversation state", () => {
@@ -506,7 +669,11 @@ test("only an authoritative lifecycle envelope projects conversation state", () 
       phase: "processing",
     }),
   );
-  assert.equal(channel.conversationStateByScope.get("turn-authority")?.state, "sending");
+  assert.equal(
+    channel.conversationStateByScope.get(JSON.stringify(["session-authority", "turn-authority"]))
+      ?.state,
+    "sending",
+  );
 });
 
 test("interaction_response should resolve channel by pending requestId", () => {

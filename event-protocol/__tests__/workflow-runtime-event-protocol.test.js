@@ -161,6 +161,8 @@ test("snapshot messages require the role view key and validate any supplied reco
   for (const message of [
     { ...live, messageUid: "" },
     { ...live, messageUid: " sm_ai" },
+    { ...live, presentationMessageId: " pm_1" },
+    { ...live, presentationMessageId: 123 },
     { role: "assistant", messageUid: "sm_ai" },
     { role: "user", userMessageId: "um_1" },
     { ...user, [MESSAGE_REMOVED_FIELD_NAME.MESSAGE_ID]: "um_1" },

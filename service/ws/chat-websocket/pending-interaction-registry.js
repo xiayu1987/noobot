@@ -12,6 +12,8 @@ export function registerPendingInteraction(requestItem = {}) {
   if (!requestId || !text(requestItem.ownerUserId)) {
     throw new Error("pending interaction requires requestId and ownerUserId");
   }
+  if (pendingInteractionRegistry.has(requestId))
+    throw new Error("interaction requestId already pending");
   pendingInteractionRegistry.set(requestId, requestItem);
   return requestItem;
 }

@@ -29,6 +29,7 @@ export class BotManager {
       connectorAccessPort = null,
       createSessionRuntime,
       now,
+      retainBackgroundTask,
     } = {},
   ) {
     if (!isFunction(createSessionRuntime))
@@ -40,6 +41,7 @@ export class BotManager {
     this.startupContext = startupContext;
     this.pluginRuntimeBundle = pluginRuntimeBundle;
     this.connectorAccessPort = connectorAccessPort;
+    this.retainBackgroundTask = retainBackgroundTask;
     const scopedSessionRoots = pluginRuntimeBundle?.scopedSessionRoots;
     if (!Array.isArray(scopedSessionRoots) || !scopedSessionRoots.length) {
       throw new TypeError("BotManager requires pluginRuntimeBundle.scopedSessionRoots");

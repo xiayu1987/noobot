@@ -26,6 +26,7 @@ import {
   AGENT_TRANSPORT_EVENT,
   createReconnectControl,
   getAgentCommandIdentity,
+  matchesAgentCommandResult,
   parseAgentTransportFrame,
   parseReconnectComplete,
   parseReconnectData,
@@ -113,9 +114,14 @@ export function createChatWebSocketClient({
     };
   }
 
-  function cleanupSocketRef(ws) {
-    if (!transport.release(ws)) return false;
+  function releaseSocketRequests(ws, error) {
+    commandRequests.rejectAll(error ?? new Error(translateText("infra.websocketStreamError")));
     sessions.closed(ws);
+  }
+
+  function cleanupSocketRef(ws, error) {
+    if (!transport.release(ws)) return false;
+    releaseSocketRequests(ws, error);
     for (const subscriber of [...transportClosedSubscribers]) {
       try {
         subscriber();
@@ -213,7 +219,11 @@ export function createChatWebSocketClient({
     const identity = lifecycle || data?.identity || data;
     if (COMMAND_RESULT_EVENTS.has(event)) {
       const context = streamContexts.get(data.commandId);
-      if (context && isEventForStreamScope(identity, context.scope, channelSessionId))
+      if (
+        context &&
+        (channelSessionId === undefined || channelSessionId === context.scope.sessionId) &&
+        matchesAgentCommandResult(context.payload, data)
+      )
         return context;
       return;
     }
@@ -259,11 +269,12 @@ export function createChatWebSocketClient({
     });
   }
 
-  function attachTransportHandlers(ws) {
-    if (!ws) return null;
+  function attachTransportHandlers({ socket: ws, previousSocket }) {
+    if (previousSocket) releaseSocketRequests(previousSocket);
     registerSocketHandlers(ws, "transport", {
       open: () => transport.markOpen(ws),
       message: (messageEvent) => {
+        if (!transport.isCurrent(ws)) return;
         const timingStartedAt = isEventProcessingTimingEnabled() ? performance.now() : null;
         let parsedEvent = "";
         let parsedData = {};
@@ -292,7 +303,8 @@ export function createChatWebSocketClient({
             return;
           }
           if (sessions.route(ws, transportEvent)) return;
-          commandRequests.settle(event, data);
+          const settledRequest = commandRequests.settle(event, data);
+          if (settledRequest && transportEvent.channelSessionId === undefined) return;
           const streamContext = findStreamContext(transportEvent, lifecycleData);
           const owner = resolveEventOwner(transportEvent, streamContext, hasLiveSubscriber);
           const dispatchEligible = owner !== "unowned";
@@ -389,7 +401,7 @@ export function createChatWebSocketClient({
   function connect() {
     const attempt = transport.acquire();
     if (!attempt?.socket || attempt.reused) return attempt?.socket || null;
-    return attachTransportHandlers(attempt.socket);
+    return attachTransportHandlers(attempt);
   }
 
   async function stream(payload = {}, onEvent = () => {}, options = {}) {
@@ -609,7 +621,7 @@ export function createChatWebSocketClient({
         return;
       }
       if (replacement?.socket) {
-        attachTransportHandlers(ws);
+        attachTransportHandlers(replacement);
         for (const context of streamContexts.values()) context.rebindSocket?.(ws);
       }
       const retirePreviousSocket = () => {
@@ -631,8 +643,7 @@ export function createChatWebSocketClient({
       };
       const failReconnectTransport = (error) => {
         if (!failReconnect(error)) return;
-        cleanupSocketRef(ws);
-        commandRequests.rejectAll(error);
+        cleanupSocketRef(ws, error);
         closeWebSocket(ws, WEB_SOCKET_CLOSE_CODE.CLIENT_TRANSPORT_FAILURE, "reconnect_failed");
       };
 

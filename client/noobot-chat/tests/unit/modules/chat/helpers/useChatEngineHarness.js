@@ -329,7 +329,6 @@ export const createHarness = ({
       pendingInteractionRequest.value = null;
       interactionSubmitting.value = false;
     }),
-    clearPendingInteractionIfObsolete: vi.fn(),
     setPendingInteractionRequest: vi.fn(),
     onConversationState: vi.fn(),
     chatWebSocketClient: {

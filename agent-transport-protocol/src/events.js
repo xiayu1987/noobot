@@ -20,6 +20,9 @@ import {
 } from "@noobot/session-protocol/turn-commit";
 
 import { TASK_HANDOFF, isBackgroundTaskTerminal } from "@noobot/session-protocol";
+import { requireInteractionRequestId } from "@noobot/session-protocol/turn-command-id";
+import { getAgentCommandIdentityKeys } from "./commands.js";
+import { AGENT_COMMAND } from "./constants.js";
 
 export const SESSION_SUBSCRIPTION = "session.subscribe";
 export const SESSION_EVENT = Object.freeze({
@@ -87,6 +90,7 @@ export const AGENT_TRANSPORT_ERROR_CODE = Object.freeze({
   UNSUPPORTED_ACTION: "UNSUPPORTED_ACTION",
   PERMISSION_DENIED: "PERMISSION_DENIED",
   UPSTREAM_UNAVAILABLE: "UPSTREAM_UNAVAILABLE",
+  COMMAND_ALREADY_PENDING: "COMMAND_ALREADY_PENDING",
   UNAUTHENTICATED: "UNAUTHENTICATED",
   UPSTREAM_URL_EMPTY: "UPSTREAM_URL_EMPTY",
   FAILED_TO_SEND_PAYLOAD: "FAILED_TO_SEND_PAYLOAD",
@@ -229,6 +233,11 @@ export function validateAgentChannelState(channelState) {
     }
   }
   collectChannelStateScopeErrors(channelState, errors);
+  if (
+    channelState.sourceEvent === AGENT_COMMAND.INTERACTION_RESPONSE &&
+    !isCanonicalText(channelState.requestId)
+  )
+    errors.push("missing_interaction_request_id");
   return { valid: errors.length === 0, errors };
 }
 
@@ -302,6 +311,16 @@ function projectCommandResultIdentity(identity) {
       .filter((key) => isCanonicalText(identity[key]))
       .map((key) => [key, identity[key]]),
   );
+}
+
+export function matchesAgentCommandResult(command, result) {
+  if (command.commandId !== result.commandId || command.commandType !== result.commandType)
+    return false;
+  const expected = projectCommandResultIdentity(command.identity);
+  for (const key of COMMAND_RESULT_IDENTITY_FIELDS) {
+    if (result.identity[key] !== expected[key]) return false;
+  }
+  return true;
 }
 
 function validateCommandResultIdentity(identity, prefix, errors) {
@@ -383,12 +402,31 @@ export function createAgentCommandReceipt({ command, outcome, error, occurredAt 
   );
 }
 
+function collectInteractionReceiptErrors(receipt, errors) {
+  try {
+    requireInteractionRequestId(receipt.commandId);
+  } catch (error) {
+    errors.push(error.message);
+  }
+  for (const key of getAgentCommandIdentityKeys(receipt.commandType)) {
+    if (!isCanonicalText(receipt.identity?.[key]))
+      errors.push("invalid_interaction_identity:" + key);
+  }
+  if (
+    receipt.outcome !== AGENT_COMMAND_RECEIPT_OUTCOME.FAILED &&
+    receipt.outcome !== AGENT_COMMAND_RECEIPT_OUTCOME.COMPLETED
+  )
+    errors.push("invalid_outcome");
+}
+
 export function validateAgentCommandReceipt(receipt) {
   if (!isPlainObject(receipt)) return { valid: false, errors: ["receipt_not_object"] };
   const errors = [];
   collectUnknownFields(receipt, RECEIPT_FIELDS, "unknown_receipt_field", errors);
   validateCommandResultCommon(receipt, "receipt", errors);
-  if (!COMMAND_RECEIPT_OUTCOMES.has(receipt.outcome)) errors.push("invalid_outcome");
+  if (receipt.commandType === AGENT_COMMAND.INTERACTION_RESPONSE)
+    collectInteractionReceiptErrors(receipt, errors);
+  else if (!COMMAND_RECEIPT_OUTCOMES.has(receipt.outcome)) errors.push("invalid_outcome");
   if (receipt.outcome === AGENT_COMMAND_RECEIPT_OUTCOME.FAILED) {
     validateCommandResultError(receipt.error, "receipt", errors);
   } else if (receipt.error !== undefined) {
@@ -497,6 +535,17 @@ const DIRECT_FRAME_FIELDS = new Set(["event", "data"]);
 const CHANNEL_FRAME_FIELDS = new Set(["event", "data", "channelSessionId"]);
 const UPSTREAM_FRAME_FIELDS = new Set(["event", "data", "persistenceScope"]);
 
+export function isInteractionResponseReceipt(event, data) {
+  return (
+    event === AGENT_TRANSPORT_EVENT.COMMAND_RECEIPT &&
+    data.commandType === AGENT_COMMAND.INTERACTION_RESPONSE
+  );
+}
+
+function isDirectFrame({ event, data }) {
+  return DIRECT_TRANSPORT_EVENTS.has(event) || isInteractionResponseReceipt(event, data);
+}
+
 function collectFrameErrors(frame, allowedFields) {
   if (!isPlainObject(frame)) return ["transport_frame_not_object"];
   const errors = [];
@@ -515,7 +564,7 @@ function collectFrameErrors(frame, allowedFields) {
 
 export function validateAgentDirectFrame(frame) {
   const errors = collectFrameErrors(frame, DIRECT_FRAME_FIELDS);
-  if (!errors.length && !DIRECT_TRANSPORT_EVENTS.has(frame.event)) {
+  if (!errors.length && !isDirectFrame(frame)) {
     errors.push(`channel_event_sent_direct:${frame.event}`);
   }
   return { valid: errors.length === 0, errors };
@@ -525,7 +574,7 @@ export function validateAgentChannelFrame(frame) {
   const errors = collectFrameErrors(frame, CHANNEL_FRAME_FIELDS);
   if (errors.length) return { valid: false, errors };
   if (!isCanonicalText(frame.channelSessionId)) errors.push("missing_channel_session_id");
-  if (DIRECT_TRANSPORT_EVENTS.has(frame.event)) {
+  if (isDirectFrame(frame)) {
     errors.push(`direct_event_sent_on_channel:${frame.event}`);
   }
   return { valid: errors.length === 0, errors };

@@ -30,10 +30,8 @@ private object UiLimits {
     const val depth = 24
     const val label = 160
     const val captureApi = 34
-    const val text = AccessibilityContract.textLength
     const val waitMs = 3000L
     val minWaitMs = AccessibilityContract.integerRanges.getValue("timeoutMs").first.toInt()
-    val maxWaitMs = AccessibilityContract.integerRanges.getValue("timeoutMs").last.toInt()
     const val leasePollMs = 200L
     const val eventPollMs = 50L
     const val minSwipeHeight = 40
@@ -154,14 +152,13 @@ internal class UiInteraction(private val service: AccessibilityService) {
     private val events = AccessibilityEvents()
     private val controls = AccessibilityControls(service)
     private var version = 0L
-    private data class Snapshot(val id: String, val version: Long, val window: Int, val tree: UiTree)
-    private var last: Snapshot? = null
-    private var waitFrom: Pair<String, Long>? = null
+    private data class Snapshot(val version: Long, val window: Int, val tree: UiTree)
+    private var page: AccessibilityPage<Snapshot>? = null
     private var cancel: (() -> Unit)? = null
     private var wake: Runnable? = null
     fun changed() {
         version++
-        last = null
+        if (page?.content != null) page = page?.copy(content = null)
         wake?.run()
     }
     fun event(app: String, window: Int, type: Int, time: Long) {
@@ -171,8 +168,7 @@ internal class UiInteraction(private val service: AccessibilityService) {
     fun reset() {
         approval.select("")
         events.clear()
-        last = null
-        waitFrom = null
+        page = null
         cancel?.invoke()
         changed()
     }
@@ -182,7 +178,7 @@ internal class UiInteraction(private val service: AccessibilityService) {
         require(root.refresh())
         val tree = UiTree(app)
         tree.visit(root)
-        return Snapshot(UUID.randomUUID().toString(), version, root.windowId, tree)
+        return Snapshot(version, root.windowId, tree)
     }
     fun run(app: String, request: JSONObject, valid: () -> Boolean, finish: (JSONObject) -> Unit) {
         val operation = Request(app, request, valid, finish)
@@ -225,17 +221,19 @@ internal class UiInteraction(private val service: AccessibilityService) {
                 finish(success().put("windows", rows))
         }
         private fun snapshot() {
-                last = null
-                waitFrom = null
-                val snap = read(app, if (request.has("windowId")) request.getInt("windowId") else null)
-                require(valid())
-                last = snap
-                waitFrom = snap.id to snap.version
-                finish(success().put("snapshotId", snap.id).put("windowId", snap.window)
-                    .put("packageName", app).put("nodes", snap.tree.rows))
+            page = null
+            val snap = read(app, if (request.has("windowId")) request.getInt("windowId") else null)
+            require(valid())
+            val id = UUID.randomUUID().toString()
+            page = AccessibilityPage(id, app, request.getString("taskScope"), snap.version, snap)
+            finish(success().put("snapshotId", id).put("windowId", snap.window)
+                .put("packageName", app).put("nodes", snap.tree.rows))
+        }
+        private fun boundPage() = page?.takeIf {
+            it.matches(request.getString("snapshotId"), app, request.getString("taskScope"))
         }
         private fun waitForChange() {
-                val baseline = waitFrom?.takeIf { it.first == request.optString("snapshotId") }?.second
+                val baseline = boundPage()?.version
                     ?: return finish(uiError("UI_SNAPSHOT_STALE"))
                 val timeout = request.optInt("timeoutMs", UiLimits.waitMs.toInt())
                 fun done(result: JSONObject) {
@@ -245,7 +243,9 @@ internal class UiInteraction(private val service: AccessibilityService) {
                     finish(result)
                 }
                 val resume = Runnable {
-                    done(if (valid()) success().put("changed", version != baseline) else uiError("UI_ACCESS_DENIED"))
+                    val changed = version != baseline
+                    if (changed) page = null
+                    done(if (valid()) success().put("changed", changed) else uiError("UI_ACCESS_DENIED"))
                 }
                 wake = resume
                 cancel = { done(uiError("UI_CANCELLED")) }
@@ -257,13 +257,13 @@ internal class UiInteraction(private val service: AccessibilityService) {
                 checkLease()
         }
         private fun action() {
-            val old = last?.takeIf { it.id == request.optString("snapshotId") }
+            val old = boundPage()?.content
             if (old == null || old.version != version)
                 return finish(uiError("UI_SNAPSHOT_STALE").put("stage", "lookup"))
             if (AccessibilityControlPolicy.isQuery(op, request.keys().asSequence().toSet())) {
                 finish(controls.run(op, request))
             } else {
-                last = null
+                page = null
                 val global = op in setOf("home", "back", "globalAction", "magnification", "softKeyboard", "gesture")
                 val capture = op == "screenshot"
                 val index = if (global || capture) -1 else request.getInt("nodeId") - 1

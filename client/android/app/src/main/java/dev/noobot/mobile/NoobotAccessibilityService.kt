@@ -55,7 +55,7 @@ class NoobotAccessibilityService : AccessibilityService() {
             else ui.changed()
         }
     }
-    override fun onInterrupt() = stopSession()
+    override fun onInterrupt() = stopSession(this)
     override fun onUnbind(intent: Intent): Boolean {
         android.util.Log.i("NoobotUI", "accessibility service unbound: $packageName")
         disconnect()
@@ -84,8 +84,8 @@ class NoobotAccessibilityService : AccessibilityService() {
         @JvmStatic fun session() = service?.consent?.active?.id.orEmpty()
         fun targets() = service?.consent?.active?.scopes?.keys.orEmpty()
         fun connected() = service != null
-        fun stopSession(context: Context? = service) {
-            context?.let { AccessibilityConsentStore(it).paused = true }
+        fun stopSession(context: Context) {
+            AccessibilityConsentStore(context).pause()
             service?.consent?.suspend()
         }
         fun resumeRemembered(chosen: Set<String>) = service?.consent?.resume(chosen) == true
@@ -93,7 +93,7 @@ class NoobotAccessibilityService : AccessibilityService() {
             service?.consent?.authorize(app, permanent, categories) == true
         fun revokeAll(context: Context) {
             AccessibilityConsentStore(context).clear()
-            stopSession()
+            service?.consent?.suspend()
         }
         fun revoke(context: Context, app: String) = service?.consent?.revoke(app)
             ?: AccessibilityConsentStore(context).remove(app)

@@ -75,6 +75,35 @@ const running = {
 const succeeded = { ...running, revision: 2, status: "succeeded", settledAt: 100 };
 
 describe("background task state synchronization", () => {
+  it("accepts a newer heartbeat at the same revision and ignores late activity", () => {
+    const f = fixture();
+    f.send(E.SNAPSHOT, { tasks: [{ ...running, title: "Compile", heartbeatAt: 100 }] });
+    f.send(E.UPSERT, { ...running, heartbeatAt: 102, latestOutput: "ready" }, 1);
+    f.send(E.UPSERT, { ...running, heartbeatAt: 101, latestOutput: "stale" }, 2);
+    expect(f.tasks.list("session")[0]).toMatchObject({
+      title: "Compile",
+      heartbeatAt: 102,
+      latestOutput: "ready",
+    });
+    f.send(E.UPSERT, succeeded, 3);
+    f.send(E.UPSERT, { ...running, heartbeatAt: 103 }, 4);
+    expect(f.tasks.list("session")[0].status).toBe("succeeded");
+  });
+  it("routes management actions through the selected authenticated session", async () => {
+    const authFetch = vi
+      .fn()
+      .mockResolvedValue({ ok: true, json: async () => ({ task: running }) });
+    const f = fixture(authFetch);
+    f.send(E.SNAPSHOT, { tasks: [running] });
+    for (const action of ["reconcile", "force_stop", "archive", "restore", "hide"]) {
+      await f.tasks.detail(f.tasks.list("session")[0], action);
+      expect(authFetch).toHaveBeenLastCalledWith(
+        "/api/internal/session/alice/session/background-tasks/task/" + action,
+        expect.objectContaining({ method: "POST", retryAdmission: false }),
+        "alice",
+      );
+    }
+  });
   it("recovers from admission throttling and shows the first handoff in both views", async () => {
     const f = fixture();
     f.send(E.ERROR, { status: 429 });
@@ -158,4 +187,45 @@ describe("background task state synchronization", () => {
     expect(f.tasks.list("session")).toEqual([]);
     await expect(f.tasks.detail(selected)).rejects.toThrow("expired");
   });
+});
+
+it("uses server descriptions even without conversation history", () => {
+  const scope = effectScope();
+  scopes.push(scope);
+  const task = {
+    sessionId: "session",
+    userId: "alice",
+    turnScopeId: "turn",
+    toolCallId: "call",
+    toolName: "execute_script",
+  };
+  const entry = {
+    tool: "execute_script",
+    toolCallId: "call",
+    call: {},
+    args: { command: "npm run test" },
+  };
+  const sessions = ref([
+    {
+      sessionId: "session",
+      isLocal: false,
+      messages: [{ turnScopeId: "turn", toolTimeline: [entry] }],
+    },
+  ]);
+  const directory = scope.run(() =>
+    useBackgroundTasks({
+      sessions,
+      activeSessionId: ref("session"),
+      userId: ref("alice"),
+      connected: ref(true),
+      subscribeSessionEvents: () => () => {},
+    }),
+  );
+  task.title = "npm run test";
+  expect(directory.describe(task)).toBe("npm run test");
+  expect(directory.describe({ ...task, userId: "bob" })).toBe("");
+  expect(directory.describe({ ...task, title: "" })).toBe("");
+  expect(directory.describe({ ...task, sessionId: "other" })).toBe("");
+  sessions.value[0].messages = [];
+  expect(directory.describe(task)).toBe("npm run test");
 });

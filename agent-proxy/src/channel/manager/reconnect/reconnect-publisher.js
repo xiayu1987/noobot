@@ -11,22 +11,6 @@ import {
 import { TURN_LIFECYCLE_WIRE_EVENT } from "@noobot/session-protocol/turn-lifecycle";
 import { writeAgentProxyRouteLifecycleEvent } from "../../../runtime-events/ws-runtime-events.js";
 
-export function publishEmptyReconnect(manager, socket, control) {
-  manager.sendSocketEvent(socket, {
-    event: AGENT_TRANSPORT_EVENT.RECONNECT_DATA,
-    data: createReconnectData(control, []),
-  });
-  manager.sendSocketEvent(socket, {
-    event: AGENT_TRANSPORT_EVENT.RECONNECT_COMPLETE,
-    data: createReconnectComplete(control, []),
-  });
-  void writeAgentProxyRouteLifecycleEvent({
-    event: "agentProxy.route.reconnect.completed",
-    socket,
-    data: { totalSessions: 0 },
-  });
-}
-
 function publishBufferedEvents(manager, socket, transaction) {
   const bufferedEvents = transaction.eventBuffer;
   socket.__agentProxyReconnectTransaction = null;

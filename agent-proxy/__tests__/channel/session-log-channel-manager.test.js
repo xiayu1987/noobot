@@ -8,7 +8,12 @@ import assert from "node:assert/strict";
 
 import { ChannelManager } from "../../src/channel/channel-manager.js";
 import { createChannelKey } from "../../src/shared/utils.js";
-import { AGENT_CHANNEL_STATE } from "@noobot/agent-transport-protocol";
+import {
+  AGENT_CHANNEL_STATE,
+  AGENT_COMMAND,
+  AGENT_COMMAND_RECEIPT_OUTCOME,
+} from "@noobot/agent-transport-protocol";
+import { deriveInteractionCommandId } from "@noobot/session-protocol/turn-command-id";
 import { CONVERSATION_SOURCE_EVENT } from "../../src/shared/constants.js";
 import {
   canonicalMessageEvent,
@@ -50,18 +55,24 @@ test("detached interaction responses retain the request scope for every state tr
       persistenceScope,
     );
   }
-  manager.settleForwardedInteractionResponse(channel, {
-    interaction: { requestId: "child-request-1" },
+  const receipt = (requestId) => ({
+    identity: {
+      sessionId: "child-session",
+      turnScopeId: "child-turn",
+      dialogProcessId: "child-dialog",
+    },
+    commandId: deriveInteractionCommandId(requestId),
+    commandType: AGENT_COMMAND.INTERACTION_RESPONSE,
+    outcome: AGENT_COMMAND_RECEIPT_OUTCOME.COMPLETED,
   });
+  manager.applyInteractionResponseReceipt(channel, receipt("child-request-1"));
   assert.equal(
-    channel.conversationStateByScope.get("child-turn").state,
+    channel.conversationStateByScope.get(JSON.stringify(["child-session", "child-turn"])).state,
     AGENT_CHANNEL_STATE.INTERACTION_PENDING,
   );
-  manager.settleForwardedInteractionResponse(channel, {
-    interaction: { requestId: "child-request-2" },
-  });
+  manager.applyInteractionResponseReceipt(channel, receipt("child-request-2"));
   assert.equal(
-    channel.conversationStateByScope.get("child-turn").state,
+    channel.conversationStateByScope.get(JSON.stringify(["child-session", "child-turn"])).state,
     AGENT_CHANNEL_STATE.SENDING,
   );
   assert.equal(channel.pendingInteractionRequests.size, 0);
@@ -104,7 +115,8 @@ test("child lifecycle states preserve authoritative parent identity in state and
   assert.equal(record.sessionId, "child-session");
   assert.equal(record.parentSessionId, "parent-session");
   assert.equal(
-    channel.conversationStateByScope.get("child-turn").parentSessionId,
+    channel.conversationStateByScope.get(JSON.stringify(["child-session", "child-turn"]))
+      .parentSessionId,
     "parent-session",
   );
 });

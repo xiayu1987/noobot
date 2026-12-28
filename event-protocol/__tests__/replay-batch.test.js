@@ -210,6 +210,10 @@ test("replay batch admits only complete pending interaction envelopes", () => {
   const unlabeled = { ...interaction("request-2"), payload: withoutLifecycle };
   assert.match(rejection({ pendingInteractions: [unlabeled] }), /interaction_not_pending/);
   assert.match(
+    rejection({ pendingInteractions: [interaction("same"), interaction("same")] }),
+    /duplicate_pending_interaction/,
+  );
+  assert.match(
     rejection({
       pendingInteractions: [
         interaction("request-3", { lifecycle: "failed", resolvedBy: "system" }),

@@ -3,7 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { computed, ref } from "vue";
+import { computed, reactive, ref } from "vue";
 import { defineStore } from "pinia";
 import { createTurnRuntimeRegistryState } from "../runtime/run-state-machine/turnRuntimeRegistry.js";
 import { createTurnRuntimeStoreActions } from "./chatStoreTurnRuntime.js";
@@ -28,40 +28,24 @@ export const useChatStore = defineStore("chat", () => {
   const activeSessionId = ref("");
   const loadingSessions = ref(false);
   const pendingInteractionRequests = ref([]);
-  const submittedInteractions = new Map();
-  function recordInteractionSubmission(request) {
-    const index = pendingInteractionRequests.value.indexOf(request);
-    if (index < 0) return false;
-    const { requestId, channelSessionId, sessionId, dialogProcessId, turnScopeId } = request;
-    submittedInteractions.set(requestId, {
-      requestId,
-      channelSessionId,
-      sessionId,
-      dialogProcessId,
-      turnScopeId,
-    });
-    pendingInteractionRequests.value.splice(index, 1);
-    return true;
-  }
-  function hasInteractionSubmission(requestId) {
-    return submittedInteractions.has(requestId);
-  }
-  function clearInteractionSubmission(requestId) {
-    return submittedInteractions.delete(requestId);
+  const interactionSubmissions = reactive(new Set());
+  function replacePendingInteractions(channelSessionId, requests) {
+    pendingInteractionRequests.value = [
+      ...pendingInteractionRequests.value.filter(
+        (request) => request.channelSessionId !== channelSessionId,
+      ),
+      ...requests,
+    ];
   }
   function settleInteractions(matches) {
-    for (const [id, submission] of submittedInteractions) {
-      if (matches(submission)) clearInteractionSubmission(id);
-    }
     const queue = pendingInteractionRequests.value;
     const first = queue.findIndex(matches);
     if (first < 0) return 0;
     const remaining = queue.slice(0, first);
-    for (let i = first + 1; i < queue.length; i++) {
-      if (!matches(queue[i])) remaining.push(queue[i]);
+    for (let index = first + 1; index < queue.length; index++) {
+      if (!matches(queue[index])) remaining.push(queue[index]);
     }
     pendingInteractionRequests.value = remaining;
-    if (!pendingInteractionRequest.value) interactionSubmitting.value = false;
     return queue.length - remaining.length;
   }
   const pendingInteractionRequest = computed(() => {
@@ -71,7 +55,17 @@ export const useChatStore = defineStore("chat", () => {
       pendingInteractionRequests.value.find((item) => item.channelSessionId === channel) ?? null
     );
   });
-  const interactionSubmitting = ref(false);
+  const interactionSubmitting = computed(() =>
+    interactionSubmissions.has(pendingInteractionRequest.value?.requestId),
+  );
+  async function runInteractionSubmission(requestId, submit) {
+    interactionSubmissions.add(requestId);
+    try {
+      return await submit();
+    } finally {
+      interactionSubmissions.delete(requestId);
+    }
+  }
   const activeSession = computed(
     () => sessions.value.find((item) => item.sessionId === activeSessionId.value) ?? null,
   );
@@ -129,8 +123,7 @@ export const useChatStore = defineStore("chat", () => {
     activeSessionId.value = "";
     loadingSessions.value = false;
     pendingInteractionRequests.value = [];
-    submittedInteractions.clear();
-    interactionSubmitting.value = false;
+    interactionSubmissions.clear();
   }
   return {
     input,
@@ -145,9 +138,8 @@ export const useChatStore = defineStore("chat", () => {
     loadingSessions,
     pendingInteractionRequest,
     pendingInteractionRequests,
-    recordInteractionSubmission,
-    hasInteractionSubmission,
-    clearInteractionSubmission,
+    runInteractionSubmission,
+    replacePendingInteractions,
     settleInteractions,
     interactionSubmitting,
     ...turnActions,

@@ -8,6 +8,7 @@ import {
   EVENT_FAMILY,
   INTERACTION_EVENT_TYPE,
   readProtocolEventPayload,
+  projectProtocolEventReducerInput,
 } from "@noobot/event-protocol";
 import {
   MESSAGE_CONTENT_EFFECT,
@@ -29,7 +30,11 @@ export function readCliTurnEvent({ event, data }) {
     family: CLI_PROTOCOL_EVENT_FAMILY[event],
   });
   if (!read.valid) return Object.freeze({ event, valid: false, errors: read.errors });
-  return Object.freeze({ event, valid: true, payload: read.payload });
+  const payload =
+    event === INTERACTION_EVENT_TYPE.REQUEST
+      ? projectProtocolEventReducerInput(data)
+      : read.payload;
+  return Object.freeze({ event, valid: true, identity: data.identity, payload });
 }
 
 export function createTurnTracker({ sessionId, turnScopeId }) {
@@ -47,7 +52,6 @@ export function createTurnTracker({ sessionId, turnScopeId }) {
   };
 
   function applyLifecycle(payload) {
-    if (payload.turnScopeId !== turnScopeId) return;
     if (payload.revision > state.revision) state.revision = payload.revision;
     state.dialogProcessId = payload.dialogProcessId;
     if (payload.executionId) state.executionId = payload.executionId;
@@ -70,9 +74,13 @@ export function createTurnTracker({ sessionId, turnScopeId }) {
 
   return {
     state,
-    apply({ event, payload }) {
+    apply(turnEvent) {
+      if (!turnEvent) return null;
+      const { event, identity, payload } = turnEvent;
+      if (identity.sessionId !== sessionId || identity.turnScopeId !== turnScopeId) return null;
       if (event === TURN_LIFECYCLE_WIRE_EVENT) applyLifecycle(payload);
       else if (event === MESSAGE_EVENT_WIRE_EVENT) applyMessage(payload);
+      return turnEvent;
     },
     content: () => state.content,
   };

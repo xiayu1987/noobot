@@ -460,9 +460,6 @@ describe("useChatEngine.interaction-stop: terminal", () => {
         dialogProcessId: "dp-terminal",
       },
       interactionSubmittingValue: true,
-      deps: {
-        clearPendingInteractionIfObsolete: vi.fn(() => true),
-      },
     });
 
     await engine.send(SEND_REQUEST);

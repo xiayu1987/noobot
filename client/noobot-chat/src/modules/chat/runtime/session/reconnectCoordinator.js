@@ -38,8 +38,8 @@ export function createReconnectCoordinator({
     if (!reconnectSessionId || session.isLocal === true) return false;
     let pendingReconnectReplayCount = 0;
     let reconnectReplayQueue = Promise.resolve();
-    const reconnectReplayFailures = [];
-    const directExecutionRestoreCommandIds = new Set();
+    let reconnectReplayFailure;
+    let replaying = true;
     const knownLifecycleSequence = selectSessionRuntimeBucket(
       turnRuntimeRegistry.value,
       reconnectSessionId,
@@ -86,9 +86,6 @@ export function createReconnectCoordinator({
           }));
           const replayPayload = async () => {
             if (isReconnectData) return reconnectReplay.applyReconnectData(packetData);
-            if (directExecutionRestoreCommandIds.has(packetCommandId)) {
-              return { applied: false, reason: "direct_execution_restore_owned" };
-            }
             return reconnectReplay.applyReconnectEvent(protocolEvent, packetData, {
               channelSessionId: reconnectPayload.channelSessionId,
             });
@@ -111,7 +108,8 @@ export function createReconnectCoordinator({
               }));
               return result;
             } catch (error) {
-              reconnectReplayFailures.push(error);
+              if (replaying) reconnectReplayFailure ??= error;
+              else notify({ type: "warning", message: translate("infra.reconnectFailed") });
               const activeTurn = selectCurrentTurnRuntime(
                 turnRuntimeRegistry.value,
                 packetSessionId,
@@ -126,16 +124,16 @@ export function createReconnectCoordinator({
                 errorMessage: String(error?.message || error || "").slice(0, 240),
                 activeTurnAfter: summarizeStateMachineTurn(activeTurn),
               }));
-              throw error;
             }
           };
           pendingReconnectReplayCount += 1;
-          reconnectReplayQueue = reconnectReplayQueue.then(replayAndTrace, replayAndTrace);
+          reconnectReplayQueue = reconnectReplayQueue.then(replayAndTrace);
         },
       })
       .then(async () => {
         await reconnectReplayQueue;
-        if (reconnectReplayFailures.length) throw reconnectReplayFailures[0];
+        replaying = false;
+        if (reconnectReplayFailure) throw reconnectReplayFailure;
         const replayRuntime = selectCurrentTurnRuntime(
           turnRuntimeRegistry.value,
           reconnectSessionId,
@@ -153,7 +151,6 @@ export function createReconnectCoordinator({
           sessionId: reconnectSessionId,
           knownLifecycleSequence,
           pendingReplayCount: pendingReconnectReplayCount,
-          replayFailureCount: reconnectReplayFailures.length,
           activeTurnAfter: summarizeStateMachineTurn(replayRuntime),
         }));
 
@@ -169,10 +166,14 @@ export function createReconnectCoordinator({
         );
         if (!execution) return true;
         const { executionId, rootExecutionId } = execution;
+        const turnScopeId = currentTurn.turnScopeId;
+        const ownsRestore = () => {
+          if (activeSession.value?.sessionId !== reconnectSessionId) return false;
+          const turn = resolveActiveTurn();
+          return turn?.turnScopeId === turnScopeId && !turn.terminal;
+        };
         const requestExecution = async (action, payload, expectedEvent) => {
-          if (activeSession.value?.sessionId !== reconnectSessionId) return;
           const commandId = createSecureId(`reconnect:${action}`);
-          directExecutionRestoreCommandIds.add(commandId);
           logStateMachineDebug("stateMachine.reconnect.executionQuery.before", () => ({
             sessionId: reconnectSessionId,
             commandType: action,
@@ -193,6 +194,7 @@ export function createReconnectCoordinator({
               }),
               { expectedEvents: [expectedEvent] },
             );
+            if (!ownsRestore()) return false;
             const result = await reconnectReplay.applyReconnectEvent(event, data);
             logStateMachineDebug("stateMachine.reconnect.executionQuery.after", () => ({
               sessionId: reconnectSessionId,
@@ -202,7 +204,7 @@ export function createReconnectCoordinator({
               applied: result?.applied === true,
               reason: String(result?.reason || ""),
             }));
-            return result;
+            return ownsRestore();
           } catch (error) {
             logStateMachineDebug("stateMachine.reconnect.executionQuery.failed", () => ({
               sessionId: reconnectSessionId,
@@ -215,21 +217,21 @@ export function createReconnectCoordinator({
               errorMessage: String(error?.message || error || "").slice(0, 240),
             }));
             throw error;
-          } finally {
-            directExecutionRestoreCommandIds.delete(commandId);
           }
         };
         try {
-          await requestExecution(
+          const treeRestored = await requestExecution(
             "execution.tree.get",
             { executionId: "", rootExecutionId },
             StreamEventEnum.EXECUTION_TREE,
           );
-          await requestExecution(
+          if (!treeRestored || !ownsRestore()) return false;
+          const snapshotRestored = await requestExecution(
             "execution.snapshot.get",
             { executionId, rootExecutionId: "" },
             StreamEventEnum.EXECUTION_SNAPSHOT,
           );
+          if (!snapshotRestored || !ownsRestore()) return false;
           logStateMachineDebug("stateMachine.reconnect.executionRestore.complete", () => ({
             sessionId: reconnectSessionId,
             executionId,
@@ -244,6 +246,7 @@ export function createReconnectCoordinator({
             errorCode: String(error?.code || ""),
             errorMessage: String(error?.message || error || "").slice(0, 240),
           }));
+          if (!ownsRestore()) return false;
           logSessionSystemEvent("reconnect.execution_restore_failed", {
             executionId,
             rootExecutionId,
@@ -258,6 +261,7 @@ export function createReconnectCoordinator({
         return true;
       })
       .catch((error) => {
+        replaying = false;
         logThinkingReplayDebug("frontend.thinkingReplay.reconnectFailed", () => ({
           sessionId: reconnectSessionId,
           error: String(error?.message || error || ""),

@@ -118,6 +118,7 @@ async function fixture(t, previous = null, { beforeBuild, beforeWrite, builder }
     createSessionRuntime,
     connectorAccessPort: { access() {}, listUserConnectors() {} },
     getBot: () => state.bot,
+    retainBackgroundTask: access.retainBackgroundTask,
     withBotRetirement: access.withRetirement,
     isBotRetirementFailed: access.isRetirementFailed,
     setBot: (bot) => {

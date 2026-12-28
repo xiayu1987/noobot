@@ -4,7 +4,13 @@
  * SPDX-License-Identifier: MIT
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createReconnectControl, createReconnectData } from "@noobot/agent-transport-protocol";
+import {
+  AGENT_CHANNEL_STATE,
+  AGENT_CHANNEL_STATE_SCOPE,
+  AGENT_COMMAND,
+  createReconnectControl,
+  createReconnectData,
+} from "@noobot/agent-transport-protocol";
 import {
   createCanonicalAssistant,
   createFixture,
@@ -23,6 +29,23 @@ afterEach(() => {
 });
 
 describe("useReconnectReplay", () => {
+  it("projects a live interaction completion after reconnect through the shared reducer", async () => {
+    const { api, mocks } = createFixture();
+    const state = {
+      scope: AGENT_CHANNEL_STATE_SCOPE.TURN,
+      state: AGENT_CHANNEL_STATE.SENDING,
+      sourceEvent: AGENT_COMMAND.INTERACTION_RESPONSE,
+      sessionId: "child",
+      turnScopeId: "turn-1",
+      requestId: "request-1",
+    };
+    await expect(api.applyReconnectEvent(StreamEventEnum.CHANNEL_STATE, state)).resolves.toEqual({
+      applied: true,
+      reason: "interaction_response_projected",
+    });
+    expect(mocks.applyConversationState).toHaveBeenCalledExactlyOnceWith(state);
+  });
+
   it("transport channel_state has no Authority or message side effects", async () => {
     const { api, refs } = createFixture();
     const assistant = createCanonicalAssistant({
@@ -62,7 +85,9 @@ describe("useReconnectReplay", () => {
     ];
 
     await api.applyReconnectData(
-      createReconnectData(reconnectControl, [{ sessionId: "s-1", replayBatch: {} }]),
+      createReconnectData(reconnectControl, [
+        { sessionId: "s-1", replayBatch: { sessionId: "s-1" } },
+      ]),
     );
 
     const assistant = refs.activeSession.value.messages.find(

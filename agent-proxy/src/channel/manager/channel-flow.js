@@ -9,7 +9,7 @@ import {
   CONVERSATION_SOURCE_EVENT,
   UPSTREAM_CLOSE_REASON,
 } from "../../shared/constants.js";
-import { createChannelKey, buildFingerprint } from "../../shared/utils.js";
+import { createChannelKey } from "../../shared/utils.js";
 import { writeAgentProxyRouteDebugEvent } from "../../runtime-events/route-debug-runtime-events.js";
 import { writeAgentTransportDebugEvent } from "../../runtime-events/agent-transport-debug-runtime-events.js";
 import {
@@ -34,35 +34,6 @@ function projectForwardLogIdentity(payload) {
 
 function describeForwardError(error) {
   return String(error?.message || error || "send failed");
-}
-
-function projectResolvedInteractionIdentity(resolvedEnvelope) {
-  const { identity, payload, ordering } = resolvedEnvelope.data;
-  return {
-    persistenceScope: resolvedEnvelope.persistenceScope,
-    dialogProcessId: payload.dialogProcessId,
-    turnScopeId: identity.turnScopeId,
-    sessionId: identity.sessionId,
-    parentSessionId: payload.parentSessionId,
-    sequence: ordering.sequence,
-  };
-}
-
-function buildInteractionConversationPatch({ resolved, hasRemainingInteraction, requestId }) {
-  return {
-    scope: AGENT_CHANNEL_STATE_SCOPE.TURN,
-    sessionId: resolved.sessionId,
-    persistenceScope: resolved.persistenceScope,
-    parentSessionId: resolved.parentSessionId,
-    dialogProcessId: resolved.dialogProcessId,
-    turnScopeId: resolved.turnScopeId,
-    state: hasRemainingInteraction
-      ? AGENT_CHANNEL_STATE.INTERACTION_PENDING
-      : AGENT_CHANNEL_STATE.SENDING,
-    sourceEvent: AGENT_COMMAND.INTERACTION_RESPONSE,
-    seq: resolved.sequence,
-    requestId,
-  };
 }
 
 class ChannelFlowMethods {
@@ -179,21 +150,6 @@ class ChannelFlowMethods {
     });
   }
 
-  settleForwardedInteractionResponse(channel, payload) {
-    const { requestId } = payload.interaction;
-    const resolvedEnvelope = channel.pendingInteractionRequests.get(requestId) || null;
-    channel.pendingInteractionRequests.delete(requestId);
-    if (!resolvedEnvelope) return;
-    const resolved = projectResolvedInteractionIdentity(resolvedEnvelope);
-    const hasRemainingInteraction = Array.from(channel.pendingInteractionRequests.values()).some(
-      (envelope) => envelope.data.identity.turnScopeId === resolved.turnScopeId,
-    );
-    this.updateConversationState(
-      channel,
-      buildInteractionConversationPatch({ resolved, hasRemainingInteraction, requestId }),
-    );
-  }
-
   forwardToUpstream(channel, payload) {
     if (channel.transport.socket?.readyState !== this.WebSocket.OPEN) {
       this.logForwardSkipped(channel, payload);
@@ -204,9 +160,6 @@ class ChannelFlowMethods {
       channel.transport.socket.send(JSON.stringify(payload));
       if (RUN_COMMAND_TYPES.includes(commandType)) channel.transport.claimPurpose("run");
       this.logForwardSent(channel, payload);
-      if (commandType === AGENT_COMMAND.INTERACTION_RESPONSE) {
-        this.settleForwardedInteractionResponse(channel, payload);
-      }
       return true;
     } catch (error) {
       this.logForwardError(channel, payload, error);
@@ -225,7 +178,6 @@ class ChannelFlowMethods {
     });
     const channel = this.ensureChannel(channelKey, payload);
 
-    const nextPayloadFingerprint = buildFingerprint(payload);
     const hasReusableUpstream = channel.transport.socket?.readyState === this.WebSocket.OPEN;
     const isActiveChannelStatus =
       channel.activity.phase === CHANNEL_ACTIVITY_PHASE.RUNNING ||
@@ -262,7 +214,6 @@ class ChannelFlowMethods {
     if (keepExistingRun) return;
 
     channel.startPayload = { ...payload };
-    channel.startFingerprint = nextPayloadFingerprint;
     const previousActivityPhase = channel.activity.phase;
     const previousTransportPhase = channel.transport.phase;
     channel.eventJournal.reset();

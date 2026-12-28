@@ -219,34 +219,23 @@ test("native browser executable prefers the client-resolved dependency path", ()
 });
 
 test("native process termination waits for the Windows process tree to exit", async () => {
-  const calls = [];
-  let releaseSnapshot;
-  let alive = true;
+  const snapshot = Promise.withResolvers();
+  let settled = false;
   const terminated = terminateProcessTree(123, {
     graceMs: 100,
     settleMs: 100,
     controlTimeoutMs: 1000,
     platform: "win32",
-    execFileImpl: (...args) => {
-      calls.push(args);
-      releaseSnapshot = () => {
-        alive = false;
-        args[3](null, "[]");
-      };
+    windowsProcessesImpl: {
+      open: () => null,
+      snapshot: () => snapshot.promise,
     },
-    processKill: () => {
-      if (!alive) throw Object.assign(new Error("gone"), { code: "ESRCH" });
-    },
-  });
-  let settled = false;
-  terminated.then(() => {
+  }).then(() => {
     settled = true;
   });
   await Promise.resolve();
   assert.equal(settled, false);
-  assert.equal(calls[0][0], "powershell.exe");
-  assert.match(calls[0][1].at(-1), /SELECT ProcessId, ParentProcessId, CreationDate/);
-  releaseSnapshot();
+  snapshot.resolve(new Map());
   await terminated;
   assert.equal(settled, true);
 });

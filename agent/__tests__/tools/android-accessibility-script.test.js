@@ -21,6 +21,7 @@ function environment(overrides = {}) {
     assertSession: async () => {},
     execute: async (request) => {
       calls.push(request);
+      if (request.operation === "wait") return { state: "completed", changed: true };
       return {
         state: "completed",
         exitCode: 0,
@@ -38,6 +39,23 @@ function environment(overrides = {}) {
 const run = (script_body, env = environment(), args = {}) =>
   runAccessibilityScript({ script_body, arguments: args }, env);
 
+test("malformed snapshots fail even when guest code suppresses errors", async () => {
+  for (const invalid of [
+    { snapshotId: "invalid" },
+    { nodes: [null] },
+    { nodes: [{ id: 1 }, { id: 1 }] },
+    { nodes: [{ id: 2 }] },
+    { nodes: [{ id: contract.integerRanges.nodeId[1] + 1 }] },
+  ]) {
+    const env = environment();
+    const execute = env.execute;
+    env.execute = async (request) => ({ ...(await execute(request)), ...invalid });
+    const result = await run("try { await android.snapshot(); } catch {} return true;", env);
+    assert.equal(result.code, "INVALID_NATIVE_SNAPSHOT");
+    assert.equal(env.calls.length, 1);
+  }
+});
+
 test("script contract covers every native operation", () => {
   assert.deepEqual(
     new Set(Object.values(methods).map((spec) => spec.operation)),
@@ -50,6 +68,15 @@ test("script contract covers every native operation", () => {
   }
 });
 test("controller setters never become reads or reset aliases", () => {
+  assert.throws(
+    () =>
+      validateAccessibilityRequest({
+        operation: "magnification",
+        snapshotId: crypto.randomUUID(),
+        reset: false,
+      }),
+    /UI_INVALID_PARAMETERS/u,
+  );
   for (const args of [[], [{}], [{ reset: true }], [{ reset: false }]]) {
     assert.throws(
       () => accessibilityMethodRequest("magnification.set", args),
@@ -119,6 +146,41 @@ test("text input uses trusted snapshot and per-call validation", async () => {
   const invalid = await run(`await (await android.find({editable:true})).setText('a\\nb');`, env);
   assert.equal(invalid.ok, false);
   assert.equal(env.calls.length, 3);
+});
+test("wait results determine the lifetime of the original page and nodes", async () => {
+  for (const changed of [true, false, undefined, 1]) {
+    const env = environment();
+    const execute = env.execute;
+    env.execute = async (request) => {
+      const result = await execute(request);
+      return request.operation === "wait" ? { ...result, changed } : result;
+    };
+    const result = await run(
+      `const page = await android.snapshot();
+      const button = page.find({id:1});
+      try { await page.waitForChange(); } catch {}
+      await button.click();`,
+      env,
+    );
+    if (changed === false) {
+      assert.equal(result.ok, true);
+      assert.equal(env.calls[2].snapshotId, env.calls[1].snapshotId);
+    } else {
+      assert.equal(result.code, changed === true ? "STALE_NODE" : "INVALID_NATIVE_WAIT");
+      assert.equal(env.calls.length, 2);
+    }
+  }
+});
+test("waitFor stops on device timeout without an extra snapshot", async () => {
+  const env = environment();
+  const execute = env.execute;
+  env.execute = async (request) => ({ ...(await execute(request)), changed: false });
+  const result = await run("await android.waitFor({id:3}, {timeoutMs:1000});", env);
+  assert.equal(result.code, "WAIT_TIMEOUT");
+  assert.deepEqual(
+    env.calls.map(({ operation }) => operation),
+    ["snapshot", "wait"],
+  );
 });
 test("waitFor binds the matching snapshot and reads selector fields once", async () => {
   const env = environment();

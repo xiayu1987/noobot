@@ -13,6 +13,11 @@ import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { STORAGE_RECORD_STORE } from "@noobot/storage-protocol";
 import {
   BACKGROUND_TASK_STATE as state,
+  BACKGROUND_TASK_VERSION,
+  backgroundTaskProcess,
+  migrateBackgroundTask,
+  taskAtRevision,
+  taskActions,
   assertBackgroundTaskTransition,
   isBackgroundTaskTerminal,
   requireBackgroundTaskIdentity,
@@ -23,6 +28,24 @@ import {
   encryptPayloadBySessionId,
   decryptPayloadBySessionId,
 } from "../../shared/utils/session-crypto.js";
+
+function describeExecution(resource, environment, cwd) {
+  const target = backgroundTaskProcess(resource);
+  return {
+    environment: environment ?? null,
+    cwd: cwd ?? null,
+    kind: resource?.kind ?? null,
+    pid: target?.pid ?? null,
+    instanceId: target?.jobId ?? randomUUID(),
+    startToken: target?.startToken ?? null,
+  };
+}
+
+function hasTaskArtifacts(result) {
+  return [result.resourceRefs, result.mutationRefs, result.transferEnvelopes].some(
+    (refs) => refs?.length,
+  );
+}
 
 const collections = [
   "tasks",
@@ -56,16 +79,40 @@ function requireScope(scope) {
   return scope;
 }
 function isOwned(task, scope) {
+  if (!task) return false;
+  Object.assign(task, migrateBackgroundTask(task));
   requireBackgroundTaskHistory(task);
   return task.userId === scope.userId && task.sessionId === scope.sessionId;
+}
+
+function withActivity(task) {
+  const { activityPayload, ...base } = task;
+  return activityPayload
+    ? { ...base, ...decryptPayloadBySessionId(activityPayload, task.sessionId) }
+    : base;
+}
+export async function saveActivities(scope, updates) {
+  return withTaskCollection(scope, async (store) => {
+    const writes = [];
+    const requests = [];
+    for (const { id, activity } of updates) {
+      const task = await store.get("tasks", id);
+      if (!task || !isOwned(task, scope) || isBackgroundTaskTerminal(task.status)) continue;
+      if (task.operation === "stopping") requests.push(task);
+      task.activityPayload = encryptPayloadBySessionId(activity, scope.sessionId);
+      writes.push({ collection: "tasks", key: id, type: "replace", value: task });
+    }
+    if (writes.length) await store.commit(writes);
+    return requests;
+  });
 }
 async function detail(store, scope, taskId) {
   const task = await store.get("tasks", taskId);
   if (!task || !isOwned(task, scope)) throw new RangeError("Unknown background task");
-  if (!isBackgroundTaskTerminal(task.status)) return { ...task, result: null };
+  if (!isBackgroundTaskTerminal(task.status)) return { ...withActivity(task), result: null };
   const encrypted = await store.get("results", taskId);
   if (!encrypted) throw new Error("Missing settled task result");
-  return { ...task, result: decryptPayloadBySessionId(encrypted, scope.sessionId) };
+  return { ...withActivity(task), result: decryptPayloadBySessionId(encrypted, scope.sessionId) };
 }
 async function exists(file) {
   try {
@@ -111,19 +158,25 @@ export async function withTaskRemovalBarrier(scope, remove) {
 export async function withTaskSnapshot(scope, filters, operation) {
   requireScope(scope);
   const { turnScopeId, status } = filters ?? {};
-  if (status !== undefined) isBackgroundTaskTerminal(status);
+  if (status !== undefined && status !== "overdue") isBackgroundTaskTerminal(status);
   if (!(await exists(headPath(storeRoot(scope.sessionDir))))) return operation([], 0);
   return withTaskCollection(scope, async (store) => {
     let ids;
     if (turnScopeId !== undefined) ids = (await store.get("turns", turnScopeId)) ?? [];
-    else if (status === state.OVERDUE) ids = (await store.entries("overdue")).map(([id]) => id);
     const tasks = ids
       ? await Promise.all(ids.map((id) => store.get("tasks", id)))
       : (await store.entries("tasks")).map(([, task]) => task);
     return operation(
-      tasks.filter(
-        (task) => isOwned(task, scope) && (status === undefined || task.status === status),
-      ),
+      tasks
+        .filter(
+          (task) =>
+            isOwned(task, scope) &&
+            (status === undefined ||
+              (status === "overdue"
+                ? task.health === "overdue" && !isBackgroundTaskTerminal(task.status)
+                : task.status === status)),
+        )
+        .map(withActivity),
       (await store.get("lifecycle", "sequence")) ?? 0,
     );
   });
@@ -165,10 +218,19 @@ async function readEventTask(store, scope, taskId) {
   return task;
 }
 
+async function appendActiveTasks(store, scope, records, changes) {
+  for (const [id] of await store.entries("owners")) {
+    if (records.has(id)) continue;
+    const task = await readEventTask(store, scope, id);
+    if (task.activityPayload) changes.push(withActivity(task));
+  }
+}
+
 export async function readTaskChanges(
   scope,
   afterSequence,
   limit = QUANTITY_THRESHOLDS.backgroundTasks.eventBatchSize,
+  includeActivity = false,
 ) {
   requireScope(scope);
   const batchLimit = QUANTITY_THRESHOLDS.backgroundTasks.eventBatchSize;
@@ -194,17 +256,14 @@ export async function readTaskChanges(
         task = await readEventTask(store, scope, event.taskId);
         records.set(event.taskId, task);
       }
-      const history = task.changes.slice(0, event.revision);
-      const change = history.at(-1);
-      if (change?.revision !== event.revision) throw new Error("Missing task event revision");
-      changes.push({
-        ...task,
-        revision: change.revision,
-        status: change.status,
-        settledAt: isBackgroundTaskTerminal(change.status) ? change.occurredAt : null,
-        changes: history,
-      });
+      changes.push(
+        event.revision === task.revision
+          ? withActivity(task)
+          : taskAtRevision(task, event.revision),
+      );
     }
+    if (includeActivity && throughSequence === sequence)
+      await appendActiveTasks(store, scope, records, changes);
     return { sequence: throughSequence, changes };
   });
 }
@@ -216,7 +275,7 @@ export async function readTaskOwners(scope) {
     const owners = [];
     for (const [id, owner] of await store.entries("owners")) {
       const task = await store.get("tasks", id);
-      if (isOwned(task, scope)) owners.push({ task, owner });
+      if (isOwned(task, scope)) owners.push({ task: withActivity(task), owner });
     }
     return owners;
   });
@@ -237,7 +296,21 @@ export class TaskRepository {
     this.#scope = requireScope(scope);
   }
 
-  async accept(source, { startedAt, acceptedAt, overdueAt, resource = null, supervisorResource }) {
+  async accept(
+    source,
+    {
+      startedAt,
+      acceptedAt,
+      overdueAt,
+      resource = null,
+      supervisorResource,
+      environment,
+      cwd,
+      activity,
+      title,
+      purpose,
+    },
+  ) {
     const identity = requireBackgroundTaskIdentity(source);
     if (identity.userId !== this.#scope.userId || identity.sessionId !== this.#scope.sessionId)
       throw new Error("Task scope mismatch");
@@ -250,16 +323,31 @@ export class TaskRepository {
       throw new RangeError("Invalid task deadlines");
     const executionResource = requireBackgroundTaskResource(resource);
     const ownerResource = requireBackgroundTaskResource(supervisorResource);
+    const initial = {
+      status: state.RUNNING,
+      health: "healthy",
+      operation: "idle",
+      canStop: Boolean(ownerResource || executionResource),
+      canForce: Boolean(executionResource),
+      hidden: false,
+    };
     const task = {
+      version: BACKGROUND_TASK_VERSION,
+      title: title ?? "",
+      purpose: purpose ?? "",
+      ...(activity
+        ? { activityPayload: encryptPayloadBySessionId(activity, this.#scope.sessionId) }
+        : {}),
+      execution: describeExecution(executionResource, environment, cwd),
       taskId: randomUUID(),
       ...identity,
       startedAt,
       acceptedAt,
       overdueAt,
-      status: state.RUNNING,
+      ...initial,
       settledAt: null,
       revision: 1,
-      changes: [{ revision: 1, status: state.RUNNING, occurredAt: acceptedAt }],
+      changes: [{ revision: 1, ...initial, occurredAt: acceptedAt }],
     };
     return withTaskCollection(this.#scope, async (store) => {
       if (await store.get("lifecycle", "closing"))
@@ -287,13 +375,16 @@ export class TaskRepository {
           value: [...(ids ?? []), task.taskId],
         },
       ]);
-      return task;
+      return withActivity(task);
     });
   }
 
-  async transition(task, status, result) {
-    assertBackgroundTaskTransition(task.status, status);
-    const terminal = isBackgroundTaskTerminal(status);
+  async transition(task, change, result, activity) {
+    const patch = typeof change === "string" ? { status: change } : change;
+    const { status = task.status } = patch;
+    const displayOnly = typeof patch.hidden === "boolean";
+    if (!displayOnly) assertBackgroundTaskTransition(task.status, status);
+    const terminal = !displayOnly && isBackgroundTaskTerminal(status);
     if (terminal !== (result !== undefined))
       throw new TypeError("Only settled tasks require a result");
     return withTaskCollection(this.#scope, async (store) => {
@@ -309,21 +400,39 @@ export class TaskRepository {
           code: "BACKGROUND_TASK_CONFLICT",
         });
       const occurredAt = Date.now();
+      const previous = prior.changes.at(-1);
+      const { occurredAt: ignored, displayOnly: wasDisplay, legacyStatus, ...base } = previous;
+      const revision = prior.revision + 1;
+      const fields = displayOnly ? { ...base, hidden: patch.hidden } : { ...base, ...patch };
+      if (terminal)
+        Object.assign(fields, {
+          operation: "idle",
+          deadlineAt: null,
+          canStop: false,
+          canForce: false,
+          health: patch.health ?? "healthy",
+          reason: patch.reason ?? null,
+          hidden: false,
+        });
       const next = {
         ...prior,
-        status,
-        settledAt: terminal ? occurredAt : null,
-        revision: prior.revision + 1,
+        ...fields,
+        revision,
+        settledAt: terminal ? occurredAt : prior.settledAt,
         changes: [
-          ...requireBackgroundTaskHistory(prior),
-          { revision: prior.revision + 1, status, occurredAt },
+          ...prior.changes,
+          { ...fields, revision, occurredAt, ...(displayOnly ? { displayOnly: true } : {}) },
         ],
       };
+      if (activity)
+        next.activityPayload = encryptPayloadBySessionId(activity, this.#scope.sessionId);
+      requireBackgroundTaskHistory(next);
       const mutations = [{ collection: "tasks", key, type: "replace", value: next }];
-      if (status === state.OVERDUE)
+      const indexed = await store.get("overdue", key);
+      const overdue = next.health === "overdue" && !isBackgroundTaskTerminal(status);
+      if (overdue && !indexed)
         mutations.push({ collection: "overdue", key, type: "insert", value: true });
-      if (prior.status === state.OVERDUE)
-        mutations.push({ collection: "overdue", key, type: "delete" });
+      if (!overdue && indexed) mutations.push({ collection: "overdue", key, type: "delete" });
       if (terminal) {
         mutations.push({ collection: "owners", key, type: "delete" });
         mutations.push({
@@ -332,18 +441,20 @@ export class TaskRepository {
           type: "insert",
           value: encryptPayloadBySessionId(result, this.#scope.sessionId),
         });
-        if (
-          result.resourceRefs?.length ||
-          result.mutationRefs?.length ||
-          result.transferEnvelopes?.length
-        )
+        if (hasTaskArtifacts(result))
           mutations.push({ collection: "artifacts", key, type: "insert", value: true });
       }
       await commitTaskChange(store, next, mutations);
-      return next;
+      return withActivity(next);
     });
   }
 
+  async display(taskId, action) {
+    const task = await this.detail(taskId);
+    if (!taskActions(task).includes(action) || !["archive", "hide", "restore"].includes(action))
+      throw new Error("Task display action unavailable");
+    return this.transition(task, { hidden: action !== "restore" });
+  }
   async detail(taskId) {
     if (!(await exists(headPath(storeRoot(this.#scope.sessionDir)))))
       throw new RangeError("Unknown background task");

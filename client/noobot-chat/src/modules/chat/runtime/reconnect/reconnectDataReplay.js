@@ -113,13 +113,13 @@ async function replaySessionEventTail(sessionEntry, applyTurnLifecycleEnvelope) 
   }));
 }
 
-async function activateRecoverableSession(recoverableSessionId, callbacks) {
+async function activateRecoverableSession(recoverableSessionId, requestedSessionId, callbacks) {
   const { ensureReconnectSessionActive, isCurrentActiveSession } = callbacks;
   if (!recoverableSessionId) return;
   logStateMachineDebug("stateMachine.reconnect.activation.before", () => ({
     sessionId: recoverableSessionId,
   }));
-  await ensureReconnectSessionActive(recoverableSessionId);
+  await ensureReconnectSessionActive(recoverableSessionId, requestedSessionId);
   logStateMachineDebug("stateMachine.reconnect.activation.after", () => ({
     sessionId: recoverableSessionId,
     active: isCurrentActiveSession(recoverableSessionId),
@@ -141,15 +141,6 @@ async function hydrateActiveSession(sessionEntry, callbacks) {
     turnScopeId: activeTurn.turnScopeId,
     hydrated: hydrated === true,
   }));
-}
-
-async function replayPendingInteractions(sessionEntry, applyPendingInteraction) {
-  const channelSessionId = sessionEntry.replayBatch.sessionId;
-  for (const interaction of sessionEntry.replayBatch.pendingInteractions) {
-    await applyPendingInteraction(projectProtocolEventReducerInput(interaction), {
-      channelSessionId,
-    });
-  }
 }
 
 function logReconnectComplete(partition, recoverableSessionId) {
@@ -179,11 +170,18 @@ export async function applyReconnectDataReplay({
   hydrateActiveSessionBeforeReplay,
   applyTurnLifecycleEnvelope,
   applyTurnLifecycleSnapshot,
-  applyPendingInteraction,
+  applyPendingInteractionSnapshot,
 }) {
   const partition = partitionReconnectSessions(reconnectData);
   const { invalidSessions, reconnectSessions } = partition;
   logReconnectPlan(partition);
+  for (const sessionEntry of reconnectSessions) {
+    const { sessionId, pendingInteractions } = sessionEntry.replayBatch;
+    applyPendingInteractionSnapshot(
+      sessionId,
+      pendingInteractions.map(projectProtocolEventReducerInput),
+    );
+  }
   await reconcileInvalidSessions(invalidSessions, reconcileSessionState);
   applyReplaySnapshots(reconnectSessions, applyTurnLifecycleSnapshot);
   for (const sessionEntry of reconnectSessions) {
@@ -193,7 +191,7 @@ export async function applyReconnectDataReplay({
     reconnectSessions,
     reconnectData.identity.sessionId,
   );
-  await activateRecoverableSession(recoverableSessionId, {
+  await activateRecoverableSession(recoverableSessionId, reconnectData.identity.sessionId, {
     ensureReconnectSessionActive,
     isCurrentActiveSession,
   });
@@ -202,9 +200,6 @@ export async function applyReconnectDataReplay({
       isCurrentActiveSession,
       hydrateActiveSessionBeforeReplay,
     });
-  }
-  for (const sessionEntry of reconnectSessions) {
-    await replayPendingInteractions(sessionEntry, applyPendingInteraction);
   }
   logReconnectComplete(partition, recoverableSessionId);
 }

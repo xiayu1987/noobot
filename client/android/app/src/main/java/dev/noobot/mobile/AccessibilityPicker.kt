@@ -26,7 +26,7 @@ import androidx.compose.ui.semantics.Role
 
 internal object AccessibilityCategories {
     val names = AccessibilityContract.categories.values.distinct()
-    val initial = setOf("read", "nodes", "text")
+    val initial = setOf(AccessibilityScope.snapshotCategory, "nodes", "text")
     fun label(name: String) = Strings.text(labels.getValue(name))
     private val labels = mapOf(
             "read" to R.string.accessibility_read, "nodes" to R.string.accessibility_nodes,
@@ -57,7 +57,7 @@ internal fun accessOption(label: String, checked: Boolean, change: (Boolean) -> 
 internal data class AccessChoices(
     val title: Int, val names: List<String>, val initial: Set<String>,
     val confirm: Int = R.string.confirm, val label: (String) -> String = { it },
-    val allowEmpty: Boolean = false,
+    val canConfirm: (Set<String>) -> Boolean = { it.isNotEmpty() },
     val apply: (Set<String>) -> Unit,
 )
 
@@ -79,7 +79,7 @@ internal fun accessPicker(choices: AccessChoices, dismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(enabled = selected.isNotEmpty() || choices.allowEmpty,
+            TextButton(enabled = choices.canConfirm(selected),
                 onClick = { dismiss(); choices.apply(selected) }) { Text(Strings.text(choices.confirm)) }
         },
         dismissButton = { TextButton(onClick = dismiss) { Text(Strings.text(R.string.cancel)) } },

@@ -5,7 +5,7 @@
  */
 import { requireFunctionDependencies } from "@noobot/shared/value";
 import { createSessionAggregateVersionManager } from "./sessionAggregateVersionManager.js";
-import { applySendErrorState, finalizeSendCleanup } from "./sendFinalize.js";
+import { applySendErrorState } from "./sendFinalize.js";
 import { prepareChatSend } from "./sendPrepare.js";
 import { SESSION_RUN_EVENT } from "../sessionRunStateMachine.js";
 import {
@@ -187,10 +187,6 @@ export function createChatEngineSender({
       debugLogger.error({ error });
       return false;
     } finally {
-      finalizeSendCleanup({
-        pendingInteractionRequest,
-        interactionSubmitting,
-      });
       debugLogger.cleanup({
         pendingInteractionRequest,
         interactionSubmitting,

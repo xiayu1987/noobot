@@ -279,14 +279,14 @@ export class WsRouter {
       return;
     }
     if (EXECUTION_QUERY_COMMAND_TYPES.includes(commandType)) {
-      this._forwardExecutionQuery(socket, command, commandType);
+      this._forwardScopedCommand(socket, command, PENDING_COMMAND_KIND.EXECUTION_QUERY);
       return;
     }
-    if (
-      commandType === AGENT_COMMAND.STOP ||
-      commandType === AGENT_COMMAND.INTERJECT ||
-      commandType === AGENT_COMMAND.INTERACTION_RESPONSE
-    ) {
+    if (commandType === AGENT_COMMAND.INTERACTION_RESPONSE) {
+      this._forwardScopedCommand(socket, command, PENDING_COMMAND_KIND.INTERACTION_RESPONSE);
+      return;
+    }
+    if (commandType === AGENT_COMMAND.STOP || commandType === AGENT_COMMAND.INTERJECT) {
       this._forwardScopedCommand(socket, command);
       return;
     }
@@ -312,37 +312,12 @@ export class WsRouter {
     });
   }
 
-  _forwardScopedCommand(socket, command) {
+  _forwardScopedCommand(socket, command, pendingKind) {
     const targetChannel = this.channelManager.resolveChannelFromSocketMessage(socket, command);
-    if (!targetChannel) {
-      this.channelManager.sendSocketError(socket, {
-        code: AGENT_TRANSPORT_ERROR_CODE.UPSTREAM_UNAVAILABLE,
-        identity: command.identity,
-      });
-      return;
-    }
-    if (!this.channelManager.hasChannelPermission(targetChannel, socket)) {
-      this.channelManager.sendSocketError(socket, {
-        code: AGENT_TRANSPORT_ERROR_CODE.PERMISSION_DENIED,
-        params: { action: command.commandType },
-        identity: command.identity,
-      });
-      return;
-    }
-    if (this.channelManager.forwardToUpstream(targetChannel, command)) return;
-    this.channelManager.sendSocketError(socket, {
-      code: AGENT_TRANSPORT_ERROR_CODE.UPSTREAM_UNAVAILABLE,
-      identity: command.identity,
-    });
-  }
-
-  _forwardExecutionQuery(socket, payload, commandType) {
-    const targetChannel = this.channelManager.resolveChannelFromSocketMessage(socket, payload);
-    const { commandId } = payload;
     if (!targetChannel) {
       this._sendCommandFailure(
         socket,
-        payload,
+        command,
         this._commandError(socket, AGENT_TRANSPORT_ERROR_CODE.UPSTREAM_UNAVAILABLE),
       );
       return;
@@ -350,24 +325,36 @@ export class WsRouter {
     if (!this.channelManager.hasChannelPermission(targetChannel, socket)) {
       this._sendCommandFailure(
         socket,
-        payload,
+        command,
         this._commandError(socket, AGENT_TRANSPORT_ERROR_CODE.PERMISSION_DENIED, {
-          action: commandType,
+          action: command.commandType,
         }),
       );
       return;
     }
-    const pending = { channelKey: targetChannel.key, kind: PENDING_COMMAND_KIND.EXECUTION_QUERY };
-    this.channelManager.commandRegistry.register(commandId, {
-      ...pending,
-      socket,
-      settle: (envelope) => this.channelManager.sendSocketEvent(socket, envelope),
-    });
-    if (this.channelManager.forwardToUpstream(targetChannel, payload)) return;
-    this.channelManager.commandRegistry.take(commandId, pending, "forward_failed");
+    const { commandId } = command;
+    const registry = this.channelManager.commandRegistry;
+    const pending = pendingKind && { channelKey: targetChannel.key, kind: pendingKind };
+    if (pending) {
+      if (registry.has(commandId)) {
+        this._sendCommandFailure(
+          socket,
+          command,
+          this._commandError(socket, AGENT_TRANSPORT_ERROR_CODE.COMMAND_ALREADY_PENDING),
+        );
+        return;
+      }
+      registry.register(commandId, {
+        ...pending,
+        socket,
+        settle: (envelope) => this.channelManager.sendSocketEvent(socket, envelope),
+      });
+    }
+    if (this.channelManager.forwardToUpstream(targetChannel, command)) return;
+    if (pending) registry.take(commandId, pending, "forward_failed");
     this._sendCommandFailure(
       socket,
-      payload,
+      command,
       this._commandError(socket, AGENT_TRANSPORT_ERROR_CODE.UPSTREAM_UNAVAILABLE),
     );
   }

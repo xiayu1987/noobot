@@ -7,10 +7,47 @@ import { isObjectLike } from "@noobot/shared/value";
 
 export const TASK_HANDOFF = "background_task.accepted";
 
+export const BACKGROUND_TASK_VERSION = 2;
+export const BACKGROUND_TASK_STATE = Object.freeze({
+  QUEUED: "queued",
+  RUNNING: "running",
+  UNKNOWN: "unknown",
+  SUCCEEDED: "succeeded",
+  FAILED: "failed",
+  CANCELLED: "cancelled",
+});
+const terminal = new Set(["succeeded", "failed", "cancelled"]);
+const health = new Set(["healthy", "overdue", "unresponsive", "disconnected", "unknown"]);
+const operations = new Set(["idle", "stopping", "reconciling", "stop_failed", "reconcile_failed"]);
+
+export function isBackgroundTaskTerminal(status) {
+  if (!Object.values(BACKGROUND_TASK_STATE).includes(status))
+    throw new TypeError("Unknown background task state: " + status);
+  return terminal.has(status);
+}
+export function assertBackgroundTaskTransition(from, to) {
+  if (isBackgroundTaskTerminal(from) || to === "queued")
+    throw new Error("Invalid background task transition: " + from + " -> " + to);
+  isBackgroundTaskTerminal(to);
+}
+
+export function taskActions(task) {
+  const actions = ["view_output"];
+  if (isBackgroundTaskTerminal(task.status))
+    return [...actions, task.hidden ? "restore" : "archive"];
+  if (["stopping", "reconciling"].includes(task.operation)) return actions;
+  actions.push("reconcile");
+  if (task.canStop) {
+    actions.push(task.stopRequestedAt ? "retry_stop" : "stop");
+    if (task.canForce && (task.stopRequestedAt || task.health === "overdue"))
+      actions.push("force_stop");
+  }
+  if (task.hidden) actions.push("restore");
+  else if (task.status === "unknown") actions.push("hide");
+  return actions;
+}
 export function projectTaskSummary(task) {
-  const { taskId, startedAt, acceptedAt, overdueAt, revision, status, settledAt } = task;
-  return {
-    ...requireBackgroundTaskIdentity(task),
+  const {
     taskId,
     startedAt,
     acceptedAt,
@@ -18,66 +55,157 @@ export function projectTaskSummary(task) {
     revision,
     status,
     settledAt,
+    health,
+    operation,
+    operationId,
+    deadlineAt,
+    reason,
+    checkedAt,
+    hidden,
+    heartbeatAt,
+    lastOutputAt,
+    latestOutput,
+    progress,
+    progressAt,
+    title,
+    purpose,
+  } = task;
+  return {
+    ...requireBackgroundTaskIdentity(task),
+    version: BACKGROUND_TASK_VERSION,
+    taskId,
+    startedAt,
+    acceptedAt,
+    overdueAt,
+    revision,
+    status,
+    settledAt,
+    health,
+    operation,
+    operationId,
+    deadlineAt,
+    reason,
+    checkedAt,
+    hidden,
+    heartbeatAt,
+    lastOutputAt,
+    latestOutput,
+    progress,
+    progressAt,
+    title,
+    purpose,
+    availableActions: taskActions(task),
   };
 }
 
-export const BACKGROUND_TASK_STATE = Object.freeze({
-  RUNNING: "running",
-  OVERDUE: "overdue",
-  STOPPING: "stopping",
-  RECONCILING: "reconciling",
-  SUCCEEDED: "succeeded",
-  FAILED: "failed",
-  CANCELLED: "cancelled",
-  TIMED_OUT: "timed_out",
-});
-
-const state = BACKGROUND_TASK_STATE;
-const terminal = new Set([state.SUCCEEDED, state.FAILED, state.CANCELLED, state.TIMED_OUT]);
-const allowed = new Map([
-  [state.RUNNING, [state.OVERDUE, state.STOPPING, state.RECONCILING, ...terminal]],
-  [state.OVERDUE, [state.STOPPING, state.RECONCILING, ...terminal]],
-  [state.STOPPING, [state.RECONCILING, ...terminal]],
-  [state.RECONCILING, [...terminal]],
-]);
-
-export function isBackgroundTaskTerminal(status) {
-  if (terminal.has(status)) return true;
-  if (!allowed.has(status)) throw new TypeError(`Unknown background task state: ${status}`);
-  return false;
+export function migrateBackgroundTask(task) {
+  if (task.version === BACKGROUND_TASK_VERSION) return task;
+  if (task.version !== undefined && task.version !== 1)
+    throw new Error("Unsupported background task version");
+  let stopRequestedAt = null;
+  let currentHealth = "healthy";
+  const changes = task.changes.map(({ revision, status, occurredAt }) => {
+    const legacyStatus = status;
+    let operation = "idle";
+    if (status === "overdue") {
+      currentHealth = "overdue";
+      status = "running";
+    }
+    if (status === "stopping") {
+      operation = status;
+      stopRequestedAt = occurredAt;
+      status = "running";
+    }
+    if (status === "reconciling") {
+      operation = status;
+      status = "unknown";
+      currentHealth = "unknown";
+    }
+    if (status === "timed_out") {
+      status = "failed";
+      currentHealth = "overdue";
+    }
+    if (isBackgroundTaskTerminal(status))
+      currentHealth = legacyStatus === "timed_out" ? "overdue" : "healthy";
+    return {
+      revision,
+      occurredAt,
+      status,
+      operation,
+      health: currentHealth,
+      stopRequestedAt,
+      legacyStatus,
+    };
+  });
+  const { occurredAt, legacyStatus, ...last } = changes.at(-1);
+  return { ...task, ...last, changes, version: BACKGROUND_TASK_VERSION };
 }
-
-export function assertBackgroundTaskTransition(from, to) {
-  if (!allowed.get(from)?.includes(to)) {
-    throw new Error(`Invalid background task transition: ${from} -> ${to}`);
+export function taskAtRevision(task, revision) {
+  const changes = task.changes.slice(0, revision);
+  const change = changes.at(-1);
+  if (change?.revision !== revision) throw new Error("Missing task event revision");
+  const { occurredAt, legacyStatus, ...snapshot } = change;
+  const base = {
+    ...requireBackgroundTaskIdentity(task),
+    taskId: task.taskId,
+    version: task.version,
+    startedAt: task.startedAt,
+    acceptedAt: task.acceptedAt,
+    overdueAt: task.overdueAt,
+    execution: task.execution,
+    title: task.title,
+    purpose: task.purpose,
+  };
+  return {
+    ...base,
+    ...snapshot,
+    changes,
+    settledAt: isBackgroundTaskTerminal(change.status) ? task.settledAt : null,
+  };
+}
+function validateRevisionTransition(prior, change, acceptedAt) {
+  if (change.operation !== "idle" && isBackgroundTaskTerminal(change.status))
+    throw new TypeError("Terminal task has a pending operation");
+  if (!prior) {
+    if (change.status !== "running" || change.occurredAt !== acceptedAt)
+      throw new TypeError("Invalid background task acceptance history");
+    return;
   }
+  if (!change.displayOnly) return assertBackgroundTaskTransition(prior.status, change.status);
+  if (
+    prior.status !== change.status ||
+    prior.operation !== change.operation ||
+    prior.health !== change.health
+  )
+    throw new Error("Invalid display transition");
 }
 
 export function requireBackgroundTaskHistory(task) {
   const changes = task.changes;
-  if (!Array.isArray(changes) || !changes.length || changes.length !== task.revision) {
+  if (!Array.isArray(changes) || !changes.length || changes.length !== task.revision)
     throw new TypeError("Background task requires a complete revision history");
-  }
-  let prior;
+  let prior,
+    settledAt = null;
   for (const change of changes) {
     if (
-      change.revision !== (prior ? prior.revision + 1 : 1) ||
+      change.revision !== (prior?.revision ?? 0) + 1 ||
       !Number.isSafeInteger(change.occurredAt) ||
-      change.occurredAt < 0
-    ) {
+      change.occurredAt < 0 ||
+      !health.has(change.health) ||
+      !operations.has(change.operation)
+    )
       throw new TypeError("Invalid background task revision history");
-    }
-    if (prior) assertBackgroundTaskTransition(prior.status, change.status);
-    else if (change.status !== state.RUNNING || change.occurredAt !== task.acceptedAt)
-      throw new TypeError("Invalid background task acceptance history");
+    validateRevisionTransition(prior, change, task.acceptedAt);
+    if (isBackgroundTaskTerminal(change.status)) settledAt ??= change.occurredAt;
     prior = change;
   }
   if (
     prior.status !== task.status ||
-    task.settledAt !== (isBackgroundTaskTerminal(prior.status) ? prior.occurredAt : null)
-  ) {
+    prior.health !== task.health ||
+    prior.operation !== task.operation ||
+    task.settledAt !== settledAt
+  )
     throw new TypeError("Background task snapshot disagrees with its history");
-  }
   return changes;
 }
 
@@ -99,6 +227,10 @@ export function requireBackgroundTaskIdentity(source) {
       return [field, value];
     }),
   );
+}
+
+export function backgroundTaskProcess(resource) {
+  return resource?.kind === "docker-exec" ? resource.process : resource;
 }
 
 export function requireBackgroundTaskResource(resource) {
@@ -139,5 +271,6 @@ export function requireBackgroundTaskResource(resource) {
     pid: resource.pid,
     platform: resource.platform,
     startToken: resource.startToken,
+    ...(resource.jobId ? { jobId: resource.jobId } : {}),
   });
 }

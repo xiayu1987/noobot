@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import {
   createProcessTreeTerminator,
+  launchWindowsTask,
   usesDetachedProcessGroup,
 } from "@noobot/platform-compatibility/process";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
@@ -27,13 +28,17 @@ export async function waitForDeletionStart() {
 export async function runDeletionWorker(args, options, budget = DELETION_WORKER_BUDGET) {
   const { signal, ...spawnOptions } = options;
   signal?.throwIfAborted();
-  const child = spawn(process.execPath, args, {
-    ...spawnOptions,
-    stdio: ["ignore", "pipe", "pipe", "ipc"],
-    detached: usesDetachedProcessGroup(),
-    windowsHide: true,
-  });
+  const { child, job } = usesDetachedProcessGroup()
+    ? {
+        child: spawn(process.execPath, args, {
+          ...spawnOptions,
+          stdio: ["ignore", "pipe", "pipe", "ipc"],
+          detached: true,
+        }),
+      }
+    : launchWindowsTask({ executable: process.execPath, args }, spawnOptions, { native: true });
   const terminator = createProcessTreeTerminator(child, {
+    terminateProcess: job ? () => job.stop(TIME_THRESHOLDS.tools.processSettleGraceMs) : undefined,
     graceMs: TIME_THRESHOLDS.tools.processForceKillGraceMs,
     settleMs: TIME_THRESHOLDS.tools.processSettleGraceMs,
     controlTimeoutMs: TIME_THRESHOLDS.tools.processControlTimeoutMs,
@@ -106,5 +111,6 @@ export async function runDeletionWorker(args, options, budget = DELETION_WORKER_
       throw new AggregateError([failure, cleanupFailure], "Deletion worker cleanup failed");
     }
     await closed;
+    if (job) await job.finished;
   }
 }

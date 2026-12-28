@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { runtimeParamsZhCN } from "./runtime-params-zh-CN.js";
+import { taskDetails } from "./task-details-zh-CN.js";
 import { composerMessages } from "../composer-messages.js";
 import { connectorMessages } from "../connector-messages.js";
 
@@ -559,22 +560,20 @@ export const zhCNMessages = {
     artifactWriteFiles: "文件写入",
     artifactPatchFiles: "文件更新",
     backgroundTasks: "后台任务",
-    taskDetails: {
-      taskId: "任务 ID",
-      turnScopeId: "所属用户轮",
-      startedAt: "开始时间",
-      acceptedAt: "移交时间",
-      overdueAt: "后台超时阈值",
-      settledAt: "结束时间",
-      result: "执行结果",
-    },
+    taskDetails,
     stopTask: "终止",
     stopTaskConfirm: "确定终止该任务？已产生的变更不会回滚。",
     taskStates: {
       running: "后台执行中",
       overdue: "后台超时",
       stopping: "终止中",
-      reconciling: "状态核查中",
+      queued: "等待执行",
+      unknown: "执行状态未知",
+      reconciling: "正在核查",
+      reconcile_failed: "核查失败",
+      stop_failed: "终止失败",
+      unresponsive: "执行器无响应",
+      disconnected: "执行器失联",
       succeeded: "执行成功",
       failed: "执行失败",
       cancelled: "已终止",

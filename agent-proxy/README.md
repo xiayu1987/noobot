@@ -10,15 +10,15 @@ Noobot Agent Proxy is the HTTP and WebSocket gateway between clients and the Noo
 Client  -- HTTP/WebSocket -->  Agent Proxy :10062  -- HTTP/WebSocket -->  Service :10061
 ```
 
-One channel is identified by `userId + sessionId + parentSessionId + parentDialogProcessId`. A channel can have multiple downstream subscribers and one active upstream connection.
+One channel is identified by `userId + sessionId + parentSessionId`. A channel can have multiple downstream subscribers and one active upstream connection.
 
 ## Transport behavior
 
 - Agent commands use `@noobot/agent-transport-protocol`; send, resend, continue, stop, finalize, interaction response, and snapshot/query commands are routed by command type.
 - Backend protocol events are validated, sequenced, and broadcast without changing their business identity.
 - Turn lifecycle delivery uses receipts and bounded redelivery.
-- A reconnect request carries `currentSessionId`, `currentParentSessionId`, `currentParentDialogProcessId`, `requestId`, and `knownLifecycleSequenceMap`. Child sessions must declare both parent fields explicitly; the proxy never infers them.
-- The requesting user comes only from the authenticated socket. A reconnect request that carries `userId` is rejected with `unsupported_reconnect_user_identity`, and an unauthenticated socket never provisions a channel. Clients and proxy must be released together.
+- A reconnect control carries `action`, `protocolVersion`, `requestId`, `identity`, and `knownLifecycleSequenceMap`. The identity contains `sessionId` and `parentSessionId`. Root sessions use an empty parent ID.
+- The authenticated socket supplies the user identity. The protocol rejects a client-supplied `userId`. A new channel must open its upstream connection before the proxy can publish reconnect completion.
 - Reconnect returns one authoritative `replayBatch` per session. A batch can contain a Turn snapshot, the contiguous lifecycle tail after that snapshot, and complete unresolved `pendingInteractions` events.
 - Message cursors and payload fragments are not reconnect authority; reconnect accepts only the lifecycle sequence map defined above.
 

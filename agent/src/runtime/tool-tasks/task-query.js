@@ -16,7 +16,9 @@ export async function queryTasks(scope, options, signal) {
     if (wait !== undefined && (!/^[1-9]\d*$/.test(wait) || Number(wait) > MAX_WAIT_MS)) {
       throw new RangeError(`--wait-ms must be an integer between 1 and ${MAX_WAIT_MS}`);
     }
-    return { task: await waitForTask(scope, id, wait === undefined ? 0 : Number(wait), signal) };
+    return {
+      task: await waitForTask(scope, id, wait === undefined ? 0 : Number(wait), { signal }),
+    };
   }
   if (wait !== undefined) throw new TypeError("--wait-ms requires --id");
   if (selection !== undefined && (selection !== "turn" || !scope.turnScopeId))

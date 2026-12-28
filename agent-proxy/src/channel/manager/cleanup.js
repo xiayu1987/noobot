@@ -20,7 +20,8 @@ class CleanupMethods {
         channel.retention.phase === CHANNEL_RETENTION_PHASE.TERMINAL_RETAINED &&
         currentMs >= channel.retention.cleanupAfterMs;
       const canCleanupIdle =
-        channel.transport.phase === UPSTREAM_TRANSPORT_PHASE.IDLE &&
+        (channel.transport.phase === UPSTREAM_TRANSPORT_PHASE.IDLE ||
+          channel.transport.purpose === "reconnect_session") &&
         channel.activity.phase === CHANNEL_ACTIVITY_PHASE.IDLE &&
         !channel.subscribers.size &&
         currentMs - channel.updatedAtMs > TIME_THRESHOLDS.agentProxy.channelRetentionMs;

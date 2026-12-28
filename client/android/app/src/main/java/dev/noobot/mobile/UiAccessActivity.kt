@@ -132,7 +132,8 @@ class UiAccessActivity : ComponentActivity() {
             val title = R.string.accessibility_categories
             settingsRow(Strings.text(title), categories.joinToString(", ", transform = options::label)) {
                 focus.clearFocus()
-                picker = AccessChoices(title, options.names, categories, label = options::label) { categories = it }
+                picker = AccessChoices(title, options.names, categories, label = options::label,
+                    canConfirm = AccessibilityScope.Companion::validCategories) { categories = it }
             }
             caption(Strings.text(R.string.ui_scope_notice))
             accessOption(Strings.text(R.string.ui_long), permanent) {
@@ -186,7 +187,7 @@ class UiAccessActivity : ComponentActivity() {
                 val previous = packageNames(input)
                 val visible = apps.keys
                 picker = AccessChoices(R.string.ui_pick, visible.toList(), previous.intersect(visible),
-                    allowEmpty = true,
+                    canConfirm = { true },
                     label = { "${apps.getValue(it).first}\n$it" }) { chosen ->
                     edit(((previous - visible) + chosen).joinToString(", "))
                     launchers = chosen.associateWith { apps.getValue(it).second }

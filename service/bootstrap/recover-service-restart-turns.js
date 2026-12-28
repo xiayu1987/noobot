@@ -44,6 +44,15 @@ export async function recoverServiceRestartTurns({ bot, userId, onProgress }) {
     if (availability !== SESSION_SUMMARY_AVAILABILITY.AVAILABLE) continue;
     const request = { userId, sessionId, persistenceScope: TREE_SESSION_PERSISTENCE_SCOPE };
     try {
+      await bot.session.recoverBackgroundTasks(request);
+    } catch (error) {
+      failures.push({
+        sessionId,
+        code: error.code || "BACKGROUND_TASK_RECOVERY_FAILED",
+        message: error.message,
+      });
+    }
+    try {
       await bot.session.recoverSessionFilePublications(request);
     } catch (error) {
       failures.push({

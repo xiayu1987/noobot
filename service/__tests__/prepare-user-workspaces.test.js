@@ -57,10 +57,12 @@ function createBot({ brokenWorkspace, layoutUpgrades = [], summaries = [] }) {
   const prepared = [];
   const committed = [];
   const projected = [];
+  const taskRecoveries = [];
   return {
     prepared,
     committed,
     projected,
+    taskRecoveries,
     async repairUserWorkspace(userId, { onProgress }) {
       onProgress({ upgradeId: "v13", upgradeIndex: 1, upgradeCount: 1, processedSessions: 0 });
       if (userId === brokenWorkspace) {
@@ -71,6 +73,9 @@ function createBot({ brokenWorkspace, layoutUpgrades = [], summaries = [] }) {
     },
     session: {
       readServerNow: () => RECOVERY_OBSERVED_AT,
+      async recoverBackgroundTasks(identity) {
+        taskRecoveries.push(identity);
+      },
       async recoverSessionFilePublications() {
         return { published: 0, cancelled: 0 };
       },
@@ -132,6 +137,7 @@ test("startup recovery fails every persisted active turn of available sessions",
   });
   assert.equal(result.recoveredTurnCount, 1);
   assert.deepEqual(result.failures, []);
+  assert.deepEqual(bot.taskRecoveries, bot.projected);
   assert.deepEqual(bot.projected, [
     { userId: "u-1", sessionId: "s-active", persistenceScope: null },
     { userId: "u-1", sessionId: "s-idle", persistenceScope: null },
@@ -165,6 +171,30 @@ test("startup recovery reports sessions whose active turn cannot be recovered", 
       stage: SERVICE_STARTUP_PROGRESS_STAGES.TURN_RECOVERY,
       sessionId: "s-missing",
       code: "session_not_found",
+    },
+  ]);
+});
+
+test("task recovery failure is reported without skipping other recovery work", async () => {
+  const bot = createBot({ summaries: [summaryOf("s-bad", ""), summaryOf("s-good", "")] });
+  const recover = bot.session.recoverBackgroundTasks;
+  bot.session.recoverBackgroundTasks = async (identity) => {
+    await recover(identity);
+    if (identity.sessionId === "s-bad") throw new Error("task storage unavailable");
+  };
+  const result = await prepareUserWorkspaces({ userIds: ["u-1"], bot, reportProgress: () => {} });
+  assert.deepEqual(
+    bot.taskRecoveries.map(({ sessionId }) => sessionId),
+    ["s-bad", "s-good"],
+  );
+  assert.deepEqual(bot.projected, bot.taskRecoveries);
+  assert.deepEqual(result.failures, [
+    {
+      userId: "u-1",
+      stage: SERVICE_STARTUP_PROGRESS_STAGES.TURN_RECOVERY,
+      sessionId: "s-bad",
+      code: "BACKGROUND_TASK_RECOVERY_FAILED",
+      message: "task storage unavailable",
     },
   ]);
 });

@@ -13,17 +13,22 @@ import { WsRouter } from "../../src/websocket/ws-router.js";
 import { ChannelManager } from "../../src/channel/channel-manager.js";
 import { createChannelKey } from "../../src/shared/utils.js";
 import {
+  canonicalInteractionRequest,
   FakeUpstreamWebSocket,
   createMockSocket as createDownstreamSocket,
 } from "../channel/channel-manager.state-consistency.test-helpers.js";
 import { CommandRegistry, PENDING_COMMAND_KIND } from "../../src/channel/command-registry.js";
 import { rootCommandIdentity } from "../shared/command-identity.js";
+import { INTERACTION_EVENT_TYPE } from "@noobot/event-protocol";
 import {
   AGENT_COMMAND,
+  AGENT_COMMAND_RECEIPT_OUTCOME,
   AGENT_CHANNEL_STATE,
   AGENT_TRANSPORT_EVENT,
   AGENT_TRANSPORT_ERROR_CODE,
+  createAgentCommandReceipt,
   createExecutionQueryCommand,
+  createInteractionResponseCommand,
   createReconnectControl,
   createTurnInterjectionCommand,
   createTurnRunCommand,
@@ -195,6 +200,59 @@ test("ws router forwards execution queries by authoritative commandType", () => 
   assert.equal(record.channelKey, targetChannel.key);
   assert.equal(record.kind, PENDING_COMMAND_KIND.EXECUTION_QUERY);
   assert.equal(record.socket, socket);
+});
+
+test("an interaction receipt belongs to the first submitting socket", () => {
+  const manager = new ChannelManager(FakeUpstreamWebSocket);
+  const identity = { sessionId: "session-1", turnScopeId: "turn-1", dialogProcessId: "dialog-1" };
+  const requestId = "request-1";
+  const channel = manager.ensureChannel(
+    createChannelKey({ userId: "user-1", sessionId: identity.sessionId }),
+  );
+  manager.pushChannelEvent(
+    channel,
+    INTERACTION_EVENT_TYPE.REQUEST,
+    canonicalInteractionRequest({ ...identity, requestId }),
+  );
+  const sent = [];
+  channel.transport.socket = {
+    readyState: FakeUpstreamWebSocket.OPEN,
+    send: (raw) => sent.push(JSON.parse(raw)),
+  };
+  const router = new WsRouter(manager);
+  const first = Object.assign(createMockSocket(), createDownstreamSocket());
+  const second = Object.assign(createMockSocket(), createDownstreamSocket());
+  router.handle(first);
+  router.handle(second);
+  const command = createInteractionResponseCommand({
+    identity,
+    interaction: { requestId, response: { value: "first" } },
+  });
+  first.emit(WEBSOCKET_MESSAGE_EVENT, JSON.stringify(command));
+  second.emit(
+    WEBSOCKET_MESSAGE_EVENT,
+    JSON.stringify({ ...command, interaction: { requestId, response: { value: "second" } } }),
+  );
+  assert.deepEqual(sent, [command]);
+  assert.equal(
+    second.sentEvents.at(-1).data.error.code,
+    AGENT_TRANSPORT_ERROR_CODE.COMMAND_ALREADY_PENDING,
+  );
+  const receipt = createAgentCommandReceipt({
+    command,
+    outcome: AGENT_COMMAND_RECEIPT_OUTCOME.COMPLETED,
+    occurredAt: new Date().toISOString(),
+  });
+  manager.handleUpstreamMessage(
+    channel,
+    JSON.stringify({ event: AGENT_TRANSPORT_EVENT.COMMAND_RECEIPT, data: receipt }),
+  );
+  assert.deepEqual(first.sentEvents.at(-1), {
+    event: AGENT_TRANSPORT_EVENT.COMMAND_RECEIPT,
+    data: receipt,
+  });
+  assert.equal(second.sentEvents.at(-1).event, AGENT_TRANSPORT_EVENT.COMMAND_REJECTED);
+  assert.equal(channel.pendingInteractionRequests.has(requestId), false);
 });
 
 test("ws router admits continue through the shared run channel flow", () => {
@@ -392,8 +450,8 @@ test("ws router stop reports transport failure without creating a Turn error", (
     broadcastChannelEvent(channel, envelope) {
       calls.broadcast.push({ channel, envelope });
     },
-    sendSocketError(socket, error) {
-      calls.errors.push({ socket, ...error });
+    sendSocketEvent(socket, envelope) {
+      if (envelope.data.error) calls.errors.push({ socket, ...envelope.data.error });
     },
   };
   const socket = createMockSocket();

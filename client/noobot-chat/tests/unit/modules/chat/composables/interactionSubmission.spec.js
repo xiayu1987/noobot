@@ -20,35 +20,33 @@ describe("interaction submission ordering", () => {
     dialogProcessId: "dialog",
     turnScopeId: "turn",
   };
-  const sendJson = vi.fn();
+  const requestJson = vi.fn();
   let interaction;
   beforeEach(() => {
     setActivePinia(createPinia());
     useChatStore().activeSessionId = "a";
-    sendJson.mockReset();
-    interaction = useAgentInteraction({ sendJson, encryptPayloadBySessionId: vi.fn() });
+    requestJson.mockReset();
+    interaction = useAgentInteraction({ requestJson, encryptPayloadBySessionId: vi.fn() });
     interaction.setPendingInteractionRequest(request);
   });
 
-  it("does not recreate submission state after synchronous settlement", () => {
-    sendJson.mockImplementationOnce(() => interaction.clearPendingInteraction(request));
-    interaction.submitInteractionResponse({ ok: true });
-    expect(useChatStore().hasInteractionSubmission(request.requestId)).toBe(false);
+  it("does not recreate submission state after synchronous settlement", async () => {
+    requestJson.mockImplementationOnce(() => interaction.clearPendingInteraction(request));
+    await interaction.submitInteractionResponse({ ok: true });
     expect(interaction.pendingInteractionRequests.value).toEqual([]);
   });
 
-  it("rejects reentry and preserves the request on transport failure", () => {
-    sendJson.mockImplementationOnce(() => {
-      expect(() => interaction.submitInteractionResponse()).toThrow(
+  it("rejects reentry and preserves the request on transport failure", async () => {
+    requestJson.mockImplementationOnce(async () => {
+      await expect(interaction.submitInteractionResponse()).rejects.toThrow(
         "infra.interactionChannelUnavailable",
       );
       throw new Error("offline");
     });
-    expect(() => interaction.submitInteractionResponse({ ok: true })).toThrow("offline");
-    expect(sendJson).toHaveBeenCalledTimes(1);
+    await expect(interaction.submitInteractionResponse({ ok: true })).rejects.toThrow("offline");
+    expect(requestJson).toHaveBeenCalledTimes(1);
     expect(interaction.interactionSubmitting.value).toBe(false);
     expect(interaction.pendingInteractionRequest.value).toEqual(request);
-    expect(useChatStore().hasInteractionSubmission(request.requestId)).toBe(false);
   });
 
   it("does not invalidate the queue for an unrelated settlement", () => {

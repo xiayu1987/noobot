@@ -23,8 +23,7 @@ function hydrate(activeSession, chatList) {
   return renderActiveSessionBeforeReplay({
     activeSession,
     chatList,
-    getReplayHydrationPromise: () => null,
-    setReplayHydrationPromise: vi.fn(),
+    hydrationsBySession: new Map(),
   });
 }
 
@@ -99,9 +98,37 @@ describe("reconnectReplay support modules", () => {
     expect(result).toBe(false);
   });
 
+  it("shares a detail request only within the same session and releases each independently", async () => {
+    const first = Promise.withResolvers();
+    const second = Promise.withResolvers();
+    const activeSession = { value: { sessionId: "s-1", messages: [] } };
+    const hydrationsBySession = new Map();
+    const fetchSessionDetail = vi
+      .fn()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const render = () =>
+      renderActiveSessionBeforeReplay({
+        activeSession,
+        chatList: { fetchSessionDetail },
+        hydrationsBySession,
+      });
+    const original = render();
+    const duplicate = render();
+    activeSession.value = { sessionId: "s-2", messages: [] };
+    const next = render();
+    expect(fetchSessionDetail.mock.calls).toEqual([["s-1"], ["s-2"]]);
+    first.resolve(detailDocument("s-1"));
+    expect(await Promise.all([original, duplicate])).toEqual([false, false]);
+    expect([...hydrationsBySession.keys()]).toEqual(["s-2"]);
+    second.resolve(detailDocument("s-2"));
+    expect(await next).toBe(true);
+    expect(hydrationsBySession.size).toBe(0);
+  });
+
   it("propagates detail protocol violations and releases the hydration slot", async () => {
     const violation = new TypeError("message ts must be a canonical ISO timestamp: 4");
-    const setReplayHydrationPromise = vi.fn();
+    const hydrationsBySession = new Map();
     const pending = renderActiveSessionBeforeReplay({
       activeSession: { value: { id: "s-1", sessionId: "s-1", messages: [] } },
       chatList: {
@@ -109,11 +136,10 @@ describe("reconnectReplay support modules", () => {
           throw violation;
         }),
       },
-      getReplayHydrationPromise: () => null,
-      setReplayHydrationPromise,
+      hydrationsBySession,
     });
 
     await expect(pending).rejects.toBe(violation);
-    expect(setReplayHydrationPromise).toHaveBeenLastCalledWith(null);
+    expect(hydrationsBySession.size).toBe(0);
   });
 });

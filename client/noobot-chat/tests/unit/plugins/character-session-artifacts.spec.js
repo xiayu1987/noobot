@@ -85,7 +85,7 @@ afterEach(() => {
 async function mountArtifacts(
   readerFactory = createArtifactReader,
   downloadArtifactFile,
-  tasks = { list: () => [] },
+  tasks = { list: () => [], describe: () => "" },
 ) {
   const unbindFiles = vi.fn();
   clearExtensionRegistry();
@@ -159,11 +159,13 @@ it("reveals a new running task before settlement without fetching its detail", a
   await mountArtifacts(
     () => ({ next: async () => ({ events: [], nextCursor: null }), dispose: async () => {} }),
     undefined,
-    { list: () => rows.value, detail },
+    { list: () => rows.value, describe: (task) => task.title, detail },
   );
   const task = {
     taskId: "live-task",
+    title: "Check project files",
     toolName: "execute_script",
+    startedAt: 1,
     status: "running",
     settledAt: null,
   };
@@ -171,7 +173,9 @@ it("reveals a new running task before settlement without fetching its detail", a
   await flushPromises();
   const group = wrapper.get("details");
   expect(group.element.open).toBe(true);
-  expect(group.get("button").text()).toContain(task.toolName);
+  const button = group.get(".task-open");
+  expect(button.attributes("data-task-id")).toBe(task.taskId);
+  expect(button.get("strong").text()).toBe(task.title);
   await group.get("summary").trigger("click");
   rows.value = [{ ...task, status: "succeeded", settledAt: 100 }];
   await flushPromises();
@@ -194,7 +198,7 @@ it("opens the task directory without loading results until a task is selected", 
   await mountArtifacts(
     () => ({ next: async () => ({ events: [], nextCursor: null }), dispose: async () => {} }),
     undefined,
-    { list: () => [task], detail },
+    { list: () => [task], describe: () => "", detail },
   );
   const directory = wrapper.get("details");
   expect(directory.element.open).toBe(false);

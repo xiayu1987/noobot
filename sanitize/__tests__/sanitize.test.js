@@ -106,6 +106,20 @@ test("a UUID in a read result is not a phone number, but phone and secret values
   });
 });
 
+test("compact UUIDv4 survives tool sanitization without exposing phones or secrets", () => {
+  const id = "5e13800138004eac8e726514f1c25feb";
+  const animationId = `animation.${id}`;
+  const content = `tel13800138004 token=${id}`;
+  assert.deepEqual(JSON.parse(sanitizeToolResultText(JSON.stringify({ animationId, content }))), {
+    animationId,
+    content: `telxxxxxxxxxxx token=${"x".repeat(32)}`,
+  });
+  assert.equal(
+    sanitizePersonalInformation("5e13800138004eac-8e72-6514f1c25feb"),
+    "5exxxxxxxxxxxeac-8e72-6514f1c25feb",
+  );
+});
+
 test("does not mask loopback, private network, or link-local IP addresses", () => {
   const input = [
     "loopback 127.0.0.1 127.255.255.254 ::1 0:0:0:0:0:0:0:1",

@@ -6,7 +6,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
-import { syncBuiltinESMExports } from "node:module";
 import { once } from "node:events";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -18,7 +17,7 @@ import {
 import { createOpenVSCodeService } from "../services/openvscode-service.js";
 import { isProcessAlive, stopInstance } from "../services/openvscode/process.js";
 
-async function restoreRunningInstance(t) {
+async function restoreRunningInstance(t, stop) {
   const root = await mkdtemp(path.join(os.tmpdir(), "noobot-openvscode-lifecycle-"));
   const workspacePath = path.join(root, "alice");
   const metadataPath = path.join(workspacePath, ".noobot/openvscode-server.json");
@@ -55,7 +54,7 @@ async function restoreRunningInstance(t) {
   };
   await mkdir(path.dirname(metadataPath), { recursive: true });
   await writeFile(metadataPath, JSON.stringify(instance));
-  const service = createOpenVSCodeService({ workspaceRootPath: () => root });
+  const service = createOpenVSCodeService({ workspaceRootPath: () => root, stopInstance: stop });
   assert.equal((await service.resolveInstanceFromUrl("/ide/lifecycle/"))?.pid, child.pid);
   return { service, instance, descendantPid, metadataPath };
 }
@@ -70,39 +69,25 @@ test("OpenVSCode shutdown waits for its process tree before removing instance ow
 });
 
 test("OpenVSCode shutdown preserves ownership after termination failure and allows retry", async (t) => {
-  const { service, instance, metadataPath } = await restoreRunningInstance(t);
   const failure = Object.assign(new Error("termination denied"), { code: "EACCES" });
-  if (process.platform === "win32") {
-    const execFile = childProcess.execFile;
-    t.mock.method(childProcess, "execFile", (...args) => {
-      assert.equal(args[0], "powershell.exe");
-      const script = args[1].at(-1);
-      if (script.includes("SELECT ProcessId")) return execFile(...args);
-      assert.ok(script.includes("$p.Terminate()"));
-      queueMicrotask(() => args.at(-1)(failure));
-    });
-    syncBuiltinESMExports();
-  } else {
-    const kill = process.kill;
-    t.mock.method(process, "kill", (pid, signal) => {
-      if (signal !== 0) throw failure;
-      return kill(pid, signal);
-    });
-  }
-  try {
-    await assert.rejects(service.stopLifecycleManager({ stopInstances: true }), (error) => {
-      assert.equal(error.errors[0], failure);
-      return true;
-    });
-    assert.equal(isProcessAlive(instance.pid), true);
-    assert.equal((await service.resolveInstanceFromUrl("/ide/lifecycle/"))?.pid, instance.pid);
-    assert.equal(JSON.parse(await readFile(metadataPath, "utf8")).pid, instance.pid);
-  } finally {
-    t.mock.restoreAll();
-    syncBuiltinESMExports();
-  }
+  const stop = t.mock.fn(stopInstance);
+  stop.mock.mockImplementationOnce(async () => {
+    throw failure;
+  });
+  const { service, instance, metadataPath, descendantPid } = await restoreRunningInstance(t, stop);
+  await assert.rejects(service.stopLifecycleManager({ stopInstances: true }), (error) => {
+    assert.equal(error.errors[0], failure);
+    return true;
+  });
+  assert.equal(stop.mock.callCount(), 1);
+  assert.equal(isProcessAlive(instance.pid), true);
+  assert.equal(isProcessAlive(descendantPid), true);
+  assert.equal((await service.resolveInstanceFromUrl("/ide/lifecycle/"))?.pid, instance.pid);
+  assert.equal(JSON.parse(await readFile(metadataPath, "utf8")).pid, instance.pid);
   await service.stopLifecycleManager({ stopInstances: true });
+  assert.equal(stop.mock.callCount(), 2);
   assert.equal(isProcessAlive(instance.pid), false);
+  assert.equal(isProcessAlive(descendantPid), false);
   await assert.rejects(readFile(metadataPath), { code: "ENOENT" });
 });
 

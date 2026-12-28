@@ -187,7 +187,7 @@ export function registerSessionRoutes(
   );
 
   const tasksPath = "/internal/session/:userId/:sessionId/background-tasks";
-  const tasksRoute = (terminate) =>
+  const tasksRoute = (terminate, action) =>
     jsonRoute(async (req, res) => {
       const { userId, sessionId, taskId } = req.params;
       if (Object.keys(req.query).length || (taskId && !/^[a-f0-9-]{36}$/u.test(taskId)))
@@ -197,6 +197,7 @@ export function registerSessionRoutes(
         sessionId,
         taskId,
         terminate,
+        action,
         persistenceScope: HTTP_SESSION_PERSISTENCE_SCOPE,
       });
       res.json({ ok: true, ...data });
@@ -215,6 +216,8 @@ export function registerSessionRoutes(
   );
   app.get(`${tasksPath}/:taskId`, tasksRoute(false));
   app.post(`${tasksPath}/:taskId/terminate`, tasksRoute(true));
+  for (const action of ["reconcile", "force_stop", "archive", "hide", "restore"])
+    app.post(`${tasksPath}/:taskId/${action}`, tasksRoute(false, action));
 
   const displayPagePath = "/internal/session/:userId/:sessionId/display-page";
   app.post(

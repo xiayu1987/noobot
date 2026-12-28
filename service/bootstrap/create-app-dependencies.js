@@ -158,6 +158,7 @@ export async function createAppDependencies({
       globalConfig = nextGlobalConfig;
     },
     getBot: () => bot,
+    retainBackgroundTask: serviceBotAccess.retainBackgroundTask,
     withBotRetirement: serviceBotAccess.withRetirement,
     isBotRetirementFailed: serviceBotAccess.isRetirementFailed,
     setBot: (nextBot) => {

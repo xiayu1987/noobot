@@ -15,6 +15,7 @@ import { resolveAgentRuntimePathContext } from "../../context/runtime-path-conte
 import { structuredTool } from "../core/structured-tool.js";
 import { assertSessionFilePublisher } from "../core/session-file-publication.js";
 import { z } from "zod";
+import { taskPurposeSchema } from "./task-purpose.js";
 import {
   resolveSandboxProviderExecutable,
   resolveToolExecutionPolicy,
@@ -63,6 +64,8 @@ function resolveExecutionControls({ configurable, signal }) {
     abortSignal: managed.signal,
     onBegin: managed.begin,
     onResource: managed.registerResource,
+    onControl: managed.registerControl,
+    onOutput: managed.onOutput,
   };
 }
 
@@ -119,7 +122,8 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
       await mkdir(basePath, { recursive: true });
       const normalizedCommand = String(command || "");
       const shouldIncludeLineNumbers = includeLineNumbers === true;
-      const { timeout, abortSignal, onBegin, onResource } = resolveExecutionControls(toolConfig);
+      const { timeout, abortSignal, onBegin, onResource, onControl, onOutput } =
+        resolveExecutionControls(toolConfig);
       const generatedDataRoot = text(runtime.systemRuntime.sessionDir);
       if (!generatedDataRoot) throw new Error("session directory is required for script output");
       const identity = toolConfig?.configurable?.transferIdentity;
@@ -195,7 +199,7 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
           isolation: executionPolicy.isolation,
           workdir: pathContext.directories.currentDirectory,
           abortSignal,
-          runnerOptions: { generatedDataRoot, onResource },
+          runnerOptions: { generatedDataRoot, onResource, onControl, onOutput },
           runner,
         });
       } else {
@@ -203,6 +207,8 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
         runResult = await runner(normalizedCommand, basePath, timeout, abortSignal, {
           generatedDataRoot,
           onResource,
+          onControl,
+          onOutput,
         });
       }
       const mode = plan.provider;
@@ -242,6 +248,7 @@ export function createScriptTool({ agentContext, executionCapabilities }) {
       },
       description,
       schema: z.strictObject({
+        purpose: taskPurposeSchema,
         command: z.string().describe(tTool(runtime, "tools.script.fieldCommand")),
         riskLevel: createRiskLevelSchema(runtime, "tools.script.fieldRiskLevel"),
         outputCapture: z

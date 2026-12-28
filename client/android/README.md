@@ -32,6 +32,8 @@ To use a custom runtime asset directory, set `NOOBOT_ANDROID_RUNTIME_HOME` or pa
 
 Build with the Gradle wrapper after installing Android SDK platform 35, NDK 27.3.13750724, CMake 3.22.1, Python 3, and the frontend distribution at `client/noobot-chat/dist`. The tested build used JDK 17.
 
+On Windows, install `dpkg-deb` and `patchelf` in the default WSL distribution. The build uses that distribution for both path conversion and tool execution.
+
 Full is the default for Debug and Release. On a new Linux host install Python 3.12+, GitHub CLI, `dpkg` and `patchelf` alongside the Android toolchain. Authenticate `gh auth login` with Contents: read on `xiayu1987/android-resource` or supply a read-only `GH_TOKEN`. From the repository root:
 
 ```sh

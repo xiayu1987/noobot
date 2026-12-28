@@ -284,11 +284,33 @@ test("protocol rejects legacy and unknown top-level fields", () => {
   );
 
   const command = createInteractionResponseCommand({
-    identity: { ...INTERACTION_IDENTITY, sessionId: "session-1" },
+    identity: INTERACTION_IDENTITY,
     interaction: { requestId: "request-1", response: { accepted: true } },
   });
   command.config = {};
   assert.throws(() => parseAgentCommand(command), /unknown_top_level_field:config/);
+});
+
+test("interaction response must carry the complete request identity and an explicit response", () => {
+  const command = createInteractionResponseCommand({
+    identity: INTERACTION_IDENTITY,
+    interaction: { requestId: "request", response: {} },
+  });
+  for (const field of ["dialogProcessId", "turnScopeId"]) {
+    assert.throws(() =>
+      parseAgentCommand({ ...command, identity: { ...command.identity, [field]: "" } }),
+    );
+  }
+  for (const response of [null, undefined, "yes", []]) {
+    assert.throws(
+      () =>
+        createInteractionResponseCommand({
+          identity: INTERACTION_IDENTITY,
+          interaction: { requestId: "request", response },
+        }),
+      /invalid_interaction_response/,
+    );
+  }
 });
 
 test("protocol rejects ambiguous boolean strings", () => {
@@ -488,7 +510,7 @@ test("turn-scoped command ids are derived by the protocol and cannot be supplied
   );
   assert.equal(
     createInteractionResponseCommand({
-      identity: { ...INTERACTION_IDENTITY, sessionId: "session-1" },
+      identity: INTERACTION_IDENTITY,
       interaction: { requestId: "request-1", response: {} },
     }).commandId,
     "interaction:request-1",

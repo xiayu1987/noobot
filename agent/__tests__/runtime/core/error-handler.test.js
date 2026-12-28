@@ -56,6 +56,27 @@ test("upstream details preserve field precedence and header representations", ()
   assert.equal(payload.error.requestId, "primary");
 });
 
+test("uncertain journal commits retain bounded system failure metadata without raw cause text", () => {
+  const rename = Object.assign(new Error("private data"), {
+    code: "EPERM",
+    errno: -4048,
+    syscall: "rename",
+    path: "private path",
+  });
+  const cleanup = Object.assign(new Error("private cleanup"), { code: "EIO", syscall: "unlink" });
+  const error = Object.assign(new Error("Commit uncertain"), {
+    code: "SESSION_COMMIT_UNCERTAIN",
+    cause: new AggregateError([rename, cleanup]),
+  });
+  rename.cause = error.cause;
+  const payload = buildEngineErrorPayload({ error });
+  assert.deepEqual(payload.error.journalCauses, [
+    { code: "EPERM", syscall: "rename", errno: -4048 },
+    { code: "EIO", syscall: "unlink" },
+  ]);
+  assert.doesNotMatch(JSON.stringify(payload), /private/);
+});
+
 test("nested error messages are displayed without driving classification", () => {
   const error = { cause: { error: { message: "upstream temporarily unavailable" } } };
   const payload = buildEngineErrorPayload({ error });

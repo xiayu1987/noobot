@@ -139,6 +139,7 @@ async function createPartitionSessionReader(
       readSessionArtifactPage: (selection, responseBudget) =>
         messages.readSessionArtifactPage({ snapshot, selection, responseBudget }),
       readOutboxPage: (options) => messages.readOutboxPage({ ...options, snapshot }),
+      readTaskCalls: (tasks) => messages.readTaskCalls({ snapshot, tasks }),
       readOutboxEvent: (eventId) => messages.readOutboxEvent({ snapshot, eventId }),
       readEventSequence: (domain, scopeId) => state.readEventSequence(snapshot, domain, scopeId),
       readMessageDiagnosticPage,

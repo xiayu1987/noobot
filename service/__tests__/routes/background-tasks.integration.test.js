@@ -62,6 +62,10 @@ test("background task HTTP list, detail, stream and termination share durable st
         ["/../events", "GET"],
         [`/${receipt.taskId}`, "GET"],
         [`/${receipt.taskId}/terminate`, "POST"],
+        ...["force_stop", "reconcile", "archive", "hide", "restore"].map((action) => [
+          `/${receipt.taskId}/${action}`,
+          "POST",
+        ]),
       ]) {
         assert.equal((await fetch(url + path, { method })).status, 401);
         assert.equal(
@@ -76,6 +80,14 @@ test("background task HTTP list, detail, stream and termination share durable st
         list.tasks.map((task) => task.taskId),
         [receipt.taskId],
       );
+      assert.equal(list.tasks[0].version, 2);
+      assert.deepEqual(list.tasks[0].availableActions, ["view_output", "reconcile", "stop"]);
+      const checked = await (
+        await authorizedFetch(`${url}/${receipt.taskId}/reconcile`, { method: "POST" })
+      ).json();
+      assert.equal(checked.task.operation, "idle");
+      assert.ok(checked.task.checkedAt);
+      assert.equal(checked.task.status, "running");
       const streamController = new AbortController();
       const stream = await authorizedFetch(`${base}/internal/session/u1/s1/events`, {
         signal: streamController.signal,
@@ -117,7 +129,9 @@ test("background task HTTP list, detail, stream and termination share durable st
           clearTimeout(timeout);
         }
         assert.deepEqual(
-          revisions.filter((entry) => entry.revision > 1).map((entry) => entry.status),
+          revisions
+            .filter((entry) => entry.revision > checked.task.revision)
+            .map((entry) => (entry.operation === "idle" ? entry.status : entry.operation)),
           ["stopping", "cancelled"],
         );
         assert.equal(revisions.at(-1).turnScopeId, "original-turn");
@@ -126,6 +140,11 @@ test("background task HTTP list, detail, stream and termination share durable st
         assert.deepEqual(detail.task.result, { output: { ok: false } });
         await authorizedFetch(`${url}/${receipt.taskId}/terminate`, { method: "POST" });
         assert.equal(cancellations, 1);
+        const archived = await (
+          await authorizedFetch(`${url}/${receipt.taskId}/archive`, { method: "POST" })
+        ).json();
+        assert.deepEqual(archived.task.availableActions, ["view_output", "restore"]);
+        assert.deepEqual(archived.task.result, detail.task.result);
         assert.equal((await authorizedFetch(`${url}/invalid`)).status, 400);
         assert.equal((await authorizedFetch(`${url}?unsupported=1`)).status, 400);
       } finally {

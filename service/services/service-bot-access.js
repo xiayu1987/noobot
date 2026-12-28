@@ -11,6 +11,7 @@ export function createServiceBotAccess({ getBot }) {
   const context = new AsyncLocalStorage();
   let onIdle;
   let active = 0;
+  let backgroundTasks = 0;
   let state = "active";
   const unavailable = () =>
     Object.assign(new Error("Service runtime is unavailable"), {
@@ -42,22 +43,35 @@ export function createServiceBotAccess({ getBot }) {
     } finally {
       lease.active = false;
       active -= 1;
-      if (active === 0) onIdle?.();
+      onIdle?.();
     }
+  };
+  const retainBackgroundTask = () => {
+    let released = false;
+    backgroundTasks += 1;
+    return () => {
+      if (released) throw new Error("Background task lease already released");
+      released = true;
+      backgroundTasks -= 1;
+      onIdle?.();
+    };
   };
   const withRetirement = async (operation, { idleSignal } = {}) => {
     if (!isFunction(operation)) throw new TypeError("Runtime retirement requires a callback");
     if (context.getStore() || state === "retiring" || onIdle)
       throw new Error("Runtime retirement must run outside a service operation");
     idleSignal?.throwIfAborted();
-    if (!idleSignal || active === 0) state = "retiring";
-    if (active) {
+    const isIdle = () => active === 0 && (!idleSignal || backgroundTasks === 0);
+    if (!idleSignal || isIdle()) state = "retiring";
+    if (!isIdle()) {
+      const previousState = state;
       await new Promise((resolve, reject) => {
         const cancel = () => {
           onIdle = undefined;
           reject(idleSignal.reason);
         };
         onIdle = () => {
+          if (!isIdle()) return;
           state = "retiring";
           onIdle = undefined;
           idleSignal?.removeEventListener("abort", cancel);
@@ -65,6 +79,10 @@ export function createServiceBotAccess({ getBot }) {
         };
         idleSignal?.addEventListener("abort", cancel, { once: true });
       });
+      if (idleSignal?.aborted) {
+        state = previousState;
+        throw idleSignal.reason;
+      }
     }
     try {
       const result = await operation();
@@ -78,6 +96,7 @@ export function createServiceBotAccess({ getBot }) {
   return Object.freeze({
     runOperation,
     runNewOperation: (operation) => context.exit(() => runOperation(operation)),
+    retainBackgroundTask,
     getRetainedBot() {
       if (!context.getStore()) throw unavailable();
       return resolveBot();

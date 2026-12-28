@@ -5,9 +5,14 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import childProcess from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { PassThrough } from "node:stream";
+import { setImmediate } from "node:timers/promises";
 
 import {
   decodeRipgrepEvent,
@@ -24,6 +29,56 @@ const SEARCH_INPUT = Object.freeze({
   glob: "",
   contextLines: 0,
   maxResults: 50,
+});
+
+test("ripgrep reports output pipe failures and cancellation only after close", async (t) => {
+  for (const pipe of ["stdout", "stderr"]) {
+    await t.test(pipe, async (t) => {
+      const controller = new AbortController();
+      const pipeError = Object.assign(new Error("read ENOTCONN"), { code: "ENOTCONN" });
+      const cancellation = new Error("search cancelled");
+      const child = Object.assign(new EventEmitter(), {
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        kill: t.mock.fn(() => true),
+      });
+      const spawned = Promise.withResolvers();
+      const spawn = t.mock.method(childProcess, "spawn", (_binary, _args, options) => {
+        assert.deepEqual(options.stdio, ["ignore", "pipe", "pipe"]);
+        assert.equal(options.signal, controller.signal);
+        spawned.resolve();
+        return child;
+      });
+      syncBuiltinESMExports();
+      try {
+        let settled = false;
+        const result = searchFilesWithRipgrep({
+          ...SEARCH_INPUT,
+          rootPath: tmpdir(),
+          query: "marker",
+          abortSignal: controller.signal,
+        }).finally(() => {
+          settled = true;
+        });
+        await Promise.race([spawned.promise, result]);
+        child[pipe].emit("error", pipeError);
+        child.emit("error", new Error("secondary child error"));
+        if (pipe === "stderr") controller.abort(cancellation);
+        await setImmediate();
+        assert.equal(settled, false);
+        assert.equal(child.kill.mock.callCount(), 1);
+        child.stdout.destroy();
+        child.stderr.destroy();
+        child.emit("close", 0);
+        await assert.rejects(result, (error) =>
+          Object.is(error, pipe === "stdout" ? pipeError : cancellation),
+        );
+      } finally {
+        spawn.mock.restore();
+        syncBuiltinESMExports();
+      }
+    });
+  }
 });
 
 test("isOutsideWorkspaceRelativePath flags parent and absolute paths only", () => {

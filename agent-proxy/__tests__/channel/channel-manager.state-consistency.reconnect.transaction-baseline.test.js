@@ -300,10 +300,14 @@ test("reconnect rejects the transaction when the authoritative snapshot is unava
   );
 });
 
-test("reconnect removes a channel whose Session is authoritatively deleted", async () => {
+test("authoritative deletion removes every channel in the owner's session group", async () => {
   const forwarded = [];
   const manager = new ChannelManager(observeReconnectCommands(forwarded));
   const sessionId = "session-deleted-before-reconnect";
+  const sibling = manager.ensureChannel(
+    createChannelKey({ userId: "user-1", sessionId, parentSessionId: "parent" }),
+  );
+  const foreign = manager.ensureChannel(createChannelKey({ userId: "user-2", sessionId }));
   const channelKey = createChannelKey({ userId: "user-1", sessionId });
   const channel = manager.ensureChannel(channelKey, {
     userId: "user-1",
@@ -331,16 +335,20 @@ test("reconnect removes a channel whose Session is authoritatively deleted", asy
     }),
   );
   await Promise.resolve();
-  deliverPendingCommand(
-    manager,
-    channel,
-    forwarded[0]?.commandId,
-    PENDING_COMMAND_KIND.TURN_SNAPSHOT,
-    { ok: false, reason: "session_not_found" },
+  const commandId = forwarded[0].commandId;
+  const snapshotChannel = [channel, sibling].find((candidate) =>
+    pendingCommand(manager, candidate, commandId, PENDING_COMMAND_KIND.TURN_SNAPSHOT),
   );
+  deliverPendingCommand(manager, snapshotChannel, commandId, PENDING_COMMAND_KIND.TURN_SNAPSHOT, {
+    ok: false,
+    reason: "session_not_found",
+  });
   await reconnectPromise;
 
   assert.equal(manager.channelStore.has(channelKey), false);
+  assert.equal(manager.channelStore.has(sibling.key), false);
+  assert.equal(manager.channelStore.get(foreign.key), foreign);
+  assert.equal(client.__agentProxyChannelKeys.size, 0);
   assert.equal(client.__agentProxyChannelKeys.has(channelKey), false);
   assert.deepEqual(getEvent(client, "reconnect_data")?.data?.sessions, []);
   assert.equal(getEvent(client, "reconnect_complete")?.data?.totalSessions, 0);

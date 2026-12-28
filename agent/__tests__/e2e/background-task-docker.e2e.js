@@ -169,7 +169,8 @@ test(
             },
           );
           await reconcileUnownedTasks(scope);
-          assert.equal((await queryTasks(scope, { id: task.taskId })).task.status, "failed");
+          assert.equal((await queryTasks(scope, { id: task.taskId })).task.status, "running");
+          assert.equal((await stopTask(scope, task.taskId, { force: true })).status, "cancelled");
           await entry.completion;
           assert.equal(await executionResourceMatches(resource), false);
         },

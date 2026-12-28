@@ -558,14 +558,17 @@ describe("chatWebSocketClient reconnect and event dispatch", () => {
 
   it("resolves command responses through the permanent dispatcher after reconnect", async () => {
     const client = createChatWebSocketClient({ resolveWebSocketUrl: () => "ws://test" });
+    const onStream = vi.fn();
+    const onReconnectData = vi.fn();
     const streamPromise = client.stream(
       streamCommand({ sessionId: "s-1", turnScopeId: "turn-1" }),
-      vi.fn(),
+      onStream,
     );
     const firstSocket = MockWebSocket.instances[0];
     const streamRequestId = JSON.parse(firstSocket.sent[0]).commandId;
     firstSocket.readyState = MockWebSocket.CLOSING;
     const reconnectPromise = client.reconnect({
+      onReconnectData,
       identity: {
         sessionId: "s-1",
         parentSessionId: ROOT_PARENT_SESSION_ID,
@@ -606,6 +609,8 @@ describe("chatWebSocketClient reconnect and event dispatch", () => {
       occurredAt: "2026-10-17T00:00:00.000Z",
     });
     replacementSocket.emit(EXECUTION_SNAPSHOT_WIRE_EVENT, envelope);
+    expect(onStream).not.toHaveBeenCalled();
+    expect(onReconnectData).not.toHaveBeenCalled();
 
     await expect(commandPromise).resolves.toEqual({
       event: EXECUTION_SNAPSHOT_WIRE_EVENT,

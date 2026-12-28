@@ -21,7 +21,7 @@ export const ROOT_COMMAND_IDENTITY = Object.freeze({
 });
 
 export const INTERACTION_IDENTITY = Object.freeze({
-  sessionId: "",
-  dialogProcessId: "",
-  turnScopeId: "",
+  sessionId: "session-1",
+  dialogProcessId: "dialog-1",
+  turnScopeId: "turn-1",
 });

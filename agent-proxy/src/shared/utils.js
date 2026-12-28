@@ -5,6 +5,7 @@
  */
 
 import { TRANSPORT_TRACE_PROTOCOL_KIND } from "./constants.js";
+import { CHANNEL_IDENTITY_KEYS } from "@noobot/agent-transport-protocol";
 import { EVENT_FAMILY, validateProtocolEvent } from "@noobot/event-protocol";
 import { MESSAGE_EVENT_WIRE_EVENT } from "@noobot/event-protocol/message-event";
 import { text } from "@noobot/shared/value";
@@ -49,7 +50,7 @@ export function resolveMessageEventTrace(eventName = "", data = {}, transportSeq
 }
 
 const CHANNEL_KEY_SEPARATOR = "::";
-const CHANNEL_KEY_FIELDS = ["userId", "sessionId", "parentSessionId"];
+const CHANNEL_KEY_FIELDS = ["userId", ...CHANNEL_IDENTITY_KEYS];
 const CHANNEL_KEY_REQUIRED_FIELDS = ["userId", "sessionId"];
 
 function assertChannelKeyIdentity(identity, source) {
@@ -102,8 +103,4 @@ export function parseRequestPathname(request) {
 
 export function nowMs() {
   return Date.now();
-}
-
-export function buildFingerprint(payload = {}) {
-  return JSON.stringify(payload || {});
 }

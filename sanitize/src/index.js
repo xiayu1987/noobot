@@ -59,6 +59,7 @@ function sanitizeSensitiveFields(value, depth = 0, options = {}) {
     if (currentDepth > maxDepth)
       return options.maxDepthValue === undefined ? current : options.maxDepthValue;
     if (Array.isArray(current)) return current.map((item) => sanitize(item, currentDepth + 1));
+    if (typeof current === "string" && options.sanitizeText) return options.sanitizeText(current);
     if (!isObjectLike(current)) return current;
     const out = {};
     for (const [key, child] of Object.entries(current)) {
@@ -162,7 +163,7 @@ function collectPiiRanges(text) {
   };
   addMatches(/(?<![\w.+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}(?![\w.-])/giu);
   addMatches(
-    /(?<identifier>(?<![a-f\d])[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}(?![a-f\d]))|(?<!\d)(?:\+?86[- ]?)?1[3-9]\d{9}(?!\d)/gi,
+    /(?<identifier>(?<![a-f\d])[a-f\d]{8}(?<uuidSeparator>-?)[a-f\d]{4}\k<uuidSeparator>4[a-f\d]{3}\k<uuidSeparator>[89ab][a-f\d]{3}\k<uuidSeparator>[a-f\d]{12}(?![a-f\d]))|(?<!\d)(?:\+?86[- ]?)?1[3-9]\d{9}(?!\d)/gi,
   );
   addMatches(/(?<![\w+])\+\d(?:[ ()-]*\d){7,14}(?!\d)/g, isValidInternationalPhone);
   addMatches(/(?<!\d)\d{17}[\dXx](?![\dXx])/g, isValidCnId);

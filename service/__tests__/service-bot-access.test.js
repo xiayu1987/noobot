@@ -130,3 +130,39 @@ test("nested work remains admitted while retirement drains, but completed contex
   resume.resolve();
   await rejected;
 });
+
+test("a duplicate release cannot retire another task or block the next activation", async () => {
+  const access = createServiceBotAccess({ getBot: () => ({}) });
+  const first = access.retainBackgroundTask();
+  const second = access.retainBackgroundTask();
+  const idleSignal = new AbortController().signal;
+  let retired = false;
+  const pending = access.withRetirement(
+    () => {
+      retired = true;
+    },
+    { idleSignal },
+  );
+  first();
+  assert.throws(first, /already released/);
+  await access.runOperation(() => assert.equal(retired, false));
+  second();
+  await pending;
+  assert.equal(retired, true);
+  assert.equal(await access.withRetirement(() => "next", { idleSignal }), "next");
+});
+
+test("aborting idle retirement preserves outstanding tasks for the next activation", async () => {
+  const access = createServiceBotAccess({ getBot: () => ({}) });
+  const release = access.retainBackgroundTask();
+  const controller = new AbortController();
+  const pending = access.withRetirement(assert.fail, { idleSignal: controller.signal });
+  controller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+  const next = access.withRetirement(() => "activated", {
+    idleSignal: new AbortController().signal,
+  });
+  assert.equal(await access.runOperation(() => "available"), "available");
+  release();
+  assert.equal(await next, "activated");
+});

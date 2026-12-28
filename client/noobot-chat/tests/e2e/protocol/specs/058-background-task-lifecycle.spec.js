@@ -121,18 +121,19 @@ async function sessionTasks(page) {
 }
 
 async function detail(page, root, task, status, manage, stop = false) {
-  const row = root.locator(".task-open").filter({ hasText: task.taskId.slice(0, 8) });
+  const row = root.locator(`.task-open[data-task-id="${task.taskId}"]`);
   await expect(row).toContainText(states[status]);
   await row.click();
   const drawer = page.locator(".el-drawer:visible").filter({ has: page.locator(".task-content") });
-  const fields = drawer.locator(".task-fields");
+  const fields = drawer.locator(".task-technical");
+  await fields.locator("summary").click();
   await expect(fields).toContainText(task.taskId);
   await expect(fields).toContainText(task.turnScopeId);
   const terminate = drawer.getByRole("button", { name: /^(终止|Terminate)$/ });
   const canStop = manage && ["running", "overdue"].includes(status);
   await expect(terminate).toHaveCount(canStop ? 1 : 0);
   if (status === "succeeded")
-    await expect(drawer.locator(".task-result")).toContainText('"exitCode": 0');
+    await expect(drawer.locator(".task-final")).toContainText('"exitCode": 0');
   if (stop) {
     await terminate.click();
     await page.locator(".el-popconfirm:visible .el-button--primary").click();
@@ -208,7 +209,7 @@ test("@full PBE-062 后台任务接管、跨轮超时提醒、刷新恢复与终
   );
   const b = acceptedTask(
     await send(
-      `仅调用一次 execute_script 执行 node -e "setTimeout(()=>{},480000)"。工具返回 kind=accepted 时立即输出最终答复“已接管”，此时禁止调用 help 或等待。只有随后收到独立的 type=${pending} 系统控制消息时，才调用一次 help，command 为 --tasks --id 实际任务ID，然后直接答复。整个过程只允许这一次查询。`,
+      `仅调用一次 execute_script 执行 node -e "setTimeout(()=>{},480000)"。工具返回 kind=accepted 时立即输出最终答复“已接管”，此时禁止调用 help 或等待。如果此后本轮上下文新增一条 JSON 通知，其 type 为 ${pending} 且 tasks 包含刚接管的任务，按 JSON 字段识别通知，不要求消息的 role 是 system。收到该通知后才调用一次 help，command 为 --tasks --id 实际任务ID，然后直接答复。不要响应之前轮次的通知，整个过程只允许这一次查询。`,
     ),
     pending,
   );
@@ -216,7 +217,7 @@ test("@full PBE-062 后台任务接管、跨轮超时提醒、刷新恢复与终
   await inspect(page, a, b, "running", file);
   await reloadAndWaitForReconnect(page, protocolCapture);
   const group = await sessionTasks(page);
-  const row = group.locator(".task-open").filter({ hasText: b.taskId.slice(0, 8) });
+  const row = group.locator(`.task-open[data-task-id="${b.taskId}"]`);
   await expect(row).toContainText(states.overdue, { timeout: 90000 });
   await inspect(page, a, b, "overdue", file);
   for (const label of ["一", "二"]) {
@@ -224,7 +225,7 @@ test("@full PBE-062 后台任务接管、跨轮超时提醒、刷新恢复与终
   }
   await detail(page, await sessionTasks(page), b, "overdue", true, true);
   await expect(
-    page.locator(".message-artifact-tabs .task-open").filter({ hasText: b.taskId.slice(0, 8) }),
+    page.locator(`.message-artifact-tabs .task-open[data-task-id="${b.taskId}"]`),
   ).toContainText(states.cancelled);
   checkControl(await send("不要调用工具，只回复结束。"), null);
   await reloadAndWaitForReconnect(page, protocolCapture);

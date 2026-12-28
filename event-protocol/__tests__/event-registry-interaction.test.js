@@ -282,6 +282,11 @@ test("interaction request requires stable identity and a complete payload", () =
   };
   assert.equal(validateInteractionRequestPayload(base).valid, true);
   assert.equal(validateInteractionRequestPayload({ ...base, requestId: "" }).valid, false);
+  for (const field of ["requestId", "dialogProcessId"]) {
+    const invalid = { ...base, [field]: " padded " };
+    assert.equal(validateInteractionRequestPayload(invalid).valid, false);
+    assert.equal(validateInteractionResponsePayload(invalid).valid, false);
+  }
   assert.equal(validateInteractionRequestPayload({ ...base, interactionType: "" }).valid, false);
   assert.equal(
     validateInteractionRequestPayload({

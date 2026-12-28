@@ -19,7 +19,7 @@ import {
   RUNTIME_EVENT_CHANNELS,
   writeRuntimeEvent,
 } from "@noobot/runtime-events";
-import { isFunction } from "@noobot/shared/value";
+import { requireFunctionDependencies } from "@noobot/shared/value";
 import { createConfigWriteQueue } from "./config-write-queue.js";
 
 async function discardCandidate(bot, cause) {
@@ -114,19 +114,21 @@ export function createRuntimeConfigService({
   setGlobalConfig,
   getBot,
   setBot,
+  retainBackgroundTask,
   withBotRetirement,
   isBotRetirementFailed,
   connectorAccessPort,
 } = {}) {
   const connectorPort = assertConnectorAccessPort(connectorAccessPort);
-  if (!isFunction(createSessionRuntime))
-    throw new TypeError("createRuntimeConfigService requires createSessionRuntime");
-  if (!isFunction(now)) throw new TypeError("createRuntimeConfigService requires now function");
-  if (!isFunction(getBot)) throw new TypeError("createRuntimeConfigService requires getBot");
-  if (!isFunction(runConfigWrite))
-    throw new TypeError("createRuntimeConfigService requires runConfigWrite");
-  if (!isFunction(withBotRetirement) || !isFunction(isBotRetirementFailed))
-    throw new TypeError("createRuntimeConfigService requires runtime retirement access");
+  requireFunctionDependencies("createRuntimeConfigService", {
+    createSessionRuntime,
+    now,
+    getBot,
+    runConfigWrite,
+    withBotRetirement,
+    isBotRetirementFailed,
+    retainBackgroundTask,
+  });
   const enqueue = createConfigWriteQueue();
   const publish = createRuntimePublisher({
     BotManager,
@@ -135,6 +137,7 @@ export function createRuntimeConfigService({
       connectorAccessPort: connectorPort,
       createSessionRuntime,
       now,
+      retainBackgroundTask,
     },
     setGlobalConfigRaw,
     setGlobalConfig,

@@ -67,9 +67,17 @@ test("buildTools: execute_native_script uses the effective global and user confi
   assert.deepEqual(Object.keys(tool.schema.shape).sort(), [
     "arguments",
     "inputs",
+    "purpose",
     "riskLevel",
     "script_body",
   ]);
+
+  const purpose = tool.schema.shape.purpose;
+  assert.equal(purpose.parse(undefined), undefined);
+  assert.equal(purpose.parse("  Run checks  "), "Run checks");
+  assert.equal(purpose.safeParse("   ").success, false);
+  assert.equal(purpose.safeParse("x".repeat(240)).success, true);
+  assert.equal(purpose.safeParse("x".repeat(241)).success, false);
 
   const userDisabled = await buildTools(
     createContext({

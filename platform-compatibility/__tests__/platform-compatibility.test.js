@@ -258,27 +258,28 @@ test("process tree termination uses the platform primitive", async () => {
     settleMs: 100,
     controlTimeoutMs: 1000,
     platform: "win32",
-    execFileImpl: (command, args, options, done) => {
-      calls.push([command, args, options]);
-      if (args.at(-1).includes("SELECT ProcessId")) {
-        done(
-          null,
-          JSON.stringify(
-            alive ? [{ pid: 42, parentPid: 1, started: "20261126000000.000000+000" }] : [],
-          ),
-        );
-        return;
-      }
-      alive = false;
-      done();
-    },
-    processKill: () => {
-      if (!alive) throw Object.assign(new Error("gone"), { code: "ESRCH" });
+    windowsProcessesImpl: {
+      snapshot() {
+        calls.push("snapshot");
+        return alive ? new Map([[42, 1]]) : new Map();
+      },
+      open(pid) {
+        assert.equal(pid, 42);
+        return {
+          token: "original",
+          alive: () => alive,
+          terminate() {
+            calls.push("stop");
+            alive = false;
+          },
+          close() {
+            calls.push("close");
+          },
+        };
+      },
     },
   });
-  assert.equal(calls.length, 3);
-  assert.ok(calls.every(([command]) => command === "powershell.exe"));
-  assert.match(calls[1][1].at(-1), /ProcessId = 42/);
+  assert.deepEqual(calls, ["snapshot", "stop", "snapshot", "close"]);
 
   const signals = [];
   await terminateProcessTree(43, {

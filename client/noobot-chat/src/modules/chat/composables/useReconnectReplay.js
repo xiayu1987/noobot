@@ -21,7 +21,10 @@ import {
   summarizeStateMachineMessage,
 } from "../../debug/loggers/stateMachineLogger.js";
 import { renderActiveSessionBeforeReplay } from "../runtime/reconnect/hydrationReplay.js";
-import { reduceInteractionRequest } from "../runtime/interactionPayload.js";
+import {
+  normalizeInteractionRequestPayload,
+  reduceInteractionRequest,
+} from "../runtime/interactionPayload.js";
 import { handleAttachmentLifecycleStreamEvent } from "../runtime/engine/streamHandlers.js";
 import { routeRuntimeStreamEvent } from "../../../extensions/runtime-stream-router.js";
 import { createSystemSessionLogObservation } from "@noobot/runtime-events/session-log-protocol";
@@ -36,6 +39,8 @@ export function useReconnectReplay({
   makeViewAttachments,
   clearPendingInteraction,
   setPendingInteractionRequest,
+  replacePendingInteractions,
+  applyConversationState,
   sessionLogWebSocketClient,
   turnRuntimeRegistry,
   applyTurnLifecycleEnvelope,
@@ -46,8 +51,7 @@ export function useReconnectReplay({
   reduceSubSessionMessageEvent,
   applyTurnLifecycleSnapshot,
 }) {
-  const reconnectReplayContext = createReconnectReplayContext();
-  const { replayCache } = reconnectReplayContext;
+  const { replayCache, hydrationsBySession } = createReconnectReplayContext();
 
   const isDeletedTurn = ({ sessionId, turnScopeId }) =>
     isTurnRuntimeDeleted(turnRuntimeRegistry.value, { sessionId, turnScopeId });
@@ -56,9 +60,10 @@ export function useReconnectReplay({
     return isCurrentActiveSessionWithContext(activeSession.value, sessionId);
   }
 
-  async function ensureReconnectSessionActive(sessionId) {
+  async function ensureReconnectSessionActive(sessionId, requestedSessionId) {
     return ensureReconnectSessionActiveWithContext({
       sessionId,
+      requestedSessionId,
       sessions,
       activeSession,
       chatList,
@@ -98,13 +103,13 @@ export function useReconnectReplay({
       hydrateActiveSessionBeforeReplay,
       applyTurnLifecycleEnvelope,
       applyTurnLifecycleSnapshot,
-      applyPendingInteraction: (interaction, { channelSessionId }) =>
-        reduceInteractionRequest(interaction, {
+      applyPendingInteractionSnapshot: (channelSessionId, pendingInteractions) =>
+        replacePendingInteractions(
           channelSessionId,
-          setPendingInteractionRequest: (request) =>
-            setPendingInteractionRequest(request, { fromPendingSnapshot: true }),
-          clearPendingInteraction,
-        }),
+          pendingInteractions.map((interaction) =>
+            normalizeInteractionRequestPayload(interaction, { channelSessionId }),
+          ),
+        ),
     });
   }
 
@@ -121,10 +126,7 @@ export function useReconnectReplay({
     const hydrated = await renderActiveSessionBeforeReplay({
       activeSession,
       chatList,
-      getReplayHydrationPromise: () => reconnectReplayContext.replayHydrationPromise,
-      setReplayHydrationPromise: (promise) => {
-        reconnectReplayContext.replayHydrationPromise = promise;
-      },
+      hydrationsBySession,
     });
     if (!isCurrentActiveSession(requestedSessionId)) return false;
     const presentationMessage = presentationMessageId
@@ -201,6 +203,7 @@ export function useReconnectReplay({
           clearPendingInteraction,
         }),
       applySubSessionReplayMessages,
+      applyConversationState,
       isDeletedTurn,
       onAttachmentLifecycle: (payload) =>
         handleAttachmentLifecycleStreamEvent({

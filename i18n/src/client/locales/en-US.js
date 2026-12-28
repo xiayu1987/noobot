@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { runtimeParamsEnUS } from "./runtime-params-en-US.js";
+import { taskDetails } from "./task-details-en-US.js";
 import { composerMessages } from "../composer-messages.js";
 import { connectorMessages } from "../connector-messages.js";
 
@@ -571,22 +572,20 @@ export const enUSMessages = {
     artifactWriteFiles: "File Writes",
     artifactPatchFiles: "File Updates",
     backgroundTasks: "Background tasks",
-    taskDetails: {
-      taskId: "Task ID",
-      turnScopeId: "Source turn",
-      startedAt: "Started",
-      acceptedAt: "Transferred",
-      overdueAt: "Overdue threshold",
-      settledAt: "Settled",
-      result: "Execution result",
-    },
+    taskDetails,
     stopTask: "Terminate",
     stopTaskConfirm: "Terminate this task? Existing changes will not be rolled back.",
     taskStates: {
       running: "Running",
       overdue: "Overdue",
       stopping: "Stopping",
-      reconciling: "Reconciling",
+      queued: "Queued",
+      unknown: "Execution unknown",
+      reconciling: "Checking",
+      reconcile_failed: "Check failed",
+      stop_failed: "Stop failed",
+      unresponsive: "Unresponsive",
+      disconnected: "Disconnected",
       succeeded: "Succeeded",
       failed: "Failed",
       cancelled: "Cancelled",

@@ -3,11 +3,11 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { test as base, _electron, expect } from "@playwright/test";
+import { test as base, expect } from "@playwright/test";
 import fs from "node:fs/promises";
 import os from "node:os";
 import { clientFilePath as path } from "@noobot/client-shared/path-resolver";
-import { withNativeDesktop } from "../helpers/native-desktop.js";
+import { launchNativeDesktop, withNativeDesktop } from "../helpers/native-desktop.js";
 
 const executablePath = process.env.NOOBOT_E2E_DESKTOP_EXECUTABLE;
 
@@ -50,14 +50,8 @@ export const test = executablePath
                 ),
                 path.join(profile, "config/global.config.json"),
               );
-              peer = await _electron.launch({
-                executablePath,
-                args: [`--user-data-dir=${profile}`],
-                timeout: 60000,
-              });
-              const page = await peer.firstWindow();
-              await page.getByRole("button", { name: /^(跳过|Skip)$/ }).click();
-              await page.waitForURL(`${process.env.NOOBOT_E2E_BASE_URL}/**`, { timeout: 60000 });
+              const { desktop, page } = await launchNativeDesktop(profile);
+              peer = desktop;
               expect(await page.evaluate(() => navigator.userAgent)).toContain("Electron/");
               expect(peer.process().pid).not.toBe(desktopApp.process().pid);
               const client = {

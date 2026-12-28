@@ -9,6 +9,7 @@ import {
   isCommandFailureResult,
 } from "./chatWebSocketProtocol.js";
 import { validateProtocolEvent } from "@noobot/event-protocol";
+import { matchesAgentCommandResult } from "@noobot/agent-transport-protocol";
 
 export function createWebSocketCommandRequests({
   getActiveSocket,
@@ -32,9 +33,10 @@ export function createWebSocketCommandRequests({
     const commandResult = COMMAND_RESULT_EVENTS.has(event);
     const commandId = commandResult ? data.commandId : data.causality?.commandId;
     const pending = pendingRequests.get(commandId);
-    if (!pending) return;
+    if (!pending) return false;
+    if (commandResult && !matchesAgentCommandResult(pending.command, data)) return false;
     if (!commandResult) {
-      if (pending.expectedEvents.size && !pending.expectedEvents.has(event)) return;
+      if (!pending.expectedEvents.has(event)) return false;
       const validation = validateProtocolEvent(data);
       if (!validation.valid) throw new TypeError(validation.errors.join(","));
     }
@@ -42,9 +44,10 @@ export function createWebSocketCommandRequests({
     clearTimeout(pending.timeout);
     if (commandResult && isCommandFailureResult(event, data)) {
       pending.reject(createCommandResultError(event, data));
-      return;
+    } else {
+      pending.resolve({ event, data });
     }
-    pending.resolve({ event, data });
+    return true;
   }
 
   function sendJson(payload) {
@@ -76,6 +79,7 @@ export function createWebSocketCommandRequests({
         reject(new Error(translateText("infra.websocketRequestTimeout")));
       }, timeoutMs);
       pendingRequests.set(commandId, {
+        command: payload,
         resolve,
         reject,
         timeout,

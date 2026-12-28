@@ -101,12 +101,16 @@ function collectPendingInteractionErrors(batch, errors) {
     errors.push("pending_interactions_not_array");
     return;
   }
+  const requestIds = new Set();
   for (const interaction of pendingInteractions) {
     if (
       !collectFamilyErrors(interaction, EVENT_FAMILY.INTERACTION_REQUEST, errors, "interaction")
     ) {
       continue;
     }
+    const { requestId } = interaction.payload;
+    if (requestIds.has(requestId)) errors.push("duplicate_pending_interaction");
+    requestIds.add(requestId);
     if (interaction.payload.lifecycle !== INTERACTION_LIFECYCLE.PENDING) {
       errors.push("interaction_not_pending");
     }

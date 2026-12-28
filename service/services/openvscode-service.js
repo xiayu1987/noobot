@@ -17,7 +17,12 @@ import {
   getOpenVSCodeConfig,
 } from "./openvscode/config.js";
 import { normalizeBasePath, normalizeUserId, readJsonFileSafe, sleep } from "./openvscode/utils.js";
-import { allocatePort, isPortOpen, isProcessAlive, stopInstance } from "./openvscode/process.js";
+import {
+  allocatePort,
+  isPortOpen,
+  isProcessAlive,
+  stopInstance as stopOpenVSCodeInstance,
+} from "./openvscode/process.js";
 import { createOpenVSCodeProxy } from "./openvscode/proxy.js";
 import { text, isObjectLike } from "@noobot/shared/value";
 
@@ -25,6 +30,7 @@ export function createOpenVSCodeService({
   getGlobalConfig = () => ({}),
   ensureUserWorkspace = async () => "",
   workspaceRootPath = () => "",
+  stopInstance = stopOpenVSCodeInstance,
 } = {}) {
   const instancesByUser = new Map();
   const instancesByBasePath = new Map();

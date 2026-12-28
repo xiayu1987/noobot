@@ -31,23 +31,29 @@ async function runRipgrepSearch({ args, rootPath, maxResults, abortSignal }) {
       cwd: rootPath,
       windowsHide: true,
       signal: abortSignal,
+      stdio: ["ignore", "pipe", "pipe"],
     });
     const events = [];
     let pending = "";
     let matchCount = 0;
     let truncated = false;
     let stderr = "";
-    let parseError = null;
+    let failure = null;
+
+    const fail = (error) => {
+      if (failure) return;
+      failure = error;
+      child.kill();
+    };
 
     const consumeLine = (line) => {
-      if (!line || truncated || parseError) return;
+      if (!line || truncated || failure) return;
       let event;
       try {
         event = decodeRipgrepEvent(line);
         if (event) event.filePath = toSearchRootRelativePath(rootPath, event.filePathRaw);
       } catch (error) {
-        parseError = error;
-        child.kill();
+        fail(error);
         return;
       }
       if (!event) return;
@@ -60,6 +66,8 @@ async function runRipgrepSearch({ args, rootPath, maxResults, abortSignal }) {
       events.push(event);
     };
 
+    child.stdout.on("error", fail);
+    child.stderr.on("error", fail);
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
       pending += chunk;
@@ -72,16 +80,15 @@ async function runRipgrepSearch({ args, rootPath, maxResults, abortSignal }) {
       stderr += chunk;
     });
     child.on("error", (error) => {
-      if (abortSignal.aborted) reject(abortSignal.reason);
-      else reject(error);
+      failure ??= error;
     });
     child.on("close", (code) => {
-      if (abortSignal.aborted) {
+      if (abortSignal?.aborted) {
         reject(abortSignal.reason);
         return;
       }
-      if (parseError) {
-        reject(parseError);
+      if (failure) {
+        reject(failure);
         return;
       }
       if (!truncated && code !== 0 && code !== 1) {
@@ -89,7 +96,7 @@ async function runRipgrepSearch({ args, rootPath, maxResults, abortSignal }) {
         return;
       }
       consumeLine(pending);
-      if (parseError) reject(parseError);
+      if (failure) reject(failure);
       else resolve({ events, truncated });
     });
   });

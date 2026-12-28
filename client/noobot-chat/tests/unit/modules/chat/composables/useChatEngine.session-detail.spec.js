@@ -707,8 +707,7 @@ describe("useChatEngine.session-detail", () => {
       renderActiveSessionBeforeReplay({
         activeSession: ref(activeSession),
         chatList: { fetchSessionDetail: vi.fn().mockResolvedValue(null) },
-        getReplayHydrationPromise: () => null,
-        setReplayHydrationPromise: vi.fn(),
+        hydrationsBySession: new Map(),
       }),
     ).resolves.toBe(false);
     expect(activeSession.loaded).not.toBe(true);

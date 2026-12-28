@@ -110,7 +110,7 @@ function validateRequestId(requestId, errors) {
   }
 }
 
-function validateReconnectSession(session, index, errors) {
+function validateReconnectSession(session, index, seen, errors) {
   if (!isPlainObject(session)) {
     errors.push(`session_not_object:${index}`);
     return;
@@ -119,6 +119,12 @@ function validateReconnectSession(session, index, errors) {
   const { sessionId } = session;
   if (typeof sessionId !== "string" || !sessionId || sessionId !== sessionId.trim()) {
     errors.push(`invalid_session_id:${index}`);
+  } else if (seen.has(sessionId)) {
+    errors.push(`duplicate_session_id:${index}`);
+  } else {
+    seen.add(sessionId);
+    if (isPlainObject(session.replayBatch) && session.replayBatch.sessionId !== sessionId)
+      errors.push(`replay_batch_session_mismatch:${index}`);
   }
   if (!isPlainObject(session.replayBatch)) errors.push(`replay_batch_not_object:${index}`);
 }
@@ -132,7 +138,10 @@ export function validateReconnectData(data) {
   if (!Array.isArray(data.sessions)) {
     errors.push("sessions_not_array");
   } else {
-    data.sessions.forEach((session, index) => validateReconnectSession(session, index, errors));
+    const seen = new Set();
+    data.sessions.forEach((session, index) =>
+      validateReconnectSession(session, index, seen, errors),
+    );
   }
   return { valid: errors.length === 0, errors };
 }

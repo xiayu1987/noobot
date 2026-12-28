@@ -9,6 +9,7 @@ import { isCanonicalText } from "@noobot/shared/value";
 export const PENDING_COMMAND_KIND = Object.freeze({
   TURN_SNAPSHOT: "turn_snapshot",
   EXECUTION_QUERY: "execution_query",
+  INTERACTION_RESPONSE: "interaction_response",
 });
 
 const PENDING_COMMAND_KINDS = new Set(Object.values(PENDING_COMMAND_KIND));
@@ -51,6 +52,10 @@ export class CommandRegistry {
     return this.remove(record, reason);
   }
 
+  has(commandId) {
+    return this.commands.has(commandId);
+  }
+
   remove(record, reason) {
     this.commands.delete(record.commandId);
     const removedAtMs = this.now();
@@ -83,17 +88,27 @@ export class CommandRegistry {
     let cancelled = 0;
     for (const record of [...this.commands.values()]) {
       if (record.socket !== socket) continue;
-      this.remove(record, "requester_disconnected");
+      if (record.kind === PENDING_COMMAND_KIND.INTERACTION_RESPONSE) {
+        record.socket = null;
+        record.settle = null;
+        continue;
+      }
+      this.cancel(record, "requester_disconnected");
       cancelled += 1;
     }
     return cancelled;
   }
 
+  cancel(record, reason) {
+    this.remove(record, reason);
+    if (record.kind === PENDING_COMMAND_KIND.TURN_SNAPSHOT) record.settle({ ok: false, reason });
+  }
+
   cleanup(channelExists) {
     const currentMs = this.now();
     for (const record of [...this.commands.values()]) {
-      if (!channelExists(record.channelKey)) this.remove(record, "channel_missing");
-      else if (currentMs >= record.expiresAtMs) this.remove(record, "ttl_expired");
+      if (!channelExists(record.channelKey)) this.cancel(record, "channel_missing");
+      else if (currentMs >= record.expiresAtMs) this.cancel(record, "ttl_expired");
     }
   }
 }

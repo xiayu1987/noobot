@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@noobot/shared": "file:../shared",
-    "fs-native-extensions": "1.6.0"
+    "fs-native-extensions": "1.6.0",
+    "koffi": "3.5.1"
   }
 }

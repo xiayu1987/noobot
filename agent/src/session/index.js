@@ -4,8 +4,14 @@
  * SPDX-License-Identifier: MIT
  */
 import { PathResolver } from "./path-resolver.js";
-import { stopTask, waitForTask, subscribeTasks } from "../runtime/tool-tasks/task-supervisor.js";
-import { withTaskSnapshot } from "../runtime/tool-tasks/task-repository.js";
+import { presentTasks } from "../runtime/tool-tasks/task-presentation.js";
+import {
+  stopTask,
+  reconcileTask,
+  reconcileUnownedTasks,
+  subscribeTasks,
+} from "../runtime/tool-tasks/task-supervisor.js";
+import { withTaskSnapshot, TaskRepository } from "../runtime/tool-tasks/task-repository.js";
 import { SessionPathResolver } from "./session-path-resolver.js";
 import { StorageService } from "./storage-service.js";
 import { ATOMIC_RENAME_RETRY_DELAYS_MS } from "@noobot/platform-compatibility/atomic-file-write";
@@ -419,12 +425,23 @@ export function createSessionFacade(runtime) {
       return sessionCrudService.locateSessionScope(bindPersistenceScope(payload));
     },
 
+    async recoverBackgroundTasks(payload) {
+      const bound = bindPersistenceScope(payload);
+      const location = await sessionCrudService.locateSessionScope(bound);
+      if (location?.registered)
+        await reconcileUnownedTasks({
+          userId: bound.userId,
+          sessionId: bound.sessionId,
+          sessionDir: location.sessionDir,
+        });
+    },
     async backgroundTasks({
       userId,
       sessionId,
       persistenceScope,
       taskId,
       terminate = false,
+      action,
       onChange,
       onError,
     }) {
@@ -433,12 +450,27 @@ export function createSessionFacade(runtime) {
       );
       if (!location?.registered) throw new RangeError("Unknown task session");
       const scope = { userId, sessionId, sessionDir: location.sessionDir };
-      if (terminate) return { task: await stopTask(scope, taskId) };
-      if (taskId) return { task: await waitForTask(scope, taskId, 0) };
+      const repository = new TaskRepository(scope);
+      const project = (tasks, detail) =>
+        presentTasks(runtime.repositories.sessionRepository, scope, tasks, {
+          persistenceContext: bindPersistenceScope({ userId, sessionId, persistenceScope })
+            .persistenceContext,
+          detail,
+        });
+      if (taskId) {
+        if (terminate || action === "force_stop")
+          await stopTask(scope, taskId, { force: action === "force_stop" });
+        else if (action === "reconcile") await reconcileTask(scope, taskId);
+        else if (action) await repository.display(taskId, action);
+        const [task] = await project([await repository.detail(taskId)], true);
+        return { task };
+      }
+      await reconcileUnownedTasks(scope);
       const snapshot = await withTaskSnapshot(scope, {}, (tasks, sequence) => ({
         tasks,
         sequence,
       }));
+      snapshot.tasks = await project(snapshot.tasks, false);
       if (!onChange) return snapshot;
       let ready = false;
       const pending = [];

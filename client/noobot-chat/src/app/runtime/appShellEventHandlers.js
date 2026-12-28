@@ -23,14 +23,14 @@ export function buildCancelledInteractionPayload() {
   };
 }
 
-export function submitInteractionConfirm({
+export async function submitInteractionConfirm({
   payload,
   submitInteractionResponse,
   notify,
   translate,
 }) {
   try {
-    submitInteractionResponse(payload);
+    await submitInteractionResponse(payload);
   } catch (error) {
     notify({
       type: "error",
@@ -39,9 +39,9 @@ export function submitInteractionConfirm({
   }
 }
 
-export function submitInteractionCancel({ submitInteractionResponse, notify, translate }) {
+export async function submitInteractionCancel({ submitInteractionResponse, notify, translate }) {
   try {
-    submitInteractionResponse(buildCancelledInteractionPayload());
+    await submitInteractionResponse(buildCancelledInteractionPayload());
   } catch (error) {
     notify({
       type: "error",

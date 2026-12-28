@@ -5,10 +5,19 @@
  */
 import { StreamEventEnum } from "../../model/chatConstants.js";
 import { EVENT_FAMILY, getEventFamily } from "@noobot/event-protocol";
+import { AGENT_COMMAND } from "@noobot/agent-transport-protocol";
 import { normalizeReplayCacheKey } from "./replayCache.js";
 import { normalizeTurnTransportEnvelope } from "../engine/turnTransportEnvelope.js";
 import { logStateMachineDebug } from "../../../debug/loggers/stateMachineLogger.js";
 import { logThinkingReplayDebug } from "../../../debug/loggers/thinkingReplayDebugLogger.js";
+
+function projectChannelState(data, applyConversationState) {
+  if (data?.sourceEvent === AGENT_COMMAND.INTERACTION_RESPONSE) {
+    applyConversationState(data);
+    return { applied: true, reason: "interaction_response_projected" };
+  }
+  return { applied: false, reason: "transport_channel_state_ignored" };
+}
 
 export async function applyReconnectEventReplay({
   event: incomingEvent,
@@ -25,6 +34,7 @@ export async function applyReconnectEventReplay({
   applyWorkflowRuntimeEvent,
   applyRuntimeStreamEvent,
   applyPendingInteraction,
+  applyConversationState,
   applySubSessionReplayMessages,
   onAttachmentLifecycle,
   isDeletedTurn,
@@ -37,7 +47,7 @@ export async function applyReconnectEventReplay({
     rejected,
   } = normalizeTurnTransportEnvelope({ event: incomingEvent, data: incomingData });
   if (replayEvent === StreamEventEnum.CHANNEL_STATE) {
-    return { applied: false, reason: "transport_channel_state_ignored" };
+    return projectChannelState(data, applyConversationState);
   }
   if (!protocolEnvelope) {
     const errors = rejected ? rejected.errors : ["non_protocol_replay_event"];

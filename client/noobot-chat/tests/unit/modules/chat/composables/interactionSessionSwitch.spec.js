@@ -28,22 +28,37 @@ describe("interaction session switching", () => {
   });
 
   const request = { requestId: "one", channelSessionId: "a", sessionId: "child", content: "OK?" };
-  const dependencies = { sendJson: vi.fn(), encryptPayloadBySessionId: vi.fn() };
+  const dependencies = { requestJson: vi.fn(), encryptPayloadBySessionId: vi.fn() };
 
-  it("restores an unconfirmed submission from the pending snapshot and retires it on settlement", () => {
+  it("keeps submission state scoped to the original request when switching sessions", async () => {
+    const store = useChatStore();
+    const first = Promise.withResolvers();
+    const requestJson = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValueOnce({});
+    const interaction = useAgentInteraction({ ...dependencies, requestJson });
+    const item = { ...request, dialogProcessId: "dialog", turnScopeId: "turn" };
+    const other = { ...item, requestId: "two", channelSessionId: "b" };
+    interaction.setPendingInteractionRequest(item);
+    interaction.setPendingInteractionRequest(other);
+    const sending = interaction.submitInteractionResponse({ ok: true });
+    expect(store.interactionSubmitting).toBe(true);
+    store.activeSessionId = "b";
+    expect(store.interactionSubmitting).toBe(false);
+    await interaction.submitInteractionResponse({ ok: true });
+    store.activeSessionId = "a";
+    expect(store.interactionSubmitting).toBe(true);
+    first.resolve({});
+    await sending;
+    expect(store.pendingInteractionRequests).toEqual([]);
+  });
+
+  it("replaces only the channel covered by a pending interaction snapshot", () => {
     const store = useChatStore();
     const interaction = useAgentInteraction(dependencies);
-    const item = { ...request, dialogProcessId: "dialog", turnScopeId: "turn" };
-    interaction.setPendingInteractionRequest(item);
-    interaction.submitInteractionResponse({ ok: true });
-    interaction.setPendingInteractionRequest(item);
-    expect(store.pendingInteractionRequests).toEqual([]);
-    interaction.setPendingInteractionRequest(item, { fromPendingSnapshot: true });
-    expect(store.pendingInteractionRequests).toEqual([item]);
-    interaction.submitInteractionResponse({ ok: true });
-    expect(store.hasInteractionSubmission(item.requestId)).toBe(true);
-    interaction.clearPendingInteraction({ channelSessionId: "a" });
-    expect(store.hasInteractionSubmission(item.requestId)).toBe(false);
+    const other = { ...request, requestId: "two", channelSessionId: "b" };
+    interaction.setPendingInteractionRequest(request);
+    interaction.setPendingInteractionRequest(other);
+    store.replacePendingInteractions("a", []);
+    expect(store.pendingInteractionRequests).toEqual([other]);
   });
 
   it("settles only the answered request while another remains pending in a background turn", () => {
@@ -117,30 +132,30 @@ describe("interaction session switching", () => {
     }
   });
 
-  it("removes the old selection synchronously without losing queued requests", () => {
+  it("removes the old selection synchronously without losing queued requests", async () => {
     const store = useChatStore();
     const interaction = useAgentInteraction(dependencies);
     interaction.setPendingInteractionRequest(request);
     expect(() => interaction.setPendingInteractionRequest(null)).toThrow(TypeError);
     store.activeSessionId = "b";
     expect(store.pendingInteractionRequest).toBeNull();
-    expect(() => interaction.submitInteractionResponse()).toThrow();
+    await expect(interaction.submitInteractionResponse()).rejects.toThrow();
     store.activeSessionId = "a";
     expect(store.pendingInteractionRequest).toEqual(request);
   });
 
-  it("never sends plaintext when encryption lacks its session identity", () => {
-    const sendJson = vi.fn();
-    const interaction = useAgentInteraction({ ...dependencies, sendJson });
+  it("never sends plaintext when encryption lacks its session identity", async () => {
+    const requestJson = vi.fn();
+    const interaction = useAgentInteraction({ ...dependencies, requestJson });
     interaction.setPendingInteractionRequest({
       ...request,
       sessionId: "",
       requireEncryption: true,
     });
-    expect(() => interaction.submitInteractionResponse()).toThrow(
+    await expect(interaction.submitInteractionResponse()).rejects.toThrow(
       "infra.interactionChannelUnavailable",
     );
-    expect(sendJson).not.toHaveBeenCalled();
+    expect(requestJson).not.toHaveBeenCalled();
     expect(interaction.interactionSubmitting.value).toBe(false);
     expect(interaction.pendingInteractionRequest.value.requestId).toBe(request.requestId);
   });

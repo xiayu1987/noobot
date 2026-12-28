@@ -212,24 +212,13 @@ describe("lifecycle architecture guard", () => {
     expect(violations).toEqual([]);
   });
 
-  it("keeps interaction requests pending until websocket send returns successfully", () => {
+  it("awaits an authoritative command result before clearing an interaction", () => {
     const code = source(files.interaction);
-    const functionStart = code.indexOf("function submitInteractionResponse");
-    const sendMatch = code
-      .slice(functionStart)
-      .match(/sendJson\s*\(\s*createInteractionResponseCommand\s*\(/);
-    const send = sendMatch ? functionStart + sendMatch.index : -1;
-    const submitted = code.indexOf("chatStore.recordInteractionSubmission(request)", functionStart);
-    expect(functionStart).toBeGreaterThan(-1);
-    expect(send).toBeGreaterThan(-1);
-    expect(submitted).toBeGreaterThan(send);
-    expect(code.slice(send, submitted)).not.toMatch(/\bcatch\b|\bfinally\b/);
-    expect(code.slice(functionStart)).not.toMatch(
-      /removePendingInteraction|clearPendingInteraction\s*\(|settleInteractions\s*\(|pendingInteractionRequests\.value/,
+    expect(code).toMatch(
+      /await requestJson\([\s\S]*clearPendingInteraction\(\{ requestId: request\.requestId \}\)/,
     );
     expect(code).not.toMatch(/markInteractionRequestHandled|handledInteractionRequestIds/);
   });
-
   it("keeps the authority contracts, domain reducer and client projections as the lifecycle boundary", () => {
     const reducer = source(files.reducer);
     const eventReducer = source(files.eventReducer);

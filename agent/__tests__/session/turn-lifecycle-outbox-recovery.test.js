@@ -9,7 +9,10 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { readFile, rename } from "node:fs/promises";
 import { TURN_EVENT, TURN_PHASE } from "@noobot/session-protocol";
-import { PARTITION_JOURNAL_HEAD_FILE } from "@noobot/session-protocol/partition-journal";
+import {
+  decodePartitionJournalControl,
+  PARTITION_JOURNAL_HEAD_FILE,
+} from "@noobot/session-protocol/partition-journal";
 import { createSessionFacade } from "../../src/session/index.js";
 import { createTestSessionServices } from "../helpers/session-services.js";
 import { buildHarness } from "./scoped-session-repositories.fixtures.js";
@@ -61,6 +64,92 @@ async function setup(t) {
     restart: () => createSessionFacade(createTestSessionServices({ workspaceRoot: state.root })),
   };
 }
+
+for (const published of [false, true]) {
+  test(`busy CURRENT recovers the same request once, published=${published}`, async (t) => {
+    const h = await setup(t);
+    const adapter = getFsAdapter();
+    const before = decodePartitionJournalControl(await readFile(h.currentPath, "utf8"));
+    let interrupted = false;
+    let writes = 0;
+    const busy = () => {
+      interrupted = true;
+      throw Object.assign(new Error("publication busy"), { code: "EBUSY" });
+    };
+    setFsAdapter({
+      ...adapter,
+      open(file, ...args) {
+        if (file === `${h.currentPath}.publish.tmp`) {
+          writes += 1;
+          if (!interrupted && !published) busy();
+        }
+        return adapter.open(file, ...args);
+      },
+      syncDirectory(directory) {
+        if (directory === h.sessionDir && writes && !interrupted && published) busy();
+        return adapter.syncDirectory(directory);
+      },
+    });
+    let accepted;
+    try {
+      accepted = await h.facade.applyTurnLifecycleEvent(action());
+    } finally {
+      setFsAdapter(adapter);
+    }
+    assert.equal(interrupted, true);
+    assert.equal(accepted.applied, true);
+    assert.equal(writes, published ? 1 : 2);
+    const after = decodePartitionJournalControl(await readFile(h.currentPath, "utf8"));
+    assert.equal(after.sequence, before.sequence + 1);
+    const replay = await h.facade.applyTurnLifecycleEvent(action());
+    assert.equal(replay.deduplicated, true);
+    assert.deepEqual(replay.envelope, accepted.envelope);
+    const pending = await h.facade.getPendingAuthorityEvents({ ...owner, consumerId });
+    assert.deepEqual(
+      pending.events.map(({ envelope }) => envelope),
+      [accepted.envelope],
+    );
+  });
+}
+
+test("persistent contention stops after one retry and another resident session settles the intent", async (t) => {
+  const h = await setup(t);
+  const other = { ...owner, sessionId: "other-resident" };
+  await h.sessionRepo.ensureSession({
+    ...other,
+    parentSessionId: "",
+    caller: "user",
+    persistenceContext: h.sessionRepo.treePersistenceContext(other.userId, other.sessionId),
+  });
+  const before = await readFile(h.currentPath, "utf8");
+  const adapter = getFsAdapter();
+  let attempts = 0;
+  setFsAdapter({
+    ...adapter,
+    open(file, ...args) {
+      if (file === `${h.currentPath}.publish.tmp`) {
+        attempts += 1;
+        throw Object.assign(new Error("publication still busy"), { code: "EBUSY" });
+      }
+      return adapter.open(file, ...args);
+    },
+  });
+  try {
+    await assert.rejects(h.facade.applyTurnLifecycleEvent(action()), {
+      code: "SESSION_COMMIT_UNCERTAIN",
+    });
+  } finally {
+    setFsAdapter(adapter);
+  }
+  assert.equal(attempts, 2);
+  assert.equal(await readFile(h.currentPath, "utf8"), before);
+  const accepted = await h.facade.applyTurnLifecycleEvent({ ...action(), ...other });
+  assert.equal(accepted.applied, true);
+  assert.equal(
+    (await h.facade.getPendingAuthorityEvents({ ...owner, consumerId })).events.length,
+    0,
+  );
+});
 
 async function processTurn(facade) {
   const accepted = await facade.applyTurnLifecycleEvent(action());

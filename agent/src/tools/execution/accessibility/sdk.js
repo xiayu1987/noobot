@@ -126,7 +126,12 @@ export function createAccessibilitySdk(
       if (row) return node(row, handle);
       const remaining = deadline - Date.now();
       if (remaining < minWaitMs) fail("WAIT_TIMEOUT");
-      await request("waitForChange", [{ timeoutMs: Math.min(remaining, maxWaitMs) }], handle);
+      const { changed } = await request(
+        "waitForChange",
+        [{ timeoutMs: Math.min(remaining, maxWaitMs) }],
+        handle,
+      );
+      if (!changed) fail("WAIT_TIMEOUT");
     }
   };
   return Object.freeze(android);

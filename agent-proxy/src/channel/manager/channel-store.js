@@ -13,8 +13,12 @@ import {
 import {
   AGENT_CHANNEL_STATE,
   AGENT_CHANNEL_STATE_SCOPE,
+  AGENT_COMMAND,
+  AGENT_COMMAND_RECEIPT_OUTCOME,
+  matchesAgentCommandIdentity,
   createAgentChannelState,
 } from "@noobot/agent-transport-protocol";
+import { requireInteractionRequestId } from "@noobot/session-protocol/turn-command-id";
 import { nowMs, parseChannelKey } from "../../shared/utils.js";
 import { TURN_LIFECYCLE_WIRE_EVENT } from "@noobot/session-protocol/turn-lifecycle";
 import { isTerminalTurnEvent, TURN_EVENT } from "@noobot/session-protocol/turn-event";
@@ -26,6 +30,7 @@ import {
 import {
   INTERACTION_EVENT_TYPE,
   isTerminalInteractionLifecycle,
+  projectProtocolEventReducerInput,
   mergeTurnLifecycleEvents,
 } from "@noobot/event-protocol";
 import { isTransientMessageEvent } from "@noobot/event-protocol/message-event";
@@ -111,12 +116,21 @@ function clearScopedPendingInteractions(channel, scope) {
   return clearedCount;
 }
 
-function cleanupTerminalChannel(store, channel, scope, nextState) {
-  if (scope.sessionId && scope.sessionId !== channel.identity.sessionId) return;
+function retainCompletedRoot(store, channel) {
+  if (channel.retention.phase !== CHANNEL_RETENTION_PHASE.ACTIVE) return;
+  const latest = channel.lifecycleWindowsBySessionId.get(channel.identity.sessionId)?.at(-1);
+  if (!latest) return;
+  const state = resolveLifecycleConversationState(latest.payload.eventType, latest.payload);
+  if (TERMINAL_CONVERSATION_STATES.includes(state)) store.markChannelTerminal(channel, state);
+}
+
+function cleanupTerminalChannel(store, channel, { scope, nextState, persistenceScope }) {
   const clearedPendingInteractionCount = clearScopedPendingInteractions(channel, scope);
   store.logSessionEvent(channel, {
     category: "interaction",
     event: "agentProxy.interaction.terminalCleanup",
+    persistenceScope,
+    parentSessionId: scope.parentSessionId,
     sessionId: scope.sessionId,
     dialogProcessId: scope.dialogProcessId,
     turnScopeId: scope.turnScopeId,
@@ -127,7 +141,8 @@ function cleanupTerminalChannel(store, channel, scope, nextState) {
       remainingPendingInteractionCount: channel.pendingInteractionRequests.size,
     },
   });
-  store.markChannelTerminal(channel, nextState);
+  if (scope.sessionId === channel.identity.sessionId || clearedPendingInteractionCount)
+    retainCompletedRoot(store, channel);
 }
 
 function buildTurnLifecycleReplay(window, sequence) {
@@ -169,6 +184,7 @@ class ChannelStoreMethods {
       updatedAtMs: nowMs(),
       subscribers: new Set(),
       transport: upstreamTransport,
+      reconnectProvision: null,
       activity: { phase: CHANNEL_ACTIVITY_PHASE.IDLE },
       retention: {
         phase: CHANNEL_RETENTION_PHASE.ACTIVE,
@@ -178,7 +194,6 @@ class ChannelStoreMethods {
       apiKey: "",
       locale: "",
       startPayload: { ...startPayload },
-      startFingerprint: "",
       eventJournal: this.createEventJournal(),
       lifecycleWindowsBySessionId: new Map(),
       pendingInteractionRequests: new Map(),
@@ -222,9 +237,16 @@ class ChannelStoreMethods {
 
   admitInteractionRequest(channel, data) {
     const { requestId, lifecycle } = data.payload;
-    if (isTerminalInteractionLifecycle(lifecycle) || !this.getChannelByRequestId(requestId)) {
+    if (isTerminalInteractionLifecycle(lifecycle)) {
+      const pending = channel.pendingInteractionRequests.get(requestId);
+      if (
+        pending &&
+        !isPendingInteractionInScope(pending.data, projectProtocolEventReducerInput(data))
+      )
+        throw new TypeError("interaction_lifecycle_identity_mismatch");
       return true;
     }
+    if (!this.getChannelByRequestId(requestId)) return true;
     this.logChannelEvent(channel, {
       category: "interaction",
       level: "warn",
@@ -256,41 +278,56 @@ class ChannelStoreMethods {
     }
     this.recordSuccessfulDataPlaneOperation("channelEvents");
     if (envelope.event === INTERACTION_EVENT_TYPE.REQUEST) {
-      const protocolEnvelope = envelope.data;
-      const interaction = protocolEnvelope.payload;
-      const { requestId } = interaction;
-      if (isTerminalInteractionLifecycle(interaction.lifecycle)) {
-        channel.pendingInteractionRequests.delete(requestId);
-        this.updateConversationState(channel, {
-          scope: AGENT_CHANNEL_STATE_SCOPE.TURN,
-          dialogProcessId: interaction.dialogProcessId,
-          turnScopeId: protocolEnvelope.identity.turnScopeId,
-          state: AGENT_CHANNEL_STATE.SENDING,
-          persistenceScope,
-          sourceEvent: INTERACTION_EVENT_TYPE.REQUEST,
-          seq: protocolEnvelope.ordering.sequence,
-          sessionId: protocolEnvelope.identity.sessionId,
-          requestId,
-        });
-      } else {
-        channel.pendingInteractionRequests.set(requestId, envelope);
-        this.updateConversationState(channel, {
-          scope: AGENT_CHANNEL_STATE_SCOPE.TURN,
-          dialogProcessId: interaction.dialogProcessId,
-          turnScopeId: protocolEnvelope.identity.turnScopeId,
-          state: AGENT_CHANNEL_STATE.INTERACTION_PENDING,
-          sourceEvent: INTERACTION_EVENT_TYPE.REQUEST,
-          persistenceScope,
-          seq: protocolEnvelope.ordering.sequence,
-          sessionId: protocolEnvelope.identity.sessionId,
-          requestId,
-        });
-      }
+      this.projectInteractionState(channel, envelope, envelope.event);
     }
     if (envelope.event === TURN_LIFECYCLE_WIRE_EVENT) {
       this._applyAuthoritativeConversationState(channel, envelope.data, persistenceScope);
     }
     return envelope;
+  }
+
+  applyInteractionResponseReceipt(channel, receipt) {
+    if (receipt.outcome !== AGENT_COMMAND_RECEIPT_OUTCOME.COMPLETED) return;
+    const requestId = requireInteractionRequestId(receipt.commandId);
+    const envelope = channel.pendingInteractionRequests.get(requestId);
+    if (!envelope) return;
+    if (!matchesAgentCommandIdentity(receipt, projectProtocolEventReducerInput(envelope.data)))
+      throw new TypeError("interaction_receipt_identity_mismatch");
+    this.projectInteractionState(channel, envelope, receipt.commandType);
+  }
+
+  projectInteractionState(channel, envelope, sourceEvent) {
+    const { identity, payload, ordering } = envelope.data;
+    const { sessionId, turnScopeId } = identity;
+    const { requestId, dialogProcessId, parentSessionId, lifecycle } = payload;
+    const pending = channel.pendingInteractionRequests;
+    const resolved =
+      sourceEvent === AGENT_COMMAND.INTERACTION_RESPONSE ||
+      isTerminalInteractionLifecycle(lifecycle);
+    if (resolved) {
+      if (!pending.delete(requestId)) return;
+      retainCompletedRoot(this, channel);
+    } else pending.set(requestId, envelope);
+    const hasPending =
+      !resolved ||
+      pending
+        .values()
+        .some(
+          ({ data }) =>
+            data.identity.sessionId === sessionId && data.identity.turnScopeId === turnScopeId,
+        );
+    this.updateConversationState(channel, {
+      scope: AGENT_CHANNEL_STATE_SCOPE.TURN,
+      sessionId,
+      parentSessionId,
+      turnScopeId,
+      dialogProcessId,
+      requestId,
+      state: hasPending ? AGENT_CHANNEL_STATE.INTERACTION_PENDING : AGENT_CHANNEL_STATE.SENDING,
+      sourceEvent,
+      persistenceScope: envelope.persistenceScope,
+      seq: ordering.sequence,
+    });
   }
 
   recordTurnLifecycleEnvelope(channel, lifecycleEnvelope) {
@@ -341,7 +378,9 @@ class ChannelStoreMethods {
     },
   ) {
     const stateKey =
-      scope === AGENT_CHANNEL_STATE_SCOPE.SESSION ? SESSION_CHANNEL_STATE_KEY : text(turnScopeId);
+      scope === AGENT_CHANNEL_STATE_SCOPE.SESSION
+        ? SESSION_CHANNEL_STATE_KEY
+        : JSON.stringify([sessionId, turnScopeId]);
     const previousStateItem = channel.conversationStateByScope.get(stateKey) || null;
     if (
       previousStateItem &&
@@ -395,11 +434,14 @@ class ChannelStoreMethods {
     const scope = readLifecycleScope(eventData);
     const nextState = resolveLifecycleConversationState(scope.eventName, lifecycle);
     if (!nextState) return;
-    if (RUNNING_CONVERSATION_STATES.includes(nextState)) {
+    if (
+      scope.sessionId === channel.identity.sessionId &&
+      RUNNING_CONVERSATION_STATES.includes(nextState)
+    ) {
       activateChannelRetention(channel);
       channel.activity.phase = CHANNEL_ACTIVITY_PHASE.RUNNING;
     } else if (TERMINAL_CONVERSATION_STATES.includes(nextState)) {
-      cleanupTerminalChannel(this, channel, scope, nextState);
+      cleanupTerminalChannel(this, channel, { scope, nextState, persistenceScope });
     }
     this.updateConversationState(channel, {
       scope: AGENT_CHANNEL_STATE_SCOPE.TURN,

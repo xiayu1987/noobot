@@ -44,7 +44,8 @@ internal object UiRequest {
     private fun auxiliary(key: String, value: Any): Boolean = if (key in AccessibilityContract.numberRanges)
         number(value)?.let { it in AccessibilityContract.numberRanges.getValue(key) } == true else when (key) {
         "granularity" -> value in AccessibilityContract.granularities
-        "extendSelection", "reset" -> value is Boolean
+        "extendSelection" -> value is Boolean
+        "reset" -> value == true
         "progress" -> number(value) != null
         else -> false
     }

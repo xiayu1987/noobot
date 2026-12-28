@@ -3,19 +3,23 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { BACKGROUND_TASK_STATE, isBackgroundTaskTerminal } from "@noobot/session-protocol";
+import { isBackgroundTaskTerminal } from "@noobot/session-protocol";
 import { CONTEXT_INJECTED_MESSAGE_TYPE as type } from "@noobot/context-protocol/policy/injected-message";
 import { appendTurnRuntimeInjectedMessage } from "../turn/turn-context-message-appender.js";
 import { readTaskSummaries, withTaskSnapshot } from "./task-repository.js";
 
 function control(internalType, key, taskControlKey, tasks) {
-  const summary = tasks.map(({ taskId, toolName, status, startedAt, settledAt }) => ({
-    taskId,
-    toolName,
-    status,
-    startedAt,
-    settledAt,
-  }));
+  const summary = tasks.map(
+    ({ taskId, toolName, status, health, operation, startedAt, settledAt }) => ({
+      taskId,
+      toolName,
+      status,
+      health,
+      operation,
+      startedAt,
+      settledAt,
+    }),
+  );
   return {
     taskControlKey,
     ...(internalType === type.BACKGROUND_TASKS_OVERDUE ? { taskControlUserMessageUid: key } : {}),
@@ -61,7 +65,7 @@ export async function planTaskControls(runtime, { ending = false, userMessageUid
   if (!turnScopeId) throw new TypeError("Task control requires turn identity");
   const tasks = await readTaskSummaries(
     scope,
-    userMessageUid ? { status: BACKGROUND_TASK_STATE.OVERDUE } : { turnScopeId },
+    userMessageUid ? { status: "overdue" } : { turnScopeId },
   );
   return planSnapshotControls(runtime, tasks, { ending, userMessageUid });
 }

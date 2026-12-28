@@ -10,15 +10,15 @@ Noobot Agent Proxy 是客户端与 Noobot Service 之间的 HTTP/WebSocket 网�
 客户端  -- HTTP/WebSocket -->  Agent Proxy :10062  -- HTTP/WebSocket -->  Service :10061
 ```
 
-频道由 `userId + sessionId + parentSessionId + parentDialogProcessId` 唯一标识。一个频道可以有多个下游订阅者和一条活跃上游连接。
+频道由 `userId + sessionId + parentSessionId` 唯一标识。一个频道可以有多个下游订阅者和一条活跃上游连接。
 
 ## 传输行为
 
 - Agent 命令使用 `@noobot/agent-transport-protocol`；发送、重发、继续、停止、结束、交互响应和快照/查询命令按命令类型路由。
 - 后端协议事件经过校验和排序后广播，不改变业务身份。
 - Turn 生命周期事件使用回执和有限次数重投。
-- 重连请求携带 `currentSessionId`、`currentParentSessionId`、`currentParentDialogProcessId`、`requestId` 和 `knownLifecycleSequenceMap`。子会话必须显式声明两个 parent 字段，proxy 不做推导。
-- 请求方用户只来自鉴权后的 socket。携带 `userId` 的重连请求以 `unsupported_reconnect_user_identity` 拒绝；未鉴权 socket 不会建立 channel。客户端与 proxy 需同步发布。
+- 重连请求携带 `action`、`protocolVersion`、`requestId`、`identity` 和 `knownLifecycleSequenceMap`。`identity` 包含 `sessionId` 和 `parentSessionId`，根会话的父会话 ID 为空字符串。
+- 请求方用户只来自鉴权后的 socket。协议拒绝客户端提供的 `userId`。新建频道必须先连通上游，代理才能发布重连完成事件。
 - 重连按 Session 返回一个权威 `replayBatch`，其中可包含 Turn 快照、快照后的连续生命周期事件以及完整的未完成 `pendingInteractions` 事件。
 - 消息游标和载荷片段不是重连事实源；重连只接受上述生命周期序列映射。
 

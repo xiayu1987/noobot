@@ -47,6 +47,7 @@ import {
   projectPathFields,
   resolveAvailableTools as readAvailableTools,
 } from "../../src/tools/collaboration/help-sections.js";
+import { nativeFeatures } from "../../src/tools/execution/runtime/native-features.js";
 import { createHelpTool } from "../../src/tools/collaboration/help-tool.js";
 import { projectToolResultForModel } from "../../src/tools/core/tool-json-result.js";
 import { SESSION_CALLER } from "@noobot/shared/session-caller";
@@ -370,8 +371,10 @@ test("native script manual separates shared rules from mapped specialized capabi
   assert.equal("browser" in overview.manual.bindings, false);
   assert.equal("libreoffice" in overview.manual.bindings, false);
   assert.equal("capabilities" in overview.manual, false);
+  const features = await nativeFeatures();
+  const advertised = Object.hasOwn(overview, "capabilities") ? overview.capabilities : [];
   assert.deepEqual(
-    overview.capabilities.map(({ name, bindings, command }) => ({ name, bindings, command })),
+    advertised.map(({ name, bindings, command }) => ({ name, bindings, command })),
     [
       {
         name: "browser",
@@ -388,10 +391,10 @@ test("native script manual separates shared rules from mapped specialized capabi
         bindings: ["ffmpeg", "ffprobe"],
         command: "--tools --name execute_native_script --capability media",
       },
-    ],
+    ].filter(({ name }) => features[name]),
   );
 
-  for (const { name, bindings } of overview.capabilities) {
+  for (const { name, bindings } of advertised) {
     const detail = JSON.parse(
       await helpTool.func({
         command: `--tools --name execute_native_script --capability ${name}`,
@@ -405,16 +408,17 @@ test("native script manual separates shared rules from mapped specialized capabi
     assert.equal("bindings" in detail.manual, false);
   }
 
-  const browserDetail = JSON.parse(
-    await helpTool.func({
-      command: "--tools --name execute_native_script --capability browser",
-    }),
+  const scope = createScope({ toolNames });
+  const binding = resolveAvailableTools(scope).binding;
+  const browserManual = runWithToolNameBinding(
+    binding,
+    () => binding.getToolManual(TOOL_NAME.EXECUTE_NATIVE_SCRIPT).manual.capabilities.browser,
   );
   for (const method of NATIVE_SCRIPT_BROWSER_PAGE_METHODS) {
-    assert.match(browserDetail.manual.api.pageMethods, new RegExp(`\\b${method}\\b`));
+    assert.match(browserManual.api.pageMethods, new RegExp(`\\b${method}\\b`));
   }
   for (const method of NATIVE_SCRIPT_BROWSER_LOCATOR_METHODS) {
-    assert.match(browserDetail.manual.api.locatorMethods, new RegExp(`\\b${method}\\b`));
+    assert.match(browserManual.api.locatorMethods, new RegExp(`\\b${method}\\b`));
   }
 });
 
@@ -433,9 +437,10 @@ test("capability queries require a tool name and a declared capability", async (
   );
   assert.equal(unknown.ok, false);
   assert.equal(unknown.queriedCapability, "interaction");
+  const features = await nativeFeatures();
   assert.deepEqual(
     unknown.capabilities.map(({ name }) => name),
-    ["browser", "document", "media"],
+    ["browser", "document", "media"].filter((name) => features[name]),
   );
 });
 
@@ -561,9 +566,18 @@ test("help resolves binding names across listing, manuals, capabilities and isol
   const oldName = await query("--tools --name read_file");
   assert.equal(oldName.manual, null);
   const native = await query("--tools --name nb_native");
-  assert.ok(native.capabilities.every(({ command }) => command.includes("--name nb_native")));
-  const browser = await query("--tools --name nb_native --capability browser");
-  assert.equal(browser.ok, true);
+  const features = await nativeFeatures();
+  const namesByFeature = Object.keys(features).filter((name) => features[name]);
+  const advertised = Object.hasOwn(native, "capabilities") ? native.capabilities : [];
+  assert.deepEqual(
+    advertised.map(({ name }) => name),
+    namesByFeature,
+  );
+  assert.ok(advertised.every(({ command }) => command.includes("--name nb_native")));
+  for (const [name, available] of Object.entries(features)) {
+    const detail = await query("--tools --name nb_native --capability " + name);
+    assert.equal(detail.ok, available);
+  }
   const isolation = await query("--isolation");
   const names = Object.values(isolation.isolation.toolsByExecutionClass).flat();
   assert.ok(names.includes("nb_read"));

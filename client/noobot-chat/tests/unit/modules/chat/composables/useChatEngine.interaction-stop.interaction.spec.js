@@ -131,7 +131,7 @@ describe("useChatEngine.interaction-stop: interaction", () => {
   });
 
   it("channel_state sending does not clear interaction unless sourceEvent is interaction_response", async () => {
-    const clearPendingInteractionIfObsolete = vi.fn();
+    const clearPendingInteraction = vi.fn();
     const stream = vi.fn(async (_payload, onEvent) => {
       emitChannelState(onEvent, "local-int-send", "dp-int-send", "interaction_pending", {
         seq: 1,
@@ -158,13 +158,13 @@ describe("useChatEngine.interaction-stop: interaction", () => {
     const { engine } = createHarness({
       sessionId: "local-int-send",
       stream,
-      deps: { clearPendingInteractionIfObsolete },
+      deps: { clearPendingInteraction },
     });
 
     await engine.send(SEND_REQUEST);
 
-    expect(clearPendingInteractionIfObsolete).toHaveBeenCalledTimes(1);
-    expect(clearPendingInteractionIfObsolete).toHaveBeenCalledWith({
+    expect(clearPendingInteraction).toHaveBeenCalledTimes(1);
+    expect(clearPendingInteraction).toHaveBeenCalledWith({
       requestId: "req-int-send",
     });
   });
@@ -246,7 +246,7 @@ describe("useChatEngine.interaction-stop: interaction", () => {
 
   it("settles an interaction without applying background state to the active view", async () => {
     const onConversationState = vi.fn();
-    const clearPendingInteractionIfObsolete = vi.fn();
+    const clearPendingInteraction = vi.fn();
     let activeSessionIdRef = null;
     const stream = vi.fn(async (_payload, onEvent) => {
       activeSessionIdRef.value = "session-not-in-list";
@@ -259,7 +259,7 @@ describe("useChatEngine.interaction-stop: interaction", () => {
     const harness = createHarness({
       sessionId: "local-no-active",
       stream,
-      deps: { onConversationState, clearPendingInteractionIfObsolete },
+      deps: { onConversationState, clearPendingInteraction },
     });
     activeSessionIdRef = harness.activeSessionId;
 
@@ -273,6 +273,6 @@ describe("useChatEngine.interaction-stop: interaction", () => {
         applied: false,
       }),
     );
-    expect(clearPendingInteractionIfObsolete).toHaveBeenCalledWith({ requestId: "req-no-active" });
+    expect(clearPendingInteraction).toHaveBeenCalledWith({ requestId: "req-no-active" });
   });
 });

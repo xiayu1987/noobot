@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { collectTaskCalls } from "./partition-task-calls.js";
 import { getEventFamily } from "@noobot/event-protocol";
 import {
   createSessionArtifactDirectoryPage,
@@ -500,6 +501,23 @@ export async function readPartitionOutboxEvent(read, scope, snapshot, eventId) {
   const stored = await view.get("events", eventId);
   if (stored === null) return null;
   return readVisibleOutboxEvent(view, snapshot, eventRecord(stored, eventId, scope));
+}
+
+export async function readPartitionTaskCalls(read, scope, snapshot, tasks) {
+  const view = outboxReadView(read, scope, snapshot);
+  const tail = await readOutboxTail(view.get);
+  return collectTaskCalls(tasks, {
+    limit: partitionOutboxPageLimit(snapshot),
+    async readRanges(ids) {
+      const ranges = await view.getMany("turnOutbox", ids);
+      for (const [id, stored] of ranges) {
+        if (stored !== null) ranges.set(id, turnRange(stored, id, tail));
+      }
+      return ranges;
+    },
+    readPage: (after, end) => readCommittedRange(view.getMany, { after, end, scope }),
+    visible: (starts) => filterDeliverableEvents(view, starts, tail),
+  });
 }
 
 function projectIndexedThinkingEvent(thinking, envelope, { ordinal, refs, includeToolDetails }) {

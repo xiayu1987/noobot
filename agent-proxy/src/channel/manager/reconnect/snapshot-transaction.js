@@ -65,7 +65,23 @@ function logResolvedSnapshot(manager, channel, request, snapshotSequence) {
   });
 }
 
-export function applySnapshotResults(manager, sessionsMap, snapshotResults, transaction) {
+function verifyChannelGroup(manager, channels, deleted, removals) {
+  for (const channel of channels) {
+    const current = manager.channelStore.get(channel.key);
+    if (!current && deleted) continue;
+    if (current !== channel)
+      throw new Error(`reconnect_channel_changed:${channel.identity.sessionId}`);
+    if (deleted) removals.push(channel.key);
+  }
+}
+
+export function applySnapshotResults({
+  manager,
+  sessionsMap,
+  channelsBySessionId,
+  snapshotResults,
+  transaction,
+}) {
   const deletedSessionIds = new Set();
   for (const request of snapshotResults) {
     const sessionEntry = sessionsMap.get(request.sessionId);
@@ -85,12 +101,16 @@ export function applySnapshotResults(manager, sessionsMap, snapshotResults, tran
     if (reason === "session_not_found") {
       sessionsMap.delete(request.sessionId);
       deletedSessionIds.add(request.sessionId);
-      manager.deleteChannel(request.channel.key);
       continue;
     }
     throw new Error(`authoritative_snapshot_failed:${request.sessionId}:${reason}`);
   }
+  const removals = [];
+  for (const [sessionId, channels] of channelsBySessionId) {
+    verifyChannelGroup(manager, channels, deletedSessionIds.has(sessionId), removals);
+  }
   if (!deletedSessionIds.size) return;
+  for (const key of removals) manager.deleteChannel(key);
   transaction.channelStateBaseline = transaction.channelStateBaseline.filter(
     ({ channel }) => !deletedSessionIds.has(channel.identity.sessionId),
   );

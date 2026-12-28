@@ -49,6 +49,13 @@ test("turn rejection only rejects interactions of the exact owner/session/turn",
   unregisterPendingInteraction(otherOwner);
 });
 
+test("duplicate registration preserves the original owner and settlement", () => {
+  const item = pending("req-existing");
+  assert.throws(() => pending("req-existing", { ownerUserId: "u2" }), /already pending/);
+  assert.equal(findPendingInteraction({ requestId: "req-existing", ownerUserId: "u1" }), item);
+  assert.equal(unregisterPendingInteraction(item), true);
+});
+
 test("registration requires requestId and owner", () => {
   assert.throws(() => registerPendingInteraction({ requestId: "x" }));
   assert.throws(() => registerPendingInteraction({ ownerUserId: "u1" }));

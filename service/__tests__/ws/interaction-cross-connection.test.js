@@ -5,7 +5,10 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createInteractionResponseCommand } from "@noobot/agent-transport-protocol";
+import {
+  AGENT_COMMAND_RECEIPT_OUTCOME,
+  createInteractionResponseCommand,
+} from "@noobot/agent-transport-protocol";
 
 import { createUserInteractionBridge } from "../../ws/chat-websocket/user-interaction-bridge.js";
 import { writeServiceRuntimeEvent } from "../../services/session-runtime-event-writer.js";
@@ -58,6 +61,60 @@ async function waitForCommit(committed) {
   return requestId;
 }
 
+test("synchronous publication failure releases the registration and permits retry", async () => {
+  const commits = [];
+  const { userInteractionBridge } = createUserInteractionBridge({
+    ownerUserId: OWNER,
+    writeRuntimeEvent: writeServiceRuntimeEvent,
+    translateText: (key) => key,
+    commitInteractionRequest({ payload }) {
+      commits.push(payload);
+      if (commits.length === 1) throw new Error("publication failed");
+      return Promise.resolve();
+    },
+  });
+  const input = { interactionId: "retry", authority: authority("session-cross", "turn-cross") };
+  await assert.rejects(userInteractionBridge.requestUserInteraction(input), /publication failed/);
+  assert.equal(
+    findPendingInteraction({ requestId: commits[0].requestId, ownerUserId: OWNER }),
+    null,
+  );
+  const retry = userInteractionBridge.requestUserInteraction(input);
+  findPendingInteraction({ requestId: commits[1].requestId, ownerUserId: OWNER }).resolve({
+    ok: true,
+  });
+  assert.deepEqual(await retry, { ok: true });
+});
+
+test("a late publication failure cannot unregister a replacement interaction", async () => {
+  const firstCommit = Promise.withResolvers();
+  const commits = [];
+  const { userInteractionBridge, rejectTurnInteractions } = createUserInteractionBridge({
+    ownerUserId: OWNER,
+    writeRuntimeEvent: writeServiceRuntimeEvent,
+    translateText: (key) => key,
+    async commitInteractionRequest({ payload }) {
+      commits.push(payload);
+      if (commits.length === 1) await firstCommit.promise;
+    },
+  });
+  const input = { interactionId: "retry", authority: authority("session-cross", "turn-cross") };
+  const first = userInteractionBridge.requestUserInteraction(input);
+  const turn = { sessionId: "session-cross", turnScopeId: "turn-cross" };
+  rejectTurnInteractions(turn, new Error("cancelled"));
+  await assert.rejects(first, /cancelled/);
+  const second = userInteractionBridge.requestUserInteraction(input);
+  firstCommit.reject(new Error("late publication failure"));
+  await new Promise((resolve) => setImmediate(resolve));
+  const duplicate = userInteractionBridge.requestUserInteraction(input);
+  for (const { requestId } of commits) {
+    findPendingInteraction({ requestId, ownerUserId: OWNER })?.resolve({ confirmed: true });
+  }
+  await Promise.all([second, duplicate]);
+  assert.equal(commits.length, 2);
+  assert.equal(duplicate, second);
+});
+
 test("a new connection answers an interaction registered by a detached connection", async () => {
   const origin = createOriginConnection();
   const pending = origin.userInteractionBridge.requestUserInteraction({
@@ -77,13 +134,37 @@ test("a new connection answers an interaction registered by a detached connectio
     resolveBot: () => ({}),
     canonicalRunOwnerId: OWNER,
   });
+  handleInteractionResponse(responseCommand("session-cross", "wrong-turn", requestId, {}));
+  assert.equal(receipts.pop().data.outcome, AGENT_COMMAND_RECEIPT_OUTCOME.FAILED);
+  assert.ok(findPendingInteraction({ requestId, ownerUserId: OWNER }));
   handleInteractionResponse(
     responseCommand("session-cross", "turn-cross", requestId, { value: "yes" }),
   );
 
   assert.deepEqual(await pending, { value: "yes" });
-  assert.equal(receipts.length, 0);
+  assert.equal(receipts.length, 1);
+  assert.equal(receipts[0].data.outcome, AGENT_COMMAND_RECEIPT_OUTCOME.COMPLETED);
   assert.equal(findPendingInteraction({ requestId, ownerUserId: OWNER }), null);
+});
+
+test("the same tool call ID in separate turns has independent requests and responses", async () => {
+  const origin = createOriginConnection();
+  const requests = ["turn-a", "turn-b"].map((turnScopeId) =>
+    origin.userInteractionBridge.requestUserInteraction({
+      interactionId: "same-call",
+      authority: authority("session-cross", turnScopeId),
+      content: "confirm?",
+    }),
+  );
+  const ids = origin.committed.map(({ payload }) => payload.requestId);
+  for (const requestId of ids) {
+    findPendingInteraction({ requestId, ownerUserId: OWNER }).resolve({ requestId });
+  }
+  assert.deepEqual(
+    await Promise.all(requests),
+    ids.map((requestId) => ({ requestId })),
+  );
+  assert.equal(new Set(ids).size, 2);
 });
 
 test("another owner cannot answer the interaction", async () => {

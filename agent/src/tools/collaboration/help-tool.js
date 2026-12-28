@@ -124,7 +124,8 @@ async function buildToolsResult({ runtime, availableTools, options }) {
   }
   const isAvailable = toolNames.includes(toolName);
   if (isAvailable) {
-    const help = availableTools.binding.getToolManual(availableTools.binding.toToolId(toolName));
+    const toolId = availableTools.binding.toToolId(toolName);
+    const help = availableTools.binding.getToolManual(toolId);
     if (help.status === "unsupported")
       return completed(HELP_COMMAND.TOOLS, {
         queriedTool: toolName,
@@ -132,7 +133,7 @@ async function buildToolsResult({ runtime, availableTools, options }) {
         manualStatus: help.status,
       });
     let manual = help.manual;
-    if (toolName === TOOL_NAME.EXECUTE_NATIVE_SCRIPT) {
+    if (toolId === TOOL_NAME.EXECUTE_NATIVE_SCRIPT) {
       const features = await nativeFeatures();
       manual = {
         ...manual,

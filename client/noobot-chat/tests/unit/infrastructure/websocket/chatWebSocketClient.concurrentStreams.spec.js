@@ -9,6 +9,12 @@ import { isEventForStreamScope } from "../../../../src/infrastructure/websocket/
 import { canonicalMessageEvent } from "../../modules/chat/helpers/messageEventFixture.js";
 import { MESSAGE_EVENT_WIRE_EVENT } from "@noobot/event-protocol/message-event";
 import {
+  AGENT_COMMAND_RECEIPT_OUTCOME,
+  AGENT_TRANSPORT_EVENT,
+  createAgentCommandReceipt,
+  createInteractionResponseCommand,
+} from "@noobot/agent-transport-protocol";
+import {
   emitCommandReceipt,
   MockWebSocket,
   setupWebSocketTestHooks,
@@ -43,6 +49,76 @@ function emitMessage(socket, stream) {
 }
 
 describe("chatWebSocketClient concurrent stream ownership", () => {
+  it("only settles an interaction from a receipt for the submitted turn and dialog", async () => {
+    const client = createChatWebSocketClient({ resolveWebSocketUrl: () => "ws://test" });
+    const socket = client.connect();
+    const command = createInteractionResponseCommand({
+      identity: { sessionId: "child", turnScopeId: "turn", dialogProcessId: "dialog" },
+      interaction: { requestId: "question", response: { confirmed: true } },
+    });
+    const pending = client.requestJson(command, { expectedEvents: [] });
+    const receipt = createAgentCommandReceipt({
+      command,
+      outcome: AGENT_COMMAND_RECEIPT_OUTCOME.COMPLETED,
+      occurredAt: "2026-01-01T00:00:00.000Z",
+    });
+    socket.emit(AGENT_TRANSPORT_EVENT.COMMAND_RECEIPT, {
+      ...receipt,
+      identity: { ...receipt.identity, dialogProcessId: "another-dialog" },
+    });
+    socket.emit(AGENT_TRANSPORT_EVENT.COMMAND_RECEIPT, receipt);
+    await expect(pending).resolves.toMatchObject({ data: receipt });
+    client.dispose();
+  });
+
+  it("a child receipt on the parent channel cannot settle the parent stream", async () => {
+    const client = createChatWebSocketClient({ resolveWebSocketUrl: () => "ws://test" });
+    const root = startStream(client, "parent");
+    const socket = MockWebSocket.instances[0];
+    socket.emitChannel(
+      "parent",
+      AGENT_TRANSPORT_EVENT.COMMAND_RECEIPT,
+      createAgentCommandReceipt({
+        command: { ...root.command, identity: { ...root.command.identity, sessionId: "child" } },
+        outcome: AGENT_COMMAND_RECEIPT_OUTCOME.COMPLETED,
+        occurredAt: "2026-01-01T00:00:00.000Z",
+      }),
+    );
+    emitCommandReceipt(socket, root.command);
+    await root.promise;
+    expect(root.onEvent.mock.calls[0][0].data.identity.sessionId).toBe("parent");
+    client.dispose();
+  });
+
+  it("rejects pending requests before notifying passive disconnect subscribers", async () => {
+    const client = createChatWebSocketClient({ resolveWebSocketUrl: () => "ws://test" });
+    const socket = client.connect();
+    const command = streamCommand({ sessionId: "s", turnScopeId: "t" });
+    const failed = vi.fn();
+    const pending = client.requestJson(command, { expectedEvents: [] }).catch(failed);
+    const closed = vi.fn();
+    client.subscribeTransportClosed(() => closed(vi.getTimerCount()));
+    socket.closeFromServer(1006);
+    await Promise.resolve();
+    expect(closed).toHaveBeenCalledExactlyOnceWith(0);
+    expect(failed).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
+    await pending;
+    client.dispose();
+  });
+
+  it("ignores late messages and receipts from a released socket", async () => {
+    const client = createChatWebSocketClient({ resolveWebSocketUrl: () => "ws://test" });
+    const old = client.connect();
+    old.closeFromServer(1006);
+    const stream = startStream(client, "session-a");
+    emitMessage(old, stream);
+    emitCommandReceipt(old, stream.command);
+    expect(stream.onEvent).not.toHaveBeenCalled();
+    emitCommandReceipt(client.getActiveSocket(), stream.command);
+    await stream.promise;
+    client.dispose();
+  });
+
   it("matches child events by channel and compares turn identity only within a session", () => {
     const root = { sessionId: "root", turnScopeId: "turn-a", dialogProcessId: "dialog-a" };
     const child = { sessionId: "child", turnScopeId: "turn-b", dialogProcessId: "dialog-b" };

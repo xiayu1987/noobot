@@ -10,8 +10,11 @@ import {
 } from "@noobot/session-protocol/message-identity";
 import {
   AGENT_COMMAND,
+  AGENT_COMMAND_RECEIPT_OUTCOME,
+  isInteractionResponseReceipt,
   ROOT_PARENT_SESSION_ID,
   createInteractionResponseCommand,
+  selectAgentCommandIdentity,
   createTurnRunCommand,
   createTurnStopCommand,
 } from "@noobot/agent-transport-protocol";
@@ -129,11 +132,7 @@ export async function runCliTurn({
     if (!connection.isOpen()) return;
     connection.send(
       createInteractionResponseCommand({
-        identity: {
-          sessionId: identity.sessionId,
-          turnScopeId: identity.turnScopeId,
-          dialogProcessId: request.dialogProcessId,
-        },
+        identity: selectAgentCommandIdentity(AGENT_COMMAND.INTERACTION_RESPONSE, request),
         interaction: { requestId: request.requestId, response },
       }),
     );
@@ -146,9 +145,16 @@ export async function runCliTurn({
       connection.close(CLIENT_CLOSE_REASON.PROTOCOL_EVENT_REJECTED);
       return;
     }
-    renderer.event(packet, turnEvent);
+    renderer.event(packet, tracker.apply(turnEvent));
+    if (
+      isInteractionResponseReceipt(packet.event, packet.data) &&
+      packet.data.outcome === AGENT_COMMAND_RECEIPT_OUTCOME.FAILED
+    ) {
+      renderer.notice("interaction failed: " + packet.data.error.message);
+      connection.close(CLIENT_CLOSE_REASON.INTERACTION_FAILED);
+      return;
+    }
     if (!turnEvent) return;
-    tracker.apply(turnEvent);
     const request = readInteractionRequest(turnEvent);
     if (!request) return;
     answerInteraction(request).catch((error) => {

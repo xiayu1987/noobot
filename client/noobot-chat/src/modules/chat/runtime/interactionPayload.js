@@ -29,7 +29,7 @@ function normalizeInteractionNotification(input = {}) {
   };
 }
 
-function normalizeInteractionRequestPayload(payload, { channelSessionId }) {
+export function normalizeInteractionRequestPayload(payload, { channelSessionId }) {
   if (!isCanonicalText(channelSessionId)) {
     throw new TypeError("interaction request requires channelSessionId");
   }

@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { taskDescription } from "./task-presentation.js";
 import { EventEmitter } from "node:events";
 import { AGENT_RUN_EVENT, emitEvent } from "../../events/index.js";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
@@ -34,7 +35,7 @@ async function outcome(settlement, resource) {
   const output = JSON.parse(toolResultText);
   let status = success ? state.SUCCEEDED : state.FAILED;
   if (output.termination === SCRIPT_TERMINATION.ABORTED) status = state.CANCELLED;
-  if (output.termination === SCRIPT_TERMINATION.TIMEOUT) status = state.TIMED_OUT;
+  if (output.termination === SCRIPT_TERMINATION.TIMEOUT) status = state.FAILED;
   if (settlement.status === "rejected" && settlement.result.failureReason === "aborted") {
     if (resource && (await executionResourceMatches(resource))) {
       await terminateExecutionResource(resource);
@@ -49,6 +50,9 @@ export async function deliverManagedCall(options, settle, budget = TIME_THRESHOL
   const releasePluginLease = runtime.systemRuntime.pluginActivationScope?.retain();
   let leaseTransferred = false;
   const scope = { ...runtime.systemRuntime, toolCallId: call.id, toolName: call.name };
+  const { title, purpose } = taskDescription(call.name, call.args);
+  scope.taskPurpose = purpose;
+  scope.taskTitle = title;
   const events = new EventEmitter();
   events.on("error", (error) => process.emitWarning(error));
   const controller = new AbortController();
@@ -74,14 +78,20 @@ export async function deliverManagedCall(options, settle, budget = TIME_THRESHOL
           managedExecution.backgrounded = true;
           delete executionRuntime.projectCurrentTurnMessageEvent;
         },
-        start({ onResource } = {}) {
+        start({ onResource, onOutput, onProgress } = {}) {
+          let stop;
+          managedExecution.registerControl = (fn) => {
+            stop = fn;
+          };
+          managedExecution.onOutput = onOutput;
+          managedExecution.onProgress = onProgress;
           const ready = Promise.withResolvers();
           let executionResource;
 
           managedExecution.begin = ready.resolve;
-          managedExecution.registerResource = (resource) => {
+          managedExecution.registerResource = (resource, cwd) => {
             executionResource = resource;
-            onResource?.(resource);
+            onResource?.(resource, cwd);
             ready.resolve(resource);
           };
           const completion = Promise.resolve()
@@ -99,7 +109,11 @@ export async function deliverManagedCall(options, settle, budget = TIME_THRESHOL
             )
             .then((settlement) => outcome(settlement, executionResource));
           leaseTransferred = true;
-          return { completion, ready: ready.promise, cancel };
+          return {
+            completion,
+            ready: ready.promise,
+            cancel: (force) => (managedExecution.backgrounded && stop ? stop(force) : cancel()),
+          };
         },
       },
     });

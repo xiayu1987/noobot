@@ -18,8 +18,11 @@ export function useBackgroundTasks({
 }) {
   const rows = shallowRef([]);
   const byTurn = computed(() => Map.groupBy(rows.value, (row) => row.turnScopeId));
+  const activeSession = computed(() =>
+    sessions.value.find((item) => item.sessionId === activeSessionId.value),
+  );
   const current = computed(() => {
-    const session = sessions.value.find((item) => item.sessionId === activeSessionId.value);
+    const session = activeSession.value;
     if (!connected.value || !userId.value || session?.isLocal !== false || session.isUnavailable)
       return null;
     return session.sessionId;
@@ -56,14 +59,20 @@ export function useBackgroundTasks({
     { immediate: true, flush: "sync" },
   );
   return {
+    describe(task) {
+      if (!current.value || task.sessionId !== current.value || task.userId !== userId.value)
+        return "";
+      return task.title;
+    },
     list(sessionId, turnScopeId) {
       if (!sessionId || sessionId !== current.value) return [];
       return turnScopeId === undefined ? rows.value : (byTurn.value.get(turnScopeId) ?? []);
     },
-    async detail(task, terminate = false) {
+    async detail(task, action = false) {
+      const terminate = action === true ? "terminate" : action;
       if (!rows.value.includes(task)) throw new Error("Task selection expired");
       const response = await request(
-        `/${encodeURIComponent(task.taskId)}${terminate ? "/terminate" : ""}`,
+        `/${encodeURIComponent(task.taskId)}${terminate ? "/" + encodeURIComponent(terminate) : ""}`,
         terminate ? "POST" : "GET",
       );
       if (!response.ok) throw new Error(`HTTP ${response.status}`);

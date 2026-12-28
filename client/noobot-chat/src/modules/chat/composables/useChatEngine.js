@@ -74,7 +74,6 @@ export function useChatEngine({
   pendingInteractionRequests,
   interactionSubmitting,
   clearPendingInteraction,
-  clearPendingInteractionIfObsolete,
   setPendingInteractionRequest,
   onConversationState,
   chatWebSocketClient,
@@ -265,10 +264,8 @@ export function useChatEngine({
   const { applyConversationState, clearMissingInteractionPayloadTimer, disposeConversationState } =
     createChatEngineConversationState({
       activeSession,
-      interactionSubmitting,
       pendingInteractionRequests,
       clearPendingInteraction,
-      clearPendingInteractionIfObsolete,
       onConversationState,
       notify,
       translate,
@@ -405,6 +402,7 @@ export function useChatEngine({
   }
 
   return {
+    applyConversationState,
     send,
     stopSending,
     stopExecution,

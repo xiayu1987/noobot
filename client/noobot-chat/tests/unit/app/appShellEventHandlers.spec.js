@@ -32,10 +32,10 @@ describe("appShellEventHandlers", () => {
     });
   });
 
-  it("submits interaction confirmations and notifies on failure", () => {
+  it("submits interaction confirmations and notifies on failure", async () => {
     const submitInteractionResponse = vi.fn();
     const notify = vi.fn();
-    submitInteractionConfirm({
+    await submitInteractionConfirm({
       payload: { ok: true },
       submitInteractionResponse,
       notify,
@@ -45,11 +45,11 @@ describe("appShellEventHandlers", () => {
     submitInteractionResponse.mockImplementationOnce(() => {
       throw new Error("boom");
     });
-    submitInteractionConfirm({ payload: {}, submitInteractionResponse, notify, translate });
+    await submitInteractionConfirm({ payload: {}, submitInteractionResponse, notify, translate });
     expect(notify).toHaveBeenCalledWith({ type: "error", message: "boom" });
   });
 
-  it("submits the existing cancellation payload and notifies on failure", () => {
+  it("submits the existing cancellation payload and notifies on failure", async () => {
     expect(buildCancelledInteractionPayload()).toEqual({
       confirmed: false,
       cancelled: true,
@@ -59,7 +59,7 @@ describe("appShellEventHandlers", () => {
       throw new Error("");
     });
     const notify = vi.fn();
-    submitInteractionCancel({ submitInteractionResponse, notify, translate });
+    await submitInteractionCancel({ submitInteractionResponse, notify, translate });
     expect(submitInteractionResponse).toHaveBeenCalledWith(buildCancelledInteractionPayload());
     expect(notify).toHaveBeenCalledWith({
       type: "error",

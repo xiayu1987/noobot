@@ -13,7 +13,6 @@
     sessionId,
     parentSessionId?,
     dialogProcessId?,
-    parentDialogProcessId?,
     turnScopeId?
   },
   // Command-specific sections follow.
@@ -42,6 +41,7 @@ The Service maps these values unchanged to `runConfig.summaryPolicy`; the Agent 
 - Clients cannot provide internal runtime fields such as `thinkingStartedAt`, `runTimeoutMs`, plugin instances, hooks, tool policies, or execution ownership.
 - Unknown top-level fields, unknown nested protocol fields, irrelevant command sections, legacy actions, and unsupported protocol versions are rejected.
 - `pluginModelConfig`, attachment entries, and interaction response bodies are intentionally opaque payloads owned by their respective plugin, attachment, and interaction contracts.
+- `interaction.response` uses the requesting session's `sessionId`, `turnScopeId` and `dialogProcessId`, including for a child on a parent channel. Supply the exact `interaction.requestId` and an explicit `interaction.response` object. The derived command ID is `interaction:<requestId>`. The requester receives a direct `completed` or `failed` receipt. Only a matching completion clears the pending request through this command.
 - Proxy lifecycle controls such as join, reconnect, and lifecycle receipts remain outside this Agent command protocol.
 - `turn.stop` requires the current positive authoritative turn revision in `concurrency.expectedTurnRevision`. Revision `0` is reserved for creating a new turn and is invalid for stop commands.
 
@@ -59,6 +59,9 @@ state baseline as part of the reconnect transaction, including for existing subs
 
 ## Reconnect navigation
 
+Each session appears once per reply. Its `sessionId` must match the enclosed
+`replayBatch.sessionId`. Each pending interaction request ID appears once in its batch.
+
 `reconnect_data.identity.sessionId` identifies the requested browser Session. Entries in
 `sessions` provide replay state and do not authorize navigation to another Session.
 The browser activates only the requested Session when it is present in the replay set;
@@ -66,6 +69,11 @@ otherwise it preserves its current selection, including an unprovisioned local S
 Running turns and pending interactions in other Sessions never determine the target.
 
 ## Transport diagnostics
+
+Consumers correlate receipts and rejections with `matchesAgentCommandResult`.
+The command ID, command type and projected command identity must all agree.
+Child events can travel over their parent's channel while their command results
+remain scoped to the originating child.
 
 The frontend, Agent Proxy, and Service emit `runtime-events` debug records with
 `debugType: "agent-transport"` at command send, receive, validation, forwarding,

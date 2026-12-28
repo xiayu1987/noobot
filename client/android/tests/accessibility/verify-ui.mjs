@@ -166,8 +166,14 @@ async function operations() {
     assert(result.windows.length > 0);
   });
   await check("screenshot", async () => {
-    const result = await action("screenshot");
+    const { snapshotId } = await snapshot();
+    const result = await request({ operation: "screenshot", snapshotId }, (inspect) =>
+      approve(false, inspect),
+    );
+    assert.equal(result.exitCode, 0);
     assert(Buffer.from(result.jpegBase64, "base64").length > 0);
+    const stale = await request({ operation: "wait", snapshotId, timeoutMs: 100 });
+    assert.equal(stale.error, "UI_SNAPSHOT_STALE");
   });
   await check("stale-snapshot", async () => {
     const snap = await snapshot();
@@ -314,12 +320,13 @@ async function extendedOperations() {
       ),
     );
   });
-  await check("soft-keyboard-query", async () =>
-    assert(Number.isInteger((await action("softKeyboard")).mode)),
-  );
-  await check("magnification-query", async () =>
-    assert.equal((await action("magnification")).scale, 1),
-  );
+  await check("controller-queries-share-one-snapshot", async () => {
+    const { snapshotId } = await snapshot();
+    const keyboard = await request({ operation: "softKeyboard", snapshotId });
+    assert(Number.isInteger(keyboard.mode));
+    const magnification = await request({ operation: "magnification", snapshotId });
+    assert.equal(magnification.scale, 1);
+  });
   await check("soft-keyboard-change-and-restore", async () => {
     const previous = (await action("softKeyboard")).mode;
     try {
@@ -447,7 +454,26 @@ try {
       await state(false);
       await restart();
       await state(false);
-      assert(preferences().includes('<boolean name="paused" value="true"'));
+      await grantApps([temporary], false);
+      await state(true);
+      await restart();
+      await state(false);
+    });
+    await check("partial-resume-survives-restart", async () => {
+      await tapText("恢复所选应用的持续授权");
+      await tapText(apps[0]);
+      await tapText("授予持续授权");
+      await state(true);
+      await restart();
+      await state(true);
+      if (!grantsOnly) {
+        await fixture();
+        const caps = await request({ operation: "capabilities" });
+        assert.deepEqual(Object.keys(caps.authorization), [apps[0]]);
+        await page();
+      }
+      await tapText("停止授权");
+      await state(false);
     });
     await check("explicit-multi-app-resume", async () => {
       await tapText("恢复所选应用的持续授权");

@@ -6,7 +6,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { AGENT_COMMAND, parseAgentCommand } from "@noobot/agent-transport-protocol";
+import {
+  AGENT_COMMAND,
+  AGENT_COMMAND_RECEIPT_OUTCOME,
+  AGENT_TRANSPORT_EVENT,
+  createAgentCommandReceipt,
+  parseAgentCommand,
+} from "@noobot/agent-transport-protocol";
 import {
   TURN_EVENT,
   TURN_EVENT_PHASE,
@@ -235,6 +241,18 @@ test("tracker follows lifecycle revision and prefers authoritative final content
   assert.equal(tracker.state.revision, 3);
 });
 
+test("a child sharing the turn scope cannot finish or overwrite the CLI root turn", () => {
+  const tracker = createTurnTracker(FIXED_TURN);
+  const child = { ...FIXED_TURN, sessionId: "child" };
+  tracker.apply(
+    read(message(child, MESSAGE_EVENT_TYPE.AUTHORITATIVE_FINAL_CONTENT, { text: "child" })),
+  );
+  tracker.apply(read(lifecycle(child, TURN_EVENT.COMPLETED, 2)));
+  assert.equal(tracker.content(), "");
+  assert.equal(tracker.state.terminal, false);
+  assert.equal(tracker.state.revision, 0);
+});
+
 test("tracker ignores activity deltas which belong to the activity timeline", () => {
   const tracker = createTurnTracker({ sessionId: "s", turnScopeId: "t" });
   const activity = read(
@@ -349,6 +367,31 @@ test("completed turn returns the service exit code and content", async () => {
   assert.equal(buildResult(run).dialogProcessId, "dp-1");
 });
 
+test("text renders only the root turn while stream-json preserves child packets", async () => {
+  for (const format of ["text", "stream-json"]) {
+    const stdout = sink();
+    const renderer = createRenderer(format, { stdout, stderr: sink() });
+    const { promise } = await runScripted(
+      ({ command, emit, close, turn }) => {
+        if (command.commandType !== AGENT_COMMAND.SEND) return;
+        emit(
+          message({ ...turn, sessionId: "child" }, MESSAGE_EVENT_TYPE.LLM_DELTA, {
+            text: "child delta",
+          }),
+        );
+        emit(
+          message(turn, MESSAGE_EVENT_TYPE.AUTHORITATIVE_FINAL_CONTENT, { text: "root answer" }),
+        );
+        close("done", 0);
+      },
+      { renderer },
+    );
+    renderer.result(buildResult(await promise));
+    if (format === "text") assert.equal(stdout.read(), "root answer\n");
+    else assert.match(stdout.read(), /child delta/);
+  }
+});
+
 test("invalid protocol event closes the turn with a client rejection reason", async () => {
   const { promise } = await runScripted(({ command, emit, turn }) => {
     if (command.commandType !== AGENT_COMMAND.SEND) return;
@@ -407,12 +450,37 @@ test("Ctrl-C before acceptance closes locally with a client reason", async () =>
   );
 });
 
-test("interaction is answered with interaction.response; unavailable stops with exit 3", async () => {
+test("a failed interaction receipt ends the CLI request with an explicit failure", async () => {
+  const { promise } = await runScripted(
+    ({ command, emit, turn, close }) => {
+      if (command.commandType === AGENT_COMMAND.SEND) {
+        emit(interaction(turn, "r1"));
+        return;
+      }
+      emit({
+        event: AGENT_TRANSPORT_EVENT.COMMAND_RECEIPT,
+        data: createAgentCommandReceipt({
+          command,
+          outcome: AGENT_COMMAND_RECEIPT_OUTCOME.FAILED,
+          error: { code: "interaction_not_found", message: "No pending request" },
+          occurredAt: OCCURRED_AT,
+        }),
+      });
+      close("done", 0);
+    },
+    { allowInteraction: true },
+  );
+  const run = await promise;
+  assert.equal(run.outcome.reason, CLIENT_CLOSE_REASON.INTERACTION_FAILED);
+  assert.equal(run.exitCode, CLI_EXIT_CODE.FAILED);
+});
+
+test("interaction is answered with interaction.response and unavailable stops with exit 3", async () => {
   const answered = await runScripted(
     ({ command, emit, close, turn }) => {
       if (command.commandType === AGENT_COMMAND.SEND) {
         emit(lifecycle(turn, TURN_EVENT.ACTION_ACCEPTED, 1));
-        emit(interaction(turn, "r1"));
+        emit(interaction({ sessionId: "child-session", turnScopeId: "child-turn" }, "r1"));
       } else if (command.commandType === AGENT_COMMAND.INTERACTION_RESPONSE) {
         close("done", 0);
       }
@@ -423,6 +491,11 @@ test("interaction is answered with interaction.response; unavailable stops with 
   const response = answered.transport.sent.find(
     (item) => item.commandType === AGENT_COMMAND.INTERACTION_RESPONSE,
   );
+  assert.deepEqual(response.identity, {
+    sessionId: "child-session",
+    turnScopeId: "child-turn",
+    dialogProcessId: "dp-1",
+  });
   assert.equal(response.commandId, "interaction:r1");
   assert.deepEqual(response.interaction, {
     requestId: "r1",

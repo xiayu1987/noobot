@@ -256,7 +256,11 @@ export function createFixture({ activeId = "s-1", currentRun = null } = {}) {
   });
   const findMessageByViewKey = vi.fn(messageView.findMessageByViewKey);
 
+  const replacePendingInteractions = vi.fn();
+  const applyConversationState = vi.fn();
   const api = useReconnectReplay({
+    replacePendingInteractions,
+    applyConversationState,
     sessions,
     activeSession,
     chatList,
@@ -293,6 +297,8 @@ export function createFixture({ activeId = "s-1", currentRun = null } = {}) {
       pendingInteractionRequest,
     },
     mocks: {
+      replacePendingInteractions,
+      applyConversationState,
       findMessageByViewKey,
       clearPendingInteraction,
       setPendingInteractionRequest,

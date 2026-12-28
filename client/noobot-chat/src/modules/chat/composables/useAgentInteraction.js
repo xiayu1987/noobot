@@ -14,8 +14,8 @@ import {
 import { logThinkingReplayDebug } from "../../debug/loggers/thinkingReplayDebugLogger.js";
 import { text, isCanonicalText, requireFunctionDependencies } from "@noobot/shared/value";
 
-export function useAgentInteraction({ encryptPayloadBySessionId, sendJson }) {
-  requireFunctionDependencies("useAgentInteraction", { encryptPayloadBySessionId, sendJson });
+export function useAgentInteraction({ encryptPayloadBySessionId, requestJson }) {
+  requireFunctionDependencies("useAgentInteraction", { encryptPayloadBySessionId, requestJson });
   const { translate } = useLocale();
   const chatStore = useChatStore();
   const {
@@ -56,17 +56,9 @@ export function useAgentInteraction({ encryptPayloadBySessionId, sendJson }) {
     );
   }
 
-  function clearPendingInteractionIfObsolete({ requestId }) {
-    return clearPendingInteraction({ requestId });
-  }
-
-  function setPendingInteractionRequest(request, { fromPendingSnapshot = false } = {}) {
+  function setPendingInteractionRequest(request) {
     if (!isCanonicalText(request?.requestId) || !isCanonicalText(request?.channelSessionId)) {
       throw new TypeError("Interaction requires requestId and channelSessionId");
-    }
-    if (chatStore.hasInteractionSubmission(request.requestId)) {
-      if (!fromPendingSnapshot) return;
-      chatStore.clearInteractionSubmission(request.requestId);
     }
     logThinkingReplayDebug("frontend.interaction.requestMaterialization", {
       sessionId: text(request?.sessionId),
@@ -82,13 +74,12 @@ export function useAgentInteraction({ encryptPayloadBySessionId, sendJson }) {
     else queue[index] = request;
   }
 
-  function submitInteractionResponse(response = {}) {
+  async function submitInteractionResponse(response) {
     const request = pendingInteractionRequest.value;
     if (interactionSubmitting.value || !request?.requestId) {
       throw new Error(translate("infra.interactionChannelUnavailable"));
     }
-    interactionSubmitting.value = true;
-    try {
+    await chatStore.runInteractionSubmission(request.requestId, async () => {
       const requireEncryption = request?.requireEncryption === true;
       const sessionId = text(request?.sessionId);
       if (requireEncryption && !sessionId) {
@@ -97,16 +88,15 @@ export function useAgentInteraction({ encryptPayloadBySessionId, sendJson }) {
       const responsePayload = requireEncryption
         ? { encrypted: true, payload: encryptPayloadBySessionId(response, sessionId) }
         : response;
-      sendJson(
+      await requestJson(
         createInteractionResponseCommand({
           identity: selectAgentCommandIdentity(AGENT_COMMAND.INTERACTION_RESPONSE, request),
           interaction: { requestId: request.requestId, response: responsePayload },
         }),
+        { expectedEvents: [] },
       );
-      if (chatStore.recordInteractionSubmission(request)) logQueueChange(1);
-    } finally {
-      interactionSubmitting.value = false;
-    }
+      clearPendingInteraction({ requestId: request.requestId });
+    });
   }
 
   return {
@@ -114,7 +104,6 @@ export function useAgentInteraction({ encryptPayloadBySessionId, sendJson }) {
     pendingInteractionRequests,
     interactionSubmitting,
     clearPendingInteraction,
-    clearPendingInteractionIfObsolete,
     setPendingInteractionRequest,
     submitInteractionResponse,
   };

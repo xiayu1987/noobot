@@ -165,8 +165,16 @@ export function resolveMessageEventPresentationId(payload) {
   return payload.presentationMessageId;
 }
 
+function readMessageViewKey(message) {
+  return message.role === "assistant" ? message.presentationMessageId : message.messageUid;
+}
+
+export function hasCanonicalMessageViewKey(message) {
+  return isCanonicalText(readMessageViewKey(message));
+}
+
 export function resolveMessageViewKey(message) {
-  const key = message.role === "assistant" ? message.presentationMessageId : message.messageUid;
+  const key = readMessageViewKey(message);
   if (key === undefined || key === "") return "";
   if (!isCanonicalText(key)) throw new TypeError("message view key must be canonical text");
   return key;

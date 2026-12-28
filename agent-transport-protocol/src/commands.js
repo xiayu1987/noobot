@@ -72,6 +72,12 @@ export function getAgentCommandIdentityKeys(commandType) {
   return keys;
 }
 
+export function matchesAgentCommandIdentity(command, source) {
+  return getAgentCommandIdentityKeys(command.commandType).every(
+    (key) => command.identity[key] === source[key],
+  );
+}
+
 export function selectAgentCommandIdentity(commandType, source) {
   if (!isPlainObject(source)) throw new TypeError("identity_source_not_object");
   return Object.fromEntries(
@@ -209,8 +215,8 @@ export function createInteractionResponseCommand(input = {}) {
   return withDerivedCommandId(input, {
     ...createEnvelope(AGENT_COMMAND.INTERACTION_RESPONSE, input),
     interaction: {
-      requestId: clean(input.interaction?.requestId),
-      response: input.interaction?.response ?? {},
+      requestId: input.interaction?.requestId,
+      response: input.interaction?.response,
     },
   });
 }
@@ -414,7 +420,11 @@ function validateInterjectCommand(command, errors) {
 
 function validateInteractionResponseCommand(command, errors) {
   validateNestedObject(command.interaction, INTERACTION_KEYS, "interaction", errors);
-  if (!clean(command.interaction?.requestId)) errors.push("missing_interaction_request_id");
+  requireIdentityField(command, "turnScopeId", "missing_turn_scope_id", errors);
+  requireIdentityField(command, "dialogProcessId", "missing_dialog_process_id", errors);
+  if (!isCanonicalText(command.interaction?.requestId))
+    errors.push("invalid_interaction_request_id");
+  if (!isPlainObject(command.interaction?.response)) errors.push("invalid_interaction_response");
 }
 
 function validateExecutionQueryCommand(command, commandType, errors) {

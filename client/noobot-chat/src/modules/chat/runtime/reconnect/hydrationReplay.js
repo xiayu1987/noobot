@@ -11,34 +11,33 @@ import {
 export async function renderActiveSessionBeforeReplay({
   activeSession,
   chatList,
-  getReplayHydrationPromise,
-  setReplayHydrationPromise,
+  hydrationsBySession,
 }) {
-  const existingPromise = getReplayHydrationPromise();
-  if (existingPromise) return existingPromise;
   const sessionId = activeSession.value?.sessionId;
   if (!sessionId) return false;
+  const existing = hydrationsBySession.get(sessionId);
+  if (existing) return existing;
   const hydrationPromise = (async () => {
-    try {
-      const detail = await chatList.fetchSessionDetail(sessionId);
-      const currentActiveSessionId = activeSession.value?.sessionId;
-      if (detail === null || currentActiveSessionId !== sessionId) {
-        logResendDebug("hydration.detail.rejected", () => ({
-          sessionId,
-          currentActiveSessionId,
-          reason: detail === null ? "request_superseded" : "active_session_changed",
-        }));
-        return false;
-      }
-      logResendDebug("hydration.detail.apply.after", () => ({
+    const detail = await chatList.fetchSessionDetail(sessionId);
+    const currentActiveSessionId = activeSession.value?.sessionId;
+    if (detail === null || currentActiveSessionId !== sessionId) {
+      logResendDebug("hydration.detail.rejected", () => ({
         sessionId,
-        messages: summarizeDebugMessages(activeSession.value.messages),
+        currentActiveSessionId,
+        reason: detail === null ? "request_superseded" : "active_session_changed",
       }));
-      return true;
-    } finally {
-      setReplayHydrationPromise(null);
+      return false;
     }
+    logResendDebug("hydration.detail.apply.after", () => ({
+      sessionId,
+      messages: summarizeDebugMessages(activeSession.value.messages),
+    }));
+    return true;
   })();
-  setReplayHydrationPromise(hydrationPromise);
-  return hydrationPromise;
+  hydrationsBySession.set(sessionId, hydrationPromise);
+  try {
+    return await hydrationPromise;
+  } finally {
+    hydrationsBySession.delete(sessionId);
+  }
 }

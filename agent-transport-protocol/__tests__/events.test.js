@@ -7,6 +7,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { SESSION_ERROR_CODE } from "@noobot/session-protocol";
+import { createInteractionResponseCommand } from "../src/commands.js";
+import { INTERACTION_IDENTITY } from "./helpers/command-identity.js";
 import {
   AGENT_CHANNEL_STATE,
   AGENT_CHANNEL_STATE_SCOPE,
@@ -15,6 +17,7 @@ import {
   AGENT_TRANSPORT_NON_ENVELOPE_EVENT_KIND,
   classifyAgentTransportNonEnvelopeEvent,
   createAgentCommandReceipt,
+  matchesAgentCommandResult,
   createAgentCommandRejection,
   validateAgentCommandRejection,
   createAgentTransportError,
@@ -52,6 +55,43 @@ test("upstream frames retain explicit persistence scope without exposing it to c
     () => parseAgentTransportFrame({ ...frame, channelSessionId: "parent" }),
     TypeError,
   );
+});
+
+test("interaction receipts have one direct route and a complete, derived identity", () => {
+  const command = createInteractionResponseCommand({
+    identity: INTERACTION_IDENTITY,
+    interaction: { requestId: "r1", response: {} },
+  });
+  const event = AGENT_TRANSPORT_EVENT.COMMAND_RECEIPT;
+  const data = createAgentCommandReceipt({
+    command,
+    outcome: AGENT_COMMAND_RECEIPT_OUTCOME.COMPLETED,
+    occurredAt: new Date().toISOString(),
+  });
+  assert.deepEqual(parseAgentTransportFrame({ event, data }), { event, data });
+  assert.equal(matchesAgentCommandResult(command, data), true);
+  for (const override of [
+    { commandType: "stop" },
+    { commandId: "interaction:another" },
+    { identity: { ...data.identity, sessionId: "another" } },
+    { identity: { ...data.identity, turnScopeId: "another" } },
+    { identity: { ...data.identity, dialogProcessId: "another" } },
+  ]) {
+    assert.equal(matchesAgentCommandResult(command, { ...data, ...override }), false);
+  }
+  assert.throws(
+    () => parseAgentTransportFrame({ event, data, channelSessionId: "session-1" }),
+    /direct_event_sent_on_channel/,
+  );
+  for (const patch of [
+    { commandId: "interaction:" },
+    { commandId: "turn:r1" },
+    { identity: { sessionId: "session-1" } },
+    { outcome: AGENT_COMMAND_RECEIPT_OUTCOME.REBOUND },
+    { outcome: AGENT_COMMAND_RECEIPT_OUTCOME.STOPPED },
+  ]) {
+    assert.throws(() => parseAgentUpstreamFrame({ event, data: { ...data, ...patch } }), TypeError);
+  }
 });
 
 test("every channel state belongs to exactly one of terminal or in-flight", () => {

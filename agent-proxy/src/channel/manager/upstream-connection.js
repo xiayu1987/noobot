@@ -28,6 +28,7 @@ import {
   AGENT_TRANSPORT_ERROR_CODE,
   AGENT_TRANSPORT_EVENT,
   createAgentCommandRejection,
+  isInteractionResponseReceipt,
   parseAgentUpstreamFrame,
   summarizeAgentTransportCommand,
 } from "@noobot/agent-transport-protocol";
@@ -59,20 +60,7 @@ class UpstreamConnectionMethods {
     if (!CHANNEL_TERMINAL_STATES.includes(terminalStatus)) {
       throw new TypeError(`invalid channel terminal status: ${terminalStatus}`);
     }
-    if (channel.pendingInteractionRequests.size) {
-      this.logChannelEvent(channel, {
-        category: "state",
-        level: "warn",
-        event: "agentProxy.channel.terminal.rejected",
-        data: {
-          channelKey: channel.key,
-          status: terminalStatus,
-          reason: "pending_interaction",
-          pendingRequestIds: Array.from(channel.pendingInteractionRequests.keys()),
-        },
-      });
-      return false;
-    }
+    if (channel.pendingInteractionRequests.size) return false;
     channel.activity.phase = CHANNEL_ACTIVITY_PHASE.IDLE;
     channel.retention.phase = CHANNEL_RETENTION_PHASE.TERMINAL_RETAINED;
     channel.retention.terminalStatus = terminalStatus;
@@ -90,7 +78,7 @@ class UpstreamConnectionMethods {
     return true;
   }
 
-  connectUpstreamChannel(channel, apiKey, locale, { initialCommands, purpose }) {
+  connectUpstreamChannel(channel, apiKey, locale, { initialCommands, purpose, onConnect }) {
     if (channel.transport.socket) return null;
     void writeAgentProxyRouteLifecycleEvent({
       event: "agentProxy.route.upstreamConnect.started",
@@ -148,6 +136,7 @@ class UpstreamConnectionMethods {
                 data: { forwarded: true, transport: "websocket", initialCommand: true },
               });
             }
+            onConnect?.(true);
           } catch (error) {
             void writeAgentTransportDebugEvent({
               event: "agentProxy.agentTransport.forwardFailed",
@@ -183,6 +172,7 @@ class UpstreamConnectionMethods {
         },
 
         close: ({ code: closeCode, reason: closeReason }) => {
+          onConnect?.(false);
           channel.upstreamClosed = true;
           void writeAgentProxyRouteLifecycleEvent({
             event: "agentProxy.route.upstreamConnect.closed",
@@ -197,6 +187,7 @@ class UpstreamConnectionMethods {
         },
 
         error: ({ error }) => {
+          onConnect?.(false);
           if (channel._errorHandled) return;
           channel._errorHandled = true;
           void writeAgentProxyRouteLifecycleEvent({
@@ -366,6 +357,17 @@ class UpstreamConnectionMethods {
     }
     if (this.routeExecutionQueryResponse(channel, eventName, eventData)) return;
     if (this.routeFailedQueryReceipt(channel, eventName, eventData)) return;
+    if (isInteractionResponseReceipt(eventName, eventData)) {
+      this.applyInteractionResponseReceipt(channel, eventData);
+      const requester = this.takePendingCommand(
+        channel,
+        eventData.commandId,
+        PENDING_COMMAND_KIND.INTERACTION_RESPONSE,
+        "delivered",
+      );
+      requester?.settle?.({ event: eventName, data: eventData });
+      return;
+    }
     const eventEnvelope = this.pushChannelEvent(channel, eventName, eventData, persistenceScope);
     if (eventEnvelope === null) return;
     this.recordSuccessfulDataPlaneOperation("upstreamMessages");

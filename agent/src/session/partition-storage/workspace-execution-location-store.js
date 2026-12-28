@@ -97,12 +97,14 @@ export async function createWorkspaceExecutionPublisher(workspaceRoot, sessionDi
   if (!isWorkspacePathSegment(userId) || directory.length === 0)
     throw new TypeError("Execution publication requires a workspace-owned session");
   const base = path.join(workspaceRoot, userId);
-  await withWorkspaceExecutionLocations(base, async () => {});
-  return createExecutionBatchPublisher({
+  const recoverPendingPublication = () => withWorkspaceExecutionLocations(base, async () => {});
+  await recoverPendingPublication();
+  const publish = createExecutionBatchPublisher({
     workspaceDir: base,
     sessionDirectory: directory.join("/"),
     withStore: (run) =>
       withExecutionLocationStore(executionLocationStoreRoot(base), { writable: true }, run),
     planLocationMutations: planPartitionExecutionLocations,
   });
+  return Object.assign(publish, { recoverPendingPublication });
 }

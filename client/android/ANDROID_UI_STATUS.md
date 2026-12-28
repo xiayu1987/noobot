@@ -19,10 +19,10 @@ Not implemented: shell/file access, cross-window gestures, cross-request continu
 ## Consent
 
 - App consent supports multiple packages, either entered together or selected in the native multi-choice picker. Launcher visibility is declared without `QUERY_ALL_PACKAGES`.
-- Temporary grants last five minutes. Persistent consent stores per-app categories until explicit revocation. Adding either kind preserves other apps. Defaults are read/nodes/text; other categories require explicit selection. Old unclassified grants never acquire capabilities automatically and require renewed consent.
+- Temporary grants last five minutes. Persistent consent stores per-app categories until explicit revocation. Adding either kind preserves other apps. Read is required for snapshots. Nodes and text are also selected by default. Other categories require explicit selection. Old unclassified grants never acquire capabilities automatically and require renewed consent.
 - Persistent app consent is not permanent approval of every action. Ordinary operations can be approved per app and conversation turn for up to five minutes. Screenshots, gestures, global actions and unrecognized actions require individual approval.
 - Screen-off and service disconnection invalidate active sessions, snapshots and action approvals. Persistent consent resumes with a new session after unlock/reconnection unless paused. Temporary grants do not survive those events.
-- Stop persists a pause. It can be requested from the access page even when the accessibility service is disconnected. Explicit resume or authorization is required to end that pause.
+- Stop clears the set of apps enabled for automatic restoration, including when the service is disconnected. Only explicit persistent authorization or resume enables the selected apps. Temporary grants never change this set. After a temporary override expires, any enabled persistent grant for the same app applies again. Remembered apps without an enablement record require explicit resume.
 - Individual revocation retains other apps. Revoke-all clears consent. Android and vendor policy may disable the service; persistent consent is not a promise of uninterrupted availability.
 
 ## Script-interface acceptance on 2026-12-27

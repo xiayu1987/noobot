@@ -36,6 +36,8 @@ class UiRequestTest {
     }
 
     @Test fun rejectsUnexpectedOrCoercedArguments() {
+        assertFalse(valid("magnification", ref + ("reset" to false)))
+        assertTrue(valid("magnification", ref + ("reset" to true)))
         assertFalse(valid("snapshot", ref))
         assertFalse(valid("click", node + ("nodeId" to "1")))
         assertFalse(valid("click", node + ("nodeId" to 1.5)))

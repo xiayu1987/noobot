@@ -7,16 +7,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { watch } from "node:fs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { SESSION_CALLER } from "@noobot/shared/session-caller";
-import { flushJsonLineBatches } from "@noobot/runtime-events";
-import {
-  withRuntimeEventsRoot,
-  initializeSessionTree,
-  persistSession,
-} from "../runtime-events-root.test-helpers.js";
+import { flushRuntimeEvents } from "@noobot/runtime-events";
+import { withRuntimeEventsRoot } from "../runtime-events-root.test-helpers.js";
 import {
   createAuthorityEventDispatcher,
   AUTHORITY_EVENT_CONSUMER,
@@ -385,36 +379,32 @@ for (const busy of ["delivery", "maintenance"]) {
   });
 }
 
-test("maintenance failure is recorded and retried without blocking delivery", async (t) => {
+test("maintenance failure is recorded and retried without a registered session", async (t) => {
   await withRuntimeEventsRoot("noobot-outbox-maintenance-", async (workspaceRoot) => {
-    await initializeSessionTree(workspaceRoot, identity.userId);
-    const dir = await persistSession(workspaceRoot, identity.userId, {
-      sessionId: identity.sessionId,
-      parentSessionId: "",
-      caller: SESSION_CALLER.USER,
-    });
     let fail = true;
     const { calls, dispatcher } = fixture(t, () => {
       if (fail) throw new Error("compaction disk failure");
     });
     const dispatch = dispatcher();
     await dispatch(identity);
-    const systemFile = path.join(dir, "events", "system.jsonl");
-    await mkdir(path.dirname(systemFile), { recursive: true });
-    await writeFile(systemFile, "");
-    const written = Promise.withResolvers();
-    const watcher = watch(systemFile, (event) => {
-      if (event === "change") written.resolve();
-    });
-    watcher.on("error", written.reject);
-    t.after(() => watcher.close());
+    const systemFile = path.join(
+      workspaceRoot,
+      identity.userId,
+      "runtime",
+      "events",
+      "system",
+      "service",
+      "system.jsonl",
+    );
     t.mock.timers.tick(idleMs);
-    await written.promise;
-    await flushJsonLineBatches();
     await setImmediate();
-    watcher.close();
+    await flushRuntimeEvents();
     const records = (await readFile(systemFile, "utf8")).trim().split("\n").map(JSON.parse);
     assert.equal(records?.[0]?.event, "service.authorityOutbox.compactionFailed");
+    assert.equal(records.length, 1);
+    assert.equal(records[0].scope, "system");
+    assert.equal(records[0].data.sessionId, identity.sessionId);
+    assert.equal(records[0].data.persistenceScope, identity.persistenceScope);
     assert.equal(records[0].data.error, "compaction disk failure");
     fail = false;
     assert.equal((await dispatch(identity)).dispatched, true);

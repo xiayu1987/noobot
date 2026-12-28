@@ -11,16 +11,20 @@ export function isCurrentActiveSession(activeSession, sessionId) {
 
 export async function ensureReconnectSessionActive({
   sessionId,
+  requestedSessionId,
   sessions,
   activeSession,
   chatList,
 }) {
   if (isCurrentActiveSession(activeSession.value, sessionId)) return true;
+  if (!isCurrentActiveSession(activeSession.value, requestedSessionId)) return false;
 
   if (!findSessionByAnyIdInList(sessions.value, sessionId)) {
     await chatList.fetchSessions(sessionId, {
       silent: true,
     });
+    if (isCurrentActiveSession(activeSession.value, sessionId)) return true;
+    if (!isCurrentActiveSession(activeSession.value, requestedSessionId)) return false;
   }
 
   const resolvedTargetSession = findSessionByAnyIdInList(sessions.value, sessionId);

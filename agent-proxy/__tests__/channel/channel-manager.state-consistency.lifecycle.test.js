@@ -728,7 +728,10 @@ test("authoritative lifecycle is the only live business-state protocol emitted b
     [JSON.parse(JSON.stringify(terminal))],
   );
   assert.equal(listEvents(client, "channel_state").length, 0);
-  assert.equal(channel.conversationStateByScope.get("turn-lifecycle-live")?.state, "completed");
+  assert.equal(
+    channel.conversationStateByScope.get(JSON.stringify([sessionId, "turn-lifecycle-live"]))?.state,
+    "completed",
+  );
 });
 
 test("upstream close reason user_stopped is transport metadata, not confirmation", () => {

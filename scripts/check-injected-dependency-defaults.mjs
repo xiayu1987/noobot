@@ -115,7 +115,7 @@ export const CHECK = defineCheck({
   },
   exemptions: [],
   baseline: {
-    emptyDependencyBag: 46,
+    emptyDependencyBag: 45,
     optionalDependencyCall: 0,
     fetcherFallback: 0,
     exemptions: 0,

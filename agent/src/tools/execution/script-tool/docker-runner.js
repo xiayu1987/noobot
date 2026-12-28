@@ -172,13 +172,17 @@ export async function runDockerCommand({
           {
             ...runnerOptions,
             onResource: (process) =>
-              runnerOptions.onResource?.({
-                kind: "docker-exec",
-                executable: built.executable,
-                containerName: built.containerName,
-                executionToken: built.executionToken,
-                process,
-              }),
+              runnerOptions.onResource?.(
+                {
+                  kind: "docker-exec",
+                  executable: built.executable,
+                  containerName: built.containerName,
+                  executionToken: built.executionToken,
+                  process,
+                },
+                workdir,
+              ),
+            onDockerStop: (force) => signalDockerExecution(built, force ? "KILL" : "TERM"),
             onTerminate: () => terminateDockerExecution(built),
           },
         );

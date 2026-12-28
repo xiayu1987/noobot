@@ -20,17 +20,14 @@ const MISSING_INTERACTION_PAYLOAD_WAIT_MS = 1200;
 
 export function createChatEngineConversationState({
   activeSession,
-  interactionSubmitting,
   pendingInteractionRequests,
   clearPendingInteraction,
-  clearPendingInteractionIfObsolete,
   onConversationState,
   notify,
   translate,
 }) {
   requireFunctionDependencies("createChatEngineConversationState", {
     clearPendingInteraction,
-    clearPendingInteractionIfObsolete,
     onConversationState,
     notify,
     translate,
@@ -98,7 +95,6 @@ export function createChatEngineConversationState({
       return;
     }
     if (state === AGENT_CHANNEL_STATE.INTERACTION_PENDING) {
-      interactionSubmitting.value = false;
       scheduleMissingInteractionPayloadFailure({ sessionId, turnScopeId });
     }
   }
@@ -130,7 +126,7 @@ export function createChatEngineConversationState({
     }
     if (!isInFlightAgentChannelState(channelState.state)) return;
     if (channelState.sourceEvent === AGENT_COMMAND.INTERACTION_RESPONSE) {
-      clearPendingInteractionIfObsolete({ requestId: channelState.requestId });
+      clearPendingInteraction({ requestId: channelState.requestId });
       if (channelState.state === AGENT_CHANNEL_STATE.SENDING)
         clearMissingInteractionPayloadTimer(channelState);
     }

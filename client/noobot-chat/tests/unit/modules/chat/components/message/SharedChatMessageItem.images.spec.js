@@ -305,6 +305,8 @@ describe("generated images across session changes", () => {
       expect(resourceCalls.some((request) => request.resource.kind === "key")).toBe(true);
       emitTask({
         taskId: "new-task",
+        title: "Render bird",
+        startedAt: 1,
         toolName: "execute_script",
         turnScopeId: "reuse-turn",
         revision: 1,
@@ -315,7 +317,8 @@ describe("generated images across session changes", () => {
         for (const entry of [".message-artifact-tabs", ".session-artifact-panel details[open]"]) {
           const buttons = wrapper.findAll(`${entry} .task-open`);
           expect(buttons).toHaveLength(1);
-          expect(buttons[0].text()).toContain("new-task");
+          expect(buttons[0].attributes("data-task-id")).toBe("new-task");
+          expect(buttons[0].get("strong").text()).toBe("Render bird");
         }
       });
       const oldSignals = ticketFetcher.mock.calls.map(([, options]) => options.signal);

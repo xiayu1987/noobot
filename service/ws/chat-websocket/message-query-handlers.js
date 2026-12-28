@@ -10,9 +10,12 @@ import {
   EXECUTION_QUERY_COMMAND,
   EXECUTION_QUERY_CONTRACT,
 } from "@noobot/session-protocol/execution-lifecycle";
-import { sendFailedCommandReceipt } from "./command-receipt.js";
+import {
+  AGENT_COMMAND_RECEIPT_OUTCOME,
+  matchesAgentCommandIdentity,
+} from "@noobot/agent-transport-protocol";
+import { sendCommandReceipt, sendFailedCommandReceipt } from "./command-receipt.js";
 import { findPendingInteraction } from "./pending-interaction-registry.js";
-import { text } from "@noobot/shared/value";
 import { randomUUID } from "node:crypto";
 
 const EXECUTION_QUERY_READERS = Object.freeze({
@@ -77,16 +80,17 @@ export function createMessageQueryHandlers({
     });
 
   const handleInteractionResponse = (command) => {
-    const requestId = text(command.interaction?.requestId);
+    const { requestId, response } = command.interaction;
     const requestItem = findPendingInteraction({ requestId, ownerUserId: canonicalRunOwnerId });
-    if (!requestItem) {
+    if (!requestItem || !matchesAgentCommandIdentity(command, requestItem.payload)) {
       sendFailedCommandReceipt(sendEvent, command, {
         code: "interaction_not_found",
         message: translateText("ws.interactionNotFound", state.currentLocale),
       });
       return;
     }
-    requestItem.resolve(command.interaction?.response ?? {});
+    requestItem.resolve(response);
+    sendCommandReceipt(sendEvent, command, AGENT_COMMAND_RECEIPT_OUTCOME.COMPLETED);
   };
 
   const handleSnapshotGet = async (command) => {

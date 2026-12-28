@@ -60,7 +60,7 @@ class BuildToolsTest(unittest.TestCase):
             check=True, timeout=120,
         )
 
-    def test_windows_translates_only_paths_and_uses_the_existing_wsl_distribution(self):
+    def test_windows_translates_only_paths_and_uses_the_default_wsl_distribution(self):
         archive, destination = Path('package.deb'), Path('directory with spaces')
         with patch.object(build_tools, 'os', SimpleNamespace(name='nt')), \
                 patch.object(build_tools.subprocess, 'check_output',
@@ -69,9 +69,9 @@ class BuildToolsTest(unittest.TestCase):
             build_tools.run_posix_tool('dpkg-deb', '-x', archive, destination)
         self.assertEqual(translate.call_count, 2)
         self.assertEqual(translate.call_args_list[0].args[0],
-                         ['wsl', '-d', 'Debian', '--exec', 'wslpath', '-a', archive.resolve().as_posix()])
+                         ['wsl', '--exec', 'wslpath', '-a', archive.resolve().as_posix()])
         run.assert_called_once_with(
-            ['wsl', '-d', 'Debian', '--exec', 'dpkg-deb', '-x',
+            ['wsl', '--exec', 'dpkg-deb', '-x',
              '/mnt/d/package.deb', '/mnt/d/directory with spaces'],
             check=True, timeout=120,
         )

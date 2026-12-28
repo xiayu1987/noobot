@@ -84,9 +84,9 @@ test("@full PBE-045 并行或串行工具停止时结果完整进入快照并由
     uniquePrompt(
       testInfo,
       [
-        "首次响应必须一次性并行发出恰好 4 个独立的 execute_script 工具调用，不输出说明文字。",
-        "以下 4 条命令互不依赖。每行原样作为一个调用的 command，禁止合并命令、分轮调用或等待前一个结果。",
-        "发出全部 4 个调用后再等待结果，收到全部结果后再回复。",
+        `以下 ${commands.length} 条命令各执行一次。每行原样作为一个独立的 execute_script 调用的 command，禁止合并或重复。`,
+        "选择一种方式执行到底：在同一条响应中并行发出全部调用，或严格按行顺序每次调用一个，收到结果后立即执行下一行。",
+        "所有命令都有结果后再回复，执行过程中不要输出说明文字。",
         ...commands,
       ].join("\n"),
     ),
@@ -110,6 +110,15 @@ test("@full PBE-045 并行或串行工具停止时结果完整进入快照并由
       const events = toolEventsForTurn(records, sent.identity.turnScopeId);
       const ends = events.filter((record) => record.event === "tool_call_end");
       const started = events.length - ends.length;
+      const completed = records.some(
+        (record) =>
+          record.turnScopeId === sent.identity.turnScopeId &&
+          record.event === "authoritative_final_commit_completed",
+      );
+      expect(
+        completed,
+        `Turn completed before stop: ${started} started, ${ends.length} ended`,
+      ).toBe(false);
       expect(started).toBeLessThanOrEqual(commands.length);
       expect(ends.length).toBeLessThan(commands.length);
       return (
@@ -147,13 +156,15 @@ test("@full PBE-045 并行或串行工具停止时结果完整进入快照并由
   const mode = assertToolSchedule(toolEvents, commands);
   testInfo.annotations.push({ type: "tool-schedule", description: mode });
   expect(new Set(starts.map(({ data }) => data.toolCallId)).size).toBe(commands.length);
+  const results = new Map(ends.map(({ data }) => [data.toolCallId, data]));
+  expect(results.size).toBe(commands.length);
   for (const start of starts) {
     expect(start.data.toolCallId).toMatch(/\S/);
-    const result = ends.find((candidate) => candidate.data?.toolCallId === start.data?.toolCallId);
+    const result = results.get(start.data.toolCallId);
     expect(result, `missing tool result for ${start.data.toolCallId}`).toBeTruthy();
-    expect(result.data.modelMessageId).toBe(start.data.modelMessageId);
-    expect(result.data.tool).toBe(start.data.tool);
-    expect(String(result.data?.result || "").trim()).toBeTruthy();
+    expect(result.modelMessageId).toBe(start.data.modelMessageId);
+    expect(result.tool).toBe(start.data.tool);
+    expect(String(result.result || "").trim()).toBeTruthy();
   }
   const aborted = ends.filter((record) => record.data?.success !== true);
   expect(ends.filter((record) => record.data?.success === true).length).toBeGreaterThanOrEqual(2);
