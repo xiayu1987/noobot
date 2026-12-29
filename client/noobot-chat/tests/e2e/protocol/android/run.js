@@ -40,7 +40,32 @@ const args = [
 ];
 if (values.list) args.push("--list");
 if (values.grep) args.push("--grep", values.grep);
-const result = spawnSync(process.execPath, args, { cwd: import.meta.dirname, stdio: "inherit" });
-if (result.error) throw result.error;
-if (result.signal) throw new Error(result.signal);
-process.exitCode = result.status;
+let restoreDevice;
+try {
+  if (!values.list) {
+    const { appId, invoke, verifyInstalledArtifact } =
+      await import("../../../../../android/device-tools.mjs");
+    if (appId !== "dev.noobot.mobile.nativecheck")
+      throw Error("Expected isolated Android test application");
+    await verifyInstalledArtifact();
+    const screenTimeout = invoke("shell", "settings", "get", "system", "screen_off_timeout");
+    if (!/^\d+$/.test(screenTimeout)) throw Error("Invalid Android screen timeout");
+    restoreDevice = () => {
+      invoke("shell", "settings", "put", "system", "screen_off_timeout", screenTimeout);
+      if (invoke("shell", "settings", "get", "system", "screen_off_timeout") !== screenTimeout)
+        throw Error("Android screen timeout restoration failed");
+    };
+    invoke("shell", "settings", "put", "system", "screen_off_timeout", "1800000");
+    if (invoke("shell", "settings", "get", "system", "screen_off_timeout") !== "1800000")
+      throw Error("Android screen timeout setup failed");
+    invoke("shell", "input", "keyevent", "KEYCODE_WAKEUP");
+    invoke("shell", "wm", "dismiss-keyguard");
+    invoke("shell", "pm", "grant", appId, "android.permission.POST_NOTIFICATIONS");
+  }
+  const result = spawnSync(process.execPath, args, { cwd: import.meta.dirname, stdio: "inherit" });
+  if (result.error) throw result.error;
+  if (result.signal) throw new Error(result.signal);
+  process.exitCode = result.status;
+} finally {
+  restoreDevice?.();
+}

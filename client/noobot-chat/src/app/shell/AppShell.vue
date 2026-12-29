@@ -621,7 +621,10 @@ const drawerPanels = computed(() =>
       @update:user-id="onUserIdUpdate"
       @update:connect-code="onConnectCodeUpdate"
       @connect="connectBackend"
-      @new-session="newSession"
+      @new-session="
+        newSession();
+        handleCloseMobileSidebar();
+      "
       @delete-session="handleDeleteSession"
       @rename-session="handleRenameSession"
       @refresh-sessions="refreshSessionsFromSidebar"

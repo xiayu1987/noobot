@@ -150,6 +150,7 @@ export const test = captureTest.extend({
       await page.locator(".mobile-menu-btn[title='打开侧栏']").click();
     const sessionId = await createSessionThroughUi(page);
     expect(sessionId).toMatch(/^[a-f0-9-]{36}$/);
+    await expect(page.locator(".sidebar.mobile.mobile-open")).toHaveCount(0);
     await selectScenario(page, "full");
     await selectPlugins(page, ["harness"]);
     const planning = test.info().title.startsWith("PBE-033 ");
@@ -234,6 +235,12 @@ export const test = captureTest.extend({
       if (scopes.size) audit(device, sessionId, scopes);
       else if (test.info().status === "passed") throw Error("No audited turns");
     } finally {
+      if (test.info().status !== test.info().expectedStatus) {
+        await test.info().attach("android-protocol", {
+          body: Buffer.from(JSON.stringify(capture)),
+          contentType: "application/json",
+        });
+      }
       for (const file of files) {
         if (!file.includes(sessionId) || !/^android-[a-f0-9-]+\.txt$/.test(file))
           throw Error("Invalid test filename");
