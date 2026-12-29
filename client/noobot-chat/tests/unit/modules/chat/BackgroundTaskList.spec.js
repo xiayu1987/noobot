@@ -46,6 +46,21 @@ function view(manage, detail) {
 }
 
 describe("background task artifacts", () => {
+  it("runs the elapsed clock only while tasks are running", async () => {
+    vi.useFakeTimers();
+    const before = vi.getTimerCount();
+    const wrapper = view(false, vi.fn());
+    try {
+      expect(vi.getTimerCount()).toBe(before + 1);
+      await wrapper.setProps({ tasks: [{ ...task, status: "succeeded", settledAt: 10 }] });
+      expect(vi.getTimerCount()).toBe(before);
+      await wrapper.setProps({ tasks: [task] });
+      expect(vi.getTimerCount()).toBe(before + 1);
+    } finally {
+      wrapper.unmount();
+      vi.useRealTimers();
+    }
+  });
   it("shows concurrent status dimensions and only the actions granted by the server", async () => {
     const row = {
       ...task,

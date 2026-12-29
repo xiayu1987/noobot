@@ -23,7 +23,6 @@ export const taskDetails = {
   operationId: "Operation ID",
   progressAt: "Progress updated",
   deadlineAt: "Operation deadline",
-  heartbeatAt: "Executor heartbeat",
   checkedAt: "Last check",
   lastOutputAt: "Last output",
   force_stop: "Force stop",

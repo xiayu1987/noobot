@@ -12,6 +12,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import {
   TaskRepository,
   readTaskChanges,
+  saveActivities,
   withTaskSnapshot,
 } from "../../src/runtime/tool-tasks/task-repository.js";
 import { subscribeTasks } from "../../src/runtime/tool-tasks/task-supervisor.js";
@@ -169,3 +170,66 @@ test(
     }
   },
 );
+
+test("activity cursors coalesce updates, replay gaps and resync only when the tail expires", async () => {
+  await using directory = await mkdtempDisposable(join(tmpdir(), "activity-cursor-"));
+  const scope = {
+    sessionDir: directory.path,
+    userId: "alice",
+    sessionId: "session",
+    turnScopeId: "turn",
+    dialogProcessId: "dialog",
+    toolCallId: "first",
+    toolName: "execute_script",
+  };
+  const repository = new TaskRepository(scope);
+  const initial = { startedAt: 1, acceptedAt: 2, overdueAt: 3, activity: {} };
+  const first = await repository.accept(scope, initial);
+  const second = await repository.accept({ ...scope, toolCallId: "second" }, initial);
+  const snapshot = await withTaskSnapshot(scope, {}, (tasks, sequence, activitySequence) => ({
+    tasks,
+    sequence,
+    activitySequence,
+  }));
+  const save = (latestOutput) =>
+    saveActivities(scope, [{ id: first.taskId, activity: { latestOutput } }]);
+  await save("one");
+  await save("two");
+  const batch = await readTaskChanges(
+    scope,
+    snapshot.sequence,
+    undefined,
+    snapshot.activitySequence,
+  );
+  assert.equal(batch.sequence, snapshot.sequence);
+  assert.equal(batch.activitySequence, 2);
+  assert.deepEqual(
+    batch.changes.map((task) => task.taskId),
+    [first.taskId],
+  );
+  assert.equal(batch.changes[0].latestOutput, "two");
+  const empty = await readTaskChanges(scope, batch.sequence, undefined, batch.activitySequence);
+  assert.deepEqual(empty.changes, []);
+  const received = Promise.withResolvers();
+  const release = subscribeTasks(scope, received.resolve, { snapshot, onError: received.reject });
+  try {
+    const update = await received.promise;
+    assert.equal(update.latestOutput, "two");
+    assert.equal(update.activityRevision, 2);
+  } finally {
+    release();
+  }
+  for (let index = 0; index < 129; index++) await save(String(index));
+  const resync = await readTaskChanges(scope, batch.sequence, undefined, batch.activitySequence);
+  assert.deepEqual(
+    new Set(resync.changes.map((task) => task.taskId)),
+    new Set([first.taskId, second.taskId]),
+  );
+  await save("last");
+  await repository.transition(first, "succeeded", { ok: true }, { latestOutput: "final" });
+  const final = await readTaskChanges(scope, batch.sequence, undefined, resync.activitySequence);
+  assert.deepEqual(
+    final.changes.map((task) => task.latestOutput),
+    ["final"],
+  );
+});

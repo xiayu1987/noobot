@@ -30,7 +30,7 @@ export function createBackgroundTaskStore(owner, sessionId, rows, onSettlement) 
       if (previous?.revision > task.revision) return false;
       if (
         previous?.revision === task.revision &&
-        !((task.heartbeatAt ?? 0) > (previous.heartbeatAt ?? 0))
+        !((task.activityRevision ?? 0) > (previous.activityRevision ?? 0))
       )
         return false;
       if (previous?.title && !task.title) task = { ...task, title: previous.title };

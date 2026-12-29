@@ -466,9 +466,10 @@ export function createSessionFacade(runtime) {
         return { task };
       }
       await reconcileUnownedTasks(scope);
-      const snapshot = await withTaskSnapshot(scope, {}, (tasks, sequence) => ({
+      const snapshot = await withTaskSnapshot(scope, {}, (tasks, sequence, activitySequence) => ({
         tasks,
         sequence,
+        ...(onChange ? { activitySequence } : {}),
       }));
       snapshot.tasks = await project(snapshot.tasks, false);
       if (!onChange) return snapshot;

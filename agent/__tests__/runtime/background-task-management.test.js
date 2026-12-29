@@ -19,7 +19,11 @@ import {
   reconcileUnownedTasks,
 } from "../../src/runtime/tool-tasks/task-supervisor.js";
 import { TaskRepository } from "../../src/runtime/tool-tasks/task-repository.js";
-import { createTaskActivity, redactData } from "../../src/runtime/tool-tasks/task-activity.js";
+import {
+  createTaskActivity,
+  redactData,
+  trackActivity,
+} from "../../src/runtime/tool-tasks/task-activity.js";
 import {
   migrateBackgroundTask,
   taskActions,
@@ -42,6 +46,25 @@ function scopeFor(sessionDir) {
     toolName: "execute_script",
   };
 }
+test("100 silent activities schedule no snapshots over a simulated hour", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let snapshots = 0;
+  const release = Array.from({ length: 100 }, (_, i) => {
+    const activity = createTaskActivity();
+    const snapshot = activity.snapshot;
+    activity.snapshot = () => {
+      snapshots++;
+      return snapshot();
+    };
+    return trackActivity({ activity, record: { taskId: String(i) }, scope: scopeFor(tmpdir()) });
+  });
+  try {
+    t.mock.timers.tick(3600000);
+    assert.equal(snapshots, 0);
+  } finally {
+    for (const stop of release) stop();
+  }
+});
 test("v1 history migrates without turning a stop request into an exit", () => {
   const task = migrateBackgroundTask({
     acceptedAt: 1,
@@ -276,10 +299,10 @@ test(
   },
 );
 test(
-  "one heartbeat publishes fresh output and progress without a lifecycle revision",
+  "one activity batch publishes fresh output and progress without a lifecycle revision",
   { timeout: 20000 },
   async () => {
-    await using dir = await mkdtempDisposable(join(tmpdir(), "task-heartbeat-"));
+    await using dir = await mkdtempDisposable(join(tmpdir(), "task-activity-"));
     const scope = scopeFor(dir.path),
       repo = new TaskRepository(scope);
     const done = Promise.withResolvers(),
@@ -313,18 +336,24 @@ test(
     );
     const timer = setTimeout(() => seen.reject(new Error("No activity update")), 15000);
     try {
+      for (let i = 0; i < 1000; i++) emit.onOutput("stdout", "line\n");
       emit.onOutput("stdout", "hello --token=redactme");
       emit.onProgress({ completed: 3, total: 5 });
       const task = await seen.promise;
       assert.equal(task.revision, 1);
       assert.equal(task.progress.completed, 3);
-      assert.ok(task.heartbeatAt > snapshot.tasks[0].heartbeatAt);
+      assert.equal(task.activityRevision, snapshot.tasks[0].activityRevision + 1);
+      emit.onProgress({ completed: 3, total: 5 });
+      await delay(750);
+      assert.equal((await repo.detail(taskId)).activityRevision, task.activityRevision);
       assert.equal(task.health, "healthy");
       assert.doesNotMatch(JSON.stringify(await repo.detail(taskId)), /redactme/);
     } finally {
       clearTimeout(timer);
       unsubscribe();
+      emit.onOutput("stdout", "\nlast line");
       await stopTask(scope, taskId);
+      assert.equal((await repo.detail(taskId)).latestOutput, "last line");
     }
   },
 );

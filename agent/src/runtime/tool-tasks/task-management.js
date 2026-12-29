@@ -16,6 +16,7 @@ import {
   stopIdentifiedWindowsTree,
 } from "@noobot/platform-compatibility/process";
 import { executionResourceMatches, terminateExecutionResource } from "./execution-resource.js";
+import { notifyTaskOwner, observeTaskOwner } from "./task-notifications.js";
 import { TaskRepository, readTaskOwners } from "./task-repository.js";
 
 const stopping = new Map();
@@ -54,19 +55,17 @@ async function evidence(owner, entry, deadline) {
     return "unresponsive";
   }
 }
-function assessment(record, proof, entry) {
-  const running = proof === "alive" || proof === "responsive";
+function assessment(record, proof) {
+  const running = ["alive", "responsive"].includes(proof);
   const failed = Boolean(record.stopRequestedAt);
   let health = proof === "unresponsive" ? "unresponsive" : "disconnected";
   if (running) health = Date.now() >= record.overdueAt ? "overdue" : "healthy";
-  const canStop = running && (Boolean(entry) || proof === "alive");
+  const canStop = running;
   const runningReason = failed ? "still_running" : null;
   const operation = running ? "idle" : "reconcile_failed";
-  const stale =
-    !entry && record.heartbeatAt && Date.now() - record.heartbeatAt >= policy().taskStaleMs;
   return {
     status: running ? "running" : "unknown",
-    health: stale && health === "healthy" ? "unresponsive" : health,
+    health,
     operation: failed ? "stop_failed" : operation,
     reason: running ? runningReason : proof,
     checkedAt: Date.now(),
@@ -75,7 +74,94 @@ function assessment(record, proof, entry) {
     canForce: proof === "alive",
   };
 }
+
+function createTaskObservation({ local, admitting, recover }) {
+  const observed = new Map();
+  function forget(scope, id) {
+    const key = keyOf(scope, id);
+    const watch = observed.get(key);
+    clearTimeout(watch?.timer);
+    watch?.unsubscribe?.();
+    observed.delete(key);
+    clearTimeout(scheduled.get(key));
+    scheduled.delete(key);
+  }
+  async function observe(scope, task, owner) {
+    const key = keyOf(scope, task.taskId);
+    if (
+      terminal(task.status) ||
+      observed.has(key) ||
+      local(scope, task.taskId) ||
+      admitting(scope, task)
+    )
+      return;
+    owner ??= await new TaskRepository(scope).owner(task.taskId);
+    if (!owner || observed.has(key) || local(scope, task.taskId)) return;
+    const watch = {};
+    observed.set(key, watch);
+    async function check() {
+      if (observed.get(key) !== watch) return;
+      try {
+        const current = await new TaskRepository(scope).detail(task.taskId);
+        if (observed.get(key) !== watch) return;
+        if (terminal(current.status)) {
+          forget(scope, task.taskId);
+          return;
+        }
+        await recover(scope, current);
+      } catch (error) {
+        if (error instanceof RangeError || ["ENOENT", "ENOTDIR"].includes(error.code))
+          return forget(scope, task.taskId);
+        process.emitWarning(error);
+      }
+    }
+    if (owner.notificationId && owner.supervisorResource?.pid !== process.pid) {
+      watch.unsubscribe = observeTaskOwner(owner.notificationId, async () => {
+        watch.unsubscribe = undefined;
+        await check();
+        if (!watch.timer && observed.get(key) === watch) observed.delete(key);
+      });
+    }
+    const now = Date.now();
+    const deadlines = [task.overdueAt, task.executionDeadlineAt]
+      .filter((time) => time > now)
+      .sort((left, right) => left - right);
+    function arm() {
+      if (observed.get(key) !== watch) return;
+      const next = deadlines.shift();
+      if (!next) {
+        watch.timer = undefined;
+        if (!watch.unsubscribe) observed.delete(key);
+        return;
+      }
+      watch.timer = setTimeout(
+        async () => {
+          await check();
+          arm();
+        },
+        Math.max(1, next - Date.now()),
+      );
+      watch.timer.unref();
+    }
+    arm();
+  }
+  return { observe, forget };
+}
+
+function remoteSupervisorOwnsLifecycle(task, owner) {
+  const supervisor = owner?.supervisorResource;
+  return (
+    task.operation === "idle" &&
+    task.status === "running" &&
+    !owner?.resource &&
+    supervisor &&
+    supervisor.pid !== process.pid &&
+    processResourceMatches(supervisor)
+  );
+}
+
 export function createTaskManagement({ local, publish, waitForTask, admitting }) {
+  const { observe, forget } = createTaskObservation({ local, admitting, recover });
   async function write(scope, record, change, result) {
     const repository = new TaskRepository(scope);
     try {
@@ -93,7 +179,8 @@ export function createTaskManagement({ local, publish, waitForTask, admitting })
     scheduled.delete(key);
     if (
       terminal(task.status) ||
-      (!pending(task) && task.operation === "idle" && local(scope, task.taskId))
+      (!pending(task) && task.status === "running") ||
+      delay > policy().taskRecoveryMs * 16
     )
       return;
     const ms =
@@ -102,12 +189,12 @@ export function createTaskManagement({ local, publish, waitForTask, admitting })
       scheduled.delete(key);
       try {
         const latest = await new TaskRepository(scope).detail(task.taskId);
-        if (!terminal(latest.status))
-          await recover(scope, latest, Math.min(delay * 2, policy().taskRecoveryMs * 16));
+        if (terminal(latest.status)) forget(scope, latest.taskId);
+        else await recover(scope, latest, { delay: delay * 2 });
       } catch (error) {
         if (["ENOENT", "ENOTDIR"].includes(error.code) || error instanceof RangeError) return;
         process.emitWarning(error);
-        if (!scheduled.has(key)) schedule(scope, task, policy().taskRecoveryMs, true);
+        if (!scheduled.has(key)) schedule(scope, task, delay * 2, true);
       }
     }, ms);
     timer.unref();
@@ -123,7 +210,7 @@ export function createTaskManagement({ local, publish, waitForTask, admitting })
         current.operation !== task.operation
       )
         return current;
-      const patch = assessment(current, proof, local(scope, task.taskId));
+      const patch = assessment(current, proof);
       if (
         !pending(current) &&
         Object.entries(patch).every(([key, value]) => key === "checkedAt" || current[key] === value)
@@ -142,7 +229,7 @@ export function createTaskManagement({ local, publish, waitForTask, admitting })
       return next;
     }
   }
-  async function recover(scope, task, delay) {
+  async function recover(scope, task, { delay, owner } = {}) {
     if (admitting(scope, task)) return task;
     const entry = local(scope, task.taskId);
     if (pending(task) && task.deadlineAt > Date.now()) {
@@ -150,21 +237,12 @@ export function createTaskManagement({ local, publish, waitForTask, admitting })
       schedule(scope, task);
       return task;
     }
-    if (entry && !pending(task) && task.operation === "idle") return task;
+    if (entry && task.operation === "idle") return task;
     if (!pending(task) && scheduled.has(keyOf(scope, task.taskId))) return task;
-    const owner = await new TaskRepository(scope).owner(task.taskId);
+    owner ??= await new TaskRepository(scope).owner(task.taskId);
+    if (!entry && remoteSupervisorOwnsLifecycle(task, owner)) return task;
     const deadline = pending(task) ? task.deadlineAt : Date.now() + policy().taskReconcileMs;
     const proof = await evidence(owner, entry, deadline);
-    if (
-      !pending(task) &&
-      task.operation === "idle" &&
-      task.heartbeatAt &&
-      Date.now() - task.heartbeatAt < policy().taskStaleMs &&
-      proof === "alive"
-    ) {
-      schedule(scope, task, policy().taskStaleMs);
-      return task;
-    }
     return finish(scope, task, proof, delay);
   }
   const { dispatch, stopTask } = createStopController({
@@ -208,10 +286,14 @@ export function createTaskManagement({ local, publish, waitForTask, admitting })
   }
   async function reconcile(scope) {
     const records = [];
-    for (const { task } of await readTaskOwners(scope)) records.push(await recover(scope, task));
+    for (const { task, owner } of await readTaskOwners(scope)) {
+      const current = await recover(scope, task, { owner });
+      records.push(current);
+      await observe(scope, current, owner);
+    }
     return records;
   }
-  return { stopTask, reconcileTask, reconcile, dispatch, schedule };
+  return { stopTask, reconcileTask, reconcile, dispatch, schedule, observe, forget };
 }
 
 function isUnboundWindowsTree(resource) {
@@ -239,14 +321,22 @@ function createStopController({ local, write, finish, recover, schedule, waitFor
     const owner = await new TaskRepository(scope).owner(task.taskId);
     return finish(scope, task, await evidence(owner, local(scope, task.taskId), task.deadlineAt));
   }
-  async function wait(scope, task) {
+  async function wait(scope, task, notificationId) {
     let latest = task;
+    const start = Date.now();
+    const budget = task.deadlineAt - start;
+    const notifications = notificationId ? [0, 0.25, 0.5] : [];
     while (
       latest.operationId === task.operationId &&
       pending(latest) &&
       Date.now() < task.deadlineAt
     ) {
-      latest = await waitForTask(scope, task.taskId, Math.max(1, task.deadlineAt - Date.now()), {
+      if (notifications.length && Date.now() >= start + budget * notifications[0]) {
+        notifications.shift();
+        notifyTaskOwner(notificationId, task.deadlineAt);
+      }
+      const next = start + Math.ceil(budget * (notifications[0] ?? 1));
+      latest = await waitForTask(scope, task.taskId, Math.max(1, next - Date.now()), {
         expectedRevision: latest.revision,
       });
     }
@@ -282,7 +372,7 @@ function createStopController({ local, write, finish, recover, schedule, waitFor
         owner.supervisorResource && processResourceMatches(owner.supervisorResource);
       if (request.force && (!supervisorLive || isUnboundWindowsTree(owner.resource)))
         return await forceRemote(scope, request, owner, repo);
-      if (supervisorLive) return wait(scope, request);
+      if (supervisorLive) return wait(scope, request, owner.notificationId);
     } catch (error) {
       process.emitWarning(error);
     }

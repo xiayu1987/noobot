@@ -75,18 +75,18 @@ const running = {
 const succeeded = { ...running, revision: 2, status: "succeeded", settledAt: 100 };
 
 describe("background task state synchronization", () => {
-  it("accepts a newer heartbeat at the same revision and ignores late activity", () => {
+  it("accepts newer activity at the same revision and ignores late activity", () => {
     const f = fixture();
-    f.send(E.SNAPSHOT, { tasks: [{ ...running, title: "Compile", heartbeatAt: 100 }] });
-    f.send(E.UPSERT, { ...running, heartbeatAt: 102, latestOutput: "ready" }, 1);
-    f.send(E.UPSERT, { ...running, heartbeatAt: 101, latestOutput: "stale" }, 2);
+    f.send(E.SNAPSHOT, { tasks: [{ ...running, title: "Compile", activityRevision: 100 }] });
+    f.send(E.UPSERT, { ...running, activityRevision: 102, latestOutput: "ready" }, 1);
+    f.send(E.UPSERT, { ...running, activityRevision: 101, latestOutput: "stale" }, 2);
     expect(f.tasks.list("session")[0]).toMatchObject({
       title: "Compile",
-      heartbeatAt: 102,
+      activityRevision: 102,
       latestOutput: "ready",
     });
     f.send(E.UPSERT, succeeded, 3);
-    f.send(E.UPSERT, { ...running, heartbeatAt: 103 }, 4);
+    f.send(E.UPSERT, { ...running, activityRevision: 103 }, 4);
     expect(f.tasks.list("session")[0].status).toBe("succeeded");
   });
   it("routes management actions through the selected authenticated session", async () => {

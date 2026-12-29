@@ -23,7 +23,6 @@ export const taskDetails = {
   operationId: "操作 ID",
   progressAt: "进度更新时间",
   deadlineAt: "操作截止时间",
-  heartbeatAt: "执行器心跳",
   checkedAt: "最近核查",
   lastOutputAt: "最近输出时间",
   force_stop: "强制终止",

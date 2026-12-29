@@ -24,6 +24,8 @@ const retiredRuntimeParams = [
   ["turn.subTasks.processConnectorToolMaxToolLoopTurns", 3, 1000000],
   ["turn.subTasks.processContentTaskMaxToolLoopTurns", 3, 1000000],
   ["time.client.panelResizeThrottleMs", 5, 2147483647],
+  ["time.tools.taskHeartbeatMs", 6, 2147483647],
+  ["time.tools.taskStaleMs", 6, 2147483647],
 ];
 
 const MOVED_PLUGIN_RUNTIME_PARAM_KEYS = Object.freeze({
@@ -145,7 +147,7 @@ export function transformLegacyRuntimeParams(document) {
       `Analysis intensity is now a per-scenario composer quick setting. Review and remove these global overrides explicitly: ${details}`,
     );
   }
-  if (![1, 2, 3, 4].includes(schemaVersion)) return { document, report };
+  if (![1, 2, 3, 4, 5].includes(schemaVersion)) return { document, report };
   if (!isPlainObject(document.overrides)) {
     throw runtimeParamsError("INVALID_RUNTIME_PARAMS", "overrides must be an object");
   }

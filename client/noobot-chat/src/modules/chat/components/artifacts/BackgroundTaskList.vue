@@ -4,7 +4,7 @@
   SPDX-License-Identifier: MIT
 -->
 <script setup>
-import { computed, ref, watch, onMounted, onUnmounted, nextTick } from "vue";
+import { computed, ref, watch, nextTick, onWatcherCleanup } from "vue";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { ElButton, ElPopconfirm, ElTag, ElIcon, ElSkeleton } from "element-plus";
 import { ArrowRight, Cpu } from "@element-plus/icons-vue";
@@ -62,7 +62,6 @@ const times = [
   "overdueAt",
   "settledAt",
   "checkedAt",
-  "heartbeatAt",
   "lastOutputAt",
   "progressAt",
   "deadlineAt",
@@ -79,13 +78,18 @@ const ids = [
 const controls = computed(() =>
   props.manage ? (info.value?.availableActions ?? []).filter((item) => item !== "view_output") : [],
 );
-let timer;
-onMounted(() => {
-  timer = setInterval(() => {
+watch(
+  () => running.value > 0,
+  (active) => {
+    if (!active) return;
     now.value = Date.now();
-  }, TIME_THRESHOLDS.client.taskElapsedRefreshIntervalMs);
-});
-onUnmounted(() => clearInterval(timer));
+    const timer = setInterval(() => {
+      now.value = Date.now();
+    }, TIME_THRESHOLDS.client.taskElapsedRefreshIntervalMs);
+    onWatcherCleanup(() => clearInterval(timer));
+  },
+  { immediate: true },
+);
 function close() {
   selected.value = null;
 }

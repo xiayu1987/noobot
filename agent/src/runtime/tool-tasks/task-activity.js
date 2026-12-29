@@ -48,6 +48,16 @@ function parseProgress(payload) {
 export function createTaskActivity() {
   const streams = new Map();
   const activity = {};
+  let notify;
+  let changed = false;
+  function markChanged() {
+    changed = true;
+    notify?.();
+  }
+  function observe(listener) {
+    notify = listener;
+    if (changed) notify?.();
+  }
   function onOutput(name, chunk) {
     if (!streams.has(name)) streams.set(name, { decoder: new StringDecoder("utf8"), text: "" });
     const stream = streams.get(name);
@@ -71,6 +81,7 @@ export function createTaskActivity() {
     }
     activity.lastOutputAt = Date.now();
     activity.channel = name;
+    markChanged();
   }
   function onProgress(progress) {
     if (
@@ -81,7 +92,7 @@ export function createTaskActivity() {
       progress.completed > progress.total
     )
       return;
-    activity.progress = {
+    const next = {
       completed: progress.completed,
       total: progress.total,
       label: redactText(progress.label).slice(0, 160),
@@ -92,55 +103,93 @@ export function createTaskActivity() {
         progress[field] >= 0 &&
         progress[field] <= progress.completed
       )
-        activity.progress[field] = progress[field];
+        next[field] = progress[field];
+    const prior = activity.progress;
+    if (
+      prior &&
+      prior.completed === next.completed &&
+      prior.total === next.total &&
+      prior.label === next.label &&
+      prior.passed === next.passed &&
+      prior.failed === next.failed
+    )
+      return;
+    activity.progress = next;
     activity.progressAt = Date.now();
+    markChanged();
   }
   function snapshot() {
+    changed = false;
     const output = Object.fromEntries(
       [...streams].map(([name, stream]) => [name, redactText(stream.text).slice(-16384)]),
     );
     return {
       ...activity,
-      heartbeatAt: Date.now(),
       output,
       latestOutput: output[activity.channel]?.trimEnd().split("\n").at(-1)?.slice(-200),
     };
   }
-  return { onOutput, onProgress, snapshot };
+  return { onOutput, onProgress, snapshot, observe };
 }
 
-const tracked = new Map();
-let timer;
-async function saveSessionActivities(group) {
-  const updates = group.map((entry) => ({
-    id: entry.record.taskId,
-    activity: entry.activity.snapshot(),
-  }));
-  const requests = await saveActivities(group[0].scope, updates);
-  for (const request of requests) {
-    const entry = tracked.get(request.taskId);
-    if (entry) void entry.onControl(request);
+const batches = new Map();
+
+function schedule(batch) {
+  if (batch.flushing || batch.timer || !batch.dirty.size) return;
+  batch.timer = setTimeout(flush, batch.delay, batch);
+  batch.timer.unref();
+}
+
+function requeueTrackedActivities(batch, pending) {
+  for (const entry of pending) if (entry.tracking) batch.dirty.add(entry);
+  batch.delay = Math.max(
+    TIME_THRESHOLDS.tools.taskActivityFlushMs,
+    Math.min(batch.delay * 2, TIME_THRESHOLDS.tools.taskRecoveryMs),
+  );
+}
+
+async function flush(batch) {
+  batch.timer = undefined;
+  batch.flushing = true;
+  const pending = [...batch.dirty];
+  batch.dirty.clear();
+  try {
+    await saveActivities(
+      pending[0].scope,
+      pending.map((entry) => ({ id: entry.record.taskId, activity: entry.activity.snapshot() })),
+    );
+    batch.delay = TIME_THRESHOLDS.tools.taskActivityFlushMs;
+  } catch (error) {
+    process.emitWarning(error);
+    requeueTrackedActivities(batch, pending);
+  } finally {
+    batch.flushing = false;
+    schedule(batch);
   }
 }
-function heartbeat() {
-  if (timer || !tracked.size) return;
-  timer = setTimeout(async () => {
-    try {
-      const groups = Map.groupBy(tracked.values(), (entry) => entry.scope.sessionDir);
-      for (const group of groups.values())
-        await saveSessionActivities(group).catch((error) => process.emitWarning(error));
-    } finally {
-      timer = null;
-      heartbeat();
-    }
-  }, TIME_THRESHOLDS.tools.taskHeartbeatMs);
-  timer.unref();
-}
+
 export function trackActivity(entry) {
-  const { taskId } = entry.record;
-  tracked.set(taskId, entry);
-  heartbeat();
+  const key = entry.scope.sessionDir;
+  let batch = batches.get(key);
+  if (!batch) {
+    batch = { users: 0, dirty: new Set(), delay: TIME_THRESHOLDS.tools.taskActivityFlushMs };
+    batches.set(key, batch);
+  }
+  batch.users++;
+  entry.tracking = true;
+  entry.activity.observe(() => {
+    batch.dirty.add(entry);
+    schedule(batch);
+  });
   return () => {
-    tracked.delete(taskId);
+    if (!entry.tracking) return;
+    entry.activity.observe(undefined);
+    entry.tracking = false;
+    batch.dirty.delete(entry);
+    if (!batch.dirty.size) {
+      clearTimeout(batch.timer);
+      batch.timer = undefined;
+    }
+    if (!--batch.users) batches.delete(key);
   };
 }

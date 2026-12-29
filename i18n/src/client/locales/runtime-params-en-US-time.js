@@ -350,13 +350,9 @@ export default {
       name: "Reconciliation timeout",
       description: "Background tasks · Reconciliation timeout",
     },
-    taskHeartbeatMs: {
-      name: "Executor heartbeat interval",
-      description: "Background tasks · Executor heartbeat interval",
-    },
-    taskStaleMs: {
-      name: "Executor heartbeat timeout",
-      description: "Background tasks · Executor heartbeat timeout",
+    taskActivityFlushMs: {
+      name: "Activity flush interval",
+      description: "Batch background task output and progress changes",
     },
     taskRecoveryMs: {
       name: "Task recovery interval",

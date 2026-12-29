@@ -5,6 +5,8 @@
  */
 import { execFile, execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { normalizePlatform, PLATFORM } from "./platform.js";
@@ -394,5 +396,22 @@ export function requestScriptStop(child, job, force) {
     const confirmExited = () =>
       confirmProcessGroupExited(target, execFile, TIME_THRESHOLDS.tools.processControlTimeoutMs);
     return signalProcessGroup(target, force ? "SIGKILL" : "SIGTERM", process.kill, confirmExited);
+  }
+}
+
+export function taskNotificationPath(id) {
+  if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))
+    throw new TypeError("Invalid task notification ID");
+  const name = "noobot-task-" + id;
+  switch (normalizePlatform(process.platform)) {
+    case PLATFORM.WINDOWS:
+      return "\\\\.\\pipe\\" + name;
+    case PLATFORM.LINUX:
+    case PLATFORM.ANDROID:
+      return "\0" + name;
+    default: {
+      const token = Buffer.from(id.replaceAll("-", ""), "hex").toString("base64url");
+      return path.join(tmpdir(), `nb-${token}.sock`);
+    }
   }
 }

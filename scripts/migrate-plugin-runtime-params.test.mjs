@@ -230,7 +230,7 @@ test("offline migration upgrades old schemas, reports removals, and preserves st
       { encoding: "utf8", timeout: 10000 },
     );
   const key = "quantity.memory.maxItems";
-  for (const schemaVersion of [1, 2, 3, 4, RUNTIME_PARAMS_SCHEMA_VERSION]) {
+  for (const schemaVersion of [1, 2, 3, 4, 5, RUNTIME_PARAMS_SCHEMA_VERSION]) {
     const keys = [
       "turn.harness.modeThresholds.full.analysisTurns",
       "plugin:harness:programmingAnalysisTurns",
@@ -270,6 +270,7 @@ test("offline migration upgrades old schemas, reports removals, and preserves st
     [2, { [oldV3]: 2 }],
     [3, {}],
     [4, { [oldV5]: 275 }],
+    [5, { "time.tools.taskHeartbeatMs": 12500, "time.tools.taskStaleMs": 35000 }],
   ]) {
     const document = {
       schemaVersion,

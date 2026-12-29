@@ -317,8 +317,10 @@ export default {
     taskStopMs: { name: "正常终止等待时间", description: "后台任务管理的正常终止等待时间" },
     taskForceMs: { name: "强制终止确认时间", description: "后台任务管理的强制终止确认时间" },
     taskReconcileMs: { name: "主动核查时限", description: "后台任务管理的主动核查时限" },
-    taskHeartbeatMs: { name: "执行器心跳间隔", description: "后台任务管理的执行器心跳间隔" },
-    taskStaleMs: { name: "执行器心跳异常阈值", description: "后台任务管理的执行器心跳异常阈值" },
+    taskActivityFlushMs: {
+      name: "活动合并窗口",
+      description: "后台任务输出和进度变化后的合并写入间隔",
+    },
     taskRecoveryMs: { name: "异常任务恢复间隔", description: "后台任务管理的异常任务恢复间隔" },
     backgroundOverdueMs: {
       name: "后台任务逾期时长",

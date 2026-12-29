@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { createTaskActivity, trackActivity, redactText } from "./task-activity.js";
+import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { watch } from "node:fs";
 import { filePath as path } from "@noobot/path-resolver";
 import {
@@ -22,6 +23,7 @@ import {
   withTaskRemovalBarrier,
 } from "./task-repository.js";
 import { createProcessTreeResource } from "@noobot/platform-compatibility/process";
+import { retainTaskNotifications } from "./task-notifications.js";
 import { createTaskManagement } from "./task-management.js";
 import { isFunction, isObjectLike } from "@noobot/shared/value";
 
@@ -33,12 +35,13 @@ const recovery = new Map();
 const active = new Map();
 const listeners = new Map();
 const storeWatchers = new Map();
-const { stopTask, reconcileTask, reconcile, dispatch, schedule } = createTaskManagement({
-  local: (scope, id) => (hasLocalTaskOwner(scope, id) ? active.get(id) : null),
-  admitting: (scope, task) => admissions.get(scope.sessionDir)?.has(admissionKey(task)),
-  publish,
-  waitForTask,
-});
+const { stopTask, reconcileTask, reconcile, dispatch, schedule, observe, forget } =
+  createTaskManagement({
+    local: (scope, id) => (hasLocalTaskOwner(scope, id) ? active.get(id) : null),
+    admitting: (scope, task) => admissions.get(scope.sessionDir)?.has(admissionKey(task)),
+    publish,
+    waitForTask,
+  });
 export { stopTask, reconcileTask };
 
 function hasLocalTaskOwner(scope, taskId) {
@@ -67,7 +70,9 @@ export function subscribeTasks(
   if (removalError) throw removalError;
   if (!listeners.has(key)) listeners.set(key, new Set());
   const group = listeners.get(key);
-  const clocks = new Map(snapshot?.tasks.map((task) => [task.taskId, task.heartbeatAt ?? 0]));
+  const activityVersions = new Map(
+    snapshot?.tasks.map((task) => [task.taskId, task.activityRevision ?? 0]),
+  );
   const revisions = new Map(snapshot?.tasks.map((task) => [task.taskId, task.revision]));
   let closed = false;
   const receive = (entry) => {
@@ -79,15 +84,16 @@ export function subscribeTasks(
       (entry.record.revision > (revisions.get(entry.record.taskId) ?? afterRevision) ||
         (snapshot &&
           entry.record.revision === revisions.get(entry.record.taskId) &&
-          entry.record.heartbeatAt > (clocks.get(entry.record.taskId) ?? 0)))
+          entry.record.activityRevision > (activityVersions.get(entry.record.taskId) ?? 0)))
     ) {
-      clocks.set(entry.record.taskId, entry.record.heartbeatAt ?? 0);
+      activityVersions.set(entry.record.taskId, entry.record.activityRevision ?? 0);
       revisions.set(entry.record.taskId, entry.record.revision);
       listener(entry.record);
     }
   };
   const subscriber = {
     receive,
+    includeActivity: Boolean(snapshot),
     fail: (error) => {
       if (closed) return;
       unsubscribe();
@@ -105,7 +111,7 @@ export function subscribeTasks(
   group.add(subscriber);
   try {
     const alreadyWatching = storeWatchers.has(key);
-    ensureTaskStoreWatch(scope, snapshot?.sequence ?? 0);
+    ensureTaskStoreWatch(scope, snapshot);
     if (alreadyWatching) void replayTaskSubscription(scope, taskId, subscriber, snapshot);
   } catch (error) {
     unsubscribe();
@@ -117,7 +123,7 @@ export function subscribeTasks(
 async function replayTaskSubscription(scope, taskId, subscriber, snapshot) {
   try {
     if (snapshot) {
-      await replaySnapshotChanges(scope, snapshot.sequence, subscriber);
+      await replaySnapshotChanges(scope, snapshot, subscriber);
       return;
     }
     const records = taskId
@@ -129,10 +135,11 @@ async function replayTaskSubscription(scope, taskId, subscriber, snapshot) {
   }
 }
 
-async function replaySnapshotChanges(scope, initialSequence, subscriber) {
-  let sequence = initialSequence;
+async function replaySnapshotChanges(scope, snapshot, subscriber) {
+  let { sequence, activitySequence = 0 } = snapshot;
   while (true) {
-    const batch = await readTaskChanges(scope, sequence);
+    const batch = await readTaskChanges(scope, sequence, undefined, activitySequence);
+    activitySequence = batch.activitySequence ?? activitySequence;
     for (const record of batch.changes) notifyTaskSubscriber(subscriber, { scope, record });
     if (batch.sequence === sequence || !listeners.get(scope.sessionDir)?.has(subscriber)) return;
     sequence = batch.sequence;
@@ -152,13 +159,22 @@ function failTaskSubscriptions(scope, error) {
     subscriber.fail(error);
 }
 
-function createTaskRefresh(scope, isClosed, initialSequence) {
+function createTaskRefresh(scope, isClosed, snapshot) {
   let running = false;
   let rerun = false;
-  let sequence = initialSequence;
+  let { sequence = 0, activitySequence = 0 } = snapshot ?? {};
   const read = async () => {
     rerun = false;
-    const batch = await readTaskChanges(scope, sequence, undefined, true);
+    const activities = Array.from(listeners.get(scope.sessionDir) ?? []).some(
+      (subscriber) => subscriber.includeActivity,
+    );
+    const batch = await readTaskChanges(
+      scope,
+      sequence,
+      undefined,
+      activities ? activitySequence : undefined,
+    );
+    activitySequence = batch.activitySequence ?? activitySequence;
     if (!isClosed()) {
       batch.changes.forEach((record) => publish({ scope, record }));
       rerun ||= batch.sequence > sequence;
@@ -184,13 +200,13 @@ function createTaskRefresh(scope, isClosed, initialSequence) {
   return refresh;
 }
 
-function ensureTaskStoreWatch(scope, initialSequence) {
+function ensureTaskStoreWatch(scope, snapshot) {
   const key = scope.sessionDir;
   const existing = storeWatchers.get(key);
   if (existing) return void existing.refresh();
   let closed = false;
   let taskWatcher;
-  const refresh = createTaskRefresh(scope, () => closed, initialSequence);
+  const refresh = createTaskRefresh(scope, () => closed, snapshot);
   const attachStore = () => {
     if (taskWatcher || closed) return;
     taskWatcher = watch(
@@ -243,6 +259,13 @@ function notifyTaskSubscriber(subscriber, entry) {
 
 function publish(entry) {
   const key = entry.scope.sessionDir;
+  if (isBackgroundTaskTerminal(entry.record.status)) forget(entry.scope, entry.record.taskId);
+  else if (
+    entry.record.revision === 1 &&
+    !hasLocalTaskOwner(entry.scope, entry.record.taskId) &&
+    Array.from(listeners.get(key) ?? []).some((subscriber) => subscriber.includeActivity)
+  )
+    void observe(entry.scope, entry.record).catch((error) => process.emitWarning(error));
   entry.events?.emit("change", entry.record);
   if (!listeners.has(key)) return;
   for (const subscriber of Array.from(listeners.get(key) ?? []))
@@ -293,6 +316,34 @@ async function follow(entry, completion) {
   const untrack = trackActivity(entry);
   const reportControlError = (error) => entry.events.emit("error", error);
   let unsubscribe;
+  let retry;
+  const acceptedRevision = entry.record.revision;
+  let attempts = 0;
+  let closed = false;
+  function reconnect(error) {
+    if (closed || drains.get(entry.scope.sessionDir)) return;
+    process.emitWarning(error);
+    const delay = Math.min(
+      TIME_THRESHOLDS.tools.taskStopMs / 4,
+      (TIME_THRESHOLDS.tools.taskStopMs / 32) * 2 ** Math.min(attempts++, 3),
+    );
+    retry = setTimeout(watchControl, delay);
+    retry.unref();
+  }
+  function watchControl() {
+    if (closed) return;
+    try {
+      unsubscribe = subscribeTasks(
+        entry.scope,
+        (task) => {
+          if (task.operation === "stopping") void entry.onControl(task);
+        },
+        { taskId: entry.record.taskId, afterRevision: acceptedRevision, onError: reconnect },
+      );
+    } catch (error) {
+      reconnect(error);
+    }
+  }
   const timer = setTimeout(
     async () => {
       if (entry.record.status !== state.RUNNING) return;
@@ -305,17 +356,7 @@ async function follow(entry, completion) {
     Math.max(0, entry.record.overdueAt - Date.now()),
   );
   try {
-    unsubscribe = subscribeTasks(
-      entry.scope,
-      (task) => {
-        if (task.operation === "stopping") void entry.onControl(task);
-      },
-      {
-        taskId: entry.record.taskId,
-        afterRevision: entry.record.revision,
-        onError: reportControlError,
-      },
-    );
+    watchControl();
     const { status, result } = await completion;
     if (!isBackgroundTaskTerminal(status))
       throw new Error("Execution returned no terminal evidence");
@@ -338,6 +379,9 @@ async function follow(entry, completion) {
     }
     throw error;
   } finally {
+    closed = true;
+    clearTimeout(retry);
+    entry.notifications.release();
     untrack();
     unsubscribe?.();
     clearTimeout(timer);
@@ -433,7 +477,11 @@ async function deliver({ scope, execution, events, foregroundMs, overdueMs, iden
   const acceptedAt = Date.now();
   const owner = { ...identity, sessionDir: scope.sessionDir };
   let record;
+  let notifications;
   try {
+    notifications = await retainTaskNotifications(owner.sessionDir, () =>
+      storeWatchers.get(owner.sessionDir)?.refresh(),
+    );
     const repository = new TaskRepository(owner);
     record = await repository.accept(identity, {
       startedAt,
@@ -441,6 +489,8 @@ async function deliver({ scope, execution, events, foregroundMs, overdueMs, iden
       overdueAt: acceptedAt + overdueMs,
       resource,
       supervisorResource: createProcessTreeResource(process.pid),
+      notificationId: notifications.notificationId,
+      executionDeadlineAt: startedAt + TIME_THRESHOLDS.tools.managedExecutionDeadlineMs,
       activity: activity.snapshot(),
       environment: resource?.kind === "docker-exec" ? "Docker" : process.platform,
       cwd: redactText(cwd),
@@ -448,6 +498,7 @@ async function deliver({ scope, execution, events, foregroundMs, overdueMs, iden
       purpose: scope.taskPurpose,
     });
   } catch (error) {
+    notifications?.release();
     const cleanup = await Promise.allSettled([pending.cancel(), completion]);
     throw new AggregateError(
       [error, ...cleanup.filter((item) => item.status === "rejected").map((item) => item.reason)],
@@ -456,6 +507,7 @@ async function deliver({ scope, execution, events, foregroundMs, overdueMs, iden
   }
   const entry = {
     scope: owner,
+    notifications,
     activity,
     resource,
     owner: pending.owner,

@@ -87,23 +87,44 @@ function isOwned(task, scope) {
 
 function withActivity(task) {
   const { activityPayload, ...base } = task;
-  return activityPayload
-    ? { ...base, ...decryptPayloadBySessionId(activityPayload, task.sessionId) }
-    : base;
+  if (!activityPayload) return base;
+  const activity = decryptPayloadBySessionId(activityPayload, task.sessionId);
+  const { output, latestOutput, channel, lastOutputAt, progress, progressAt } = activity;
+  return {
+    ...base,
+    activityRevision: base.activityRevision ?? 0,
+    output,
+    latestOutput,
+    channel,
+    lastOutputAt,
+    progress,
+    progressAt,
+  };
 }
 export async function saveActivities(scope, updates) {
   return withTaskCollection(scope, async (store) => {
     const writes = [];
-    const requests = [];
     for (const { id, activity } of updates) {
       const task = await store.get("tasks", id);
       if (!task || !isOwned(task, scope) || isBackgroundTaskTerminal(task.status)) continue;
-      if (task.operation === "stopping") requests.push(task);
+      task.activityRevision = (task.activityRevision ?? 0) + 1;
       task.activityPayload = encryptPayloadBySessionId(activity, scope.sessionId);
       writes.push({ collection: "tasks", key: id, type: "replace", value: task });
     }
-    if (writes.length) await store.commit(writes);
-    return requests;
+    if (!writes.length) return;
+    const previous = await store.get("lifecycle", "activity");
+    const ids = writes.map(({ key }) => key);
+    const sequence = (previous?.sequence ?? 0) + ids.length;
+    const recent = [...(previous?.recent ?? []), ...ids].slice(
+      -QUANTITY_THRESHOLDS.backgroundTasks.eventBatchSize,
+    );
+    writes.push({
+      collection: "lifecycle",
+      key: "activity",
+      type: previous ? "replace" : "insert",
+      value: { sequence, recent },
+    });
+    await store.commit(writes);
   });
 }
 async function detail(store, scope, taskId) {
@@ -159,7 +180,7 @@ export async function withTaskSnapshot(scope, filters, operation) {
   requireScope(scope);
   const { turnScopeId, status } = filters ?? {};
   if (status !== undefined && status !== "overdue") isBackgroundTaskTerminal(status);
-  if (!(await exists(headPath(storeRoot(scope.sessionDir))))) return operation([], 0);
+  if (!(await exists(headPath(storeRoot(scope.sessionDir))))) return operation([], 0, 0);
   return withTaskCollection(scope, async (store) => {
     let ids;
     if (turnScopeId !== undefined) ids = (await store.get("turns", turnScopeId)) ?? [];
@@ -178,6 +199,7 @@ export async function withTaskSnapshot(scope, filters, operation) {
         )
         .map(withActivity),
       (await store.get("lifecycle", "sequence")) ?? 0,
+      (await store.get("lifecycle", "activity"))?.sequence ?? 0,
     );
   });
 }
@@ -218,28 +240,49 @@ async function readEventTask(store, scope, taskId) {
   return task;
 }
 
-async function appendActiveTasks(store, scope, records, changes) {
-  for (const [id] of await store.entries("owners")) {
+async function appendActivityChanges(store, scope, { records, changes, cursor }) {
+  const index = await store.get("lifecycle", "activity");
+  const sequence = requireEventSequence(cursor, index?.sequence ?? 0);
+  if (sequence === cursor) return sequence;
+  const count = sequence - cursor;
+  const requiresOwnerResync = count > index.recent.length;
+  const ids = requiresOwnerResync
+    ? (await store.entries("owners")).map(([id]) => id)
+    : new Set(index.recent.slice(-count));
+  for (const id of ids) {
     if (records.has(id)) continue;
     const task = await readEventTask(store, scope, id);
-    if (task.activityPayload) changes.push(withActivity(task));
+    if (task.activityPayload && !isBackgroundTaskTerminal(task.status))
+      changes.push(withActivity(task));
   }
+  return sequence;
 }
 
 export async function readTaskChanges(
   scope,
   afterSequence,
   limit = QUANTITY_THRESHOLDS.backgroundTasks.eventBatchSize,
-  includeActivity = false,
+  activitySequence,
 ) {
   requireScope(scope);
+  if (
+    activitySequence !== undefined &&
+    (!Number.isSafeInteger(activitySequence) || activitySequence < 0)
+  )
+    throw new RangeError("Invalid task activity cursor");
   const batchLimit = QUANTITY_THRESHOLDS.backgroundTasks.eventBatchSize;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > batchLimit)
     throw new RangeError("Invalid task event batch size");
   if (!Number.isSafeInteger(afterSequence) || afterSequence < 0)
     throw new RangeError("Invalid task event cursor");
   if (!(await exists(headPath(storeRoot(scope.sessionDir)))))
-    return { sequence: requireEventSequence(afterSequence, 0), changes: [] };
+    return {
+      sequence: requireEventSequence(afterSequence, 0),
+      changes: [],
+      ...(activitySequence === undefined
+        ? {}
+        : { activitySequence: requireEventSequence(activitySequence, 0) }),
+    };
   return withTaskCollection(scope, async (store) => {
     const sequence = requireEventSequence(
       afterSequence,
@@ -262,8 +305,15 @@ export async function readTaskChanges(
           : taskAtRevision(task, event.revision),
       );
     }
-    if (includeActivity && throughSequence === sequence)
-      await appendActiveTasks(store, scope, records, changes);
+    if (activitySequence !== undefined) {
+      if (throughSequence === sequence)
+        activitySequence = await appendActivityChanges(store, scope, {
+          records,
+          changes,
+          cursor: activitySequence,
+        });
+      return { sequence: throughSequence, changes, activitySequence };
+    }
     return { sequence: throughSequence, changes };
   });
 }
@@ -304,6 +354,8 @@ export class TaskRepository {
       overdueAt,
       resource = null,
       supervisorResource,
+      notificationId,
+      executionDeadlineAt,
       environment,
       cwd,
       activity,
@@ -318,7 +370,11 @@ export class TaskRepository {
       ![startedAt, acceptedAt, overdueAt].every(Number.isSafeInteger) ||
       startedAt < 0 ||
       startedAt > acceptedAt ||
-      acceptedAt >= overdueAt
+      acceptedAt >= overdueAt ||
+      (executionDeadlineAt !== undefined &&
+        (!Number.isSafeInteger(executionDeadlineAt) ||
+          executionDeadlineAt < startedAt ||
+          executionDeadlineAt - startedAt > 2147483647))
     )
       throw new RangeError("Invalid task deadlines");
     const executionResource = requireBackgroundTaskResource(resource);
@@ -344,6 +400,7 @@ export class TaskRepository {
       startedAt,
       acceptedAt,
       overdueAt,
+      ...(executionDeadlineAt === undefined ? {} : { executionDeadlineAt }),
       ...initial,
       settledAt: null,
       revision: 1,
@@ -366,7 +423,7 @@ export class TaskRepository {
           collection: "owners",
           key: task.taskId,
           type: "insert",
-          value: { resource: executionResource, supervisorResource: ownerResource },
+          value: { resource: executionResource, supervisorResource: ownerResource, notificationId },
         },
         {
           collection: "turns",
@@ -424,8 +481,10 @@ export class TaskRepository {
           { ...fields, revision, occurredAt, ...(displayOnly ? { displayOnly: true } : {}) },
         ],
       };
-      if (activity)
+      if (activity) {
+        next.activityRevision = (prior.activityRevision ?? 0) + 1;
         next.activityPayload = encryptPayloadBySessionId(activity, this.#scope.sessionId);
+      }
       requireBackgroundTaskHistory(next);
       const mutations = [{ collection: "tasks", key, type: "replace", value: next }];
       const indexed = await store.get("overdue", key);

@@ -145,7 +145,6 @@ export const test = captureTest.extend({
       await page.locator('.session-item[aria-current="true"][data-session-local="false"]').count()
     )
       await waitForReconnect(protocolCapture);
-    await expect(page.locator(".refresh-btn")).not.toHaveClass(/is-loading/);
     await expect(page.locator(".chat-input textarea")).toBeEnabled();
     if (await page.locator(".mobile-menu-btn[title='打开侧栏']").isVisible())
       await page.locator(".mobile-menu-btn[title='打开侧栏']").click();

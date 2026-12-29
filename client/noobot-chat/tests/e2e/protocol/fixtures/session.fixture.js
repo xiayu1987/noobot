@@ -5,9 +5,12 @@
  */
 import { expect } from "@playwright/test";
 import { text } from "@noobot/shared/value";
+import { ADMISSION_RETRY_BUDGET_MS } from "../helpers/http-admission.js";
 
 export async function createSessionThroughUi(page) {
-  await expect(page.locator(".refresh-btn")).not.toHaveClass(/is-loading/);
+  await expect(page.locator(".refresh-btn")).not.toHaveClass(/is-loading/, {
+    timeout: ADMISSION_RETRY_BUDGET_MS,
+  });
   const activeSession = page.locator('.session-item[aria-current="true"]');
   const previousSessionId = (await activeSession.count())
     ? await activeSession.getAttribute("data-session-id")

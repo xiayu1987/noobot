@@ -101,20 +101,12 @@ async function ensureDockerContainer(built) {
         rw: item.readOnly !== true,
       })),
     ];
-    const actual = mounts.map((item) => ({
-      source: item.Source,
-      destination: item.Destination,
-      rw: item.RW,
-    }));
-    const matches = expected.every((item) =>
-      actual.some(
-        (candidate) =>
-          candidate.source === item.source &&
-          candidate.destination === item.destination &&
-          candidate.rw === item.rw,
-      ),
-    );
-    if (!matches || actual.length !== expected.length) {
+    const byDestination = new Map(mounts.map((mount) => [mount.Destination, mount]));
+    const matches = expected.every(({ source, destination, rw }) => {
+      const mount = byDestination.get(destination);
+      return mount?.Source === source && mount?.RW === rw && byDestination.delete(destination);
+    });
+    if (!matches || mounts.length !== expected.length || byDestination.size) {
       await execFileAsync(built.executable, built.removeArgs, { windowsHide: true });
       exists = false;
     }
@@ -129,18 +121,24 @@ export async function isDockerExecutionRunning(resource) {
   return Boolean((await signalDockerExecution(resource, "CHECK")).trim());
 }
 
+async function signalAndCheckExit(built, signal, failures) {
+  try {
+    await signalDockerExecution(built, signal);
+    return !failures.length && !(await isDockerExecutionRunning(built));
+  } catch (error) {
+    failures.push(error);
+    return false;
+  }
+}
+
 export async function terminateDockerExecution(built) {
   const failures = [];
   for (const signal of ["TERM", "KILL"]) {
-    try {
-      await signalDockerExecution(built, signal);
-    } catch (error) {
-      failures.push(error);
-    }
+    if (await signalAndCheckExit(built, signal, failures)) return;
     if (signal === "TERM") await delay(TIME_THRESHOLDS.tools.processForceKillGraceMs);
   }
   await delay(TIME_THRESHOLDS.tools.processSettleGraceMs);
-  if ((await signalDockerExecution(built, "CHECK")).trim()) {
+  if (await isDockerExecutionRunning(built)) {
     throw new AggregateError(failures, `Docker execution ${built.executionToken} did not stop`);
   }
   if (failures.length) throw new AggregateError(failures, "Docker execution cleanup failed");
