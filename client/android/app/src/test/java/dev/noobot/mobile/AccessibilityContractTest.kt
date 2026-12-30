@@ -12,6 +12,7 @@ import java.util.UUID
 
 class AccessibilityContractTest {
     private val examples: Map<String, Any> = mapOf(
+        "packageName" to "com.alibaba.android.rimet",
         "snapshotId" to UUID.randomUUID().toString(), "nodeId" to 1, "direction" to "forward",
         "text" to "上海天气", "selectionStart" to 0, "selectionEnd" to 2,
         "granularity" to 1, "progress" to 1.5, "actionId" to 3
@@ -23,6 +24,24 @@ class AccessibilityContractTest {
             assertFalse(op, UiRequest.accepts(op, fields + ("unexpected" to true)))
             for (key in required) assertFalse("$op/$key", UiRequest.accepts(op, fields - key))
         }
+    }
+    @Test fun launchFields() {
+        val request = uiEnvelope("launchApp") + ("packageName" to "org.example")
+        assertTrue(UiRequest.accepts("launchApp", request + ("timeoutMs" to 5000)))
+        assertFalse(UiRequest.accepts("launchApp", request + ("timeoutMs" to 0)))
+        val longest = "org." + "x".repeat(AccessibilityContract.packageNameLength - 4)
+        assertTrue(UiRequest.validPackageName(longest))
+        for (name in listOf("org..example", "org.example ", "org", "", longest + "x")) {
+            assertFalse(UiRequest.accepts("launchApp", request + ("packageName" to name)))
+        }
+    }
+    @Test fun launchBindingIsLimitedToWindowReads() {
+        for (op in listOf("snapshot", "windows", "events")) {
+            assertTrue(UiRequest.accepts(op, uiEnvelope(op) + ("expectedPackageName" to "org.example")))
+            assertFalse(UiRequest.accepts(op, uiEnvelope(op) + ("expectedPackageName" to "org..example")))
+        }
+        val op = "capabilities"
+        assertFalse(UiRequest.accepts(op, uiEnvelope(op) + ("expectedPackageName" to "org.example")))
     }
     @Test fun typedControlBounds() {
         val ref = mapOf("snapshotId" to examples.getValue("snapshotId"))

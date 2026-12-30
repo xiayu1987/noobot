@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import assert from "node:assert/strict";
+import contract from "@noobot/execution-isolation-protocol/android-accessibility-contract" with { type: "json" };
 import {
   reportDirectory,
   saveReport,
@@ -210,18 +211,37 @@ async function operations() {
   await check("back", () => action("back"));
   await fixture();
   await check("home", () => action("home"));
-  await fixture("simple", "b");
-  await check("second-app-snapshot", async () =>
-    assert.equal((await snapshot()).packageName, apps[1]),
-  );
+  await check("launch-from-outside-grant", async () => {
+    await page();
+    const caps = await request({ operation: "capabilities" });
+    assert(caps.authorization[apps[1]].categories.includes("read"));
+    const denied = await request({ operation: "launchApp", packageName: temporary });
+    assert.equal(denied.error, "UI_ACCESS_DENIED");
+    const result = await request({ operation: "launchApp", packageName: apps[1] });
+    assert.equal(result.exitCode, 0, JSON.stringify(result));
+    assert.equal(result.accepted, true);
+    assert.equal(result.verified, true);
+    assert.equal(result.packageName, apps[1]);
+    assert.equal((await snapshot()).packageName, apps[1]);
+  });
+  await check("foreground-launch-consumes-page", async () => {
+    const { snapshotId } = await snapshot();
+    const result = await request({ operation: "launchApp", packageName: apps[1] });
+    assert.equal(result.verified, true);
+    const stale = await request({ operation: "wait", snapshotId, timeoutMs: 100 });
+    assert.equal(stale.error, "UI_SNAPSHOT_STALE");
+    for (const operation of ["windows", "events", "snapshot"]) {
+      const mismatch = await request({ operation, expectedPackageName: apps[0] });
+      assert.equal(mismatch.error, "UI_APP_NOT_FOREGROUND");
+    }
+  });
 }
 
 async function extendedOperations() {
   await check("capabilities-discovery", async () => {
     const result = await request({ operation: "capabilities" });
     assert.equal(result.exitCode, 0);
-    assert.equal(result.operations.length, 27);
-    assert(result.operations.includes("events"));
+    assert.deepEqual(result.operations.toSorted(), Object.keys(contract.operations).sort());
     assert(result.globalActions.some((entry) => entry.id === 1));
   });
   await check("snapshot-by-window", async () => {
@@ -368,14 +388,21 @@ async function extendedOperations() {
 }
 
 async function categoryAuthorization() {
-  await check("read-only-categories-deny-mutations", async () => {
+  await check("basic-access-opens-and-reads-without-action-permissions", async () => {
     await page();
     await tapText("撤销所有授权并清空应用");
     await grantApps([apps[0]], true, ["read"]);
-    await fixture();
+    const session = (await state(true)).accessibilitySession;
+    await page();
     const caps = await request({ operation: "capabilities" });
     assert.deepEqual(caps.authorization[apps[0]].categories, ["read"]);
+    const launch = await request({ operation: "launchApp", packageName: apps[0] });
+    assert.equal(launch.exitCode, 0, JSON.stringify(launch));
+    assert.equal(launch.verified, true);
+    assert.equal(launch.packageName, apps[0]);
     const snap = await snapshot();
+    assert.equal(snap.packageName, apps[0]);
+    assert.equal(deviceStatus().accessibilitySession, session);
     const before = observed();
     const denied = [
       [
@@ -397,7 +424,9 @@ async function categoryAuthorization() {
     const first = (await state(true)).accessibilitySession;
     await restart();
     assert.notEqual((await state(true)).accessibilitySession, first);
-    await fixture();
+    const launch = await request({ operation: "launchApp", packageName: apps[0] });
+    assert.equal(launch.verified, true, JSON.stringify(launch));
+    assert.equal((await snapshot()).packageName, apps[0]);
     const caps = await request({ operation: "capabilities" });
     assert.deepEqual(caps.authorization[apps[0]].categories, ["read"]);
   });

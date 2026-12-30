@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 -->
 <resources>
     <string name="accessibility_categories">能力类别</string>
-    <string name="accessibility_read">读取窗口和事件</string>
+    <string name="accessibility_read">打开应用并读取窗口和事件</string>
     <string name="accessibility_nodes">节点操作与焦点</string>
     <string name="accessibility_text">文本编辑与导航</string>
     <string name="accessibility_gestures">触摸手势</string>

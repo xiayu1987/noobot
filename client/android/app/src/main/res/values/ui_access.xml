@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 -->
 <resources>
     <string name="ui_title">Noobot accessibility</string>
-    <string name="ui_disclosure">Use non-sensitive apps only. Visible labels and approved screenshots may reach AI and chat history. Actions require local approval. Grant multiple apps for 5 minutes or persist access until revoked. Persistent access resumes after unlock and service reconnection; no actions run while locked. Stop pauses access across restarts until explicitly resumed. Android may disable the service.</string>
+    <string name="ui_disclosure">Use non-sensitive apps only. Visible labels and approved screenshots may reach AI and chat history. Noobot can open and read authorized apps without another prompt. Other actions require local approval. Grant multiple apps for 5 minutes or persist access until revoked. Persistent access resumes after unlock and service reconnection; no actions run while locked. Stop pauses access across restarts until explicitly resumed. Android may disable the service.</string>
     <string name="ui_settings">Open accessibility settings</string>
     <string name="ui_package">App package names, separated by commas (up to 32)</string>
     <string name="ui_start">Allow for 5 minutes</string>

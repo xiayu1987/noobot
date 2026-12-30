@@ -43,27 +43,56 @@ class AccessibilityScopeTest {
             AccessibilityContract.categories.values.toSet())
     }
 
-    @Test fun everyNonReadCategoryDependsOnSnapshots() {
+    @Test fun everyGrantRequiresReadAndWindowActionsRequireASnapshot() {
         val read = AccessibilityScope.snapshotCategory
         val categories = AccessibilityContract.categories
         assertTrue(AccessibilityScope.validCategories(setOf(read)))
         assertFalse(AccessibilityScope.validCategories(emptySet()))
         assertFalse(AccessibilityScope.validCategories(setOf(read, "unknown")))
         for ((operation, category) in categories.filterValues { it != read }) {
-            assertTrue(operation, "snapshotId" in AccessibilityContract.required.getValue(operation))
+            val required = AccessibilityContract.required.getValue(operation)
+            assertTrue(operation, "snapshotId" in required)
             assertFalse(AccessibilityScope.validCategories(setOf(category)))
             assertTrue(AccessibilityScope.validCategories(setOf(read, category)))
         }
     }
 
-    @Test fun readDoesNotAuthorizeMutationOrCapture() {
+    @Test fun basicAccessOpensAndReadsWithoutGrantingNodeActionsOrCapture() {
         val scope = AccessibilityScope(Long.MAX_VALUE, setOf("read"))
         assertTrue(scope.allows("snapshot"))
+        assertTrue(scope.allows("launchApp"))
+        assertTrue(AccessibilityScope.snapshotCategory in AccessibilityCategories.initial)
+        assertFalse(AccessibilityScope.snapshotCategory in AccessibilityCategories.optional)
+        assertFalse(AccessibilityScope(Long.MAX_VALUE, setOf("system")).allows("launchApp"))
+        assertFalse(scope.allows("home"))
+        assertFalse(scope.allows("back"))
         assertTrue(scope.allows("events"))
         assertFalse(scope.allows("click"))
         assertFalse(scope.allows("screenshot"))
         assertFalse(scope.allows("globalAction"))
         assertFalse(scope.allows("unknown"))
+    }
+
+    @Test fun foregroundLaunchChecksConsentWithoutResolvingAnActivity() {
+        for (allowed in listOf(true, false)) {
+            val result = dispatchLaunch(true, { allowed }) { error("Unexpected launcher resolution") }
+            assertEquals(if (allowed) LaunchDispatch.ACTIVE else LaunchDispatch.DENIED, result)
+        }
+    }
+
+    @Test fun launchRechecksConsentAfterResolutionAndDispatchesOnlyOnce() {
+        var allowed = true
+        var starts = 0
+        val start = { starts += 1 }
+        val revoked = dispatchLaunch(false, { allowed }) {
+            allowed = false
+            start
+        }
+        assertEquals(LaunchDispatch.DENIED, revoked)
+        assertEquals(0, starts)
+        assertEquals(LaunchDispatch.UNAVAILABLE, dispatchLaunch(false, { true }) { null })
+        assertEquals(LaunchDispatch.STARTED, dispatchLaunch(false, { true }) { start })
+        assertEquals(1, starts)
     }
 
     @Test fun capabilitiesStayIndependentAndUnclassifiedConsentIsEmpty() {

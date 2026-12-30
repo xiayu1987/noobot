@@ -25,7 +25,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 
 internal object AccessibilityCategories {
-    val names = AccessibilityContract.categories.values.distinct()
+    val optional = AccessibilityContract.categories.values.distinct() - AccessibilityScope.snapshotCategory
     val initial = setOf(AccessibilityScope.snapshotCategory, "nodes", "text")
     fun label(name: String) = Strings.text(labels.getValue(name))
     private val labels = mapOf(

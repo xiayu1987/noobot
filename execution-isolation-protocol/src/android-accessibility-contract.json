@@ -1,12 +1,17 @@
 {
-  "version": 1,
+  "version": 2,
   "riskLevel": "critical",
   "taskScopePattern": "[0-9a-f]{64}",
+  "packageNamePattern": "[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+",
   "operations": {
     "capabilities": { "required": [], "optional": [] },
-    "snapshot": { "required": [], "optional": ["windowId"] },
-    "windows": { "required": [], "optional": [] },
-    "events": { "required": [], "optional": ["cursor", "eventTypes", "timeoutMs"] },
+    "launchApp": { "required": ["packageName"], "optional": ["timeoutMs"] },
+    "snapshot": { "required": [], "optional": ["windowId", "expectedPackageName"] },
+    "windows": { "required": [], "optional": ["expectedPackageName"] },
+    "events": {
+      "required": [],
+      "optional": ["cursor", "eventTypes", "timeoutMs", "expectedPackageName"]
+    },
     "wait": { "required": ["snapshotId"], "optional": ["timeoutMs"] },
     "screenshot": { "required": ["snapshotId"], "optional": [] },
     "tap": { "required": ["snapshotId", "nodeId"], "optional": [] },
@@ -41,7 +46,7 @@
     "softKeyboard": { "required": ["snapshotId"], "optional": ["mode"] }
   },
   "categories": {
-    "read": ["capabilities", "snapshot", "windows", "events", "wait"],
+    "read": ["capabilities", "launchApp", "snapshot", "windows", "events", "wait"],
     "nodes": [
       "click",
       "longClick",
@@ -95,6 +100,8 @@
     "strokes": 4,
     "points": 32,
     "gestureMs": 10000,
+    "packageNameLength": 223,
+    "launchTimeoutMs": 3000,
     "textLength": 512
   }
 }

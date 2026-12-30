@@ -19,7 +19,9 @@ export const ACCESSIBILITY_SCRIPT_LIMITS = Object.freeze({
 
 function method(operation, scope, args = []) {
   const { optional } = contract.operations[operation];
-  const options = args.includes("options") ? optional.filter((field) => field !== "reset") : [];
+  const options = args.includes("options")
+    ? optional.filter((field) => !["reset", "expectedPackageName"].includes(field))
+    : [];
   const required = args.filter((key) => key !== "options" || operation === "magnification");
   return Object.freeze({
     operation,
@@ -30,18 +32,53 @@ function method(operation, scope, args = []) {
   });
 }
 
+function launchReceipt(params, result, verified) {
+  const { accepted, packageName } = result;
+  if (accepted !== true || result.verified !== verified || packageName !== params.packageName)
+    throw accessibilityError("INVALID_NATIVE_LAUNCH");
+  return { accepted, verified, packageName };
+}
+
+export function assertAccessibilityCompleted(params, result) {
+  const { operation } = params;
+  if (result?.state === "unknown")
+    throw Object.assign(accessibilityError("UI_RESULT_UNKNOWN"), { state: "unknown", operation });
+  if (result?.state === "completed") {
+    if (operation === "launchApp") launchReceipt(params, result, true);
+    return;
+  }
+  if (result?.state !== "failed" || typeof result.error !== "string" || !result.error.length)
+    throw accessibilityError("INVALID_NATIVE_FAILURE");
+  const failure = Object.assign(accessibilityError(result.error), { operation });
+  if (operation === "launchApp" && result.error === "UI_APP_NOT_FOREGROUND")
+    failure.receipt = launchReceipt(params, result, false);
+  if (result.error === "UI_CAPABILITY_DENIED") {
+    const category = result.requiredCategory;
+    if (
+      typeof category !== "string" ||
+      !Object.hasOwn(contract.categories, category) ||
+      !contract.categories[category].includes(operation)
+    )
+      throw accessibilityError("INVALID_NATIVE_FAILURE");
+    failure.requiredCategory = category;
+  }
+  throw failure;
+}
+
 export function consumesAccessibilitySnapshot(params, result) {
   const { operation } = params;
   if (operation === "wait") {
     if (typeof result?.changed !== "boolean") throw accessibilityError("INVALID_NATIVE_WAIT");
     return result.changed;
   }
-  if (contract.categories.read.includes(operation)) return false;
+  if (!contract.operations[operation].required.includes("snapshotId"))
+    return operation === "launchApp";
   if (!contract.categories.assistive.includes(operation)) return true;
   return contract.operations[operation].optional.some((field) => Object.hasOwn(params, field));
 }
 export const ACCESSIBILITY_SCRIPT_METHODS = Object.freeze({
   capabilities: method("capabilities", "android"),
+  launchApp: method("launchApp", "android", ["packageName", "options"]),
   windows: method("windows", "android"),
   snapshot: method("snapshot", "android", ["options"]),
   "events.read": method("events", "android", ["options"]),
@@ -91,6 +128,7 @@ export const ACCESSIBILITY_SELECTOR_FIELDS = Object.freeze([
 export const ACCESSIBILITY_EVENT_NAMES = Object.freeze(contract.eventTypes);
 const eventTypes = Object.values(ACCESSIBILITY_EVENT_NAMES);
 const snapshotPattern = new RegExp(`^${contract.snapshotPattern}$`, "u");
+const packageNamePattern = new RegExp(`^${contract.packageNamePattern}$`, "u");
 
 const integers = contract.integerRanges;
 const finite = (value) => typeof value === "number" && Number.isFinite(value);
@@ -103,6 +141,8 @@ export function accessibilityFailure(error) {
     code: typed ? error.code : "SCRIPT_RUNTIME_ERROR",
     message: error instanceof Error ? error.message : String(error),
     operation: error?.operation,
+    ...(error?.receipt && { receipt: error.receipt }),
+    ...(error?.requiredCategory && { requiredCategory: error.requiredCategory }),
   };
 }
 
@@ -132,6 +172,14 @@ function validStrokes(value) {
     )
   );
 }
+function validPackageName(value) {
+  return (
+    typeof value === "string" &&
+    value.length <= contract.limits.packageNameLength &&
+    packageNamePattern.test(value)
+  );
+}
+
 function validField(key, value) {
   if (Object.hasOwn(integers, key))
     return Number.isSafeInteger(value) && within(value, ...integers[key]);
@@ -142,6 +190,9 @@ function validField(key, value) {
       return typeof value === "string" && snapshotPattern.test(value);
     case "direction":
       return contract.directions.includes(value);
+    case "expectedPackageName":
+    case "packageName":
+      return validPackageName(value);
     case "text":
       return (
         typeof value === "string" &&
@@ -168,9 +219,14 @@ function validField(key, value) {
       return false;
   }
 }
-export function validateAccessibilitySnapshot({ snapshotId, nodes }) {
+export function validateAccessibilitySnapshot(
+  { snapshotId, nodes, packageName },
+  expectedPackageName,
+) {
   const [first, last] = integers.nodeId;
   if (
+    !validPackageName(packageName) ||
+    (expectedPackageName !== undefined && packageName !== expectedPackageName) ||
     !validField("snapshotId", snapshotId) ||
     !Array.isArray(nodes) ||
     nodes.length > last - first + 1
@@ -202,7 +258,7 @@ export function validateAccessibilityRequest(params) {
   }
   return params;
 }
-export function accessibilityMethodRequest(methodName, args) {
+export function accessibilityMethodRequest(methodName, args, launchedPackage) {
   const spec =
     Object.hasOwn(ACCESSIBILITY_SCRIPT_METHODS, methodName) &&
     ACCESSIBILITY_SCRIPT_METHODS[methodName];
@@ -229,5 +285,10 @@ export function accessibilityMethodRequest(methodName, args) {
   if (methodName === "magnification.reset") params.reset = true;
   if (methodName === "magnification.set" && !consumesAccessibilitySnapshot(params))
     throw accessibilityError("UI_INVALID_PARAMETERS");
+  if (
+    launchedPackage !== undefined &&
+    contract.operations[spec.operation].optional.includes("expectedPackageName")
+  )
+    params.expectedPackageName = launchedPackage;
   return { spec, params };
 }

@@ -19,7 +19,7 @@ const content = {
       "Required async JavaScript function body; await all device calls and return JSON. No imports, file, network, Shell, timers or ADB APIs are provided.",
     args: "Optional JSON object, available as args. It does not select a device, authorization category or session.",
     categories: {
-      read: "Capabilities, windows, snapshots and bounded events",
+      read: "Open authorized apps, inspect capabilities, windows, snapshots and bounded events",
       nodes: "Unique node selection and advertised actions",
       text: "Text editing and navigation",
       gestures: "Window-relative touch gestures",
@@ -28,6 +28,7 @@ const content = {
       assistive: "Magnification and soft keyboard controls",
     },
     rules: [
+      `For a requested app with active read access, use await android.launchApp(packageName,{timeoutMs}) before reading it. No extra approval or manual switch is needed. Check (await android.capabilities()).authorization if you need the exact package or its categories. The optional timeout is ${contract.integerRanges.timeoutMs.join("–")} ms (default ${contract.limits.launchTimeoutMs}). Success verifies the active package, clears old handles and binds snapshots, windows and events to that package until another launch or script end. UI_APP_NOT_FOREGROUND does not guarantee the app stayed closed.`,
       "android.snapshot({windowId}) returns Page; omit the object for the active window. Page.nodes are detached metadata; Page.find(selector) returns Node. Page.info()/Node.info() return detached JSON.",
       "Selectors are nonempty exact-match conjunctions. find()/waitFor() require one match; zero throws NODE_NOT_FOUND/WAIT_TIMEOUT, multiple throws NODE_AMBIGUOUS. findAll() returns an array; exists() returns boolean. Never implicitly choose the first match.",
       `android.find/findAll/exists obtain a fresh snapshot; Page.find/findAll/exists are synchronous local queries. android.waitFor(selector,{timeoutMs}) requires a ${contract.integerRanges.timeoutMs.join("–")} ms deadline.`,
@@ -49,7 +50,7 @@ const content = {
       "必填异步 JavaScript 函数体；等待所有设备调用，返回 JSON。不开放模块导入、文件、网络、Shell、定时器或 ADB。",
     args: "可选 JSON 对象，通过 args 读取；不能选择设备、授权类别或会话。",
     categories: {
-      read: "能力发现、窗口、快照和有界事件",
+      read: "打开已授权应用、能力发现、窗口、快照和有界事件",
       nodes: "唯一节点选择和已公布动作",
       text: "文本编辑与导航",
       gestures: "授权窗口内触摸手势",
@@ -58,6 +59,7 @@ const content = {
       assistive: "放大及软键盘控制",
     },
     rules: [
+      `读取指定应用前，只要该应用的 read 授权有效，直接调用 await android.launchApp(packageName,{timeoutMs})，无需重复授权或让用户手动切换。需要核对包名或类别时查询 (await android.capabilities()).authorization。超时可选，范围 ${contract.integerRanges.timeoutMs.join("–")} 毫秒，默认 ${contract.limits.launchTimeoutMs} 毫秒。成功后已验证活动窗口，旧句柄失效。快照、窗口和事件读取限定在该应用，直到下次启动或脚本结束。UI_APP_NOT_FOREGROUND 不代表应用没有启动。`,
       "android.snapshot({windowId}) 返回 Page；省略参数读取活动窗口。Page.nodes 是脱离设备的元数据；Page.find(selector) 返回 Node。Page.info()/Node.info() 返回 JSON 副本。",
       "选择器非空，属性全部精确匹配。find()/waitFor() 要求唯一命中；未找到抛 NODE_NOT_FOUND/WAIT_TIMEOUT，多项抛 NODE_AMBIGUOUS。findAll() 返回数组，exists() 返回布尔值，不默认取第一项。",
       `android.find/findAll/exists 获取新快照；Page.find/findAll/exists 是同步本地查询。android.waitFor(selector,{timeoutMs}) 必须指定 ${contract.integerRanges.timeoutMs.join("–")} 毫秒期限。`,
@@ -85,6 +87,7 @@ export function buildAccessibilityManual(locale) {
       rules: text.rules,
       examples: [
         "return await android.capabilities();",
+        "await android.launchApp(args.packageName, {timeoutMs:5000}); return (await android.snapshot()).info();",
         "const page = await android.snapshot(); return page.nodes.map(node => node.label);",
         "await (await android.find({editable:true})).setText(args.text); return (await android.snapshot()).find({editable:true}).info();",
       ],

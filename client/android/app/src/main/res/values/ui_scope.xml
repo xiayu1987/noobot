@@ -4,7 +4,7 @@ Contact: 126240622+xiayu1987@users.noreply.github.com
 SPDX-License-Identifier: MIT
 -->
 <resources>
-    <string name="ui_scope_notice">Use non-sensitive apps only. Window snapshots require read access. Keep read selected to confirm. Nodes and text are also selected by default. Other categories require explicit selection. Old grants without categories need renewed consent and never gain capabilities automatically. Labels and approved images may reach AI and chat history. Ordinary actions may be approved per app and turn for up to 5 minutes; screenshots, gestures, system actions and auxiliary changes require separate review. Enter multiple packages separated by commas or use the picker. Persistent grants resume after unlock or service reconnect. After Stop, only explicitly resumed apps return. Temporary grants leave persistent access unchanged.</string>
+    <string name="ui_scope_notice">Basic access lets Noobot open the selected apps and read their windows and events without further prompts. Node and text actions are also selected by default. Choose additional capabilities as needed. Use non-sensitive apps only. Labels and approved images may reach AI and chat history. Ordinary actions may be approved per app and turn for up to 5 minutes. Screenshots, gestures, system actions and assistive changes require separate review. Persistent access resumes after unlock or service reconnection. After Stop, resume it explicitly.</string>
     <string name="ui_long">Persist access to these apps until revoked. Resume after unlock and service reconnect; never operate while locked. Stop pauses until explicitly resumed.</string>
     <string name="ui_until_lock">Grant persistent access</string>
     <string name="ui_remove">Revoke entered apps</string>

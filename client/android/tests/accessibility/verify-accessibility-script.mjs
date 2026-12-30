@@ -110,7 +110,8 @@ try {
     "revoke",
   ]) {
     const start = performance.now();
-    await fixture(["input"].includes(mode) ? "input" : "simple");
+    if (mode === "read") await accessPage();
+    else await fixture(mode === "input" ? "input" : "simple");
     const result = await execute(mode);
     if (mode === "read") assert.equal(result.result.page.packageName, fixtureApp("a"));
     if (mode === "input") {

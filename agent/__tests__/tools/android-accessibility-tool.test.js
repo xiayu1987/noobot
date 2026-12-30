@@ -50,6 +50,10 @@ function scriptFor(params) {
     return await ${receiver}.${name}(${args.map((value) => JSON.stringify(value)).join(",")});`;
 }
 
+function snapshotResult(snapshotId, nodes) {
+  return { exitCode: 0, packageName: "org.example", snapshotId, nodes };
+}
+
 async function fixture(t, params = { operation: "snapshot" }) {
   const basePath = await mkdtemp(path.join(tmpdir(), "noobot-ui-test-"));
   const previous = process.env.NOOBOT_ANDROID_EXECUTION_BRIDGE;
@@ -109,11 +113,8 @@ async function fixture(t, params = { operation: "snapshot" }) {
           "android"
       ) {
         completed.add(request);
-        await publish(`${payload.id}.result.json`, {
-          exitCode: 0,
-          snapshotId: params.snapshotId,
-          nodes: [1, 2, 3, 4].map((id) => ({ id, label: `node-${id}` })),
-        });
+        const nodes = [1, 2, 3, 4].map((id) => ({ id, label: `node-${id}` }));
+        await publish(`${payload.id}.result.json`, snapshotResult(params.snapshotId, nodes));
         continue;
       }
       assert.equal(payload.target, "accessibility");
@@ -185,6 +186,32 @@ for (const action of [
   });
 }
 
+test("launch forwards the exact authorized package and deadline without a snapshot", async (context) => {
+  const packageName = "org.example";
+  const bridge = await fixture(context, { operation: "launchApp", packageName, timeoutMs: 5000 });
+  await bridge.complete({ exitCode: 0, accepted: true, verified: true, packageName });
+  const result = await bridge.result();
+  assert.equal(result.ok, true);
+  assert.equal(result.result.packageName, packageName);
+});
+
+test("a dispatched launch that never reached the foreground fails without replay", async (context) => {
+  const packageName = "org.example";
+  const bridge = await fixture(context, { operation: "launchApp", packageName });
+  await bridge.complete({
+    exitCode: 1,
+    accepted: true,
+    verified: false,
+    packageName,
+    error: "UI_APP_NOT_FOREGROUND",
+  });
+  const result = await bridge.result();
+  assert.equal(result.code, "UI_APP_NOT_FOREGROUND");
+  assert.equal(result.details.operation, "launchApp");
+  assert.deepEqual(result.details.receipt, { accepted: true, verified: false, packageName });
+  assert.equal(result.metrics.deviceCalls, 1);
+});
+
 test("UI windows requires no snapshot", async (t) => {
   const bridge = await fixture(t, { operation: "windows" });
   await bridge.complete({ exitCode: 0, windows: [{ windowId: 7 }] });
@@ -199,17 +226,23 @@ for (const params of [
   test(`accessibility ${params.operation} structured request`, async (t) => {
     const bridge = await fixture(t, params);
     await bridge.complete(
-      params.operation === "snapshot"
-        ? { exitCode: 0, snapshotId: crypto.randomUUID(), nodes: [] }
-        : { exitCode: 0 },
+      params.operation === "snapshot" ? snapshotResult(crypto.randomUUID(), []) : { exitCode: 0 },
     );
     assert.equal((await bridge.result()).ok, true);
   });
 }
 
+test("missing snapshot package fails at the bridge before any action", async (context) => {
+  const bridge = await fixture(context);
+  await bridge.complete({ exitCode: 0, snapshotId: crypto.randomUUID(), nodes: [{ id: 1 }] });
+  const result = await bridge.result();
+  assert.equal(result.code, "INVALID_NATIVE_SNAPSHOT");
+  assert.equal(result.metrics.completedCalls, 0);
+});
+
 test("UI snapshot with ADB disabled", async (t) => {
   const bridge = await fixture(t);
-  await bridge.complete({ exitCode: 0, snapshotId: crypto.randomUUID(), nodes: [{ id: 1 }] });
+  await bridge.complete(snapshotResult(crypto.randomUUID(), [{ id: 1 }]));
   const result = await bridge.result();
   assert.equal(result.ok, true);
   assert.equal(result.result.nodes[0].id, 1);
@@ -226,7 +259,7 @@ test("UI session revoked during request", async (t) => {
 test("UI discards queued nodes when the grant was withdrawn", async (t) => {
   const bridge = await fixture(t);
   await bridge.disconnect();
-  await bridge.complete({ exitCode: 0, nodes: [{ id: 1, label: "test" }] });
+  await bridge.complete(snapshotResult(crypto.randomUUID(), [{ id: 1, label: "test" }]));
   const result = await bridge.result();
   assert.equal(result.state, "unknown");
   assert.equal(result.ok, false);

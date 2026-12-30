@@ -16,17 +16,28 @@ import contract from "@noobot/execution-isolation-protocol/android-accessibility
 
 function environment(overrides = {}) {
   const calls = [];
+  let foregroundPackage = "org.example";
   return {
     calls,
     assertSession: async () => {},
     execute: async (request) => {
       calls.push(request);
+      if (request.operation === "launchApp") {
+        foregroundPackage = request.packageName;
+        return {
+          state: "completed",
+          accepted: true,
+          verified: true,
+          packageName: request.packageName,
+        };
+      }
       if (request.operation === "wait") return { state: "completed", changed: true };
       return {
         state: "completed",
         exitCode: 0,
         snapshotId: crypto.randomUUID(),
         windowId: 1,
+        packageName: foregroundPackage,
         nodes: [
           { id: 1, label: "Search", clickable: true },
           { id: 2, label: "Input", editable: true },
@@ -39,9 +50,131 @@ function environment(overrides = {}) {
 const run = (script_body, env = environment(), args = {}) =>
   runAccessibilityScript({ script_body, arguments: args }, env);
 
+test("one read grant covers launch and snapshot without a second category", () => {
+  const categories = Object.entries(contract.categories)
+    .filter(([, operations]) => operations.includes("launchApp"))
+    .map(([category]) => category);
+  assert.deepEqual(categories, ["read"]);
+  assert.ok(contract.categories.read.includes("snapshot"));
+});
+
+test("launch an authorized app before the first snapshot", async () => {
+  const env = environment();
+  const packageName = "com.alibaba.android.rimet";
+  const result = await run(
+    "await android.launchApp(args.packageName, {timeoutMs:5000}); await android.snapshot(); return true;",
+    env,
+    { packageName },
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(
+    env.calls.map((call) => call.operation),
+    ["launchApp", "snapshot"],
+  );
+  assert.equal(env.calls[0].packageName, packageName);
+  assert.equal(env.calls[0].timeoutMs, 5000);
+  assert.equal(env.calls[0].snapshotId, undefined);
+  assert.equal(env.calls[1].expectedPackageName, packageName);
+});
+
+test("only a verified launch changes the script target for window reads", async () => {
+  const env = environment();
+  const result = await run(
+    `await android.launchApp("org.first");
+     await android.windows(); await android.events.read();
+     await android.launchApp("org.second"); await android.find({id:1});
+     return true;`,
+    env,
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(
+    env.calls.map(({ expectedPackageName }) => expectedPackageName),
+    [undefined, "org.first", "org.first", undefined, "org.second"],
+  );
+  assert.throws(
+    () =>
+      accessibilityMethodRequest("snapshot", [{ expectedPackageName: "org.other" }], "org.first"),
+    { code: "UI_INVALID_PARAMETERS" },
+  );
+});
+
+test("a snapshot from another app after launch is fatal before node execution", async () => {
+  for (const packageName of [undefined, "org.other"]) {
+    const env = environment();
+    const execute = env.execute;
+    env.execute = async (request) => {
+      const result = await execute(request);
+      if (request.operation === "snapshot") result.packageName = packageName;
+      return result;
+    };
+    const result = await run(
+      'await android.launchApp("org.target"); try { await (await android.find({id:1})).click(); } catch {} return true;',
+      env,
+    );
+    assert.equal(result.code, "INVALID_NATIVE_SNAPSHOT");
+    assert.equal(result.metrics.completedCalls, 1);
+    assert.equal(env.calls.length, 2);
+  }
+});
+
+test("launch invalidates old handles before another device call", async () => {
+  const env = environment();
+  const result = await run(
+    `const node = (await android.snapshot()).find({id:1});
+     await android.launchApp("org.example"); await node.click();`,
+    env,
+  );
+  assert.equal(result.code, "STALE_NODE");
+  assert.equal(env.calls.length, 2);
+});
+
+test("launch requires a verified receipt for the requested app", async () => {
+  for (const invalid of [{ verified: false }, { packageName: "org.other" }, { accepted: false }]) {
+    const env = environment({
+      execute: async () => ({
+        state: "completed",
+        packageName: "org.example",
+        accepted: true,
+        verified: true,
+        ...invalid,
+      }),
+    });
+    const result = await run(
+      'try { await android.launchApp("org.example"); } catch {} return true;',
+      env,
+    );
+    assert.equal(result.code, "INVALID_NATIVE_LAUNCH");
+    assert.equal(result.metrics.completedCalls, 0);
+  }
+});
+
+test("launch rejects inconsistent timeout and category receipts", async () => {
+  for (const [receipt, code] of [
+    [
+      { error: "UI_APP_NOT_FOREGROUND", accepted: true, verified: true, packageName: "org.target" },
+      "INVALID_NATIVE_LAUNCH",
+    ],
+    [{ error: "UI_CAPABILITY_DENIED", requiredCategory: "system" }, "INVALID_NATIVE_FAILURE"],
+    [{ error: "UI_CAPABILITY_DENIED" }, "INVALID_NATIVE_FAILURE"],
+    [{ error: "UI_CAPABILITY_DENIED", requiredCategory: ["read"] }, "INVALID_NATIVE_FAILURE"],
+  ]) {
+    const env = environment({ execute: async () => ({ state: "failed", ...receipt }) });
+    const result = await run(
+      'try { await android.launchApp("org.target"); } catch {} return true;',
+      env,
+    );
+    assert.equal(result.code, code);
+    assert.equal(result.metrics.completedCalls, 0);
+  }
+});
+
 test("malformed snapshots fail even when guest code suppresses errors", async () => {
   for (const invalid of [
     { snapshotId: "invalid" },
+    { packageName: undefined },
+    { packageName: null },
+    { packageName: "org..example" },
+    { packageName: "org." + "x".repeat(contract.limits.packageNameLength) },
     { nodes: [null] },
     { nodes: [{ id: 1 }, { id: 1 }] },
     { nodes: [{ id: 2 }] },
@@ -259,10 +392,17 @@ test("native unknown result is fatal even if script catches it", async () => {
 test("native authorization failure cannot be converted to success", async () => {
   const result = await run(
     `try { await android.capabilities(); } catch {} return true;`,
-    environment({ execute: async () => ({ state: "failed", error: "UI_CAPABILITY_DENIED" }) }),
+    environment({
+      execute: async () => ({
+        state: "failed",
+        error: "UI_CAPABILITY_DENIED",
+        requiredCategory: "read",
+      }),
+    }),
   );
   assert.equal(result.ok, false);
   assert.equal(result.code, "UI_CAPABILITY_DENIED");
+  assert.equal(result.details.requiredCategory, "read");
 });
 test("unawaited requests never outlive execution cleanup", async () => {
   let active = 0;
@@ -471,6 +611,15 @@ test("cancellation during final authorization prevents publication", async () =>
 test("invalid fields and nested gesture shapes fail at the protocol boundary", () => {
   for (const params of [
     { operation: "snapshot", nodeId: 1 },
+    { operation: "launchApp", packageName: "org..example" },
+    {
+      operation: "launchApp",
+      packageName: "org." + "x".repeat(contract.limits.packageNameLength - 3),
+    },
+    { operation: "launchApp", packageName: "org.example", snapshotId: crypto.randomUUID() },
+    { operation: "events", expectedPackageName: "bad" },
+    { operation: "launchApp", packageName: "org.example " },
+    { operation: "launchApp", packageName: "org.example", timeoutMs: 0 },
     { operation: "events", cursor: -1 },
     { operation: "events", eventTypes: [64] },
     { operation: "click", snapshotId: crypto.randomUUID() },

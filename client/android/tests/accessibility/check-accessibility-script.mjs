@@ -12,6 +12,7 @@ import {
   activateRuntimeParams,
   createDefaultRuntimeParamsDocument,
 } from "@noobot/shared/runtime-params";
+import { ACCESSIBILITY_RISK_LEVEL } from "@noobot/execution-isolation-protocol/android-accessibility-script";
 import { runAccessibilityScript } from "./agent/src/tools/execution/accessibility/runtime.js";
 import { runDevice } from "./agent/src/tools/execution/runtime/device-task.js";
 import { readBridgeStatus } from "./agent/src/tools/execution/runtime/android-bridge.js";
@@ -27,7 +28,11 @@ assert.match(token, /^[a-f0-9]{32}$/u);
 const scripts = {
   compute:
     "return {sum:args.values.reduce((a,b)=>a+b,0),globals:[typeof process,typeof require,typeof fetch]};",
-  read: `const capabilities=await android.capabilities(); const windows=await android.windows();
+  read: `const capabilities=await android.capabilities();
+    const apps=Object.keys(capabilities.authorization);
+    if (apps.length!==1) throw new Error("Expected a single fixture grant");
+    await android.launchApp(apps[0]);
+    const windows=await android.windows();
     const page=await android.snapshot(); return {capabilities,windows,page:page.info()};`,
   input: `await (await android.find({editable:true})).setText(args.text);
     const page=await android.snapshot(); const row=page.nodes.find(n=>n.label.toLowerCase()==='search');
@@ -51,7 +56,10 @@ let captures = 0;
 let timer;
 try {
   const result = await runAccessibilityScript(
-    { script_body: scripts[mode], arguments: { values: [1, 2, 3], text: "上海天气" } },
+    {
+      script_body: scripts[mode],
+      arguments: { values: [1, 2, 3], text: "上海天气" },
+    },
     {
       signal: controller.signal,
       assertSession: async () =>
@@ -64,7 +72,7 @@ try {
         }
         return runDevice(
           "accessibility",
-          { ...params, taskScope, riskLevel: "critical" },
+          { ...params, taskScope, riskLevel: ACCESSIBILITY_RISK_LEVEL },
           session,
           signal,
         );

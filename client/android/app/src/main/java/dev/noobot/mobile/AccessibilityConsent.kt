@@ -42,7 +42,7 @@ internal class AccessibilityConsentStore(private val context: Context) {
         AccessibilityScope(Long.MAX_VALUE, prefs.getStringSet("capabilities:$it", emptySet()).orEmpty().toSet())
     }.filterValues { AccessibilityScope.validCategories(it.categories) }
 
-    fun allowed(app: String) = app.matches(packageName) &&
+    fun allowed(app: String) = UiRequest.validPackageName(app) &&
         app != context.packageName && !app.startsWith("dev.noobot.")
 
     fun remember(apps: Set<String>, categories: Set<String>) {
@@ -61,7 +61,6 @@ internal class AccessibilityConsentStore(private val context: Context) {
 
     private companion object {
         const val ENABLED = "enabled_apps"
-        val packageName = Regex("[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+")
     }
 }
 

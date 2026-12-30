@@ -5,7 +5,6 @@
  */
 package dev.noobot.mobile
 
-import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
@@ -48,7 +47,6 @@ class UiAccessActivity : ComponentActivity() {
     private var categories by mutableStateOf(AccessibilityCategories.initial)
     private var picker by mutableStateOf<AccessChoices?>(null)
     private var loading by mutableStateOf(false)
-    private var launchers = emptyMap<String, ComponentName>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -132,7 +130,7 @@ class UiAccessActivity : ComponentActivity() {
             val title = R.string.accessibility_categories
             settingsRow(Strings.text(title), categories.joinToString(", ", transform = options::label)) {
                 focus.clearFocus()
-                picker = AccessChoices(title, options.names, categories, label = options::label,
+                picker = AccessChoices(title, options.optional, categories, label = options::label,
                     canConfirm = AccessibilityScope.Companion::validCategories) { categories = it }
             }
             caption(Strings.text(R.string.ui_scope_notice))
@@ -176,21 +174,19 @@ class UiAccessActivity : ComponentActivity() {
     private fun edit(value: String) {
         input = value
         invalid = false
-        launchers = emptyMap()
     }
 
     private fun chooseApps() {
         loading = true
         lifecycleScope.launch {
             try {
-                val apps = withContext(Dispatchers.IO) { launcherApps() }
+                val apps = withContext(Dispatchers.IO) { launcherApps(store::allowed) }
                 val previous = packageNames(input)
                 val visible = apps.keys
                 picker = AccessChoices(R.string.ui_pick, visible.toList(), previous.intersect(visible),
                     canConfirm = { true },
-                    label = { "${apps.getValue(it).first}\n$it" }) { chosen ->
+                    label = { "${apps.getValue(it)}\n$it" }) { chosen ->
                     edit(((previous - visible) + chosen).joinToString(", "))
-                    launchers = chosen.associateWith { apps.getValue(it).second }
                 }
             } finally {
                 loading = false
@@ -202,27 +198,18 @@ class UiAccessActivity : ComponentActivity() {
         val app = input.trim()
         invalid = !NoobotAccessibilityService.authorize(app, permanent, categories)
         if (invalid) return
-        try {
-            launchers[app]?.let { startActivity(Intent.makeMainActivity(it).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            finish()
-        } catch (failure: android.content.ActivityNotFoundException) {
-            android.util.Log.w("NoobotAccessibility", "Selected activity is no longer available", failure)
-            NoobotAccessibilityService.stopSession(this)
-            refresh()
-            invalid = true
-        }
+        finish()
     }
 
     private companion object { const val REFRESH_MS = 1000L }
 }
 
-private fun android.content.Context.launcherApps(): Map<String, Pair<String, ComponentName>> {
-    val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    return packageManager.queryIntentActivities(launcher, 0)
-        .filter { it.activityInfo.exported && it.activityInfo.packageName != packageName }
+private fun android.content.Context.launcherApps(allowed: (String) -> Boolean): Map<String, String> {
+    return packageManager.queryIntentActivities(launcherIntent(), 0)
+        .filter { it.activityInfo.exported && allowed(it.activityInfo.packageName) }
         .distinctBy { it.activityInfo.packageName }
         .map {
-            it.loadLabel(packageManager).toString() to ComponentName(it.activityInfo.packageName, it.activityInfo.name)
+            it.activityInfo.packageName to it.loadLabel(packageManager).toString()
         }
-        .sortedBy { it.first.lowercase() }.associateBy { it.second.packageName }
+        .sortedBy { it.second.lowercase() }.toMap()
 }

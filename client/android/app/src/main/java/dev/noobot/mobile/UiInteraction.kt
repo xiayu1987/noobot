@@ -145,6 +145,13 @@ private class UiTree(private val app: String) {
     }
 }
 
+private fun AccessibilityService.targetPackage(request: JSONObject): String? = when {
+    request.has("packageName") -> request.getString("packageName")
+    request.has("windowId") -> windows.singleOrNull { it.id == request.getInt("windowId") }
+        ?.root?.packageName?.toString()
+    else -> rootInActiveWindow?.packageName?.toString()
+}
+
 internal class UiInteraction(private val service: AccessibilityService) {
     private val handler = Handler(Looper.getMainLooper())
     private val manager by lazy { service.getSystemService(WindowManager::class.java) }
@@ -180,32 +187,46 @@ internal class UiInteraction(private val service: AccessibilityService) {
         tree.visit(root)
         return Snapshot(version, root.windowId, tree)
     }
-    fun run(app: String, request: JSONObject, valid: () -> Boolean, finish: (JSONObject) -> Unit) {
-        val operation = Request(app, request, valid, finish)
-        when {
-            cancel != null -> finish(uiError("UI_BUSY"))
-            !UiRequest.accepts(operation.op, request.keys().asSequence().associateWith { request.get(it) }) ->
-                finish(uiError("UI_INVALID_PARAMETERS"))
-            else -> try {
-                approval.select(request.getString("taskScope"))
-                operation.run()
-            } catch (_: Exception) { finish(uiError("UI_UNAVAILABLE_OR_RESTRICTED")) }
-        }
+    fun run(
+        scopes: Map<String, AccessibilityScope>, request: JSONObject,
+        valid: () -> Boolean, finish: (JSONObject) -> Unit
+    ) {
+        if (cancel != null) return finish(uiError("UI_BUSY"))
+        val op = request.getString("operation")
+        fun denied() = finish(uiError("UI_CAPABILITY_DENIED")
+            .put("requiredCategory", AccessibilityContract.categories.getValue(op)))
+        try {
+            approval.select(request.getString("taskScope"))
+            if (op == "capabilities") {
+                if (scopes.values.any { it.allows(op) }) finish(controls.capabilities(scopes)) else denied()
+                return
+            }
+            val app = service.targetPackage(request)
+            val scope = scopes[app]
+            when {
+                app == null -> finish(uiError("UI_UNAVAILABLE_OR_RESTRICTED"))
+                scope == null -> finish(uiError("UI_ACCESS_DENIED"))
+                !scope.allows(op) -> denied()
+                request.has("expectedPackageName") && request.getString("expectedPackageName") != app ->
+                    finish(uiError("UI_APP_NOT_FOREGROUND"))
+                else -> Request(app, request, valid, finish).run()
+            }
+        } catch (_: Exception) { finish(uiError("UI_UNAVAILABLE_OR_RESTRICTED")) }
     }
     private inner class Request(
         val app: String, val request: JSONObject, val valid: () -> Boolean, val finish: (JSONObject) -> Unit
     ) {
-        val op = request.optString("operation")
+        val op = request.getString("operation")
         fun run() {
-            require(valid())
+            if (!valid()) return finish(uiError("UI_ACCESS_DENIED"))
             val unavailable = controls.unavailable(op)
             when {
                 unavailable != null -> finish(unavailable)
-                op == "capabilities" -> finish(controls.capabilities())
+                op == "launchApp" -> WindowWait(this).launchApp()
                 op == "events" -> waitEvents()
                 op == "windows" -> windows()
                 op == "snapshot" -> snapshot()
-                op == "wait" -> waitForChange()
+                op == "wait" -> WindowWait(this).waitForChange(boundPage()?.version)
                 else -> action()
             }
         }
@@ -231,30 +252,6 @@ internal class UiInteraction(private val service: AccessibilityService) {
         }
         private fun boundPage() = page?.takeIf {
             it.matches(request.getString("snapshotId"), app, request.getString("taskScope"))
-        }
-        private fun waitForChange() {
-                val baseline = boundPage()?.version
-                    ?: return finish(uiError("UI_SNAPSHOT_STALE"))
-                val timeout = request.optInt("timeoutMs", UiLimits.waitMs.toInt())
-                fun done(result: JSONObject) {
-                    handler.removeCallbacksAndMessages(null)
-                    wake = null
-                    cancel = null
-                    finish(result)
-                }
-                val resume = Runnable {
-                    val changed = version != baseline
-                    if (changed) page = null
-                    done(if (valid()) success().put("changed", changed) else uiError("UI_ACCESS_DENIED"))
-                }
-                wake = resume
-                cancel = { done(uiError("UI_CANCELLED")) }
-                fun checkLease() {
-                    if (!valid()) cancel?.invoke() else handler.postDelayed(::checkLease, UiLimits.leasePollMs)
-                }
-                if (version != baseline) return resume.run()
-                handler.postDelayed(resume, timeout.toLong())
-                checkLease()
         }
         private fun action() {
             val old = boundPage()?.content
@@ -327,48 +324,95 @@ internal class UiInteraction(private val service: AccessibilityService) {
                         gestureInside(node, op, request.optString("direction"), valid, finish)
                     }
         }
-    private fun waitEvents() {
-        val cursor = if (request.has("cursor")) request.getLong("cursor") else null
-        val filter = request.optJSONArray("eventTypes")
-        val types = if (filter == null) emptySet() else (0 until filter.length()).map { filter.getInt(it) }.toSet()
-        val initial = events.read(app, cursor, types)
-        val from = cursor ?: initial.getLong("cursor")
-        val until = SystemClock.elapsedRealtime() + request.optInt("timeoutMs", UiLimits.minWaitMs)
-        var open = true
-        fun done(result: JSONObject) {
-            if (!open) return
-            open = false
-            handler.removeCallbacksAndMessages(null)
-            cancel = null
-            finish(result)
+        private fun waitEvents() {
+            val cursor = if (request.has("cursor")) request.getLong("cursor") else null
+            val filter = request.optJSONArray("eventTypes")
+            val types = if (filter == null) emptySet() else (0 until filter.length()).map { filter.getInt(it) }.toSet()
+            fun available(batch: JSONObject) = batch.getBoolean("lost") || batch.getJSONArray("events").length() > 0
+            val initial = try { events.read(app, cursor, types) } catch (_: IllegalArgumentException) {
+                return finish(uiError("UI_INVALID_PARAMETERS"))
+            }
+            if (available(initial)) return finish(initial)
+            val from = initial.getLong("cursor")
+            val timeout = request.optLong("timeoutMs", UiLimits.minWaitMs.toLong())
+            val done = pending(valid, finish, timeout) { events.read(app, from, types) }
+            fun poll() {
+                if (!valid()) return cancel?.invoke() ?: Unit
+                val batch = events.read(app, from, types)
+                if (available(batch)) done(batch) else handler.postDelayed(::poll, UiLimits.eventPollMs)
+            }
+            if (timeout > UiLimits.eventPollMs) handler.postDelayed(::poll, UiLimits.eventPollMs)
         }
-        cancel = { done(uiError("UI_CANCELLED")) }
-        fun poll() {
-            if (!valid()) return done(uiError("UI_ACCESS_DENIED"))
-            val batch = events.read(app, from, types)
-            val available = batch.getJSONArray("events").length() > 0 || batch.getBoolean("lost")
-            if (available || SystemClock.elapsedRealtime() >= until)
-                done(batch)
-            else handler.postDelayed(::poll, UiLimits.eventPollMs)
-        }
-        poll()
     }
+
+    private inner class WindowWait(private val call: Request) {
+        fun launchApp() {
+            val app = call.app
+            fun foreground() = service.rootInActiveWindow?.packageName?.toString() == app
+            fun verified() = success().put("verified", true).put("packageName", app)
+            page = null
+            val dispatch = dispatchLaunch(foreground(), call.valid) { service.resolveLauncher(app) }
+            when (dispatch) {
+                LaunchDispatch.DENIED -> call.finish(uiError("UI_ACCESS_DENIED"))
+                LaunchDispatch.UNAVAILABLE -> call.finish(uiError("UI_APP_NOT_LAUNCHABLE"))
+                LaunchDispatch.ACTIVE -> call.finish(verified())
+                LaunchDispatch.STARTED -> {
+                    val timeout = call.request.optLong("timeoutMs", AccessibilityContract.launchTimeoutMs.toLong())
+                    awaitChange(timeout, ::foreground) { active ->
+                        if (active) verified() else uiError("UI_APP_NOT_FOREGROUND")
+                            .put("accepted", true).put("verified", false).put("packageName", app)
+                    }
+                }
+            }
+        }
+        fun waitForChange(baseline: Long?) {
+            if (baseline == null) return call.finish(uiError("UI_SNAPSHOT_STALE"))
+            val timeout = call.request.optLong("timeoutMs", UiLimits.waitMs)
+            awaitChange(timeout, { version != baseline }) { changed ->
+                if (changed) page = null
+                success().put("changed", changed)
+            }
+        }
+        private fun awaitChange(timeout: Long, ready: () -> Boolean, result: (Boolean) -> JSONObject) {
+            fun outcome(expired: Boolean): JSONObject? {
+                if (!call.valid()) return uiError("UI_RESULT_UNKNOWN")
+                val matched = try { ready() } catch (_: RuntimeException) { null }
+                return when {
+                    matched == null -> uiError("UI_RESULT_UNKNOWN")
+                    matched || expired -> result(matched)
+                    else -> null
+                }
+            }
+            outcome(false)?.let { return call.finish(it) }
+            val done = pending(call.valid, call.finish, timeout) { checkNotNull(outcome(true)) }
+            wake = Runnable { outcome(false)?.let(done) }
+            monitorLease(call.valid)
+        }
+    }
+
+    private fun monitorLease(valid: () -> Boolean) {
+        fun checkLease() {
+            if (!valid()) cancel?.invoke() else handler.postDelayed(::checkLease, UiLimits.leasePollMs)
+        }
+        handler.postDelayed(::checkLease, UiLimits.leasePollMs)
     }
 
     private fun pending(
-        valid: () -> Boolean, finish: (JSONObject) -> Unit, timeout: Long = UiLimits.waitMs
+        valid: () -> Boolean, finish: (JSONObject) -> Unit, timeout: Long = UiLimits.waitMs,
+        onTimeout: () -> JSONObject = { uiError("UI_RESULT_UNKNOWN") }
     ): (JSONObject) -> Unit {
         var open = true
         val done: (JSONObject) -> Unit = { result ->
             if (open) {
                 open = false
+                wake = null
                 cancel = null
                 handler.removeCallbacksAndMessages(null)
                 finish(if (valid()) result else uiError("UI_RESULT_UNKNOWN"))
             }
         }
         cancel = { done(uiError("UI_RESULT_UNKNOWN")) }
-        handler.postDelayed({ done(uiError("UI_RESULT_UNKNOWN")) }, timeout)
+        handler.postDelayed({ done(onTimeout()) }, timeout)
         return done
     }
 
@@ -473,10 +517,7 @@ internal class UiInteraction(private val service: AccessibilityService) {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_SECURE,
                 android.graphics.PixelFormat.TRANSLUCENT))
             cancel = { answer(false, cancelled = true) }
-            checkLease()
-        }
-        private fun checkLease() {
-            if (!call.valid()) cancel?.invoke() else handler.postDelayed(::checkLease, UiLimits.leasePollMs)
+            if (call.valid()) monitorLease(call.valid) else cancel?.invoke()
         }
     }
 }

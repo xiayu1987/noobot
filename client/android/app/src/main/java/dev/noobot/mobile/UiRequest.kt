@@ -9,6 +9,10 @@ internal object UiRequest {
     private val snapshot = Regex(AccessibilityContract.snapshotPattern)
     private val envelope = setOf("operation", "id", "session", "target", "expiresAt", "riskLevel", "taskScope")
     private val scope = Regex(AccessibilityContract.taskScopePattern)
+    private val packageName = Regex(AccessibilityContract.packageNamePattern)
+
+    fun validPackageName(value: String) =
+        value.length <= AccessibilityContract.packageNameLength && packageName.matches(value)
 
     fun accepts(op: String, fields: Map<String, Any>): Boolean {
         val required = AccessibilityContract.required[op] ?: return false
@@ -34,6 +38,7 @@ internal object UiRequest {
         (value is Int || key in AccessibilityContract.longFields && value is Long) &&
             (value as Number).toLong() in AccessibilityContract.integerRanges.getValue(key) else when (key) {
         "snapshotId" -> value is String && snapshot.matches(value)
+        "packageName", "expectedPackageName" -> value is String && validPackageName(value)
         "direction" -> value in AccessibilityContract.directions
         "text" -> text(value)
         "strokes" -> AccessibilityGesture.accepts(value)

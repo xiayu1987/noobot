@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 import assert from "node:assert/strict";
+import contract from "@noobot/execution-isolation-protocol/android-accessibility-contract" with { type: "json" };
+import { readFileSync } from "node:fs";
+import { DOMParser } from "@xmldom/xmldom";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { appId, invoke, shell, deviceTime, polling } from "../../device-tools.mjs";
@@ -119,15 +122,26 @@ export async function accessPage() {
   tap(await wait(() => rows().find(isEntry)));
   await wait(() => isAccess(rows()));
 }
-const categoryLabels = {
-  read: "读取窗口和事件",
-  nodes: "节点操作与焦点",
-  text: "文本编辑与导航",
-  gestures: "触摸手势",
-  system: "系统动作",
-  capture: "窗口截图",
-  assistive: "放大与软键盘",
-};
+const resources = new DOMParser().parseFromString(
+  readFileSync(
+    new URL("../../app/src/main/res/values-zh/accessibility_categories.xml", import.meta.url),
+    "utf8",
+  ),
+  "application/xml",
+);
+const strings = new Map(
+  Array.from(resources.getElementsByTagName("string"), (element) => [
+    element.getAttribute("name"),
+    element.textContent,
+  ]),
+);
+const categoryLabels = Object.fromEntries(
+  Object.keys(contract.categories).map((category) => {
+    const label = strings.get("accessibility_" + category);
+    assert(label, "Missing category label for " + category);
+    return [category, label];
+  }),
+);
 export async function grantApps(apps, persistent = true, categories = Object.keys(categoryLabels)) {
   assert(
     apps.every((app) => /^org\.noobot\.uifixture\.(?:a|b|temporary)$/u.test(app)),
@@ -163,7 +177,7 @@ export async function request(params, review) {
     session: deviceStatus().accessibilitySession,
     target: "accessibility",
     expiresAt: deviceTime() + 45000,
-    riskLevel: "critical",
+    riskLevel: contract.riskLevel,
     taskScope: "a".repeat(64),
   };
   shell("touch", `files/execution-bridge/${id}.pending`);

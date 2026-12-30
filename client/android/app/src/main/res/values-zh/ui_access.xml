@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 -->
 <resources>
     <string name="ui_title">Noobot 无障碍</string>
-    <string name="ui_disclosure">仅用于非敏感应用。可见标签及经确认的截图可能发送给 AI 并保存到聊天记录。操作需本机确认。可批量授权多个应用 5 分钟，或持续授权至撤销。持续授权在解锁、服务重连后恢复，锁屏时禁止操作。手动停止后跨重启保持暂停，必须明确恢复。系统仍可能禁用无障碍服务。</string>
+    <string name="ui_disclosure">仅用于非敏感应用。可见标签及经确认的截图可能发送给 AI 并保存到聊天记录。授权后可直接打开并读取所选应用，其他操作需本机确认。可批量授权多个应用 5 分钟，或持续授权至撤销。持续授权在解锁、服务重连后恢复，锁屏时禁止操作。手动停止后跨重启保持暂停，必须明确恢复。系统仍可能禁用无障碍服务。</string>
     <string name="ui_settings">打开无障碍设置</string>
     <string name="ui_package">应用包名，多个以逗号分隔（最多 32 个）</string>
     <string name="ui_start">授权 5 分钟</string>

@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import accessibilityContract from "@noobot/execution-isolation-protocol/android-accessibility-contract" with { type: "json" };
 import { createAgentContextEnvelope } from "@noobot/context-protocol";
 import {
   NATIVE_SCRIPT_BROWSER_LOCATOR_METHODS,
@@ -341,7 +342,7 @@ test("accessibility help resolves all category manuals through the public comman
   assert.equal(overview.ok, true);
   assert.deepEqual(
     overview.capabilities.map(({ name }) => name),
-    ["read", "nodes", "text", "gestures", "system", "capture", "assistive"],
+    Object.keys(accessibilityContract.categories),
   );
   for (const { name } of overview.capabilities) {
     const detail = JSON.parse(
@@ -351,7 +352,10 @@ test("accessibility help resolves all category manuals through the public comman
     );
     assert.equal(detail.ok, true);
     assert.equal(detail.queriedCapability, name);
-    assert.ok(detail.manual.methods.length > 0);
+    assert.deepEqual(
+      new Set(detail.manual.methods.map(({ operation }) => operation)),
+      new Set(accessibilityContract.categories[name]),
+    );
     for (const method of detail.manual.methods)
       assert.ok(["android", "Page", "Node"].includes(method.receiver));
   }

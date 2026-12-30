@@ -31,6 +31,24 @@ import { findForbiddenComments, listSourceFiles } from "../source-comments.mjs";
 import { repositoryRoot, listRepositoryFiles } from "../repository-files.mjs";
 import { isAndroidSource } from "./comments.mjs";
 
+test("accessibility consent grants scope without launching targets or revoking on launch failure", () => {
+  const root = "client/android/app/src/main/java/dev/noobot/mobile/";
+  const activity = readFileSync(root + "UiAccessActivity.kt", "utf8");
+  const authorize = activity.match(/private fun authorize\(\) \{([\s\S]*?)\n    \}/u)?.[1];
+  assert.ok(authorize);
+  assert.match(
+    authorize,
+    /NoobotAccessibilityService\.authorize\(app, permanent, categories\)\s+if \(invalid\) return\s+finish\(\)/u,
+  );
+  assert.doesNotMatch(authorize, /startActivity|stopSession|catch/u);
+  assert.doesNotMatch(activity, /ComponentName|makeMainActivity|launchers/u);
+  const launcher = readFileSync(root + "AccessibilityLauncher.kt", "utf8");
+  assert.match(activity, /queryIntentActivities\(launcherIntent\(\), 0\)/u);
+  assert.match(launcher, /Intent\.CATEGORY_LAUNCHER/u);
+  assert.match(launcher, /launcherIntent\(\)\.setPackage\(app\)/u);
+  assert.doesNotMatch(launcher, /getLaunchIntentForPackage/u);
+});
+
 test("Android retains restore approval until commit and never replays a completed request", async (context) => {
   const root = mkdtempSync(join(tmpdir(), "noobot-restore-"));
   context.after(() => rmSync(root, { recursive: true, force: true }));

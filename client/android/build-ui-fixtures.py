@@ -39,7 +39,8 @@ with tempfile.TemporaryDirectory(prefix='noobot-ui-fixtures-') as temporary:
         component = (f'<instrumentation android:name="org.noobot.uifixture.Observer" '
                      f'android:targetPackage="{package}"/>' if observer else '')
         activity = ('' if observer else '<activity android:name="org.noobot.uifixture.Probe" '
-                    'android:exported="true"/>')
+                    'android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/>'
+                    '<category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>')
         manifest.write_text(
             '<manifest xmlns:android="http://schemas.android.com/apk/res/android" '
             f'package="{package}"><uses-sdk android:minSdkVersion="31" android:targetSdkVersion="35"/>'

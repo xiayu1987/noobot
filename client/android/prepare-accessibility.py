@@ -38,7 +38,7 @@ def generate(source, destination):
     for name in ("longFields", "directions", "granularities"):
         values = ", ".join(json.dumps(value) for value in contract[name])
         lines.append(f"    val {name} = setOf({values})")
-    for name in ("snapshotPattern", "riskLevel", "taskScopePattern"):
+    for name in ("snapshotPattern", "riskLevel", "taskScopePattern", "packageNamePattern"):
         lines.append(f"    const val {name} = {json.dumps(contract[name])}")
     for name, value in contract["limits"].items():
         lines.append(f"    const val {name} = {value}")

@@ -112,33 +112,19 @@ class NoobotAccessibilityService : AccessibilityService() {
                 lease && pending.isFile
         }
         fun run() {
-            val app = runCatching {
-                val root = if (payload.has("windowId"))
-                    current?.windows?.singleOrNull { it.id == payload.getInt("windowId") }?.root
-                else current?.rootInActiveWindow
-                root?.packageName?.toString()
-            }.getOrNull()
-            val scope = token?.scopes?.get(app)
-            if (!valid() || current == null || scope == null) finish(uiError("UI_ACCESS_DENIED"))
-            else if (!scope.allows(payload.optString("operation"))) finish(uiError("UI_CAPABILITY_DENIED")
-                .put("requiredCategory", AccessibilityContract.categories[payload.optString("operation")]))
-            else current.ui.run(requireNotNull(app), payload, ::valid, ::finish)
+            val op = payload.optString("operation")
+            if (!UiRequest.accepts(op, payload.keys().asSequence().associateWith { payload.get(it) }))
+                return finish(uiError("UI_INVALID_PARAMETERS"))
+            if (current == null || token == null || !valid()) return finish(uiError("UI_ACCESS_DENIED"))
+            current.ui.run(token.scopes, payload, ::valid, ::finish)
         }
         private fun finish(result: JSONObject) {
-            if (payload.optString("operation") == "capabilities" && result.optInt("exitCode", 1) == 0) {
-                val scopes = token?.scopes.orEmpty()
-                result.put("authorization", JSONObject().apply {
-                    scopes.forEach { (app, scope) -> put(app, JSONObject()
-                        .put("categories", org.json.JSONArray(scope.categories.toList()))
-                        .put("persistent", scope.deadline == Long.MAX_VALUE)
-                        .put("remainingMs", if (scope.deadline == Long.MAX_VALUE) JSONObject.NULL
-                            else (scope.deadline - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0))) }
-                })
-            }
             writer.execute {
                 try {
                     if (pending.isFile) {
-                        val safe = if (token !== current?.consent?.active) uiError("UI_RESULT_UNKNOWN") else result
+                        val invalidated = token !== current?.consent?.active ||
+                            result.getInt("exitCode") == 0 && !valid()
+                        val safe = if (invalidated) uiError("UI_RESULT_UNKNOWN") else result
                         ExecutionBridge.complete(directory, id, safe)
                         if (!pending.isFile) File(directory, "$id.result.json").delete()
                     } else ExecutionBridge.writeState(directory, id, "unknown", "ui_cancelled")

@@ -20,9 +20,20 @@ internal class AccessibilityControls(private val service: AccessibilityService) 
         else -> null
     }
 
-    fun capabilities(): JSONObject = JSONObject().put("exitCode", 0).put("apiLevel", Build.VERSION.SDK_INT)
+    fun capabilities(scopes: Map<String, AccessibilityScope>): JSONObject = JSONObject()
+        .put("exitCode", 0).put("apiLevel", Build.VERSION.SDK_INT)
+        .put("authorization", JSONObject().apply {
+            val now = android.os.SystemClock.elapsedRealtime()
+            scopes.forEach { (app, scope) ->
+                val persistent = scope.deadline == Long.MAX_VALUE
+                put(app, JSONObject().put("categories", JSONArray(scope.categories.toList()))
+                    .put("persistent", persistent)
+                    .put("remainingMs", if (persistent) JSONObject.NULL else scope.deadline - now))
+            }
+        })
         .put("touchExplorationEnabled", touchExploration)
-        .put("conditions", JSONObject().put("accessibilityFocus", "requires_touch_exploration")
+        .put("conditions", JSONObject().put("launchApp", "requires_active_window_or_exported_launcher")
+            .put("accessibilityFocus", "requires_touch_exploration")
             .put("nodeActions", "must_be_advertised_and_accepted_by_app")
             .put("magnification", "controller_may_reject_changes")
             .put("softKeyboard", "controller_may_reject_changes"))

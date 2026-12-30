@@ -30,8 +30,8 @@ export function createAccessibilityHandles() {
       throw accessibilityError("INVALID_NODE");
     params.nodeId = message.nodeId;
   }
-  function snapshot(result) {
-    validateAccessibilitySnapshot(result);
+  function snapshot(result, expectedPackageName) {
+    validateAccessibilitySnapshot(result, expectedPackageName);
     const handle = randomUUID();
     current = { handle, snapshotId: result.snapshotId, nodes: result.nodes };
     return { ...result, handle };
