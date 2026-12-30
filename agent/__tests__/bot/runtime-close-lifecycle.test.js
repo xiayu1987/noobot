@@ -8,7 +8,12 @@ import test from "node:test";
 import { AsyncResource } from "node:async_hooks";
 import { PendingOperations } from "../../src/shared/pending-operations.js";
 import { BotManager } from "../../src/bot/index.js";
-import { createTestSessionExecutionEngine } from "../helpers/session-execution-engine.js";
+import { testPluginRuntimeBundle } from "../helpers/session-execution-engine.js";
+import { createTestSessionServices, testWallClock } from "../helpers/session-services.js";
+import { testHeadlessStartupContext } from "../helpers/test-bot-manager.js";
+import { mkdtempDisposable } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 function deferred() {
   const { promise, resolve } = Promise.withResolvers();
@@ -66,7 +71,18 @@ test("a callback inherited from a completed operation cannot reopen a drained ru
 });
 
 test("Bot shutdown waits for the engine, then asynchronous capture and summary before storage closes", async () => {
-  const engine = createTestSessionExecutionEngine();
+  await using dir = await mkdtempDisposable(join(tmpdir(), "bot-close-"));
+  const bot = new BotManager(
+    { workspaceRoot: dir.path },
+    {
+      systemConfigParams: {},
+      startupContext: testHeadlessStartupContext,
+      pluginRuntimeBundle: testPluginRuntimeBundle,
+      createSessionRuntime: createTestSessionServices,
+      now: testWallClock,
+    },
+  );
+  const engine = bot.sessionRunner;
   const execution = deferred();
   const capture = deferred();
   const summary = deferred();
@@ -85,14 +101,11 @@ test("Bot shutdown waits for the engine, then asynchronous capture and summary b
     await summary.promise;
   };
   let storageClosed = false;
-  const bot = Object.assign(Object.create(BotManager.prototype), {
-    sessionRunner: engine,
-    sessionRuntime: {
-      async close() {
-        storageClosed = true;
-      },
-    },
-  });
+  const closeStorage = bot.sessionRuntime.close.bind(bot.sessionRuntime);
+  bot.sessionRuntime.close = async () => {
+    storageClosed = true;
+    await closeStorage();
+  };
   const running = bot.runSession({ userId: "u1" });
   const closing = bot.close();
   await assert.rejects(bot.runSession({ userId: "u1" }), { code: "RUNTIME_CLOSED" });

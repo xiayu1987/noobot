@@ -424,13 +424,92 @@ test("session removal releases task directory watchers and blocks resubscription
   }
 });
 
+test("deletion joins a terminal task still releasing its leases", async () => {
+  await using directory = await mkdtempDisposable(join(tmpdir(), "task-release-"));
+  const fixture = setup(directory.path);
+  const releasing = Promise.withResolvers();
+  const gate = Promise.withResolvers();
+  const order = [];
+  fixture.execution.owner = { retainBackgroundTask: () => () => order.push("runtime") };
+  fixture.execution.release = async () => {
+    releasing.resolve();
+    await gate.promise;
+    order.push("plugin");
+  };
+  await superviseExecution(fixture);
+  fixture.outcome.resolve({ status: "succeeded", result: {} });
+  await releasing.promise;
+  const timer = setTimeout(gate.resolve, 250);
+  try {
+    await drainSessionTasks(fixture.scope, () => order.push("remove"));
+    assert.deepEqual(order, ["plugin", "runtime", "remove"]);
+  } finally {
+    clearTimeout(timer);
+    gate.resolve();
+  }
+});
+
+test("deletion reports a failed plugin release and still releases the runtime", async () => {
+  await using directory = await mkdtempDisposable(join(tmpdir(), "task-release-"));
+  const fixture = setup(directory.path);
+  const failure = new Error("plugin release failed");
+  const errors = [];
+  fixture.events.on("error", (error) => errors.push(error));
+  let releases = 0;
+  fixture.execution.owner = { retainBackgroundTask: () => () => releases++ };
+  fixture.execution.release = async () => {
+    throw failure;
+  };
+  await superviseExecution(fixture);
+  await assert.rejects(
+    drainSessionTasks(fixture.scope, assert.fail),
+    (error) => error instanceof AggregateError && error.errors.includes(failure),
+  );
+  assert.deepEqual(errors, [failure]);
+  assert.equal(releases, 1);
+});
+
+test("deletion joins an in-flight handoff", { timeout: 10000 }, async (t) => {
+  await using directory = await mkdtempDisposable(join(tmpdir(), "task-admission-"));
+  const accepted = Promise.withResolvers();
+  const cancelled = Promise.withResolvers();
+  const accept = TaskRepository.prototype.accept;
+  t.mock.method(TaskRepository.prototype, "accept", async function (...args) {
+    const record = await accept.apply(this, args);
+    accepted.resolve();
+    await cancelled.promise;
+    return record;
+  });
+  const order = [];
+  const fixture = setup(directory.path, () => {
+    order.push("cancel");
+    fixture.outcome.resolve({ status: "cancelled", result: {} });
+    cancelled.resolve();
+  });
+  fixture.execution.release = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    order.push("release");
+  };
+  const delivery = superviseExecution(fixture);
+  await accepted.promise;
+  await drainSessionTasks(fixture.scope, () => order.push("remove"));
+  assert.equal((await delivery).kind, "accepted");
+  assert.deepEqual(order, ["cancel", "release", "remove"]);
+});
+
 test("deletion waits for join and rejects unconfirmed owners", async () => {
   await using directory = await mkdtempDisposable(join(tmpdir(), "task-test-"));
   const fixture = setup(directory.path);
   const repo = new TaskRepository(fixture.scope);
+  const terminal = [];
+  fixture.events.on("change", (task) => {
+    if (task.status === "cancelled") terminal.push(task.revision);
+  });
   const { taskId } = await superviseExecution(fixture);
   await drainSessionTasks(fixture.scope, async () => {
-    assert.equal((await repo.detail(taskId)).status, "cancelled");
+    const task = await repo.detail(taskId);
+    assert.equal(task.status, "cancelled");
+    assert.deepEqual(terminal, [task.revision]);
     await assert.rejects(superviseExecution(fixture), /unavailable/);
   });
   await assert.rejects(
@@ -487,6 +566,50 @@ test("retrying termination during reconciliation preserves history and confirms 
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill();
   }
+});
+
+test("overdue recovery follows a live tree through backoff until it disappears", async (t) => {
+  await using directory = await mkdtempDisposable(join(tmpdir(), "task-backoff-"));
+  const { scope } = setup(directory.path);
+  const child = spawn(process.execPath, ["-e", "process.stdin.resume()"]);
+  const exited = once(child, "exit");
+  t.after(() => child.stdin.end());
+  const repo = new TaskRepository(scope);
+  const task = await repo.accept(scope, {
+    startedAt: 1,
+    acceptedAt: 2,
+    overdueAt: 3,
+    resource: createProcessTreeResource(child.pid),
+  });
+  const interval = TIME_THRESHOLDS.tools.taskRecoveryMs;
+  const timers = [];
+  const start = setTimeout;
+  t.mock.method(globalThis, "setTimeout", (callback, ms, ...args) => {
+    const timer = start(callback, ms, ...args);
+    if (ms >= interval && ms % interval === 0) {
+      clearTimeout(timer);
+      timers.push({ callback, ms });
+    }
+    return timer;
+  });
+  const [live] = await reconcileUnownedTasks(scope);
+  for (const factor of [1, 2, 4, 8]) {
+    assert.equal(timers.length, 1);
+    const { callback, ms } = timers.shift();
+    assert.equal(ms, interval * factor);
+    await callback();
+  }
+  assert.equal((await repo.detail(task.taskId)).revision, live.revision);
+  child.stdin.end();
+  await exited;
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].ms, 16 * interval);
+  await timers.shift().callback();
+  const missing = await repo.detail(task.taskId);
+  assert.equal(missing.status, "unknown");
+  assert.equal(missing.reason, "missing");
+  await repo.transition(missing, "succeeded", { late: true });
+  assert.equal(timers.length, 0);
 });
 
 test("recovery checks the persisted tree without killing it", async () => {

@@ -7,10 +7,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildConfigParamCatalog } from "@noobot/agent-config-protocol";
 import { createConfigScopeService } from "../services/config-scope-service.js";
+import { createConfigWriteQueue } from "../services/config-write-queue.js";
+import { createServiceBotAccess } from "../services/service-bot-access.js";
 
 function createService({ existingPayload = { values: {}, descriptions: {} } } = {}) {
   const writes = [];
   const service = createConfigScopeService({
+    runBotOperation: (operation) => operation(),
+    runConfigWrite: createConfigWriteQueue(),
     readSystemConfigParams: () => ({ payload: existingPayload, revision: "before" }),
     readUserConfigParams: async () => existingPayload,
     saveSystemConfigParams: async (update) => {
@@ -19,6 +23,7 @@ function createService({ existingPayload = { values: {}, descriptions: {} } } = 
     },
     writeUserConfigParams: async ({ input }) => {
       writes.push(input);
+      existingPayload = input;
       return input;
     },
     collectConfigTemplateKeys: async () => ["API_KEY"],
@@ -28,6 +33,59 @@ function createService({ existingPayload = { values: {}, descriptions: {} } } = 
   });
   return { service, writes };
 }
+
+for (const mode of ["replacement", "shutdown"]) {
+  test(`user parameter publication finishes before runtime ${mode}`, async () => {
+    const owner = {};
+    let current = owner;
+    const access = createServiceBotAccess({ getBot: () => current });
+    const started = Promise.withResolvers();
+    const commit = Promise.withResolvers();
+    const events = [];
+    const service = createConfigScopeService({
+      runConfigWrite: createConfigWriteQueue(),
+      runBotOperation: access.runOperation,
+      readUserConfigParams() {
+        assert.equal(access.getRetainedBot(), owner);
+        return { values: {}, descriptions: {} };
+      },
+      async writeUserConfigParams({ input }) {
+        started.resolve();
+        await commit.promise;
+        assert.equal(access.getRetainedBot(), owner);
+        events.push("published");
+        return input;
+      },
+    });
+    const saving = service.writeScopedConfigParams({
+      req: { auth: { userId: "admin" } },
+      values: { CUSTOM_KEY: "new" },
+    });
+    await Promise.race([started.promise, saving]);
+    const retiring = access.withRetirement(
+      () => {
+        events.push("retired");
+        current = mode === "shutdown" ? null : {};
+      },
+      mode === "replacement" ? { idleSignal: new AbortController().signal } : {},
+    );
+    commit.resolve();
+    await Promise.all([saving, retiring]);
+    assert.deepEqual(events, ["published", "retired"]);
+  });
+}
+
+test("concurrent user updates preserve the other committed field", async () => {
+  const { service, writes } = createService();
+  const req = { auth: { userId: "admin" } };
+  const values = { API_KEY: "value" };
+  const descriptions = { API_KEY: "label" };
+  await Promise.all([
+    service.writeScopedConfigParams({ req, values }),
+    service.writeScopedConfigParams({ req, descriptions }),
+  ]);
+  assert.deepEqual(writes[1], { values, descriptions });
+});
 
 test("config scope persists valid user-defined params outside the current template", async () => {
   const { service, writes } = createService();

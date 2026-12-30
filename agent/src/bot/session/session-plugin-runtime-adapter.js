@@ -7,6 +7,7 @@ import { RunConfigPluginPreparer } from "./run-config-plugin-preparer.js";
 
 export function createRunConfigPluginPreparer({
   globalConfig,
+  configService,
   workspaceService,
   loadedPlugins,
   createPluginResolveModelMessages,
@@ -14,6 +15,7 @@ export function createRunConfigPluginPreparer({
 }) {
   return new RunConfigPluginPreparer({
     globalConfig,
+    configService,
     workspaceService,
     loadedDynamicPlugins: loadedPlugins,
     createPluginResolveModelMessages,

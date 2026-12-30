@@ -35,6 +35,8 @@ for (const scope of ["user", "system"]) {
     const translateText = (key) => key;
     let catalogUnavailable = false;
     const scoped = createConfigScopeService({
+      runBotOperation: (operation) => operation(),
+      runConfigWrite: createConfigWriteQueue(),
       ...params,
       buildConfigParamCatalog(input) {
         if (catalogUnavailable) throw new Error("catalog unavailable");
@@ -122,7 +124,7 @@ function createParamsRuntime(pluginRootDir, params) {
     runConfigWrite: createConfigWriteQueue(),
     globalConfigBuilder: {
       loadRawConfig: async () => ({}),
-      build: async () => ({ persistedConfig: {}, resolvedConfig: {} }),
+      build: async () => ({ rawConfig: {}, persistedConfig: {}, resolvedConfig: {} }),
     },
     BotManager: class {
       close() {}

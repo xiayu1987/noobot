@@ -61,6 +61,8 @@ let paramsSignal;
 const paramsWrite = shallowRef();
 const saving = computed(() => Boolean(paramsWrite.value));
 const activation = ref(null);
+const modelRevision = ref(null);
+const activeRevision = ref(null);
 const activationReadFailed = ref(false);
 const activationRefresh = ref(0);
 const params = ref([]);
@@ -86,6 +88,8 @@ const observeActivation = computed(
 
 watch([observeActivation, paramsRevision, activationRefresh], ([observe, revision]) => {
   activation.value = null;
+  modelRevision.value = null;
+  activeRevision.value = null;
   activationReadFailed.value = false;
   if (!observe || revisionChanged.value) return;
   const controller = new AbortController();
@@ -105,6 +109,8 @@ watch([observeActivation, paramsRevision, activationRefresh], ([observe, revisio
         return;
       }
       activation.value = status.state;
+      modelRevision.value = status.modelRevision;
+      activeRevision.value = status.activeRevision;
       if (status.state === SYSTEM_CONFIG_PARAMS_ACTIVATION.PENDING) {
         timer = setTimeout(
           refreshActivation,
@@ -466,8 +472,36 @@ watch(
             <p v-else-if="activationReadFailed">
               {{ translate("settings.systemParamsActivationReadFailed") }}
             </p>
+            <p
+              v-else-if="
+                activation === SYSTEM_CONFIG_PARAMS_ACTIVATION.PENDING &&
+                modelRevision === paramsRevision
+              "
+            >
+              {{ translate("settings.modelParamsApplied") }}
+            </p>
             <p v-else-if="activation">
               {{ translate(`settings.systemParamsActivation.${activation}`) }}
+            </p>
+            <p v-if="activeRevision && modelRevision && !revisionChanged && !activationReadFailed">
+              {{
+                translate("settings.activeParamsVersions", {
+                  model: modelRevision.slice(0, 8),
+                  runtime: activeRevision.slice(0, 8),
+                })
+              }}
+            </p>
+            <p v-if="activation && !revisionChanged && !activationReadFailed">
+              {{
+                translate("settings.savedParamsVersion", { revision: paramsRevision.slice(0, 8) })
+              }}
+              <span
+                v-if="
+                  modelRevision === paramsRevision &&
+                  activation === SYSTEM_CONFIG_PARAMS_ACTIVATION.FAILED
+                "
+                >{{ translate("settings.modelParamsStillActive") }}</span
+              >
             </p>
             <el-button
               v-if="

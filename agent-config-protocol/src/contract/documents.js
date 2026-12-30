@@ -31,11 +31,21 @@ export function requireSystemConfigParamsRevision(revision) {
   return revision;
 }
 
-export function requireSystemConfigParamsActivation({ revision, state }) {
+export function requireSystemConfigParamsActivation({
+  revision,
+  state,
+  modelRevision,
+  activeRevision,
+}) {
   requireSystemConfigParamsRevision(revision);
   if (!activationStates.has(state))
     throw new TypeError("Invalid system parameter activation state");
-  return { revision, state };
+  return {
+    revision,
+    state,
+    modelRevision: requireSystemConfigParamsRevision(modelRevision),
+    activeRevision: requireSystemConfigParamsRevision(activeRevision),
+  };
 }
 
 export function createConfigParamsSnapshot({ scope, userId, payload, revision }) {

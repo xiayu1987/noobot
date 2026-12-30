@@ -35,13 +35,23 @@ const recovery = new Map();
 const active = new Map();
 const listeners = new Map();
 const storeWatchers = new Map();
-const { stopTask, reconcileTask, reconcile, dispatch, schedule, observe, forget } =
-  createTaskManagement({
-    local: (scope, id) => (hasLocalTaskOwner(scope, id) ? active.get(id) : null),
-    admitting: (scope, task) => admissions.get(scope.sessionDir)?.has(admissionKey(task)),
-    publish,
-    waitForTask,
-  });
+const {
+  stopTask,
+  reconcileTask,
+  reconcile,
+  recover,
+  dispatch,
+  schedule,
+  observe,
+  forget,
+  drainObservations,
+} = createTaskManagement({
+  removing: (scope) => Boolean(drains.get(scope.sessionDir)),
+  local: (scope, id) => (hasLocalTaskOwner(scope, id) ? active.get(id) : null),
+  admitting: (scope, task) => admissions.get(scope.sessionDir)?.has(admissionKey(task)),
+  publish,
+  waitForTask,
+});
 export { stopTask, reconcileTask };
 
 function hasLocalTaskOwner(scope, taskId) {
@@ -281,11 +291,12 @@ async function readTransitionConflict(repository, record, error) {
 
 async function persistTransition(repository, record, { status, result, activity }) {
   for (;;) {
-    if (isBackgroundTaskTerminal(record.status)) return record;
+    if (isBackgroundTaskTerminal(record.status)) return { record, committed: false };
     if (status.health === "overdue" && (record.health === "overdue" || record.status !== "running"))
-      return record;
+      return { record, committed: false };
     try {
-      return await repository.transition(record, status, result, activity);
+      const next = await repository.transition(record, status, result, activity);
+      return { record: next, committed: true };
     } catch (error) {
       record = await readTransitionConflict(repository, record, error);
     }
@@ -294,18 +305,16 @@ async function persistTransition(repository, record, { status, result, activity 
 
 function update(entry, status, result) {
   const operation = entry.transitionTail.then(async () => {
-    const prior = entry.record;
-    entry.record = await persistTransition(new TaskRepository(entry.scope), prior, {
+    const transition = await persistTransition(new TaskRepository(entry.scope), entry.record, {
       status,
       result,
       activity: entry.activity.snapshot(),
     });
-    if (
-      entry.record.revision === prior.revision + 1 &&
-      entry.record.status ===
-        (status.status ?? (typeof status === "string" ? status : prior.status))
-    )
-      publish(entry);
+    entry.record = transition.record;
+    if (transition.committed) publish(entry);
+    else if (isBackgroundTaskTerminal(entry.record.status)) {
+      forget(entry.scope, entry.record.taskId);
+    }
     return entry.record;
   });
   entry.transitionTail = operation.catch(() => undefined);
@@ -348,7 +357,10 @@ async function follow(entry, completion) {
     async () => {
       if (entry.record.status !== state.RUNNING) return;
       try {
-        await update(entry, { health: "overdue" });
+        const task = await update(entry, { health: "overdue" });
+        if (entry.resource && task.status === state.RUNNING && task.operation === "idle") {
+          await recover(entry.scope, task);
+        }
       } catch (error) {
         reportControlError(error);
       }
@@ -361,7 +373,6 @@ async function follow(entry, completion) {
     if (!isBackgroundTaskTerminal(status))
       throw new Error("Execution returned no terminal evidence");
     await update(entry, status, result);
-    schedule(entry.scope, entry.record);
     return entry.record;
   } catch (error) {
     const current = await new TaskRepository(entry.scope).detail(entry.record.taskId);
@@ -403,14 +414,18 @@ function* sessionAdmissions(session) {
 }
 
 async function releaseAdmission({ execution, pending, session, key, call }) {
+  pending.cancel = undefined;
   try {
-    if (!pending.backgrounded) await execution.release?.();
+    if (!pending.entry) await execution.release?.();
+    pending.done.resolve();
+  } catch (error) {
+    pending.done.resolve({ error });
+    throw error;
   } finally {
     const group = session.get(call);
     group.delete(pending);
     if (!group.size) session.delete(call);
     if (!session.size) admissions.delete(key);
-    pending.done.resolve();
   }
 }
 
@@ -521,7 +536,7 @@ async function deliver({ scope, execution, events, foregroundMs, overdueMs, iden
   entry.onControl = (task) =>
     dispatch(entry, task).catch((error) => entry.events.emit("error", error));
   execution.accept?.(record);
-  pending.backgrounded = true;
+  pending.entry = entry;
   entry.releaseRuntime = pending.owner?.retainBackgroundTask?.();
   entry.join = follow(entry, completion);
   void entry.join.catch((error) => events.emit("error", error));
@@ -529,37 +544,60 @@ async function deliver({ scope, execution, events, foregroundMs, overdueMs, iden
   return { kind: "accepted", taskId: record.taskId, acceptedAt, task: projectTaskSummary(record) };
 }
 
-async function cancelAdmission(entry) {
-  await entry.cancel();
-  await entry.done.promise;
+async function cancelAdmission(pending) {
+  if (!pending.entry) await pending.cancel?.();
+  const failure = await pending.done.promise;
+  if (failure) throw failure.error;
 }
 
-async function closeActiveTask(entry) {
-  const task = await stopTask(entry.scope, entry.record.taskId);
-  if (!isBackgroundTaskTerminal(task.status)) throw new Error("Task did not stop");
-  await entry.join;
+async function closeTask(scope, taskId, entry) {
+  if (!entry || !isBackgroundTaskTerminal(entry.record.status)) {
+    const task = await stopTask(scope, taskId);
+    if (!isBackgroundTaskTerminal(task.status)) throw new Error("Task did not stop");
+  }
+  if (entry) await entry.join;
 }
 
 function* allAdmissions() {
   for (const session of admissions.values()) yield* sessionAdmissions(session);
 }
 
-export async function closeOwnedTasks(owner) {
-  if (!isObjectLike(owner)) throw new TypeError("Task owner is required");
-  closedOwners.add(owner);
-  const pending = [];
-  for (const entry of allAdmissions()) {
-    if (entry.owner === owner && !entry.backgrounded) pending.push(cancelAdmission(entry));
+async function drainTasks({ pending, matches, scope, message }) {
+  const entriesToJoin = new Map();
+  for (const [id, entry] of active) {
+    if (matches(entry)) entriesToJoin.set(id, entry);
   }
-  const results = await Promise.allSettled(pending);
-  const tasks = Array.from(active.values()).filter((entry) => entry.owner === owner);
-  results.push(...(await Promise.allSettled(tasks.map(closeActiveTask))));
+  if (scope) await closeTaskAdmissions(scope);
+  const results = await Promise.allSettled(pending.map(cancelAdmission));
+  for (const { entry } of pending) {
+    if (entry) entriesToJoin.set(entry.record.taskId, entry);
+  }
+  const ids = new Set(entriesToJoin.keys());
+  if (scope) {
+    for (const task of await reconcileUnownedTasks(scope)) ids.add(task.taskId);
+  }
+  const closing = Array.from(ids, (id) => {
+    const entry = entriesToJoin.get(id);
+    return closeTask(entry ? entry.scope : scope, id, entry);
+  });
+  results.push(...(await Promise.allSettled(closing)));
   const errors = results.filter((result) => result.status === "rejected");
   if (errors.length)
     throw new AggregateError(
       errors.map((result) => result.reason),
-      "Owned background tasks did not settle",
+      message,
     );
+}
+
+export async function closeOwnedTasks(owner) {
+  if (!isObjectLike(owner)) throw new TypeError("Task owner is required");
+  closedOwners.add(owner);
+  const matches = (entry) => entry.owner === owner;
+  await drainTasks({
+    pending: Array.from(allAdmissions()).filter(matches),
+    matches,
+    message: "Owned background tasks did not settle",
+  });
 }
 
 export async function waitForTask(scope, taskId, waitMs, { signal, expectedRevision } = {}) {
@@ -599,8 +637,14 @@ export async function waitForTask(scope, taskId, waitMs, { signal, expectedRevis
   }
 }
 
+function recoveryKey(scope) {
+  return JSON.stringify([scope.userId, scope.sessionId, scope.sessionDir]);
+}
+
 export async function reconcileUnownedTasks(scope) {
-  const key = JSON.stringify([scope.userId, scope.sessionId, scope.sessionDir]);
+  const removalError = drains.get(scope.sessionDir);
+  if (removalError) throw removalError;
+  const key = recoveryKey(scope);
   if (recovery.has(key)) return recovery.get(key);
   const operation = reconcile(scope);
   recovery.set(key, operation);
@@ -616,25 +660,17 @@ export async function drainSessionTasks(scope, remove) {
   if (drains.has(key)) throw new Error("Session already draining");
   drains.set(key, null);
   try {
-    await closeTaskAdmissions(scope);
     const session = admissions.get(key);
-    if (session) await Promise.all(Array.from(sessionAdmissions(session), cancelAdmission));
-    const tasks = await reconcileUnownedTasks(scope);
-    const stopped = await Promise.allSettled(
-      tasks.map(async (task) => {
-        const stopped = await stopTask(scope, task.taskId);
-        if (!isBackgroundTaskTerminal(stopped.status)) throw new Error("Unconfirmed exit");
-      }),
-    );
-    const failures = stopped.filter((item) => item.status === "rejected");
-    if (failures.length)
-      throw new AggregateError(
-        failures.map((item) => item.reason),
-        "Cannot confirm session tasks have stopped",
-      );
+    await drainTasks({
+      scope,
+      pending: session ? Array.from(sessionAdmissions(session)) : [],
+      matches: (entry) => hasLocalTaskOwner(scope, entry.record.taskId),
+      message: "Cannot confirm session tasks have stopped",
+    });
     const removalError = new Error("Session unavailable for task subscriptions during removal");
     drains.set(key, removalError);
     failTaskSubscriptions(scope, removalError);
+    await Promise.all([recovery.get(recoveryKey(scope)), drainObservations(scope)]);
     return await withTaskRemovalBarrier(scope, remove);
   } finally {
     drains.delete(key);

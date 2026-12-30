@@ -20,6 +20,7 @@ import {
   writeRuntimeEvent,
 } from "@noobot/runtime-events";
 import { requireFunctionDependencies } from "@noobot/shared/value";
+import { createConfigRegistry } from "./config-registry.js";
 import { createConfigWriteQueue } from "./config-write-queue.js";
 
 async function discardCandidate(bot, cause) {
@@ -50,8 +51,12 @@ function createRuntimePublisher({
   getBot,
   setBot,
   withBotRetirement,
+  setRegistry,
+  setRetiring,
 }) {
-  return async function publish({ persistedConfig, resolvedConfig }, configParams, idleSignal) {
+  return async function publish(config, configParams, revision, idleSignal) {
+    const { persistedConfig, resolvedConfig } = config;
+    const registry = createConfigRegistry(config, configParams, revision);
     const pluginRuntimeBundle = await createSessionPluginRuntimeBundle({
       pluginRootDir: botDependencies.startupContext.paths.pluginRootDir,
     });
@@ -60,15 +65,18 @@ function createRuntimePublisher({
       ...botDependencies,
       globalConfigRaw: persistedConfig,
       systemConfigParams: configParams,
+      readActiveConfig: registry.current,
       pluginRuntimeBundle,
     });
     try {
       await withBotRetirement(
         async () => {
+          setRetiring(true);
           const previous = getBot();
           if (previous !== null) await previous.close();
           setGlobalConfigRaw(persistedConfig);
           setGlobalConfig(resolvedConfig);
+          setRegistry(registry);
           setBot(bot);
         },
         { idleSignal },
@@ -76,6 +84,8 @@ function createRuntimePublisher({
     } catch (cause) {
       await discardCandidate(bot, cause);
       throw cause;
+    } finally {
+      setRetiring(false);
     }
     return {
       bot,
@@ -98,6 +108,72 @@ function requireCurrentRevision(revision, currentRevision) {
       statusCode: 409,
       code: SYSTEM_CONFIG_PARAMS_REVISION_CONFLICT,
     });
+  }
+}
+
+function createActivationQueue({ enqueue, publish, isBotRetirementFailed }) {
+  let requested;
+  let applying = false;
+
+  function cancel() {
+    requested?.controller.abort();
+    requested = undefined;
+  }
+
+  async function apply(job) {
+    const { config, snapshot, controller } = job;
+    const { signal } = controller;
+    try {
+      await publish(config, snapshot.payload.values, snapshot.revision, signal);
+      snapshot.state = SYSTEM_CONFIG_PARAMS_ACTIVATION.APPLIED;
+    } catch (error) {
+      if (signal.aborted && error === signal.reason) return;
+      snapshot.state = isBotRetirementFailed()
+        ? SYSTEM_CONFIG_PARAMS_ACTIVATION.RETIREMENT_FAILED
+        : SYSTEM_CONFIG_PARAMS_ACTIVATION.FAILED;
+      reportActivationFailure(error, snapshot.revision);
+    } finally {
+      if (requested === job) requested = undefined;
+    }
+  }
+
+  function request(config, snapshot) {
+    cancel();
+    requested = { config, snapshot, controller: new AbortController() };
+    if (applying) return;
+    applying = true;
+    enqueue(async () => {
+      try {
+        while (requested) await apply(requested);
+      } finally {
+        applying = false;
+      }
+    });
+  }
+  return { request, cancel };
+}
+
+async function prepareParams({
+  current,
+  update,
+  build,
+  document,
+  globalConfigBuilder,
+  getRegistry,
+}) {
+  requireCurrentRevision(update.revision, current.revision);
+  const savedDocument = await globalConfigBuilder.loadRawConfig();
+  try {
+    const payload = applyConfigParamsUpdate(current.payload, update);
+    const config = await build(payload.values, document);
+    if (!isDeepStrictEqual(savedDocument, document)) await build(payload.values, savedDocument);
+    const revision = randomUUID();
+    const owner = getRegistry();
+    const prepared = owner.plan(config, payload.values, revision);
+    return { config, payload, revision, owner, prepared };
+  } catch (error) {
+    if (error instanceof AgentConfigProtocolError) error.statusCode = 400;
+    throw error;
   }
 }
 
@@ -130,14 +206,22 @@ export function createRuntimeConfigService({
     retainBackgroundTask,
   });
   const enqueue = createConfigWriteQueue();
+  let registry;
+  let retiring = false;
   const publish = createRuntimePublisher({
+    setRetiring: (state) => {
+      retiring = state;
+    },
+    setRegistry: (next) => {
+      registry = next;
+    },
     BotManager,
     botDependencies: {
       startupContext,
       connectorAccessPort: connectorPort,
       createSessionRuntime,
       now,
-      retainBackgroundTask,
+      taskOwner: Object.freeze({ retainBackgroundTask }),
     },
     setGlobalConfigRaw,
     setGlobalConfig,
@@ -149,8 +233,7 @@ export function createRuntimeConfigService({
   let runtimeConfigDocument;
   let closing = false;
   let latest;
-  let requested;
-  let applying = false;
+  const activation = createActivationQueue({ enqueue, publish, isBotRetirementFailed });
   const build = (configParams, document) =>
     globalConfigBuilder.build({ document, configParams, requirePartitionStorage: true });
 
@@ -163,40 +246,29 @@ export function createRuntimeConfigService({
     const payload = latest ? latest.payload : await readWorkspaceConfigParams();
     const document = await globalConfigBuilder.loadRawConfig();
     const { values } = payload;
-    const result = await publish(await build(values, document), values);
+    const revision = latest?.revision ?? randomUUID();
+    const result = await publish(await build(values, document), values, revision);
     runtimeConfigDocument = document;
-    latest ??= { payload, revision: randomUUID() };
+    latest ??= { payload, revision };
     latest.state = SYSTEM_CONFIG_PARAMS_ACTIVATION.APPLIED;
-    requested = undefined;
+    activation.cancel();
     return result;
   }
 
-  async function applySavedParams(job) {
-    const { signal } = job.controller;
-    try {
-      await publish(job.config, job.snapshot.payload.values, signal);
-      job.snapshot.state = SYSTEM_CONFIG_PARAMS_ACTIVATION.APPLIED;
-    } catch (error) {
-      if (signal.aborted && error === signal.reason) return;
-      job.snapshot.state = isBotRetirementFailed()
-        ? SYSTEM_CONFIG_PARAMS_ACTIVATION.RETIREMENT_FAILED
-        : SYSTEM_CONFIG_PARAMS_ACTIVATION.FAILED;
-      reportActivationFailure(error, job.snapshot.revision);
-    } finally {
-      if (requested === job) requested = undefined;
+  function activate(config, snapshot, prepared, owner) {
+    if (closing) return;
+    if (owner !== registry)
+      prepared = registry.plan(config, snapshot.payload.values, snapshot.revision);
+    if (prepared && !retiring && !isBotRetirementFailed()) {
+      registry.publish(prepared);
+      setGlobalConfig(prepared.globalConfig);
+      if (prepared.revision === snapshot.revision) {
+        activation.cancel();
+        snapshot.state = SYSTEM_CONFIG_PARAMS_ACTIVATION.APPLIED;
+        return;
+      }
     }
-  }
-
-  function requestActivation(config, snapshot) {
-    requested?.controller.abort();
-    requested = closing ? undefined : { config, snapshot, controller: new AbortController() };
-    if (closing || applying) return;
-    applying = true;
-    enqueue(async () => {
-      while (requested && !closing) await applySavedParams(requested);
-      requested = undefined;
-      applying = false;
-    });
+    activation.request(config, snapshot);
   }
 
   function saveSystemConfigParams(update) {
@@ -206,27 +278,20 @@ export function createRuntimeConfigService({
 
   async function saveParams(update) {
     if (closing) throw new Error("Runtime config service is closing");
-    requireCurrentRevision(update.revision, latest.revision);
-    const savedGlobalDocument = await globalConfigBuilder.loadRawConfig();
-    let payload;
-    let config;
-    try {
-      payload = applyConfigParamsUpdate(latest.payload, update);
-      config = await build(payload.values, runtimeConfigDocument);
-      if (!isDeepStrictEqual(savedGlobalDocument, runtimeConfigDocument)) {
-        await build(payload.values, savedGlobalDocument);
-      }
-    } catch (error) {
-      if (error instanceof AgentConfigProtocolError) error.statusCode = 400;
-      throw error;
-    }
+    const { config, payload, revision, owner, prepared } = await prepareParams({
+      current: latest,
+      update,
+      build,
+      document: runtimeConfigDocument,
+      globalConfigBuilder,
+      getRegistry: () => registry,
+    });
     if (closing) throw new Error("Runtime config service is closing");
-    const revision = randomUUID();
     paramsCommit = writeWorkspaceConfigParams(payload);
     try {
       const saved = await paramsCommit;
       latest = { payload: saved, revision, state: SYSTEM_CONFIG_PARAMS_ACTIVATION.PENDING };
-      requestActivation(config, latest);
+      activate(config, latest, prepared, owner);
       return { payload: saved, revision };
     } finally {
       paramsCommit = undefined;
@@ -240,12 +305,15 @@ export function createRuntimeConfigService({
 
   function closeRuntime() {
     closing = true;
-    requested?.controller.abort();
+    activation.cancel();
     return enqueue(() =>
       withBotRetirement(async () => {
         if (paramsCommit) await Promise.allSettled([paramsCommit]);
         const current = getBot();
-        if (current !== null) await current.close();
+        if (current !== null) {
+          await current.drainBackgroundTasks?.();
+          await current.close();
+        }
         setBot(null);
       }),
     );
@@ -255,7 +323,15 @@ export function createRuntimeConfigService({
     rebuildRuntimeConfig,
     readSystemConfigParams,
     saveSystemConfigParams,
-    readSystemConfigParamsActivation: () => ({ revision: latest.revision, state: latest.state }),
+    readSystemConfigParamsActivation() {
+      const active = registry.current();
+      return {
+        revision: latest.revision,
+        state: latest.state,
+        modelRevision: active.modelRevision,
+        activeRevision: active.revision,
+      };
+    },
     closeRuntime,
   };
 }

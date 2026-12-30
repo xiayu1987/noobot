@@ -40,7 +40,8 @@ export class AgentContextFactory {
   }) {
     return new ContextBuilder({
       config: {
-        globalConfig: this.globalConfig,
+        globalConfig:
+          this.botManager?.configService?.globalConfigFor?.(userConfig) ?? this.globalConfig,
         userConfig,
       },
       serviceContainer: {

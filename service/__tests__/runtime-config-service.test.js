@@ -21,14 +21,12 @@ import {
 import { registerAuthRoutes } from "../routes/auth-routes.js";
 import { createAuthService } from "../services/auth-service.js";
 import { registerConfigAndTemplateRoutes } from "../routes/config-template-routes.js";
-import { createConfigParamsService } from "../services/config-params-service.js";
+import { createRuntimeConfigFixture as fixture } from "./runtime-config-fixture.js";
 import { createConfigScopeService } from "../services/config-scope-service.js";
 import { createConfigWriteQueue } from "../services/config-write-queue.js";
 import { createGlobalConfigDocumentService } from "../services/global-config-document-service.js";
 import { createServiceGlobalConfigSource } from "../services/global-config-source.js";
 import { createGlobalConfigBuilder } from "../../agent/src/config/core/global-config-builder.js";
-import { createRuntimeConfigService } from "../services/runtime-config-service.js";
-import { createServiceBotAccess } from "../services/service-bot-access.js";
 import { express, registerSessionRoutes, withTestServer } from "./routes/session-routes.helpers.js";
 import { createPartitionSessionServices, createSessionFacade } from "noobot-agent/session";
 import { AttachmentService } from "noobot-agent/attach";
@@ -45,118 +43,6 @@ import {
   getSessionDetailStartApi,
   getSessionMessageContentPageApi,
 } from "../../client/noobot-chat/src/infrastructure/api/chat/chatApi.js";
-
-async function fixture(t, previous = null, { beforeBuild, beforeWrite, builder } = {}) {
-  const pluginRootDir = await mkdtemp(join(tmpdir(), "runtime-rebuild-"));
-  t.after(() => rm(pluginRootDir, { recursive: true, force: true }));
-  const state = { bot: previous, raw: null, resolved: null };
-  const access = createServiceBotAccess({ getBot: () => state.bot });
-  const candidates = [];
-  const publications = [];
-  let builds = 0;
-  let failBuild = null;
-  let failCandidate = null;
-  const params = createConfigParamsService({
-    workspaceRootPath: () => pluginRootDir,
-    getGlobalConfigRaw: () => state.raw,
-  });
-  const createSessionRuntime = () => assert.fail("Candidate must not assemble storage");
-  const runConfigWrite = createConfigWriteQueue();
-  class Candidate {
-    constructor(config, options) {
-      if (failCandidate) throw failCandidate;
-      assert.equal(options.createSessionRuntime, createSessionRuntime);
-      this.systemConfigParams = options.systemConfigParams;
-      this.config = config;
-      this.closes = 0;
-      this.failure = null;
-      this.session = {
-        getAllSessionSummaries: async () => {
-          assert.equal(this.closes, 0, "closed runtime was reused by HTTP");
-          return { sessions: [], revision: config.revision };
-        },
-        readServerNow: () => "2026-11-20T00:00:00.000Z",
-      };
-      candidates.push(this);
-    }
-    async loadUserConfig() {
-      assert.equal(this.closes, 0, "closed runtime was reused by HTTP");
-      const model = this.systemConfigParams.MODEL;
-      return { providers: { current: { enabled: true, used_for_conversation: true, model } } };
-    }
-    async close() {
-      this.closes += 1;
-      if (this.failure) throw this.failure;
-    }
-  }
-  const service = createRuntimeConfigService({
-    startupContext: { paths: { pluginRootDir } },
-    now: () => "2026-11-20T00:00:00.000Z",
-    readWorkspaceConfigParams: params.readWorkspaceConfigParams,
-    async writeWorkspaceConfigParams(payload) {
-      if (beforeWrite) await beforeWrite(payload);
-      return params.writeWorkspaceConfigParams(payload);
-    },
-    runConfigWrite,
-    globalConfigBuilder: builder ?? {
-      loadRawConfig: async () => ({}),
-      async build({ configParams }) {
-        builds += 1;
-        if (failBuild) throw failBuild;
-        if (beforeBuild) await beforeBuild(configParams);
-        const config = {
-          revision: builds,
-          superAdmin: { userId: "admin", connectCode: "test-code" },
-          providers: {
-            system: { enabled: true, used_for_conversation: true, model: configParams.MODEL },
-          },
-        };
-        return { persistedConfig: config, resolvedConfig: config };
-      },
-    },
-    BotManager: Candidate,
-    createSessionRuntime,
-    connectorAccessPort: { access() {}, listUserConnectors() {} },
-    getBot: () => state.bot,
-    retainBackgroundTask: access.retainBackgroundTask,
-    withBotRetirement: access.withRetirement,
-    isBotRetirementFailed: access.isRetirementFailed,
-    setBot: (bot) => {
-      state.bot = bot;
-      if (bot) publications.push(bot);
-    },
-    setGlobalConfigRaw: (raw) => {
-      state.raw = raw;
-    },
-    setGlobalConfig: (resolved) => {
-      state.resolved = resolved;
-    },
-  });
-  return {
-    service,
-    saveParams: (values) =>
-      service.saveSystemConfigParams({
-        values,
-        revision: service.readSystemConfigParams().revision,
-      }),
-    state,
-    candidates,
-    publications,
-    params,
-    runConfigWrite,
-    paramsFile: join(pluginRootDir, "config-params.json"),
-    access,
-    get builds() {
-      return builds;
-    },
-    failBuild(cause) {
-      failBuild = cause;
-    },
-    failCandidate(cause) {
-      failCandidate = cause;
-    },
-  };
-}
 
 test("initial config publishes without retiring a nonexistent runtime", async (t) => {
   const { service, state, candidates } = await fixture(t);
@@ -291,6 +177,8 @@ function activationApp(f) {
   const apiKey = auth.issueApiKey({ userId: "admin", role: "super_admin" });
   const otherApiKey = auth.issueApiKey({ userId: "second-admin", role: "super_admin" });
   const scoped = createConfigScopeService({
+    runBotOperation: f.access.runOperation,
+    runConfigWrite: createConfigWriteQueue(),
     ...f.params,
     readSystemConfigParams: f.service.readSystemConfigParams,
     saveSystemConfigParams: f.service.saveSystemConfigParams,
@@ -367,6 +255,7 @@ test(
         const save = (model, revision, key, expectedStatus) =>
           request(path, "PUT", { values: { MODEL: model }, revision }, key, expectedStatus);
         let revision = initial.revision;
+        const activeRevision = initial.revision;
         for (const [model, key] of [
           ["superseded", apiKey],
           ["latest", otherApiKey],
@@ -375,7 +264,12 @@ test(
           assert.equal(saved.values.MODEL, model);
           assert.notEqual(saved.revision, revision);
           revision = saved.revision;
-          assert.deepEqual(await status(), { revision, state: ACTIVATION.PENDING });
+          assert.deepEqual(await status(), {
+            revision,
+            state: ACTIVATION.PENDING,
+            activeRevision,
+            modelRevision: activeRevision,
+          });
           if (model === "superseded") {
             const conflict = await save("stale-overwrite", initial.revision, otherApiKey, 409);
             assert.equal(conflict.errorCode, SYSTEM_CONFIG_PARAMS_REVISION_CONFLICT);
@@ -396,7 +290,12 @@ test(
         release.resolve();
         await task;
         await waitUntil(async () => (await status()).state === ACTIVATION.APPLIED, t.signal);
-        assert.deepEqual(await status(), { revision, state: ACTIVATION.APPLIED });
+        assert.deepEqual(await status(), {
+          revision,
+          state: ACTIVATION.APPLIED,
+          activeRevision: revision,
+          modelRevision: revision,
+        });
         assert.deepEqual(
           f.publications.map((bot) => bot.systemConfigParams.MODEL),
           ["old", "latest"],
@@ -730,5 +629,140 @@ test(
     assert.equal((await read.promise).messageUid, "m1");
     assert.equal(closed, true);
     assert.equal(f.state.bot, null);
+  },
+);
+
+function connectionBuilder() {
+  return createGlobalConfigBuilder({
+    source: {
+      name: "model-connection",
+      async loadRawConfig() {
+        return {
+          partitionSessionStorage: createTestPartitionStorageBudget(),
+          workspaceRoot: "workspace",
+          preferences: { language: "${DEPLOY_LANGUAGE}" },
+          providers: {
+            test_default: {
+              model: "test-default-model",
+              api_key: "${CUSTOM_KEY}",
+              base_url: "${CUSTOM_URL}",
+              reasoning_effort_parameter: "reasoning_effort",
+              reasoning_effort_options: ["none", "low", "medium", "high"],
+            },
+          },
+        };
+      },
+    },
+  });
+}
+
+test("model parameter writes publish immediately during operations and retained tasks", async (t) => {
+  let failWrite = false;
+  const f = await fixture(t, null, {
+    builder: connectionBuilder(),
+    beforeWrite() {
+      if (failWrite) throw new Error("write failed");
+    },
+  });
+  const values = { CUSTOM_KEY: "old", CUSTOM_URL: "https://old.example", DEPLOY_LANGUAGE: "zh-CN" };
+  await f.params.writeWorkspaceConfigParams({ values });
+  const { bot } = await f.service.rebuildRuntimeConfig();
+  const initial = bot.readActiveConfig();
+  const release = bot.taskOwner.retainBackgroundTask();
+  try {
+    await f.access.runOperation(async () => {
+      for (let i = 0; i < 10; i++) {
+        const next = {
+          ...values,
+          CUSTOM_KEY: "new-" + i,
+          CUSTOM_URL: "https://new-" + i + ".example",
+        };
+        const saved = await f.saveParams(next);
+        const active = bot.readActiveConfig();
+        assert.equal(active.modelRevision, saved.revision);
+        assert.ok(Object.isFrozen(active.globalConfig.providers.test_default));
+        assert.equal(active.globalConfig.providers.test_default.api_key, next.CUSTOM_KEY);
+        assert.equal(f.state.resolved.providers.test_default.base_url, next.CUSTOM_URL);
+        assert.equal(f.service.readSystemConfigParamsActivation().state, ACTIVATION.APPLIED);
+      }
+      assert.equal(initial.globalConfig.providers.test_default.api_key, "old");
+      assert.equal(f.candidates.length, 1);
+      assert.equal(bot.closes, 0);
+      const prior = bot.readActiveConfig();
+      await assert.rejects(f.saveParams({ ...values, CUSTOM_URL: "invalid-endpoint" }), {
+        statusCode: 400,
+      });
+      assert.equal(bot.readActiveConfig(), prior);
+      failWrite = true;
+      await assert.rejects(f.saveParams(values), /write failed/);
+      assert.equal(bot.readActiveConfig(), prior);
+    });
+  } finally {
+    release();
+    await f.service.closeRuntime();
+  }
+});
+
+test(
+  "model connection activates separately when other changes require retirement",
+  { timeout: 10000 },
+  async (t) => {
+    const f = await fixture(t, null, { builder: connectionBuilder() });
+    const values = {
+      CUSTOM_KEY: "old",
+      CUSTOM_URL: "https://old.example",
+      DEPLOY_LANGUAGE: "zh-CN",
+    };
+    await f.params.writeWorkspaceConfigParams({ values });
+    const { bot } = await f.service.rebuildRuntimeConfig();
+    const release = bot.taskOwner.retainBackgroundTask();
+    try {
+      const saved = await f.saveParams({ ...values, DEPLOY_LANGUAGE: "en-US", CUSTOM_KEY: "new" });
+      const status = f.service.readSystemConfigParamsActivation();
+      assert.equal(status.state, ACTIVATION.PENDING);
+      assert.equal(status.modelRevision, saved.revision);
+      assert.equal(f.state.resolved.preferences.language, "zh-CN");
+      assert.equal(f.state.resolved.providers.test_default.api_key, "new");
+      assert.equal(bot.closes, 0);
+    } finally {
+      release();
+    }
+    await waitUntil(
+      () => f.service.readSystemConfigParamsActivation().state === ACTIVATION.APPLIED,
+      t.signal,
+    );
+    assert.equal(f.state.resolved.preferences.language, "en-US");
+    assert.equal(f.state.bot.taskOwner, bot.taskOwner);
+    await f.service.closeRuntime();
+  },
+);
+
+test(
+  "reverting pending infrastructure changes cancels retirement without waiting for tasks",
+  { timeout: 10000 },
+  async (t) => {
+    const f = await fixture(t, null, { builder: connectionBuilder() });
+    const values = {
+      CUSTOM_KEY: "old",
+      CUSTOM_URL: "https://old.example",
+      DEPLOY_LANGUAGE: "zh-CN",
+    };
+    await f.params.writeWorkspaceConfigParams({ values });
+    const { bot } = await f.service.rebuildRuntimeConfig();
+    const release = bot.taskOwner.retainBackgroundTask();
+    try {
+      await f.saveParams({ ...values, DEPLOY_LANGUAGE: "en-US", CUSTOM_KEY: "intermediate" });
+      await waitUntil(() => f.candidates.length === 2, t.signal);
+      const latest = await f.saveParams({ ...values, CUSTOM_KEY: "final" });
+      assert.equal(f.service.readSystemConfigParamsActivation().state, ACTIVATION.APPLIED);
+      assert.equal(bot.readActiveConfig().modelRevision, latest.revision);
+      assert.equal(f.state.resolved.providers.test_default.api_key, "final");
+      await waitUntil(() => f.candidates[1].closes === 1, t.signal);
+      assert.equal(f.state.bot, bot);
+      assert.equal(bot.closes, 0);
+    } finally {
+      release();
+      await f.service.closeRuntime();
+    }
   },
 );

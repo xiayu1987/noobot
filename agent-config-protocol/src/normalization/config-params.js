@@ -9,8 +9,34 @@ import { AgentConfigProtocolError, CONFIG_ERROR_CODE } from "../contract/errors.
 import { createConfigIssue } from "../contract/issues.js";
 import { parseConfigDocumentText } from "../contract/documents.js";
 import { text } from "@noobot/shared/value";
+import { listBuiltinConfigParams } from "./builtin-config-params.js";
+
+export const MODEL_CONNECTION_FIELDS = Object.freeze(["api_key", "base_url"]);
+
+export function pickModelConnection(provider) {
+  return Object.fromEntries(
+    MODEL_CONNECTION_FIELDS.filter((field) => Object.hasOwn(provider, field)).map((field) => [
+      field,
+      provider[field],
+    ]),
+  );
+}
+
+const endpointKeys = listBuiltinConfigParams()
+  .filter(({ modelField }) => modelField === "base_url")
+  .map(({ key }) => key);
 
 const CONFIG_PARAM_KEY_PATTERN = /^[A-Z0-9_]+$/;
+
+export function validateModelEndpoint(value) {
+  if (!value) return;
+  const url = URL.parse(value);
+  if (!url || !["http:", "https:"].includes(url.protocol) || !url.hostname) {
+    throw new AgentConfigProtocolError("Model endpoint must be an absolute HTTP(S) URL", {
+      code: CONFIG_ERROR_CODE.INVALID_PARAM_DOCUMENT,
+    });
+  }
+}
 
 export function normalizeConfigParamKey(value = "") {
   return text(value).toUpperCase();
@@ -105,10 +131,14 @@ export function normalizeConfigParamsDocument(document = {}) {
 }
 
 export function applyConfigParamsUpdate(current, { values, descriptions }) {
-  return normalizeConfigParamsDocument({
+  const next = normalizeConfigParamsDocument({
     values: values === undefined ? current.values : values,
     descriptions: descriptions === undefined ? current.descriptions : descriptions,
   });
+  for (const key of endpointKeys) {
+    if (next.values[key] !== current.values[key]) validateModelEndpoint(next.values[key]);
+  }
+  return next;
 }
 
 export function parseConfigParamsDocumentText(source) {

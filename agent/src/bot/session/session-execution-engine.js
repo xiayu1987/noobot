@@ -157,6 +157,7 @@ export class SessionExecutionEngine {
   _createRunConfigPluginPreparer() {
     return createRunConfigPluginPreparer({
       loadedPlugins: this.pluginRuntimeBundle.loadedPlugins,
+      configService: this.configService,
       globalConfig: this.globalConfig,
       workspaceService: this.workspaceService,
       createPluginResolveModelMessages: () =>
@@ -218,7 +219,12 @@ export class SessionExecutionEngine {
   }
 
   _resolveScenarioRunConfig(runConfig = {}, userConfig = {}) {
-    return this.runConfigResolver.resolveScenarioRunConfig(runConfig, userConfig);
+    const globalConfig = this.configService?.globalConfigFor?.(userConfig);
+    const resolver =
+      globalConfig && globalConfig !== this.globalConfig
+        ? new RunConfigResolver({ globalConfig })
+        : this.runConfigResolver;
+    return resolver.resolveScenarioRunConfig(runConfig, userConfig);
   }
 
   _prepareRunConfig({ userId = "", runConfig = {}, userConfig = {} } = {}) {

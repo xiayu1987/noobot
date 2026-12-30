@@ -478,3 +478,45 @@ test(
     }
   },
 );
+
+test(
+  "overdue local execution checks its resource and accepts late completion",
+  { timeout: 10000 },
+  async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), "overdue-resource-"));
+    const scope = scopeFor(dir.path),
+      done = Promise.withResolvers(),
+      released = Promise.withResolvers();
+    const resource = createProcessTreeResource(process.pid);
+    const { taskId } = await superviseExecution({
+      scope,
+      events: new EventEmitter(),
+      foregroundMs: 2,
+      overdueMs: 35,
+      execution: {
+        start: () => ({
+          completion: done.promise,
+          ready: Promise.resolve(resource),
+          cancel: () => assert.fail("must not terminate"),
+        }),
+        release: () => released.resolve(),
+      },
+    });
+    const repo = new TaskRepository(scope);
+    try {
+      let task;
+      for (let i = 0; i < 100; i++) {
+        task = await repo.detail(taskId);
+        if (task.status === "unknown") break;
+        await delay(20);
+      }
+      assert.equal(task.status, "unknown");
+      assert.equal(task.reason, "identity");
+      assert.ok(processResourceMatches(resource));
+    } finally {
+      done.resolve({ status: "succeeded", result: { ok: true } });
+      await released.promise;
+    }
+    assert.equal((await repo.detail(taskId)).status, "succeeded");
+  },
+);

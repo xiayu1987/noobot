@@ -72,7 +72,7 @@ export async function deliverManagedCall(options, settle, budget = TIME_THRESHOL
       foregroundMs: budget.foregroundWaitMs,
       overdueMs: budget.backgroundOverdueMs,
       execution: {
-        owner: runtime.botManager,
+        owner: runtime.botManager?.taskOwner,
         release: releasePluginLease,
         accept() {
           managedExecution.backgrounded = true;

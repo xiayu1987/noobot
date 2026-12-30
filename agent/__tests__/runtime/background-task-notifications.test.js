@@ -12,8 +12,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createProcessTreeResource } from "@noobot/platform-compatibility/process";
 import {
+  drainSessionTasks,
   reconcileUnownedTasks,
   stopTask,
+  subscribeTasks,
   waitForTask,
 } from "../../src/runtime/tool-tasks/task-supervisor.js";
 import { TaskRepository } from "../../src/runtime/tool-tasks/task-repository.js";
@@ -126,6 +128,44 @@ test(
     }
   },
 );
+
+test("removal joins an in-flight owner disconnect read", { timeout: 10000 }, async (t) => {
+  await using directory = await mkdtempDisposable(join(tmpdir(), "owner-drain-"));
+  const scope = scopeFor(directory.path);
+  const child = startOwner(scope, false);
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const order = [];
+  try {
+    const [id] = await once(child, "message");
+    const [running] = await reconcileUnownedTasks(scope);
+    const detail = TaskRepository.prototype.detail;
+    t.mock.method(TaskRepository.prototype, "detail", async function (taskId) {
+      if (taskId !== id) return detail.call(this, taskId);
+      entered.resolve();
+      await release.promise;
+      const result = await detail.call(this, taskId);
+      order.push("read");
+      return result;
+    });
+    await cleanup(child);
+    await entered.promise;
+    await new TaskRepository(scope).transition(running, "succeeded", { ok: true });
+    const unsubscribe = subscribeTasks(scope, () => {}, { onError: release.resolve });
+    try {
+      await drainSessionTasks(scope, async () => {
+        order.push("remove");
+        await assert.rejects(reconcileUnownedTasks(scope), /unavailable/);
+      });
+      assert.deepEqual(order, ["read", "remove"]);
+    } finally {
+      unsubscribe();
+    }
+  } finally {
+    release.resolve();
+    await cleanup(child);
+  }
+});
 
 test(
   "recovered resources get one overdue check and one execution deadline check",

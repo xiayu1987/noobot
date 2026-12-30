@@ -33,12 +33,8 @@ const MEMORY_PROMPT_I18N = Object.freeze({
   "en-US": Object.freeze(enSystemPromptI18n?.memoryPrompt || {}),
 });
 
-function normalizeMemoryModelSelection(userConfig = {}) {
-  return text(userConfig?.memoryModel ?? userConfig?.config?.memoryModel);
-}
-
-function resolveMemoryModelSpec({ globalConfig, userConfig } = {}) {
-  const selectedMemoryModel = normalizeMemoryModelSelection(userConfig);
+function resolveMemoryModelSpec({ globalConfig, userConfig, runConfig }) {
+  const selectedMemoryModel = text(runConfig?.memoryModel);
   if (selectedMemoryModel) {
     const selectedModelSpec = resolveModelSpecByName({
       modelName: selectedMemoryModel,
@@ -66,7 +62,11 @@ function resolveMemoryPromptI18n(locale = "zh-CN") {
 }
 
 export class MemoryManager {
-  constructor(globalConfig, { createModelPort = createAgentAuxiliaryModelPort } = {}) {
+  constructor(
+    globalConfig,
+    { createModelPort = createAgentAuxiliaryModelPort, configService } = {},
+  ) {
+    this.configService = configService;
     this.globalConfig = globalConfig;
     this.createModelPort = createModelPort;
     this.storage = new StorageManager(globalConfig);
@@ -160,11 +160,12 @@ export class MemoryManager {
     if (!isFunction(onStageError))
       throw new TypeError("memory summary stage requires onStageError");
     const basePath = this.storage.resolveBasePath(userId);
+    const globalConfig = this.configService?.globalConfigFor(userConfig) ?? this.globalConfig;
     const configSnapshot = createConfigSnapshot({
-      config: mergeConfig(this.globalConfig, userConfig),
+      config: mergeConfig(globalConfig, userConfig),
     });
     const effectiveConfig = configSnapshot.config;
-    const locale = normalizeLocale(effectiveConfig?.locale || this.globalConfig?.locale);
+    const locale = normalizeLocale(effectiveConfig?.locale || globalConfig.locale);
     const promptI18n = resolveMemoryPromptI18n(locale);
 
     const unextracted = await this.shortMemory.readItems(basePath);
@@ -180,11 +181,13 @@ export class MemoryManager {
       batch.entries.some(({ source, end }) => end.record < source.records.length);
 
     const modelSpec = resolveMemoryModelSpec({
-      globalConfig: this.globalConfig,
+      runConfig,
+      globalConfig,
       userConfig,
     });
     const runtime = {
-      globalConfig: this.globalConfig,
+      globalConfig,
+      configService: this.configService,
       userConfig,
       runConfig,
       configSnapshot,

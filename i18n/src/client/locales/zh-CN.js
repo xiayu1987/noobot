@@ -173,6 +173,11 @@ export const zhCNMessages = {
     loadParamsFailed: "加载参数失败",
     saveParamsFailed: "保存参数失败",
     paramsSaved: "参数已保存",
+    activeParamsVersions: "模型连接版本 {model}；运行时版本 {runtime}",
+    modelParamsApplied: "模型连接已更新；其他设置正在等待当前任务完成。",
+    savedParamsVersion:
+      "已保存版本 {revision}。修改模型接口地址后，后续模型调用会将上下文发送到新地址。",
+    modelParamsStillActive: "模型连接设置仍处于生效状态。",
     systemParamsActivation: {
       pending: "本次读取到的已保存版本正在等待生效。",
       applied: "本次读取到的已保存版本已确认生效。",

@@ -332,7 +332,8 @@ test("maybeSummarize uses configured memoryModel for long memory and experience 
     ...MEMORY_RUN_PORTS,
     abortSignal: new AbortController().signal,
     userId,
-    userConfig: { memoryModel: "selected-memory-model" },
+    userConfig: {},
+    runConfig: { ...MEMORY_RUN_PORTS.runConfig, memoryModel: "selected-memory-model" },
     onStageError: ({ error }) => {
       throw error;
     },

@@ -285,6 +285,7 @@ test(
       let systemValue = "system-before";
       let revision = "before";
       let activation = ACTIVATION.PENDING;
+      let partial = false;
       const path = `/api${CONFIG_PARAMS_API}`;
       const response = (scope, value) => ({
         ok: true,
@@ -301,7 +302,16 @@ test(
           const url = new URL(request.url());
           if (url.pathname === activationPath) {
             await route.fulfill({
-              json: { ok: true, activation: { revision, state: activation } },
+              json: {
+                ok: true,
+                activation: {
+                  revision,
+                  state: activation,
+                  modelRevision:
+                    partial || activation === ACTIVATION.APPLIED ? revision : "earlier",
+                  activeRevision: activation === ACTIVATION.APPLIED ? revision : "earlier",
+                },
+              },
             });
           } else if (request.method() === "PUT") {
             await releaseSave.promise;
@@ -333,6 +343,9 @@ test(
       await system.click();
       await expect(value).toHaveValue("system-before");
       await expect(page.getByRole("status")).toContainText("waiting to take effect");
+      partial = true;
+      await expect(page.getByRole("status")).toContainText("Model connections are updated");
+      partial = false;
       activation = ACTIVATION.APPLIED;
       await expect(page.getByRole("status")).toContainText("was confirmed active");
       await user.click();
@@ -367,8 +380,11 @@ test(
       assert.equal(systemReads, 3);
       await expect(page.getByRole("status")).toContainText("could not release its resources");
       activation = ACTIVATION.PENDING;
+      partial = true;
       await page.getByRole("status").getByRole("button", { name: "Refresh" }).click();
-      await expect(page.getByRole("status")).toContainText("waiting to take effect");
+      await expect(page.getByRole("status")).toContainText(
+        "Other settings are waiting for current tasks to finish",
+      );
       await value.fill("local-draft");
       revision = "other-admin";
       systemValue = "other-admin-settings";

@@ -8,6 +8,8 @@ import { text } from "@noobot/shared/value";
 import { applyConfigParamsUpdate, createConfigParamsSnapshot } from "@noobot/agent-config-protocol";
 
 export function createConfigScopeService({
+  runBotOperation,
+  runConfigWrite,
   readSystemConfigParams,
   readUserConfigParams,
   saveSystemConfigParams,
@@ -35,7 +37,8 @@ export function createConfigScopeService({
       error.statusCode = 400;
       throw error;
     }
-    const payload = await readUserConfigParams({ userId, createIfMissing });
+    const read = () => readUserConfigParams({ userId, createIfMissing });
+    const payload = await (createIfMissing ? runConfigWrite(read) : read());
     return { scope, userId, payload };
   }
 
@@ -45,6 +48,10 @@ export function createConfigScopeService({
       const saved = await saveSystemConfigParams({ ...update, revision });
       return { scope: "system", userId: "", ...saved };
     }
+    return runConfigWrite(() => runBotOperation(() => updateUserParams(req, update)));
+  }
+
+  async function updateUserParams(req, update) {
     const {
       scope,
       userId,

@@ -52,10 +52,7 @@ export async function finalizeAgentTurn({
     turnPersistence,
     runtimeEventListener,
     runConfig: resolvedRunConfig,
-    userConfig: {
-      ...userConfig,
-      ...(resolvedRunConfig.memoryModel ? { memoryModel: resolvedRunConfig.memoryModel } : {}),
-    },
+    userConfig,
     lifecycle,
     persistenceScope,
   });

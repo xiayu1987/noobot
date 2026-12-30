@@ -18,7 +18,25 @@ import {
   identity,
 } from "./partition-bot-assembly.test-helpers.js";
 
-test("system parameters wait for a handed-off task while HTTP remains available", async (t) => {
+test("concurrent shutdown shares cleanup and retries only failed steps", async (t) => {
+  const { service } = await createPartitionBotFixture(t);
+  const { bot } = await service.rebuildRuntimeConfig();
+  const runner = t.mock.method(bot.sessionRunner, "close");
+  const session = t.mock.method(bot.sessionRuntime, "close");
+  runner.mock.mockImplementationOnce(async () => {
+    throw new Error("runner failed");
+  });
+  const first = bot.drainBackgroundTasks();
+  assert.equal(bot.drainBackgroundTasks(), first);
+  await assert.rejects(first, /runner failed/);
+  assert.equal(session.mock.callCount(), 0);
+  await Promise.all([bot.drainBackgroundTasks(), bot.close(), bot.close()]);
+  await service.closeRuntime();
+  assert.equal(runner.mock.callCount(), 2);
+  assert.equal(session.mock.callCount(), 1);
+});
+
+test("a handed-off task allows model rotation but protects storage during runtime replacement", async (t) => {
   const fixture = await createPartitionBotFixture(t);
   const { service, access, state } = fixture;
   const { bot } = await service.rebuildRuntimeConfig();
@@ -47,14 +65,24 @@ test("system parameters wait for a handed-off task while HTTP remains available"
         foregroundMs: 5,
         overdueMs: 60000,
         execution: {
-          owner: bot,
+          owner: bot.taskOwner,
           start: () => ({ completion: completed.promise, cancel }),
         },
       }),
     );
     assert.equal(handedOff.kind, "accepted");
     const { revision } = service.readSystemConfigParams();
-    await service.saveSystemConfigParams({ revision, values: {} });
+    const values = { OPENAI_API_KEY: "test-new", OPENAI_API_ADDRESS: "https://next.example/v1" };
+    const saved = await service.saveSystemConfigParams({ revision, values });
+    assert.equal(service.readSystemConfigParamsActivation().state, ACTIVATION.APPLIED);
+    assert.equal(bot.readActiveConfig().modelRevision, saved.revision);
+    assert.equal(fixture.assemblyAttempts, 1);
+    assert.equal(state.bot, bot);
+    assert.equal(cancel.mock.callCount(), 0);
+    await service.saveSystemConfigParams({
+      revision: saved.revision,
+      values: { ...values, OTHER_PARAM: "changed" },
+    });
     await waitForCondition(() => fixture.assemblyAttempts === 2);
 
     await withTestServer(app, async (baseUrl) => {

@@ -173,13 +173,14 @@ export function createMeasuredFetch({
     const method = (init.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
     if (method !== "POST") return fetchImpl(input, init);
     const url = requestUrl(input);
+    const endpoint = new URL(url);
     const signal = init.signal ?? (input instanceof Request ? input.signal : undefined);
     const requestBody = init.body ?? (input instanceof Request ? input.body : undefined);
     const scope = JSON.stringify([
       invocation.sessionId,
       invocation.parentSessionId,
-      new URL(url).origin,
-      new URL(url).pathname,
+      endpoint.origin,
+      endpoint.pathname,
       model.model,
       invocation.flow,
       operationKind,
@@ -191,6 +192,7 @@ export function createMeasuredFetch({
       observe(type, payload);
     };
     emit(MODEL_REQUEST_EVENT.STARTED, {
+      endpointHost: endpoint.host,
       prefix: measureRequestPrefix(previousBodies, scope, requestBody),
     });
     let finished = false;

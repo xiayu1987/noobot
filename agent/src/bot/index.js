@@ -18,30 +18,44 @@ import { closeOwnedTasks } from "../runtime/tool-tasks/task-supervisor.js";
 
 export * as hook from "./hook/index.js";
 
+function cleanupStep(operation) {
+  let pending;
+  return () =>
+    (pending ??= Promise.try(operation).catch((error) => {
+      pending = undefined;
+      throw error;
+    }));
+}
+
 export class BotManager {
   constructor(
     globalConfig,
     {
       globalConfigRaw = null,
       systemConfigParams,
+      readActiveConfig,
+      taskOwner,
       startupContext,
       pluginRuntimeBundle,
       connectorAccessPort = null,
       createSessionRuntime,
       now,
-      retainBackgroundTask,
     } = {},
   ) {
     if (!isFunction(createSessionRuntime))
       throw new TypeError("BotManager requires createSessionRuntime");
-    this.configService = new ConfigService({ systemConfigParams });
-    this.globalConfig = globalConfig;
+    this.configService = new ConfigService({ systemConfigParams, readActiveConfig });
+    this.readActiveConfig = readActiveConfig;
+    Object.defineProperty(this, "globalConfig", {
+      enumerable: true,
+      get: () => readActiveConfig?.().globalConfig ?? globalConfig,
+    });
+    this.taskOwner = taskOwner ?? this;
 
     this.globalConfigRaw = globalConfigRaw;
     this.startupContext = startupContext;
     this.pluginRuntimeBundle = pluginRuntimeBundle;
     this.connectorAccessPort = connectorAccessPort;
-    this.retainBackgroundTask = retainBackgroundTask;
     const scopedSessionRoots = pluginRuntimeBundle?.scopedSessionRoots;
     if (!Array.isArray(scopedSessionRoots) || !scopedSessionRoots.length) {
       throw new TypeError("BotManager requires pluginRuntimeBundle.scopedSessionRoots");
@@ -65,7 +79,9 @@ export class BotManager {
         ]),
       ),
     };
-    this.memory = new MemoryManager(globalConfig);
+    this.memory = new MemoryManager(globalConfig, {
+      configService: this.configService,
+    });
     this.skill = new SkillService(globalConfig);
 
     this.workspaceService = new WorkspaceService({
@@ -101,14 +117,23 @@ export class BotManager {
     return this.sessionRunner.runConfigPluginPreparer.readRuntimeParamReceipt(pluginId, paramId);
   }
 
-  async drainBackgroundTasks() {
-    await this.sessionRunner.close();
-    await closeOwnedTasks(this);
+  #closeRunner = cleanupStep(() => this.sessionRunner.close());
+  #closeSession = cleanupStep(() => this.sessionRuntime.close());
+  #drainRequested = false;
+  #drain = cleanupStep(async () => {
+    await this.#closeRunner();
+    await closeOwnedTasks(this.taskOwner);
+  });
+
+  drainBackgroundTasks() {
+    this.#drainRequested = true;
+    return this.#drain();
   }
 
   async close() {
-    await this.drainBackgroundTasks();
-    await this.sessionRuntime.close();
+    await this.#closeRunner();
+    if (this.taskOwner === this || this.#drainRequested) await this.#drain();
+    await this.#closeSession();
   }
 
   getWorkspacePath(userId) {

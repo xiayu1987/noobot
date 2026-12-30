@@ -4,9 +4,10 @@
  * SPDX-License-Identifier: MIT
  */
 import { randomUUID } from "node:crypto";
-import { createModelRequestExecutor } from "@noobot/model-runtime";
+import { createModelRequestExecutor, normalizeRuntimeModelSpec } from "@noobot/model-runtime";
 import {
   MODEL_ERROR_CODE,
+  MODEL_REQUEST_EVENT,
   MODEL_CONTEXT_SEQUENCE_POLICY,
   MODEL_ERROR_KIND,
   isModelRetryEvent,
@@ -119,12 +120,30 @@ function buildRequestMetadata(modelState, invocation) {
   };
 }
 
-function createModelPort({ resolveTurnModelSpec, modelState, observationPort }) {
-  const executor = createModelRequestExecutor({
-    credentialPort: createCredentialPort(),
-    observationPort,
-    providerRuntime: { fetchImpl: modelState.runtime.sharedTools.fetch },
-  });
+function createModelPort({ resolveTurnModelSpec, modelState, observationPort, configService }) {
+  const { runtime } = modelState;
+  let cached;
+  function executorFor(revision, userRevision) {
+    if (cached && cached.revision === revision && cached.userRevision === userRevision)
+      return cached.executor;
+    const executor = createModelRequestExecutor({
+      credentialPort: createCredentialPort(),
+      observationPort: {
+        emit(type, payload) {
+          if (type !== MODEL_REQUEST_EVENT.STARTED || !revision)
+            return observationPort.emit(type, payload);
+          return observationPort.emit(type, {
+            ...payload,
+            configRevision: revision,
+            ...(userRevision ? { userConfigRevision: userRevision } : {}),
+          });
+        },
+      },
+      providerRuntime: { fetchImpl: runtime.sharedTools.fetch },
+    });
+    cached = { revision, userRevision, executor };
+    return executor;
+  }
   const port = {
     async invoke({
       model,
@@ -135,7 +154,12 @@ function createModelPort({ resolveTurnModelSpec, modelState, observationPort }) 
       invocation,
       operation,
     } = {}) {
-      const requestModelSpec = requireModelSpec(model || resolveTurnModelSpec());
+      const selection = requireModelSpec(model || resolveTurnModelSpec());
+      const connection = configService?.resolveModelConnection(selection, runtime.userConfig);
+      const requestModelSpec = connection
+        ? requireModelSpec(normalizeRuntimeModelSpec(connection.model))
+        : selection;
+      const executor = executorFor(connection?.revision, connection?.userRevision);
       const binding = createToolNameBinding({
         tools,
         historyToolIds: collectToolMessageIds(messages),
@@ -209,6 +233,7 @@ function createModelPort({ resolveTurnModelSpec, modelState, observationPort }) 
 function createAgentModelPort(modelState) {
   return createModelPort({
     modelState,
+    configService: modelState.runtime.botManager?.configService,
     observationPort: createConversationObservationPort({ modelState }),
     resolveTurnModelSpec: () => modelState.activeModelSpec,
   });
@@ -225,6 +250,7 @@ export function createAgentAuxiliaryModelPort({ modelSpec, modelState }) {
   };
   return createModelPort({
     modelState: auxiliaryModelState,
+    configService: auxiliaryModelState.runtime.configService,
     observationPort: createObservationPort({ modelState: auxiliaryModelState }),
     resolveTurnModelSpec: () => auxiliaryModelSpec,
   });

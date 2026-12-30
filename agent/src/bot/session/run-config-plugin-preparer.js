@@ -118,6 +118,7 @@ export class RunConfigPluginPreparer {
       createDetachedSubSessionRunner,
     } = input;
     this.globalConfig = globalConfig;
+    this.configService = input.configService;
     this.workspaceService = workspaceService;
     this.loadedDynamicPlugins = loadedDynamicPlugins;
     this.createPluginResolveModelMessages = createPluginResolveModelMessages;
@@ -136,7 +137,10 @@ export class RunConfigPluginPreparer {
   }
 
   createConfigPlan({ runConfig = {}, userConfig = {} } = {}) {
-    const effectiveConfig = mergeConfig(this.globalConfig, plainObject(userConfig));
+    const effectiveConfig = mergeConfig(
+      this.configService?.globalConfigFor?.(userConfig) ?? this.globalConfig,
+      plainObject(userConfig),
+    );
     const entries = listLoadedNoobotPluginEntries(this.loadedDynamicPlugins);
     const plan = createPluginConfigPlan({
       runConfig,

@@ -3,6 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import { randomUUID } from "node:crypto";
 import { BotManager } from "#agent/bot";
 import { PLUGIN_RUNTIME_PARAM_CONSUMER_STATE } from "@noobot/plugin-protocol";
 import { createPartitionSessionServices } from "noobot-agent/session";
@@ -189,10 +190,18 @@ export async function createAppDependencies({
     writeScopedConfigParams,
     buildScopedConfigParamsResponse,
   } = createConfigScopeService({
+    runBotOperation: serviceBotAccess.runOperation,
+    runConfigWrite,
     readSystemConfigParams,
     readUserConfigParams,
     saveSystemConfigParams,
-    writeUserConfigParams,
+    async writeUserConfigParams(input) {
+      const owner = serviceBotAccess.getRetainedBot();
+      const basePath = owner.getWorkspacePath(input.userId);
+      const saved = await writeUserConfigParams(input);
+      owner.configService.publishUserParams(basePath, saved.values, randomUUID());
+      return saved;
+    },
     collectConfigTemplateKeys,
     collectUserConfigTemplateKeys,
     buildConfigParamCatalog,

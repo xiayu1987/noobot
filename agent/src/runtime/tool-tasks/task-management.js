@@ -20,7 +20,6 @@ import { notifyTaskOwner, observeTaskOwner } from "./task-notifications.js";
 import { TaskRepository, readTaskOwners } from "./task-repository.js";
 
 const stopping = new Map();
-const scheduled = new Map();
 const pending = (task) => ["stopping", "reconciling"].includes(task.operation);
 const keyOf = (scope, id) => JSON.stringify([scope.userId, scope.sessionId, scope.sessionDir, id]);
 const policy = () => TIME_THRESHOLDS.tools;
@@ -51,7 +50,8 @@ async function evidence(owner, entry, deadline) {
     if (verified === timeout) return "unresponsive";
     if (verified) return "alive";
     return "missing";
-  } catch {
+  } catch (error) {
+    process.emitWarning(error);
     return "unresponsive";
   }
 }
@@ -75,29 +75,67 @@ function assessment(record, proof) {
   };
 }
 
-function createTaskObservation({ local, admitting, recover }) {
+function remoteSupervisorAlive(owner) {
+  const supervisor = owner?.supervisorResource;
+  return Boolean(
+    supervisor && supervisor.pid !== process.pid && processResourceMatches(supervisor),
+  );
+}
+
+function createTaskObservation({ local, admitting, recover, removing }) {
   const observed = new Map();
+  const scheduled = new Map();
+  const inFlight = new Map();
+  async function track(scope, operation) {
+    const key = scope.sessionDir;
+    const jobs = inFlight.get(key) ?? new Set();
+    inFlight.set(key, jobs);
+    jobs.add(operation);
+    try {
+      return await operation;
+    } finally {
+      jobs.delete(operation);
+      if (!jobs.size) inFlight.delete(key);
+    }
+  }
+  function cancelRetry(key) {
+    clearTimeout(scheduled.get(key)?.timer);
+    scheduled.delete(key);
+  }
+  async function drainObservations(scope) {
+    for (const [key, watch] of observed) {
+      if (watch.sessionDir === scope.sessionDir) unwatch(key);
+    }
+    for (const [key, retry] of scheduled) {
+      if (retry.sessionDir === scope.sessionDir) cancelRetry(key);
+    }
+    const jobs = inFlight.get(scope.sessionDir);
+    if (jobs) await Promise.all(jobs);
+  }
   function forget(scope, id) {
     const key = keyOf(scope, id);
+    unwatch(key);
+    cancelRetry(key);
+  }
+  function unwatch(key) {
     const watch = observed.get(key);
     clearTimeout(watch?.timer);
     watch?.unsubscribe?.();
     observed.delete(key);
-    clearTimeout(scheduled.get(key));
-    scheduled.delete(key);
   }
-  async function observe(scope, task, owner) {
+  async function observe(scope, task, owner, remoteAlive) {
     const key = keyOf(scope, task.taskId);
     if (
+      removing(scope) ||
       terminal(task.status) ||
       observed.has(key) ||
       local(scope, task.taskId) ||
       admitting(scope, task)
     )
       return;
-    owner ??= await new TaskRepository(scope).owner(task.taskId);
-    if (!owner || observed.has(key) || local(scope, task.taskId)) return;
-    const watch = {};
+    owner ??= await track(scope, new TaskRepository(scope).owner(task.taskId));
+    if (!owner || removing(scope) || observed.has(key) || local(scope, task.taskId)) return;
+    const watch = { sessionDir: scope.sessionDir };
     observed.set(key, watch);
     async function check() {
       if (observed.get(key) !== watch) return;
@@ -115,10 +153,10 @@ function createTaskObservation({ local, admitting, recover }) {
         process.emitWarning(error);
       }
     }
-    if (owner.notificationId && owner.supervisorResource?.pid !== process.pid) {
+    if (owner.notificationId && (remoteAlive ?? remoteSupervisorAlive(owner))) {
       watch.unsubscribe = observeTaskOwner(owner.notificationId, async () => {
         watch.unsubscribe = undefined;
-        await check();
+        await track(scope, check());
         if (!watch.timer && observed.get(key) === watch) observed.delete(key);
       });
     }
@@ -136,7 +174,7 @@ function createTaskObservation({ local, admitting, recover }) {
       }
       watch.timer = setTimeout(
         async () => {
-          await check();
+          await track(scope, check());
           arm();
         },
         Math.max(1, next - Date.now()),
@@ -145,23 +183,45 @@ function createTaskObservation({ local, admitting, recover }) {
     }
     arm();
   }
-  return { observe, forget };
+  function schedule(scope, task, delay = policy().taskRecoveryMs, options = {}) {
+    const key = keyOf(scope, task.taskId);
+    cancelRetry(key);
+    if (
+      removing(scope) ||
+      terminal(task.status) ||
+      (!pending(task) && task.status === "running" && !options.reviewResource) ||
+      delay > policy().taskRecoveryMs * 16
+    )
+      return;
+    const ms =
+      pending(task) && !options.retryRead ? Math.max(0, task.deadlineAt - Date.now()) : delay;
+    async function retry() {
+      scheduled.delete(key);
+      try {
+        const latest = await new TaskRepository(scope).detail(task.taskId);
+        if (terminal(latest.status)) forget(scope, latest.taskId);
+        else await recover(scope, latest, { delay: pending(task) ? undefined : delay * 2 });
+      } catch (error) {
+        if (["ENOENT", "ENOTDIR"].includes(error.code) || error instanceof RangeError) return;
+        process.emitWarning(error);
+        if (!scheduled.has(key)) schedule(scope, task, delay * 2, { ...options, retryRead: true });
+      }
+    }
+    const timer = setTimeout(() => track(scope, retry()), ms);
+    timer.unref();
+    scheduled.set(key, { timer, sessionDir: scope.sessionDir });
+  }
+  const queued = (scope, task) => !pending(task) && scheduled.has(keyOf(scope, task.taskId));
+  return { observe, forget, schedule, queued, drainObservations };
 }
 
-function remoteSupervisorOwnsLifecycle(task, owner) {
-  const supervisor = owner?.supervisorResource;
-  return (
-    task.operation === "idle" &&
-    task.status === "running" &&
-    !owner?.resource &&
-    supervisor &&
-    supervisor.pid !== process.pid &&
-    processResourceMatches(supervisor)
-  );
-}
-
-export function createTaskManagement({ local, publish, waitForTask, admitting }) {
-  const { observe, forget } = createTaskObservation({ local, admitting, recover });
+export function createTaskManagement({ local, publish, waitForTask, admitting, removing }) {
+  const { observe, forget, schedule, queued, drainObservations } = createTaskObservation({
+    local,
+    admitting,
+    recover,
+    removing,
+  });
   async function write(scope, record, change, result) {
     const repository = new TaskRepository(scope);
     try {
@@ -172,33 +232,6 @@ export function createTaskManagement({ local, publish, waitForTask, admitting })
       if (error.code !== "BACKGROUND_TASK_CONFLICT") throw error;
       return repository.detail(record.taskId);
     }
-  }
-  function schedule(scope, task, delay = policy().taskRecoveryMs, retryRead = false) {
-    const key = keyOf(scope, task.taskId);
-    clearTimeout(scheduled.get(key));
-    scheduled.delete(key);
-    if (
-      terminal(task.status) ||
-      (!pending(task) && task.status === "running") ||
-      delay > policy().taskRecoveryMs * 16
-    )
-      return;
-    const ms =
-      pending(task) && !retryRead ? Math.max(0, (task.deadlineAt ?? 0) - Date.now()) : delay;
-    const timer = setTimeout(async () => {
-      scheduled.delete(key);
-      try {
-        const latest = await new TaskRepository(scope).detail(task.taskId);
-        if (terminal(latest.status)) forget(scope, latest.taskId);
-        else await recover(scope, latest, { delay: delay * 2 });
-      } catch (error) {
-        if (["ENOENT", "ENOTDIR"].includes(error.code) || error instanceof RangeError) return;
-        process.emitWarning(error);
-        if (!scheduled.has(key)) schedule(scope, task, delay * 2, true);
-      }
-    }, ms);
-    timer.unref();
-    scheduled.set(key, timer);
   }
   async function finish(scope, task, proof, delay) {
     const repo = new TaskRepository(scope);
@@ -211,11 +244,13 @@ export function createTaskManagement({ local, publish, waitForTask, admitting })
       )
         return current;
       const patch = assessment(current, proof);
+      const reviewResource =
+        proof === "alive" && (patch.health === "overdue" || patch.operation === "stop_failed");
       if (
         !pending(current) &&
         Object.entries(patch).every(([key, value]) => key === "checkedAt" || current[key] === value)
       ) {
-        schedule(scope, current, delay);
+        schedule(scope, current, delay, { reviewResource });
         return current;
       }
       const next = await write(scope, current, patch);
@@ -225,11 +260,11 @@ export function createTaskManagement({ local, publish, waitForTask, admitting })
         next.operationId === task.operationId
       )
         continue;
-      schedule(scope, next, delay);
+      schedule(scope, next, delay, { reviewResource });
       return next;
     }
   }
-  async function recover(scope, task, { delay, owner } = {}) {
+  async function recover(scope, task, { delay, owner, remoteAlive } = {}) {
     if (admitting(scope, task)) return task;
     const entry = local(scope, task.taskId);
     if (pending(task) && task.deadlineAt > Date.now()) {
@@ -237,10 +272,17 @@ export function createTaskManagement({ local, publish, waitForTask, admitting })
       schedule(scope, task);
       return task;
     }
-    if (entry && task.operation === "idle") return task;
-    if (!pending(task) && scheduled.has(keyOf(scope, task.taskId))) return task;
+    if (entry && task.operation === "idle" && (task.health !== "overdue" || !entry.resource))
+      return task;
     owner ??= await new TaskRepository(scope).owner(task.taskId);
-    if (!entry && remoteSupervisorOwnsLifecycle(task, owner)) return task;
+    if (
+      !entry &&
+      task.operation === "idle" &&
+      task.status === "running" &&
+      !owner?.resource &&
+      (remoteAlive ?? remoteSupervisorAlive(owner))
+    )
+      return task;
     const deadline = pending(task) ? task.deadlineAt : Date.now() + policy().taskReconcileMs;
     const proof = await evidence(owner, entry, deadline);
     return finish(scope, task, proof, delay);
@@ -287,13 +329,26 @@ export function createTaskManagement({ local, publish, waitForTask, admitting })
   async function reconcile(scope) {
     const records = [];
     for (const { task, owner } of await readTaskOwners(scope)) {
-      const current = await recover(scope, task, { owner });
+      const remoteAlive = remoteSupervisorAlive(owner);
+      const current = queued(scope, task)
+        ? task
+        : await recover(scope, task, { owner, remoteAlive });
       records.push(current);
-      await observe(scope, current, owner);
+      await observe(scope, current, owner, remoteAlive);
     }
     return records;
   }
-  return { stopTask, reconcileTask, reconcile, dispatch, schedule, observe, forget };
+  return {
+    stopTask,
+    reconcileTask,
+    reconcile,
+    recover,
+    dispatch,
+    schedule,
+    observe,
+    forget,
+    drainObservations,
+  };
 }
 
 function isUnboundWindowsTree(resource) {

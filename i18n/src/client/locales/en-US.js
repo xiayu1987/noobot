@@ -179,6 +179,12 @@ export const enUSMessages = {
     loadParamsFailed: "Failed to load params",
     saveParamsFailed: "Failed to save params",
     paramsSaved: "Parameters saved",
+    activeParamsVersions: "Model connections {model} · Runtime {runtime}",
+    modelParamsApplied:
+      "Model connections are updated. Other settings are waiting for current tasks to finish.",
+    savedParamsVersion:
+      "Saved revision {revision}. Changing the model endpoint sends context to the new address on the next model call.",
+    modelParamsStillActive: "Model connection settings are active.",
     systemParamsActivation: {
       pending: "This saved revision is waiting to take effect.",
       applied: "This saved revision was confirmed active.",
