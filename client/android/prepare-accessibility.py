@@ -7,8 +7,10 @@ import pathlib
 import sys
 
 
-def generate(source, destination):
+def generate(source, risk_levels, interaction_limits, destination):
+    timing = json.loads(pathlib.Path(interaction_limits).read_text(encoding="utf-8"))
     contract = json.loads(pathlib.Path(source).read_text(encoding="utf-8"))
+    contract["riskLevels"] = json.loads(pathlib.Path(risk_levels).read_text(encoding="utf-8")).values()
     operations = contract["operations"]
     categories = {operation: category for category, names in contract["categories"].items()
                   for operation in names}
@@ -35,13 +37,18 @@ def generate(source, destination):
         for name, (minimum, maximum) in contract[kind].items():
             lines.append(f'        "{name}" to {minimum}{suffix}..{maximum}{suffix},')
         lines.append("    )")
-    for name in ("longFields", "directions", "granularities"):
+    for name in ("longFields", "directions", "granularities", "riskLevels", "presentationFields"):
         values = ", ".join(json.dumps(value) for value in contract[name])
         lines.append(f"    val {name} = setOf({values})")
-    for name in ("snapshotPattern", "riskLevel", "taskScopePattern", "packageNamePattern"):
+    for name in ("snapshotPattern", "policyVersion", "taskScopePattern", "packageNamePattern",
+                 "presentationOperation", "foregroundTarget"):
         lines.append(f"    const val {name} = {json.dumps(contract[name])}")
     for name, value in contract["limits"].items():
         lines.append(f"    const val {name} = {value}")
+    for name in ("accessibilityExecutionLeaseMs", "userInteractionTimeoutMs"):
+        if type(timing[name]) is not int or timing[name] <= 0:
+            raise ValueError(f"Invalid time limit: {name}")
+        lines.append(f"    const val {name} = {timing[name]}L")
     lines.append("}")
     target = pathlib.Path(destination) / "dev/noobot/mobile/AccessibilityContract.kt"
     target.parent.mkdir(parents=True, exist_ok=True)

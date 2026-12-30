@@ -3,18 +3,15 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import accessibilityEvidence from "./accessibility-evidence.json" with { type: "json" };
+import levels from "./risk-levels.json" with { type: "json" };
 import { isRestrictedHostExecutionView } from "@noobot/execution-isolation-protocol/execution-views";
 import { text, isPlainObject } from "@noobot/shared/value";
 
 export const SECURITY_ASSESSMENT_PROTOCOL_NAME = "noobot.security-assessment";
 export const SECURITY_ASSESSMENT_PROTOCOL_VERSION = 1;
 
-export const SECURITY_RISK_LEVEL = Object.freeze({
-  LOW: "low",
-  MEDIUM: "medium",
-  HIGH: "high",
-  CRITICAL: "critical",
-});
+export const SECURITY_RISK_LEVEL = Object.freeze(levels);
 
 export const SECURITY_RISK_LEVELS = Object.freeze([
   SECURITY_RISK_LEVEL.LOW,
@@ -27,6 +24,7 @@ export const SECURITY_EVIDENCE_SOURCE = Object.freeze({
   MODEL_DECLARATION: "model_declaration",
   TOOL_PROFILE: "tool_profile",
   EXECUTION_VIEW: "execution_view",
+  ACCESSIBILITY_OPERATION: "accessibility_operation",
   NORMALIZED_RESOURCE: "normalized_resource",
 });
 
@@ -61,7 +59,7 @@ const TOOL_BASELINE_PROFILES = Object.freeze({
   patch_file: SECURITY_RISK_LEVEL.MEDIUM,
   execute_script: SECURITY_RISK_LEVEL.MEDIUM,
   execute_adb_shell: SECURITY_RISK_LEVEL.CRITICAL,
-  execute_android_accessibility: SECURITY_RISK_LEVEL.CRITICAL,
+  execute_android_accessibility: SECURITY_RISK_LEVEL.LOW,
   execute_native_script: SECURITY_RISK_LEVEL.MEDIUM,
 });
 
@@ -123,6 +121,28 @@ export function classifyToolExecutionRisk({ toolName = "", executionView = "" } 
       : SECURITY_RISK_LEVEL.MEDIUM;
   }
   return classifyToolCallBaselineRisk({ toolName: name });
+}
+
+const accessibilityReads = new Set(["capabilities", "events", "windows", "snapshot", "wait"]);
+const accessibilityNavigation = new Set(["launchApp", "home", "back"]);
+const searchLabels = new Set(accessibilityEvidence.searchLabels);
+
+export function classifyAccessibilityRisk({ operation, node }) {
+  const { LOW, MEDIUM, HIGH, CRITICAL } = SECURITY_RISK_LEVEL;
+  if (node?.redacted || node?.restricted || node?.labelTruncated) return CRITICAL;
+  if (accessibilityReads.has(operation)) return LOW;
+  if (accessibilityNavigation.has(operation)) return MEDIUM;
+  if (operation === "screenshot") return HIGH;
+  if (!node) return CRITICAL;
+  if (operation === "scroll") return LOW;
+  if (operation === "selectText") return MEDIUM;
+  if (operation !== "click" && operation !== "setText") return CRITICAL;
+  const label = text(node.label).toLowerCase();
+  const evidence = `${label} ${text(node.viewId).toLowerCase()}`;
+  if (accessibilityEvidence.criticalTerms.some((term) => evidence.includes(term))) return CRITICAL;
+  if (accessibilityEvidence.highTerms.some((term) => evidence.includes(term))) return HIGH;
+  if (searchLabels.has(label) || (operation === "setText" && node.editable === true)) return MEDIUM;
+  return CRITICAL;
 }
 
 export function classifyResourceRisk({ operation, scope } = {}) {
@@ -224,6 +244,20 @@ export function createSecurityAssessment({ toolName = "", args = {} } = {}) {
       },
     ],
   });
+}
+
+export function assessSecurityStep(assessment, evidence) {
+  assertSecurityAssessment(assessment);
+  const previous = assessment.evidence.find((item) => item.source === evidence.source);
+  const step = buildAssessment({
+    toolName: assessment.toolName,
+    evidence: [...assessment.evidence.filter((item) => item !== previous), evidence],
+  });
+  const peak =
+    previous && maxSecurityRiskLevel(previous.riskLevel, evidence.riskLevel) === previous.riskLevel
+      ? assessment
+      : step;
+  return { step, peak };
 }
 
 export function raiseSecurityAssessment(assessment, evidence) {

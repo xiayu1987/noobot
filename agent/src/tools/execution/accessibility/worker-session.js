@@ -17,7 +17,39 @@ async function dispatch(message, broker) {
   }
 }
 
-export async function runWorkerSession({ worker, broker, signal, assertSession, close }) {
+export function createScriptClock() {
+  let start = performance.now();
+  let timer;
+  let expire;
+  const elapsed = () => performance.now() - start;
+  const resume = () => {
+    if (expire) timer = setTimeout(expire, limits.durationMs - elapsed());
+  };
+  return {
+    elapsed,
+    start(onTimeout) {
+      expire = onTimeout;
+      resume();
+    },
+    stop() {
+      expire = undefined;
+      clearTimeout(timer);
+    },
+    async wait(ask) {
+      if (elapsed() >= limits.durationMs) throw accessibilityError("SCRIPT_TIMEOUT");
+      const since = performance.now();
+      clearTimeout(timer);
+      try {
+        return await ask();
+      } finally {
+        start += performance.now() - since;
+        resume();
+      }
+    },
+  };
+}
+
+export async function runWorkerSession({ worker, broker, signal, assertSession, close, clock }) {
   let inflight;
   let checkingSession;
   let ended = false;
@@ -70,10 +102,9 @@ export async function runWorkerSession({ worker, broker, signal, assertSession, 
   const exit = (code) => {
     if (!ended) failure(accessibilityError(`SCRIPT_WORKER_EXIT_${code}`));
   };
-  let timer;
   let sessionTimer;
   try {
-    timer = setTimeout(() => failure(accessibilityError("SCRIPT_TIMEOUT")), limits.durationMs);
+    clock.start(() => failure(accessibilityError("SCRIPT_TIMEOUT")));
     sessionTimer = setInterval(monitor, limits.monitorMs);
     signal.addEventListener("abort", cancel, { once: true });
     worker.on("error", failure);
@@ -83,7 +114,7 @@ export async function runWorkerSession({ worker, broker, signal, assertSession, 
     return await outcome;
   } finally {
     ended = true;
-    clearTimeout(timer);
+    clock.stop();
     clearInterval(sessionTimer);
     signal.removeEventListener("abort", cancel);
     broker.close();

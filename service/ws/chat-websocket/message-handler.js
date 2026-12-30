@@ -140,8 +140,7 @@ export function createMessageHandler({
   async function dispatch(command) {
     const { commandType, identity } = command;
     if (commandType === AGENT_COMMAND.INTERACTION_RESPONSE) {
-      handleInteractionResponse(command);
-      return;
+      return handleInteractionResponse(command);
     }
     const activeRun = findCommandRun(canonicalRunOwnerId, commandType, identity);
     const owner = runOperations.get(activeRun);

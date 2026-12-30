@@ -7,7 +7,52 @@ import contract from "./android-accessibility-contract.json" with { type: "json"
 import { ANDROID_ACCESSIBILITY_SCRIPT_LENGTH } from "@noobot/shared/length-thresholds";
 import { ANDROID_ACCESSIBILITY_SCRIPT_TIME } from "@noobot/shared/time-thresholds";
 
-export const ACCESSIBILITY_RISK_LEVEL = contract.riskLevel;
+export const ACCESSIBILITY_POLICY_VERSION = contract.policyVersion;
+export const ACCESSIBILITY_FOREGROUND_TARGET = contract.foregroundTarget;
+
+export function accessibilityTarget(request, binding) {
+  const { required, optional } = contract.operations[request.operation];
+  let target;
+  if (required.includes("snapshotId")) target = binding.packageName;
+  else if (required.includes("packageName")) target = request.packageName;
+  else if (
+    optional.includes("expectedPackageName") &&
+    Object.hasOwn(request, "expectedPackageName")
+  )
+    target = request.expectedPackageName;
+  else return ACCESSIBILITY_FOREGROUND_TARGET;
+  if (!validPackageName(target)) throw accessibilityError("UI_INVALID_PARAMETERS");
+  return target;
+}
+
+export function accessibilityPresentation(fields) {
+  if (
+    Object.keys(fields).length !== contract.presentationFields.length ||
+    !contract.presentationFields.every(
+      (key) => typeof fields[key] === "string" && fields[key].trim(),
+    ) ||
+    (fields.app !== ACCESSIBILITY_FOREGROUND_TARGET && !validPackageName(fields.app))
+  ) {
+    throw accessibilityError("UI_INVALID_PARAMETERS");
+  }
+  return {
+    ...fields,
+    operation: contract.presentationOperation,
+    policyVersion: contract.policyVersion,
+  };
+}
+
+export function accessibilityDecision(request, result) {
+  if (result.state !== "completed")
+    throw accessibilityError(result.error || "UI_PRESENTATION_FAILED");
+  if (
+    result.requestId !== request.requestId ||
+    result.interactionId !== request.interactionId ||
+    typeof result.confirmed !== "boolean"
+  )
+    throw accessibilityError("UI_INVALID_DECISION");
+  return { confirmed: result.confirmed };
+}
 
 export const ACCESSIBILITY_SCRIPT_LIMITS = Object.freeze({
   ...ANDROID_ACCESSIBILITY_SCRIPT_LENGTH,

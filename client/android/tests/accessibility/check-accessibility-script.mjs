@@ -12,7 +12,7 @@ import {
   activateRuntimeParams,
   createDefaultRuntimeParamsDocument,
 } from "@noobot/shared/runtime-params";
-import { ACCESSIBILITY_RISK_LEVEL } from "@noobot/execution-isolation-protocol/android-accessibility-script";
+import { ACCESSIBILITY_POLICY_VERSION } from "@noobot/execution-isolation-protocol/android-accessibility-script";
 import { runAccessibilityScript } from "./agent/src/tools/execution/accessibility/runtime.js";
 import { runDevice } from "./agent/src/tools/execution/runtime/device-task.js";
 import { readBridgeStatus } from "./agent/src/tools/execution/runtime/android-bridge.js";
@@ -72,7 +72,12 @@ try {
         }
         return runDevice(
           "accessibility",
-          { ...params, taskScope, riskLevel: ACCESSIBILITY_RISK_LEVEL },
+          {
+            ...params,
+            taskScope,
+            riskLevel: "critical",
+            policyVersion: ACCESSIBILITY_POLICY_VERSION,
+          },
           session,
           signal,
         );

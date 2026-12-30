@@ -15,9 +15,7 @@ import java.io.ByteArrayOutputStream
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.view.Display
-import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo as Node
 import org.json.JSONArray
 import org.json.JSONObject
@@ -53,18 +51,8 @@ private class UiTree(private val app: String) {
     var hasSensitive = false
         private set
     private var count = 0
-    private val reviewContext = StringBuilder()
-    fun eligible(approval: UiTaskApproval, op: String, index: Int): Boolean {
-        val target = rows.optJSONObject(index) ?: return false
-        val label = target.optString("label")
-        val node = nodes[index]
-        val ordinary = when {
-            op == "click" && node.isEditable && searchField.matches(label.trim()) -> "setText"
-            else -> op
-        }
-        return !target.optBoolean("labelTruncated") && approval.eligible(ordinary, label, reviewContext.toString())
-    }
-    private val searchField = Regex("搜索框|请输入搜索内容|请输入关键词|搜索关键词|Search field|Search box", RegexOption.IGNORE_CASE)
+    private val inputValues = mutableListOf<String>()
+    fun hasSameInputs(other: UiTree) = inputValues == other.inputValues
     fun fingerprint(operation: String): String {
         val result = JSONArray(rows.toString())
         if (AccessibilitySnapshotPolicy.ignoresScreenBounds(operation)) for (n in 0 until result.length()) {
@@ -95,10 +83,7 @@ private class UiTree(private val app: String) {
                 .put("label", "").put("enabled", false).put("actions", JSONArray()))
             return false
         }
-        if (node.isVisibleToUser) {
-            reviewContext.append(text).append(' ').append(node.contentDescription).append(' ')
-                .append(node.hintText).append(' ').append(node.viewIdResourceName).append('\n')
-        }
+        if (node.isVisibleToUser && node.isEditable) inputValues.add(node.text?.toString().orEmpty())
         var ancestor = parent
         var ownIndex = -1
         if (visible(node, text)) {
@@ -154,8 +139,6 @@ private fun AccessibilityService.targetPackage(request: JSONObject): String? = w
 
 internal class UiInteraction(private val service: AccessibilityService) {
     private val handler = Handler(Looper.getMainLooper())
-    private val manager by lazy { service.getSystemService(WindowManager::class.java) }
-    private val approval = UiTaskApproval()
     private val events = AccessibilityEvents()
     private val controls = AccessibilityControls(service)
     private var version = 0L
@@ -173,7 +156,6 @@ internal class UiInteraction(private val service: AccessibilityService) {
         if (AccessibilityEventPolicy.invalidatesSnapshot(type)) changed()
     }
     fun reset() {
-        approval.select("")
         events.clear()
         page = null
         cancel?.invoke()
@@ -196,7 +178,6 @@ internal class UiInteraction(private val service: AccessibilityService) {
         fun denied() = finish(uiError("UI_CAPABILITY_DENIED")
             .put("requiredCategory", AccessibilityContract.categories.getValue(op)))
         try {
-            approval.select(request.getString("taskScope"))
             if (op == "capabilities") {
                 if (scopes.values.any { it.allows(op) }) finish(controls.capabilities(scopes)) else denied()
                 return
@@ -204,7 +185,7 @@ internal class UiInteraction(private val service: AccessibilityService) {
             val app = service.targetPackage(request)
             val scope = scopes[app]
             when {
-                app == null -> finish(uiError("UI_UNAVAILABLE_OR_RESTRICTED"))
+                app == null || app == service.packageName -> finish(uiError("UI_UNAVAILABLE_OR_RESTRICTED"))
                 scope == null -> finish(uiError("UI_ACCESS_DENIED"))
                 !scope.allows(op) -> denied()
                 request.has("expectedPackageName") && request.getString("expectedPackageName") != app ->
@@ -264,32 +245,15 @@ internal class UiInteraction(private val service: AccessibilityService) {
                 val global = op in setOf("home", "back", "globalAction", "magnification", "softKeyboard", "gesture")
                 val capture = op == "screenshot"
                 val index = if (global || capture) -1 else request.getInt("nodeId") - 1
-                if (index in old.tree.restricted) finish(uiError("UI_NODE_RESTRICTED")) else review(old, index)
+                if (index in old.tree.restricted) finish(uiError("UI_NODE_RESTRICTED"))
+                else confirmed(old, index)?.let(finish)
             }
         }
-        private fun review(old: Snapshot, index: Int) {
-            val capture = op == "screenshot"
-            val label = when {
-                capture -> "窗口截图将发送给模型并可能保存在聊天中 / Image may be sent to AI and stored in chat"
-                index < 0 -> ""
-                else -> old.tree.rows.getJSONObject(index).toString()
-            }
-            val preview = read(app, old.window)
-            if (preview.window != old.window ||
-                preview.tree.rows.toString() != old.tree.rows.toString() || !valid())
-                return finish(uiError("UI_SNAPSHOT_STALE").put("stage", "preview"))
-            val reusable = index >= 0 && preview.tree.eligible(approval, op, index)
-            val arguments = JSONObject(request.toString()).apply {
-                listOf("id", "session", "target", "expiresAt", "taskScope").forEach { remove(it) }
-            }
-            Consent(this, reusable, "$app · $op\n$label\n$arguments") {
-                confirmed(old, index, reusable)
-            }.show()
-        }
-        private fun confirmed(old: Snapshot, index: Int, reusable: Boolean): JSONObject? {
+        private fun confirmed(old: Snapshot, index: Int): JSONObject? {
+            if (service.rootInActiveWindow?.windowId != old.window) return uiError("UI_APP_NOT_FOREGROUND")
             val fresh = read(app, old.window)
             val same = old.version == fresh.version && old.window == fresh.window
-            val eligible = !reusable || fresh.tree.eligible(approval, op, index)
+            val eligible = old.tree.hasSameInputs(fresh.tree) && index !in fresh.tree.restricted
             val unchanged = old.tree.fingerprint(op) == fresh.tree.fingerprint(op) && same
             return if (!unchanged || !eligible || !valid())
                 uiError("UI_SNAPSHOT_STALE").put("stage", "confirmation")
@@ -483,41 +447,4 @@ internal class UiInteraction(private val service: AccessibilityService) {
         } catch (_: Exception) { done(uiError("UI_CAPTURE_DENIED")) }
     }
 
-    private inner class Consent(
-        val call: Request, val reusable: Boolean, val message: String, val execute: () -> JSONObject?
-    ) {
-        private lateinit var view: android.view.View
-        private var awaiting = true
-        private fun answer(yes: Boolean, remember: Boolean = false, cancelled: Boolean = false) {
-            if (!awaiting) return
-            awaiting = false
-            cancel = null
-            handler.removeCallbacksAndMessages(null)
-            val removed = runCatching { manager.removeViewImmediate(view) }.isSuccess
-            val outcome = outcome(yes, cancelled, removed)
-            val accepted = outcome?.optInt("exitCode", 1) == 0 && call.valid()
-            if (remember && accepted) approval.approve(call.app, SystemClock.elapsedRealtime())
-            if (!yes) approval.select("")
-            outcome?.let(call.finish)
-        }
-        private fun outcome(yes: Boolean, cancelled: Boolean, removed: Boolean): JSONObject? = when {
-            cancelled || !call.valid() -> uiError("UI_CANCELLED")
-            !removed -> uiError("UI_OVERLAY_FAILED")
-            !yes -> uiError("UI_DENIED")
-            else -> try { execute() } catch (_: Exception) { uiError("UI_RESULT_UNKNOWN") }
-        }
-        fun show() {
-            val covered = reusable && approval.covers(call.app, SystemClock.elapsedRealtime())
-            if (covered && call.valid()) execute()?.let(call.finish) else render()
-        }
-        private fun render() {
-            view = ApprovalPanel(service).create(message, reusable) { allow, remember -> answer(allow, remember) }
-            manager.addView(view, WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_SECURE,
-                android.graphics.PixelFormat.TRANSLUCENT))
-            cancel = { answer(false, cancelled = true) }
-            if (call.valid()) monitorLease(call.valid) else cancel?.invoke()
-        }
-    }
 }

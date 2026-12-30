@@ -41,12 +41,14 @@ tasks.named('preBuild').configure { dependsOn(prepareAdb) }
 
 def repoRoot = file('../../..').canonicalFile
 def accessibilityContract = new File(repoRoot, 'execution-isolation-protocol/src/android-accessibility-contract.json')
+def riskLevels = new File(repoRoot, 'security-assessment-protocol/src/risk-levels.json')
+def interactionLimits = new File(repoRoot, 'shared/interaction-time-limits.json')
 def accessibilityJava = layout.buildDirectory.dir('generated/accessibility/java')
 def prepareAccessibility = tasks.register('prepareAccessibility', Exec) {
-    inputs.files(accessibilityContract, file('../prepare-accessibility.py'))
+    inputs.files(accessibilityContract, riskLevels, interactionLimits, file('../prepare-accessibility.py'))
     outputs.dir(accessibilityJava)
     commandLine providers.gradleProperty('noobotPython').orElse('python3').get(),
-            file('../prepare-accessibility.py'), accessibilityContract, accessibilityJava.get().asFile
+            file('../prepare-accessibility.py'), accessibilityContract, riskLevels, interactionLimits, accessibilityJava.get().asFile
 }
 android.sourceSets.main.java.srcDir(accessibilityJava)
 tasks.named('preBuild').configure { dependsOn(prepareAccessibility) }

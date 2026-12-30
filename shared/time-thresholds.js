@@ -5,6 +5,7 @@
  */
 
 import { deepFreeze } from "./deep-freeze.js";
+import interactionLimits from "./interaction-time-limits.json" with { type: "json" };
 import { bindRuntimeThresholds } from "./runtime-threshold-state.js";
 
 const SECOND_MS = 1000;
@@ -39,7 +40,7 @@ export const ADB_EXECUTION_TIME = deepFreeze({
 });
 
 export const ANDROID_ACCESSIBILITY_SCRIPT_TIME = deepFreeze({
-  reviewMs: 45 * SECOND_MS,
+  executionLeaseMs: interactionLimits.accessibilityExecutionLeaseMs,
   durationMs: 2 * MINUTE_MS,
   cpuMs: 5 * SECOND_MS,
   monitorMs: 250,
@@ -255,7 +256,7 @@ export const DEFAULT_TIME_THRESHOLDS = deepFreeze({
     apiKeyTtlMs: TIME_TIERS.oneDayMs,
     resourceAccessTtlMs: TIME_TIERS.oneHourMs,
     orphanedTurnRecoveryGraceMs: TIME_TIERS.standardCommandMs,
-    userInteractionTimeoutMs: 10 * MINUTE_MS,
+    userInteractionTimeoutMs: interactionLimits.userInteractionTimeoutMs,
     sessionLogMinIntervalMs: TIME_TIERS.startupMs,
     startupProgressIntervalMs: TIME_TIERS.oneSecondMs,
     startupHeartbeatIntervalMs: 10 * SECOND_MS,

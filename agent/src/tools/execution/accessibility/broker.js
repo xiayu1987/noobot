@@ -25,7 +25,7 @@ function methodRequest(message, launchedPackage) {
   return accessibilityMethodRequest(message.method, message.args, launchedPackage);
 }
 
-export function createAccessibilityBroker({ execute, signal, assertSession }) {
+export function createAccessibilityBroker({ execute, signal, assertSession, clock }) {
   const handles = createAccessibilityHandles();
   const artifacts = createAccessibilityCaptures();
   let busy = false;
@@ -41,10 +41,10 @@ export function createAccessibilityBroker({ execute, signal, assertSession }) {
     await assertSession();
     signal.throwIfAborted();
   };
-  const nativeCall = async (params) => {
-    const start = performance.now();
+  const nativeCall = async (params, binding) => {
+    const start = clock.elapsed();
     try {
-      const result = await execute(params, signal);
+      const result = await execute(params, signal, binding, clock.wait);
       assertAccessibilityCompleted(params, result);
       await check();
       return result;
@@ -52,7 +52,7 @@ export function createAccessibilityBroker({ execute, signal, assertSession }) {
       fatal = error;
       throw error;
     } finally {
-      metrics.deviceDurationMs += Math.round(performance.now() - start);
+      metrics.deviceDurationMs += Math.round(clock.elapsed() - start);
     }
   };
   const convertResult = (params, result) => {
@@ -74,14 +74,14 @@ export function createAccessibilityBroker({ execute, signal, assertSession }) {
     try {
       await check();
       const { spec, params } = methodRequest(message, launchedPackage);
-      handles.bind(message, spec, params);
+      const binding = handles.bind(message, spec, params);
       validateAccessibilityRequest(params);
       if (metrics.deviceCalls >= ACCESSIBILITY_SCRIPT_LIMITS.deviceCalls)
         throw accessibilityError("DEVICE_CALL_LIMIT");
       if (params.operation === "screenshot" && ++captures > ACCESSIBILITY_SCRIPT_LIMITS.screenshots)
         throw accessibilityError("SCREENSHOT_LIMIT");
       metrics.deviceCalls++;
-      const result = await nativeCall(params);
+      const result = await nativeCall(params, binding);
       const converted = convertResult(params, result);
       metrics.completedCalls++;
       return converted;

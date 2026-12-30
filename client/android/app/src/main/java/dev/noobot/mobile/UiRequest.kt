@@ -7,24 +7,42 @@ package dev.noobot.mobile
 
 internal object UiRequest {
     private val snapshot = Regex(AccessibilityContract.snapshotPattern)
-    private val envelope = setOf("operation", "id", "session", "target", "expiresAt", "riskLevel", "taskScope")
+    private val transport = setOf("operation", "id", "session", "target", "expiresAt", "policyVersion")
+    private val envelope = transport + setOf("riskLevel", "taskScope")
     private val scope = Regex(AccessibilityContract.taskScopePattern)
     private val packageName = Regex(AccessibilityContract.packageNamePattern)
 
     fun validPackageName(value: String) =
         value.length <= AccessibilityContract.packageNameLength && packageName.matches(value)
 
+    fun validLease(op: String, expiresAt: Any?, now: Long): Boolean {
+        if (expiresAt !is Long || expiresAt <= now) return false
+        val limit = when (op) {
+            AccessibilityContract.presentationOperation -> AccessibilityContract.userInteractionTimeoutMs
+            in AccessibilityContract.required -> AccessibilityContract.accessibilityExecutionLeaseMs
+            else -> return false
+        }
+        return expiresAt - now <= limit
+    }
+
     fun accepts(op: String, fields: Map<String, Any>): Boolean {
+        if (fields["operation"] != op || fields["policyVersion"] != AccessibilityContract.policyVersion) return false
+        if (op == AccessibilityContract.presentationOperation) {
+            val app = fields["app"] as? String ?: return false
+            return fields.keys - transport == AccessibilityContract.presentationFields &&
+                AccessibilityContract.presentationFields.all { (fields[it] as? String)?.isNotBlank() == true } &&
+                (app == AccessibilityContract.foregroundTarget || validPackageName(app))
+        }
         val required = AccessibilityContract.required[op] ?: return false
         val args = fields.keys - envelope
         val optional = AccessibilityContract.optional.getValue(op)
         val shape = args.containsAll(required) && (args - required - optional).isEmpty()
-        return validEnvelope(op, fields) && shape && args.all { field(it, fields.getValue(it)) } &&
+        return validEnvelope(fields) && shape && args.all { field(it, fields.getValue(it)) } &&
             relationships(op, fields, args)
     }
 
-    private fun validEnvelope(op: String, fields: Map<String, Any>): Boolean =
-        fields["operation"] == op && fields["riskLevel"] == AccessibilityContract.riskLevel &&
+    private fun validEnvelope(fields: Map<String, Any>): Boolean =
+        (fields["riskLevel"] as? String) in AccessibilityContract.riskLevels &&
             (fields["taskScope"] as? String)?.let(scope::matches) == true
 
     private fun relationships(op: String, fields: Map<String, Any>, args: Set<String>): Boolean {

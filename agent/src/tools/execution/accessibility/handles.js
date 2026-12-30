@@ -18,22 +18,28 @@ export function createAccessibilityHandles() {
     if (spec.scope === "android") {
       if (message.handle !== undefined || message.nodeId !== undefined)
         throw accessibilityError("UI_INVALID_PARAMETERS");
-      return;
+      return {};
     }
     if (!current || current.handle !== message.handle) throw accessibilityError("STALE_NODE");
     params.snapshotId = current.snapshotId;
     if (spec.scope !== "node") {
       if (message.nodeId !== undefined) throw accessibilityError("UI_INVALID_PARAMETERS");
-      return;
+      return { packageName: current.packageName };
     }
-    if (!current.nodes.some((node) => node.id === message.nodeId))
-      throw accessibilityError("INVALID_NODE");
+    const node = current.nodes.find((item) => item.id === message.nodeId);
+    if (!node) throw accessibilityError("INVALID_NODE");
     params.nodeId = message.nodeId;
+    return { packageName: current.packageName, node };
   }
   function snapshot(result, expectedPackageName) {
     validateAccessibilitySnapshot(result, expectedPackageName);
     const handle = randomUUID();
-    current = { handle, snapshotId: result.snapshotId, nodes: result.nodes };
+    current = {
+      handle,
+      snapshotId: result.snapshotId,
+      nodes: result.nodes,
+      packageName: result.packageName,
+    };
     return { ...result, handle };
   }
   return { bind, snapshot, clear };

@@ -25,7 +25,6 @@ import {
   fixture,
   request,
   snapshot,
-  approve,
   observed,
   deviceStatus,
   delay,
@@ -102,21 +101,16 @@ async function restart() {
     );
   }
 }
-async function action(
-  operation,
-  select,
-  extra = {},
-  review = !(
-    ["magnification", "softKeyboard"].includes(operation) && Object.keys(extra).length === 0
-  ),
-) {
+async function action(operation, select, extra = {}) {
   const snap = await snapshot();
   const node = select?.(snap.nodes);
   if (select) assert(node, `Missing ${operation} target`);
-  const result = await request(
-    { operation, snapshotId: snap.snapshotId, ...(node ? { nodeId: node.id } : {}), ...extra },
-    review ? (inspect) => approve(false, inspect) : undefined,
-  );
+  const result = await request({
+    operation,
+    snapshotId: snap.snapshotId,
+    ...(node ? { nodeId: node.id } : {}),
+    ...extra,
+  });
   assert.equal(result.exitCode, 0, JSON.stringify(result));
   await delay(400);
   return result;
@@ -158,7 +152,7 @@ async function operations() {
   });
   await fixture();
   await check("wait-timeout", async () => {
-    const result = await action("wait", null, { timeoutMs: 100 }, false);
+    const result = await action("wait", null, { timeoutMs: 100 });
     assert.equal(result.changed, false);
   });
   await check("windows", async () => {
@@ -168,9 +162,7 @@ async function operations() {
   });
   await check("screenshot", async () => {
     const { snapshotId } = await snapshot();
-    const result = await request({ operation: "screenshot", snapshotId }, (inspect) =>
-      approve(false, inspect),
-    );
+    const result = await request({ operation: "screenshot", snapshotId });
     assert.equal(result.exitCode, 0);
     assert(Buffer.from(result.jpegBase64, "base64").length > 0);
     const stale = await request({ operation: "wait", snapshotId, timeoutMs: 100 });

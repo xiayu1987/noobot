@@ -79,7 +79,7 @@ export function createMessageQueryHandlers({
       message: translateText("ws.commandReadFailed", state.currentLocale),
     });
 
-  const handleInteractionResponse = (command) => {
+  const handleInteractionResponse = async (command) => {
     const { requestId, response } = command.interaction;
     const requestItem = findPendingInteraction({ requestId, ownerUserId: canonicalRunOwnerId });
     if (!requestItem || !matchesAgentCommandIdentity(command, requestItem.payload)) {
@@ -89,7 +89,7 @@ export function createMessageQueryHandlers({
       });
       return;
     }
-    requestItem.resolve(response);
+    await requestItem.resolve(response);
     sendCommandReceipt(sendEvent, command, AGENT_COMMAND_RECEIPT_OUTCOME.COMPLETED);
   };
 

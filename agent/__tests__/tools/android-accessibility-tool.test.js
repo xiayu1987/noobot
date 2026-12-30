@@ -12,13 +12,21 @@ import { setTimeout as delay } from "node:timers/promises";
 import { decodeToolResultText } from "@noobot/event-protocol/tool-result";
 import { createTestRuntimeContext } from "../helpers/test-runtime-context.js";
 import { createTestAgentExecutionScope } from "../helpers/agent-execution-scope.js";
+import {
+  createToolRiskAssessment,
+  runWithToolRiskAssessment,
+} from "../../src/tools/execution/tool-risk.js";
 import { createAndroidAccessibilityTool } from "../../src/tools/execution/android-accessibility-tool.js";
 import {
   activateRuntimeParams,
   createDefaultRuntimeParamsDocument,
 } from "../../../shared/runtime-params.js";
 import { getRuntimeThresholdSnapshot } from "../../../shared/runtime-threshold-state.js";
-import { ACCESSIBILITY_SCRIPT_METHODS as methods } from "@noobot/execution-isolation-protocol/android-accessibility-script";
+import {
+  ACCESSIBILITY_SCRIPT_METHODS as methods,
+  ACCESSIBILITY_POLICY_VERSION,
+  accessibilityPresentation,
+} from "@noobot/execution-isolation-protocol/android-accessibility-script";
 
 if (!getRuntimeThresholdSnapshot()) activateRuntimeParams(createDefaultRuntimeParamsDocument());
 
@@ -54,7 +62,7 @@ function snapshotResult(snapshotId, nodes) {
   return { exitCode: 0, packageName: "org.example", snapshotId, nodes };
 }
 
-async function fixture(t, params = { operation: "snapshot" }) {
+async function fixture(t, params = { operation: "snapshot" }, config = {}, sequence = {}) {
   const basePath = await mkdtemp(path.join(tmpdir(), "noobot-ui-test-"));
   const previous = process.env.NOOBOT_ANDROID_EXECUTION_BRIDGE;
   process.env.NOOBOT_ANDROID_EXECUTION_BRIDGE = basePath;
@@ -63,12 +71,27 @@ async function fixture(t, params = { operation: "snapshot" }) {
     else process.env.NOOBOT_ANDROID_EXECUTION_BRIDGE = previous;
     await rm(basePath, { recursive: true, force: true });
   });
+  const reviews = [];
   const agentContext = createTestAgentExecutionScope(
     createTestRuntimeContext({
       basePath,
       identity: { sessionId: "ui-test", turnScopeId: "ui-turn" },
       globalConfig: { security: { executionIsolation: { mode: "host" } } },
-      systemRuntime: { persistenceScope: null, isSuperUser: true },
+      systemRuntime: { persistenceScope: null, isSuperUser: true, config },
+      userInteractionBridge: {
+        async requestUserInteraction(request) {
+          reviews.push(request);
+          if (sequence.phone) {
+            const { interactionId, content, presentation } = request;
+            return presentation.present(
+              { requestId: crypto.randomUUID(), interactionId, content },
+              Date.now() + 5000,
+              presentation.signal,
+            );
+          }
+          return { confirmed: true };
+        },
+      },
     }),
     { tools: [{ name: "execute_android_accessibility" }] },
   );
@@ -95,7 +118,11 @@ async function fixture(t, params = { operation: "snapshot" }) {
   };
   await publish("status.json", status);
   const controller = new AbortController();
-  const pending = tool.invoke({ script_body: scriptFor(params) }, { signal: controller.signal });
+  const args = { script_body: sequence.script ?? scriptFor(params) };
+  const audit = createToolRiskAssessment({ name: "execute_android_accessibility", args });
+  const pending = runWithToolRiskAssessment(audit, () =>
+    tool.invoke(args, { signal: controller.signal }),
+  );
   const completed = new Set();
   for (let attempt = 0; attempt < 200; attempt++) {
     const request = (await readdir(basePath)).find((file) => file.endsWith(".request.json"));
@@ -105,6 +132,40 @@ async function fixture(t, params = { operation: "snapshot" }) {
         continue;
       }
       const payload = JSON.parse(await readFile(path.join(basePath, request), "utf8"));
+      assert.equal(payload.policyVersion, ACCESSIBILITY_POLICY_VERSION);
+      if (sequence.phone && !completed.size) {
+        const { requestId, interactionId } = payload;
+        const expected = accessibilityPresentation({
+          requestId,
+          interactionId: reviews[0].interactionId,
+          content: reviews[0].content,
+          app: params.packageName,
+        });
+        for (const [key, value] of Object.entries(expected)) assert.equal(payload[key], value);
+        assert.equal(payload.session, status.accessibilitySession);
+        assert.ok((await readdir(basePath)).includes(`${payload.id}.pending`));
+        completed.add(request);
+        await publish(`${payload.id}.result.json`, {
+          exitCode: 0,
+          requestId,
+          interactionId: sequence.phone === "wrong-id" ? crypto.randomUUID() : interactionId,
+          confirmed: true,
+        });
+        if (sequence.phone === "wrong-id") {
+          const value = decodeToolResultText(await pending);
+          assert.deepEqual(await readdir(basePath), ["status.json"]);
+          return value;
+        }
+        continue;
+      }
+      if (sequence.steps?.length) {
+        const [operation, riskLevel, result] = sequence.steps.shift();
+        assert.equal(payload.operation, operation);
+        assert.equal(payload.riskLevel, riskLevel);
+        completed.add(request);
+        await publish(`${payload.id}.result.json`, result);
+        continue;
+      }
       if (
         payload.operation === "snapshot" &&
         params.operation !== "snapshot" &&
@@ -123,6 +184,9 @@ async function fixture(t, params = { operation: "snapshot" }) {
       assert.equal(payload.session, capabilities.accessibilitySession);
       const id = request.split(".")[0];
       return {
+        reviews,
+        audit,
+        riskLevel: payload.riskLevel,
         complete: (value) => publish(`${id}.result.json`, value),
         disconnect: () =>
           publish("status.json", {
@@ -150,6 +214,41 @@ async function fixture(t, params = { operation: "snapshot" }) {
   }
   controller.abort();
   assert.fail("Missing UI request");
+}
+
+for (const [safeConfirm, safeConfirmLevel, expected] of [
+  [false, "critical", []],
+  [true, "low", []],
+  [true, "medium", ["high"]],
+  [true, "high", ["high"]],
+  [true, "critical", ["low", "high", "low", "low"]],
+]) {
+  test(`consecutive snapshots retain peak audit risk: ${safeConfirm}/${safeConfirmLevel}`, async (t) => {
+    const bridge = await fixture(
+      t,
+      { operation: "snapshot" },
+      { safeConfirm, safeConfirmLevel },
+      {
+        script: `const page = await android.snapshot();
+        await page.find({id:1}).click();
+        await android.snapshot();
+        return await android.snapshot();`,
+        steps: [
+          ["snapshot", "low", snapshotResult(crypto.randomUUID(), [{ id: 1, label: "发送" }])],
+          ["click", "high", { exitCode: 0 }],
+          ["snapshot", "low", snapshotResult(crypto.randomUUID(), [])],
+        ],
+      },
+    );
+    await bridge.complete(snapshotResult(crypto.randomUUID(), []));
+    assert.equal((await bridge.result()).ok, true);
+    assert.equal(bridge.riskLevel, "low");
+    assert.equal(bridge.audit.current.effectiveRiskLevel, "high");
+    assert.deepEqual(
+      bridge.reviews.map((r) => r.interactionData.riskLevel),
+      expected,
+    );
+  });
 }
 
 for (const action of [
@@ -183,6 +282,39 @@ for (const action of [
     const result = await bridge.result();
     assert.equal(result.ok, false);
     assert.equal(result.code, "UI_SNAPSHOT_STALE");
+  });
+}
+
+for (const safeConfirm of [true, false]) {
+  test(`unknown target is critical; safeConfirm=${safeConfirm}`, async (t) => {
+    const bridge = await fixture(
+      t,
+      { operation: "click", nodeId: 1, snapshotId: crypto.randomUUID() },
+      { safeConfirm },
+    );
+    await bridge.complete({ exitCode: 1, error: "UI_SNAPSHOT_STALE" });
+    assert.equal((await bridge.result()).code, "UI_SNAPSHOT_STALE");
+    assert.equal(bridge.reviews.length, Number(safeConfirm));
+    if (safeConfirm) {
+      assert.equal(bridge.reviews[0].interactionData.riskLevel, "critical");
+      assert.equal(bridge.reviews[0].interactionData.target, "org.example");
+    }
+  });
+}
+
+for (const phone of ["approve", "wrong-id"]) {
+  test(`device approval before launch: ${phone}`, async (t) => {
+    const packageName = "org.example";
+    const bridge = await fixture(
+      t,
+      { operation: "launchApp", packageName },
+      { safeConfirm: true, safeConfirmLevel: "critical" },
+      { phone },
+    );
+    if (phone === "wrong-id") return assert.equal(bridge.code, "UI_INVALID_DECISION");
+    await bridge.complete({ exitCode: 0, accepted: true, verified: true, packageName });
+    assert.equal((await bridge.result()).ok, true);
+    assert.equal(bridge.reviews.length, 1);
   });
 }
 

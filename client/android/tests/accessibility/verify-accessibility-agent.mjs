@@ -22,8 +22,6 @@ import {
 import {
   appId,
   shell,
-  rows,
-  tap,
   tapText,
   accessPage,
   grantApps,
@@ -40,7 +38,6 @@ const wait = polling(300);
 let cleanupAllowed = false;
 let port;
 let ws;
-let approvalTimer;
 let deadline;
 try {
   await accessPage();
@@ -108,7 +105,6 @@ try {
       if (settled) return;
       settled = true;
       clearTimeout(deadline);
-      clearInterval(approvalTimer);
       ws.close();
       error ? reject(error) : resolve();
     };
@@ -120,14 +116,6 @@ try {
       () => finish(new Error("Accessibility agent verification timed out")),
       timing.agentMs,
     );
-    approvalTimer = setInterval(() => {
-      try {
-        const button = rows().find((row) => ["仅允许本次", "Approve once"].includes(row.text));
-        if (button) tap(button);
-      } catch (error) {
-        finish(error);
-      }
-    }, 1000);
     ws.on("open", () => ws.send(JSON.stringify(command)));
     ws.on("error", finish);
     ws.on("close", (code) => {
@@ -202,7 +190,6 @@ try {
   process.exitCode = 1;
 } finally {
   clearTimeout(deadline);
-  clearInterval(approvalTimer);
   ws?.terminate();
   if (port) runAdb(["forward", "--remove", `tcp:${port}`]);
   try {

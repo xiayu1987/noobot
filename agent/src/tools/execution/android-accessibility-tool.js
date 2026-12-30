@@ -5,7 +5,12 @@
  */
 import { resolveWorkspaceAccess } from "@noobot/execution-isolation-protocol";
 import { z } from "zod";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  classifyAccessibilityRisk,
+  SECURITY_EVIDENCE_SOURCE,
+} from "@noobot/security-assessment-protocol";
+import { confirmToolOperation } from "./tool-risk.js";
 import {
   getRuntimeFromAgentContext,
   getSessionIdsFromAgentContext,
@@ -18,11 +23,12 @@ import { publishToolFileOutputs } from "../core/session-file-publication.js";
 import { registerTransferAttachmentResources } from "../core/resource-broker.js";
 import { TRANSFER_REASON } from "@noobot/semantic-transfer-protocol";
 
-import { devicePolicy, runDevice } from "./runtime/device-task.js";
+import { devicePolicy, runDevice, presentAccessibilityInteraction } from "./runtime/device-task.js";
 import { readBridgeStatus } from "./runtime/android-bridge.js";
 import { runAccessibilityScript } from "./accessibility/runtime.js";
 import {
-  ACCESSIBILITY_RISK_LEVEL,
+  accessibilityTarget,
+  ACCESSIBILITY_POLICY_VERSION,
   ACCESSIBILITY_SCRIPT_LIMITS as limits,
 } from "@noobot/execution-isolation-protocol/android-accessibility-script";
 
@@ -56,13 +62,48 @@ export function createAndroidAccessibilityTool(
             if ((await readBridgeStatus()).accessibilitySession !== session)
               throw new Error("accessibility_session_changed");
           },
-          execute: (request, signal) =>
-            runDevice(
+          execute: async (request, signal, binding, wait) => {
+            const { node } = binding;
+            const target = accessibilityTarget(request, binding);
+            const riskLevel = await confirmToolOperation({
+              runtime,
+              agentContext,
+              toolName: name,
+              operation: request.operation,
+              target,
+              serverEvidence: {
+                source: SECURITY_EVIDENCE_SOURCE.ACCESSIBILITY_OPERATION,
+                riskLevel: classifyAccessibilityRisk({ operation: request.operation, node }),
+              },
+              reason: JSON.stringify({
+                ...request,
+                snapshotId: undefined,
+                text: request.text == null ? undefined : `[${request.text.length}]`,
+                label: node?.editable ? undefined : node?.label,
+                viewId: node?.viewId,
+              }),
+              confirmation: {
+                id: randomUUID(),
+                wait,
+                signal,
+                present: (fields, expiresAt, displaySignal) =>
+                  presentAccessibilityInteraction(
+                    session,
+                    { ...fields, app: target },
+                    expiresAt,
+                    displaySignal,
+                  ),
+              },
+            });
+            signal.throwIfAborted();
+            if (!devicePolicy(agentContext, name)) throw new Error("ui_access_denied");
+            return runDevice(
               "accessibility",
-              { ...request, taskScope, riskLevel: ACCESSIBILITY_RISK_LEVEL },
+              { ...request, taskScope, riskLevel, policyVersion: ACCESSIBILITY_POLICY_VERSION },
               session,
               signal,
-            ),
+            );
+          },
           publishCaptures: async (artifacts) => {
             const { attachments, artifactPublication, transferEnvelopes } =
               await publishToolFileOutputs({

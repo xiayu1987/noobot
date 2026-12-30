@@ -115,6 +115,44 @@ test("a late publication failure cannot unregister a replacement interaction", a
   assert.equal(duplicate, second);
 });
 
+test("failed terminal publication cannot acknowledge a desktop approval", async () => {
+  const receipts = [];
+  let requestId;
+  const { userInteractionBridge } = createUserInteractionBridge({
+    ownerUserId: OWNER,
+    writeRuntimeEvent: writeServiceRuntimeEvent,
+    translateText: (key) => key,
+    commitInteractionRequest({ payload }) {
+      if (payload.lifecycle !== "pending") throw new Error("terminal failed");
+      requestId = payload.requestId;
+    },
+  });
+  const pending = userInteractionBridge.requestUserInteraction({
+    interactionId: "terminal-error",
+    authority: authority("session-cross", "turn-cross"),
+    presentation: {
+      signal: new AbortController().signal,
+      present: () => assert.fail("already answered"),
+    },
+  });
+  const { handleInteractionResponse } = createMessageQueryHandlers({
+    state: {},
+    authInfo: { userId: OWNER },
+    canonicalRunOwnerId: OWNER,
+    sendEvent: (event, data) => receipts.push(data),
+    translateText: (key) => key,
+    resolveBot: () => ({}),
+  });
+  const response = handleInteractionResponse(
+    responseCommand("session-cross", "turn-cross", requestId, { confirmed: true }),
+  );
+  await Promise.all([
+    assert.rejects(pending, /terminal failed/),
+    assert.rejects(response, /terminal failed/),
+  ]);
+  assert.deepEqual(receipts, []);
+});
+
 test("a new connection answers an interaction registered by a detached connection", async () => {
   const origin = createOriginConnection();
   const pending = origin.userInteractionBridge.requestUserInteraction({
@@ -137,7 +175,7 @@ test("a new connection answers an interaction registered by a detached connectio
   handleInteractionResponse(responseCommand("session-cross", "wrong-turn", requestId, {}));
   assert.equal(receipts.pop().data.outcome, AGENT_COMMAND_RECEIPT_OUTCOME.FAILED);
   assert.ok(findPendingInteraction({ requestId, ownerUserId: OWNER }));
-  handleInteractionResponse(
+  await handleInteractionResponse(
     responseCommand("session-cross", "turn-cross", requestId, { value: "yes" }),
   );
 

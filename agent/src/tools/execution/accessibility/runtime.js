@@ -11,7 +11,7 @@ import {
   accessibilityFailure,
 } from "@noobot/execution-isolation-protocol/android-accessibility-script";
 import { createAccessibilityBroker } from "./broker.js";
-import { runWorkerSession } from "./worker-session.js";
+import { createScriptClock, runWorkerSession } from "./worker-session.js";
 
 function validateInput({ script_body, arguments: args = {} }) {
   if (
@@ -27,19 +27,19 @@ function validateInput({ script_body, arguments: args = {} }) {
   return { script_body, argumentsJson };
 }
 
-async function commitCaptures({ outcome, broker, signal, assertSession, publishCaptures, start }) {
+async function commitCaptures({ outcome, broker, signal, assertSession, publishCaptures, clock }) {
   const captures = broker.takeCaptures();
   if (!outcome.ok) return;
   signal?.throwIfAborted();
   await assertSession();
   signal?.throwIfAborted();
-  if (performance.now() - start >= limits.durationMs) throw accessibilityError("SCRIPT_TIMEOUT");
+  if (clock.elapsed() >= limits.durationMs) throw accessibilityError("SCRIPT_TIMEOUT");
   if (broker.failure || !captures.length) return;
   if (!isFunction(publishCaptures)) throw accessibilityError("CAPTURE_PUBLISHER_REQUIRED");
   return publishCaptures(captures);
 }
 
-function executionResult({ outcome, broker, publication, start }) {
+function executionResult({ outcome, broker, publication, clock }) {
   const fatal = broker.failure;
   const error = fatal ? accessibilityFailure(fatal) : outcome.error;
   const ok = outcome.ok && !fatal;
@@ -55,7 +55,7 @@ function executionResult({ outcome, broker, publication, start }) {
     metrics: {
       ...broker.metrics,
       cpuMs: outcome.cpuMs,
-      durationMs: Math.round(performance.now() - start),
+      durationMs: Math.round(clock.elapsed()),
     },
   };
 }
@@ -67,10 +67,10 @@ export async function runAccessibilityScript(
   const workerData = validateInput(input);
   signal?.throwIfAborted();
   await assertSession();
-  const start = performance.now();
+  const clock = createScriptClock();
   const controller = new AbortController();
   const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
-  const broker = createAccessibilityBroker({ execute, assertSession, signal: combined });
+  const broker = createAccessibilityBroker({ execute, clock, assertSession, signal: combined });
   const worker = new Worker(new URL("./worker.js", import.meta.url), {
     workerData,
     resourceLimits: { maxOldGenerationSizeMb: limits.workerMemoryMb },
@@ -83,6 +83,7 @@ export async function runAccessibilityScript(
     signal: combined,
     assertSession,
     close: () => controller.abort(),
+    clock,
   });
   let publication;
   try {
@@ -92,11 +93,11 @@ export async function runAccessibilityScript(
       signal,
       assertSession,
       publishCaptures,
-      start,
+      clock,
     });
   } catch (error) {
     outcome.ok = false;
     outcome.error = accessibilityFailure(error);
   }
-  return executionResult({ outcome, broker, publication, start });
+  return executionResult({ outcome, broker, publication, clock });
 }

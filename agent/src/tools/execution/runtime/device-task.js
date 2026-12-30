@@ -3,6 +3,10 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
+import {
+  accessibilityPresentation,
+  accessibilityDecision,
+} from "@noobot/execution-isolation-protocol/android-accessibility-script";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -52,13 +56,25 @@ async function waitForResult(task, session, signal, target) {
 }
 
 export async function runDevice(target, params, session, signal) {
+  const leaseMs =
+    target === "adb"
+      ? ADB_EXECUTION_TIME.reviewMs
+      : ANDROID_ACCESSIBILITY_SCRIPT_TIME.executionLeaseMs;
+  return dispatchDevice(target, params, { session, signal, expiresAt: Date.now() + leaseMs });
+}
+
+export async function presentAccessibilityInteraction(session, fields, expiresAt, signal) {
+  const request = accessibilityPresentation(fields);
+  const result = await dispatchDevice("accessibility", request, { session, signal, expiresAt });
+  signal.throwIfAborted();
+  return accessibilityDecision(request, result);
+}
+
+async function dispatchDevice(target, params, { session, signal, expiresAt }) {
   signal?.throwIfAborted();
   if (!session || !(await sessionMatches(target, session)))
     throw new Error(`${target}_session_changed`);
   const id = randomUUID();
-  const reviewMs =
-    target === "adb" ? ADB_EXECUTION_TIME.reviewMs : ANDROID_ACCESSIBILITY_SCRIPT_TIME.reviewMs;
-  const expiresAt = Date.now() + reviewMs;
   const lease = path.join(bridgeDirectory(), `${id}.pending`);
   signal?.throwIfAborted();
   await writeFile(lease, "", { flag: "wx", mode: 0o600 });

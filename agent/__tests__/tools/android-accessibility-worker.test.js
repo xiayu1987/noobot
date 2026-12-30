@@ -7,12 +7,36 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter, getEventListeners } from "node:events";
 import { Worker } from "node:worker_threads";
-import { runWorkerSession } from "../../src/tools/execution/accessibility/worker-session.js";
+import {
+  createScriptClock,
+  runWorkerSession,
+} from "../../src/tools/execution/accessibility/worker-session.js";
+
+test("review pauses the budget, restores it on error and never rearms a stopped clock", async (t) => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const timer = t.mock.method(globalThis, "setTimeout", () => undefined);
+  const clock = createScriptClock();
+  clock.start(() => assert.fail("unexpected timeout"));
+  now = 20;
+  await assert.rejects(
+    clock.wait(async () => {
+      now += 100000;
+      throw new Error("denied");
+    }),
+    /denied/,
+  );
+  assert.equal(clock.elapsed(), 20);
+  assert.equal(timer.mock.calls[1].arguments[1], timer.mock.calls[0].arguments[1] - 20);
+  await clock.wait(async () => clock.stop());
+  assert.equal(timer.mock.callCount(), 2);
+});
 
 function session(worker) {
   const controller = new AbortController();
   let closed = false;
   return {
+    clock: createScriptClock(),
     worker,
     signal: controller.signal,
     assertSession: async () => {},

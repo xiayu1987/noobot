@@ -15,8 +15,6 @@ import {
 import {
   appId,
   shell,
-  rows,
-  tap,
   tapText,
   accessPage,
   grantApps,
@@ -71,10 +69,6 @@ async function execute(mode) {
         await wait(() => deviceStatus().accessibilitySession !== initialSession);
         revoked = true;
       }
-    }
-    if (!revoked) {
-      const button = rows().find((row) => row.text === "仅允许本次" || row.text === "Approve once");
-      if (button) tap(button);
     }
     await delay(200);
   }

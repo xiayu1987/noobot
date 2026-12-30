@@ -4,7 +4,7 @@ Contact: 126240622+xiayu1987@users.noreply.github.com
 SPDX-License-Identifier: MIT
 -->
 <resources>
-    <string name="ui_scope_notice">基础访问包含打开所选应用和读取窗口、事件，授权期间无需再次确认。默认另选节点和文本，其他能力可按需选择。仅用于非敏感应用，标签及确认后的图片可能发送给 AI 并保存到聊天。普通操作可按应用、本轮确认，最长 5 分钟。截图、手势、系统动作及辅助控制修改单独确认。持续授权在解锁、服务重连后恢复，手动停止后须明确恢复。</string>
+    <string name="ui_scope_notice">基础访问包含打开所选应用和读取窗口、事件。默认另选节点和文本，其他能力可按需选择。仅用于非敏感应用，标签和截图可能发送给 AI 并保存到聊天。是否需要确认由 Noobot 安全设置决定，可在会话或手机上确认。持续授权在解锁、服务重连后恢复，手动停止后须明确恢复。</string>
     <string name="ui_long">持续授权这些应用直到撤销。解锁、服务重连后恢复，锁屏不执行。停止后必须明确恢复。</string>
     <string name="ui_until_lock">授予持续授权</string>
     <string name="ui_remove">撤销输入的应用</string>

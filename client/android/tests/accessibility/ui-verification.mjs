@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import assert from "node:assert/strict";
+import { ANDROID_ACCESSIBILITY_SCRIPT_TIME } from "@noobot/shared/time-thresholds";
 import contract from "@noobot/execution-isolation-protocol/android-accessibility-contract" with { type: "json" };
 import { readFileSync } from "node:fs";
 import { DOMParser } from "@xmldom/xmldom";
@@ -169,23 +170,24 @@ export async function grantApps(apps, persistent = true, categories = Object.key
   await tapText(persistent ? "授予持续授权" : "授权 5 分钟");
   await delay(600);
 }
-export async function request(params, review) {
+export async function request(params, afterStage) {
   const id = randomUUID();
   const payload = {
     ...params,
     id,
     session: deviceStatus().accessibilitySession,
     target: "accessibility",
-    expiresAt: deviceTime() + 45000,
-    riskLevel: contract.riskLevel,
+    expiresAt: deviceTime() + ANDROID_ACCESSIBILITY_SCRIPT_TIME.executionLeaseMs,
+    riskLevel: "critical",
+    policyVersion: contract.policyVersion,
     taskScope: "a".repeat(64),
   };
   shell("touch", `files/execution-bridge/${id}.pending`);
   try {
     stage(payload);
-    if (review) {
+    if (afterStage) {
       await delay(500);
-      await review(() => readRecord(id, "result"));
+      await afterStage();
     }
     for (let attempt = 0; attempt < 160; attempt++) {
       const result = readRecord(id, "result");
@@ -206,26 +208,6 @@ export async function snapshot() {
   const result = await request({ operation: "snapshot" });
   assert.equal(result.exitCode, 0, JSON.stringify(result));
   return result;
-}
-export async function approve(task, inspect) {
-  let view;
-  const outcome = await polling(200)(() => {
-    const result = inspect();
-    if (result) return { result };
-    view = rows();
-    const button = view.find((row) =>
-      task
-        ? row.text.startsWith("本轮允许")
-        : row.text === "仅允许本次" || row.text === "Approve once",
-    );
-    const finished = inspect();
-    return finished ? { result: finished } : button && { button };
-  }).catch((error) => {
-    throw new Error(`Approval not reached: ${JSON.stringify({ view, result: inspect() })}`, {
-      cause: error,
-    });
-  });
-  if (outcome.button) tap(outcome.button);
 }
 export function observed(variant = "a") {
   return JSON.parse(invoke("shell", "run-as", fixtureApp(variant), "cat", "files/observed.json"));

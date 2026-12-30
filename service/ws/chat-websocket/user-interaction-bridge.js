@@ -143,6 +143,168 @@ function createInteractionPayload(input, authority, requestId, effectiveTimeoutM
   };
 }
 
+async function presentInteraction({ requestItem, presentation, signal, expiresAt, timeout }) {
+  if (signal.aborted) return;
+  if (Date.now() >= expiresAt) return timeout();
+  const { requestId, interactionId, content } = requestItem.payload;
+  try {
+    const response = await presentation.present(
+      { requestId, interactionId, content },
+      expiresAt,
+      signal,
+    );
+    if (!signal.aborted) requestItem.resolve(response);
+  } catch (error) {
+    if (signal.aborted && error === signal.reason) return;
+    requestItem.recordLifecycle("service.websocket.interaction.displayFailed", {
+      requestId,
+      interactionId,
+      reason: String(error?.message ?? error),
+    });
+    if (signal.aborted) requestItem.lifecycleWrites.push(Promise.resolve(error));
+    else requestItem.reject(error, "display_failed");
+  }
+}
+
+function startInteraction({
+  payload,
+  presentation,
+  interactionAuthority,
+  ownerUserId,
+  writeInteractionLifecycle,
+  commitInteractionRequest,
+  translateText,
+  getCurrentLocale,
+  remember,
+  forget,
+}) {
+  const { requestId, interactionId, sessionId, turnScopeId, timeoutMs } = payload;
+  const settlement = Promise.withResolvers();
+  const publication = Promise.withResolvers();
+  const display = presentation ? new AbortController() : null;
+  const expiresAt = Date.now() + timeoutMs;
+  const cancel = () => requestItem.reject(new Error("ui_cancelled"));
+  const commit = async (eventPayload) =>
+    commitInteractionRequest({
+      userId: interactionAuthority.session.userId,
+      persistenceScope: interactionAuthority.persistenceScope,
+      payload: eventPayload,
+    });
+  async function commitTerminal(lifecycle, interactionData) {
+    await displayed;
+    await commit({
+      ...payload,
+      lifecycle,
+      resolvedBy: lifecycle === "resolved" ? "user" : "system",
+      interactionData: { ...payload.interactionData, ...interactionData },
+    });
+  }
+  const requestItem = {
+    requestId,
+    payload,
+    ownerUserId,
+    sessionId,
+    turnScopeId,
+    lifecycleWrites: [],
+    recordLifecycle(event, data) {
+      requestItem.lifecycleWrites.push(
+        writeInteractionLifecycle(event, data, interactionAuthority).then(
+          (result) => (result.ok ? null : result.error),
+          (error) => error,
+        ),
+      );
+    },
+    resolve(response) {
+      if (Date.now() >= expiresAt) timeout();
+      else if (presentation && typeof response?.confirmed !== "boolean")
+        requestItem.reject(new Error("invalid_confirmation"), "invalid_confirmation");
+      else if (finishPending()) {
+        requestItem.recordLifecycle("service.websocket.interaction.resolved", {
+          interactionId,
+          requestId,
+        });
+        if (presentation) {
+          const { confirmed } = response;
+          settlement.resolve(commitTerminal("resolved", { confirmed }).then(() => ({ confirmed })));
+        } else settlement.resolve(publication.promise.then(() => response));
+      }
+      return result;
+    },
+    reject(error, reason = "cancelled") {
+      if (!beginRejection()) return;
+      if (presentation)
+        commitTerminal("failed", { reason }).then(
+          () => settlement.reject(error),
+          settlement.reject,
+        );
+      else settlement.reject(error);
+    },
+  };
+  function finishPending() {
+    if (!unregisterPendingInteraction(requestItem)) return false;
+    clearTimeout(timer);
+    display?.abort();
+    presentation?.signal.removeEventListener("abort", cancel);
+    return true;
+  }
+  function beginRejection() {
+    if (!finishPending()) return false;
+    if (!presentation) forget();
+    return true;
+  }
+  function timeout() {
+    if (!beginRejection()) return;
+    void displayed
+      .then(() =>
+        handleInteractionTimeout({
+          requestItem,
+          requestId,
+          interactionId,
+          interactionAuthority,
+          effectiveTimeoutMs: timeoutMs,
+          translateText,
+          getCurrentLocale,
+          commitInteractionRequest,
+          rejectInteraction: settlement.reject,
+        }),
+      )
+      .catch(settlement.reject);
+  }
+
+  registerPendingInteraction(requestItem);
+  const settled = settleAfterLifecycleWrites(settlement.promise, requestItem);
+  const result = presentation ? settled.finally(forget) : settled;
+  remember(result);
+  const timer = setTimeout(timeout, timeoutMs);
+  const displayed = presentation
+    ? publication.promise.then(() =>
+        presentInteraction({
+          requestItem,
+          presentation,
+          signal: display.signal,
+          expiresAt,
+          timeout,
+        }),
+      )
+    : publication.promise;
+  void displayed.catch(requestItem.reject);
+  requestItem.recordLifecycle("service.websocket.interaction.timeoutScheduled", {
+    interactionId,
+    requestId,
+    timeoutMs,
+  });
+  requestItem.recordLifecycle("service.websocket.interaction.registered", {
+    interactionId,
+    requestId,
+  });
+  if (presentation) {
+    presentation.signal.addEventListener("abort", cancel, { once: true });
+    if (presentation.signal.aborted) cancel();
+  }
+  publication.resolve(commit(payload));
+  return result;
+}
+
 export function createUserInteractionBridge({
   ownerUserId,
   commitInteractionRequest,
@@ -212,77 +374,27 @@ export function createUserInteractionBridge({
           new Error(`invalid interaction request: ${validation.errors.join(",")}`),
         );
 
-      const settlement = Promise.withResolvers();
-      const requestItem = {
-        requestId,
+      const { presentation } = input;
+      if (
+        presentation &&
+        (!isFunction(presentation.present) || !(presentation.signal instanceof AbortSignal))
+      )
+        return Promise.reject(new TypeError("invalid interaction presentation"));
+      return startInteraction({
         payload,
+        presentation,
+        interactionAuthority,
         ownerUserId: interactionOwnerUserId,
-        sessionId: normalizedSessionId,
-        turnScopeId: interactionAuthority.turn.turnScopeId,
-        lifecycleWrites: [],
-        recordLifecycle(event, data) {
-          requestItem.lifecycleWrites.push(
-            writeInteractionLifecycle(event, data, interactionAuthority).then(
-              (result) => (result.ok ? null : result.error),
-              (error) => error,
-            ),
-          );
+        writeInteractionLifecycle,
+        commitInteractionRequest,
+        translateText,
+        getCurrentLocale,
+        remember(result) {
+          if (interactionIdentityKey)
+            interactionRequestsByIdentity.set(interactionIdentityKey, result);
         },
-        resolve(response) {
-          if (!finishPending()) return;
-          requestItem.recordLifecycle("service.websocket.interaction.resolved", {
-            interactionId: normalizedInteractionId,
-            requestId,
-          });
-          settlement.resolve(response);
-        },
-        reject(error) {
-          if (beginRejection()) settlement.reject(error);
-        },
-      };
-      function finishPending() {
-        if (!unregisterPendingInteraction(requestItem)) return false;
-        clearTimeout(timer);
-        return true;
-      }
-      function beginRejection() {
-        if (!finishPending()) return false;
-        if (interactionIdentityKey) interactionRequestsByIdentity.delete(interactionIdentityKey);
-        return true;
-      }
-
-      registerPendingInteraction(requestItem);
-      const result = settleAfterLifecycleWrites(settlement.promise, requestItem);
-      if (interactionIdentityKey) interactionRequestsByIdentity.set(interactionIdentityKey, result);
-      const timer = setTimeout(() => {
-        if (!beginRejection()) return;
-        void handleInteractionTimeout({
-          requestItem,
-          requestId,
-          interactionId: normalizedInteractionId,
-          interactionAuthority,
-          effectiveTimeoutMs,
-          translateText,
-          getCurrentLocale,
-          commitInteractionRequest,
-          rejectInteraction: settlement.reject,
-        }).catch(settlement.reject);
-      }, effectiveTimeoutMs);
-      requestItem.recordLifecycle("service.websocket.interaction.timeoutScheduled", {
-        interactionId: normalizedInteractionId,
-        requestId,
-        timeoutMs: effectiveTimeoutMs,
+        forget: () => interactionRequestsByIdentity.delete(interactionIdentityKey),
       });
-      requestItem.recordLifecycle("service.websocket.interaction.registered", {
-        interactionId: normalizedInteractionId,
-        requestId,
-      });
-      void Promise.try(commitInteractionRequest, {
-        userId: interactionAuthority.session.userId,
-        persistenceScope: interactionAuthority.persistenceScope,
-        payload,
-      }).catch(requestItem.reject);
-      return result;
     },
   };
 

@@ -27,6 +27,7 @@ class NoobotAccessibilityService : AccessibilityService() {
         }
     }
     private val ui by lazy { UiInteraction(this) }
+    private val presentation by lazy { ApprovalPanel(this) }
     private val consent by lazy { AccessibilityConsent(this, ::unlocked) { ui.reset() } }
     private var registered = false
 
@@ -67,6 +68,7 @@ class NoobotAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
     private fun disconnect() {
+        presentation.close()
         if (service === this) {
             consent.suspend()
             service = null
@@ -107,7 +109,7 @@ class NoobotAccessibilityService : AccessibilityService() {
         val pending = File(directory, "$id.pending")
         fun valid(): Boolean {
             val active = token != null && token === current?.consent?.active && current === service
-            val lease = payload.optLong("expiresAt") - System.currentTimeMillis() in 1L..maxLeaseMs
+            val lease = UiRequest.validLease(payload.optString("operation"), payload.opt("expiresAt"), System.currentTimeMillis())
             return active && current?.unlocked() == true && token?.id == payload.optString("session") &&
                 lease && pending.isFile
         }
@@ -116,6 +118,11 @@ class NoobotAccessibilityService : AccessibilityService() {
             if (!UiRequest.accepts(op, payload.keys().asSequence().associateWith { payload.get(it) }))
                 return finish(uiError("UI_INVALID_PARAMETERS"))
             if (current == null || token == null || !valid()) return finish(uiError("UI_ACCESS_DENIED"))
+            if (op == AccessibilityContract.presentationOperation) {
+                return current.presentation.show(payload, ::valid, ::finish)
+            }
+            current.presentation.refresh()
+            if (current.presentation.visible) return finish(uiError("UI_BUSY"))
             current.ui.run(token.scopes, payload, ::valid, ::finish)
         }
         private fun finish(result: JSONObject) {
@@ -133,6 +140,5 @@ class NoobotAccessibilityService : AccessibilityService() {
                 }
             }
         }
-        private companion object { const val maxLeaseMs = 60_000L }
     }
 }
