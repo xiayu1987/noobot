@@ -44,8 +44,16 @@ test("phase summary requires a source, a prompt and a valid commit callback", ()
   const instruction = createPhaseSummaryInstruction({
     source: "plugin.summary",
     prompt: "summarize",
+    messageKeys: ["m1"],
     onCommitted,
   });
+  assert.ok(Object.isFrozen(instruction.messageKeys));
+  for (const messageKeys of [undefined, [], [""], ["m1", "m1"]]) {
+    assert.throws(
+      () => createPhaseSummaryInstruction({ ...instruction, messageKeys }),
+      /messageKeys/,
+    );
+  }
   assert.equal(instruction.action, MAIN_FLOW_CONTROL_ACTION.PHASE_SUMMARY);
   assert.equal(instruction.prompt, "summarize");
   assert.equal(instruction.onCommitted, onCommitted);

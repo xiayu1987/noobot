@@ -171,12 +171,16 @@ test("failed separate-model summary remains pending until a checkpoint succeeds"
 
   await handler({ capability: "guidance", point: "agent.before_llm_call", ctx, meta });
 
-  assert.equal(agentContext.bindings.extensions.harness.state.pending.summary, true);
-  assert.ok(
-    Array.isArray(
-      agentContext.bindings.extensions.harness.state.pending.summaryCheckpointMessageKeys,
-    ),
-  );
+  const { pending } = agentContext.bindings.extensions.harness.state;
+  assert.equal(pending.summary, true);
+  const { phaseSummaries, summaryCheckpoints } = readTestMainFlowControl(agentContext);
+  assert.equal(phaseSummaries.length, 1);
+  assert.equal(summaryCheckpoints.length, 0);
+  assert.equal(pending.summaryCheckpointMessageKeys.length, 2);
+  assert.deepEqual(phaseSummaries[0].messageKeys, pending.summaryCheckpointMessageKeys);
+  await phaseSummaries[0].onCommitted();
+  assert.equal(pending.summary, false);
+  assert.equal(pending.summaryCheckpointMessageKeys, null);
   assert.equal(
     agentContext.bindings.extensions.harness.logs.guidance.some(
       (entry = {}) => entry.event === "guidance_separate_model_call_failed",

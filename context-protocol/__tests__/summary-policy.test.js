@@ -7,6 +7,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  assertPhaseSummaryTargetsUnchanged,
+  capturePhaseSummarySnapshot,
   collectCurrentTurnSummarizedMessageIndexes,
   collectDialogScopedMessagesToSummarize,
   collectLatestCheckpointEvidenceMessageIndexes,
@@ -317,7 +319,37 @@ test("summary scope is the protocol-owned history plus incremental closed bounda
     message.additional_kwargs.turnScopeId = "t1";
   }
   const blocks = { history, incremental: [call, result, ...parallel] };
-  assert.deepEqual(resolveToolLoopSummaryScope(blocks).summaryMessages, [call, result]);
+  const loop = resolveToolLoopSummaryScope(blocks);
+  assert.deepEqual(loop.checkpointMessages, [history[0], call, result]);
+  assert.deepEqual(loop.summaryMessages, [call, result]);
+  const pending = { history, incremental: [call, result, ...parallel.slice(0, 2)] };
+  assert.deepEqual(resolveToolLoopSummaryScope(pending).checkpointMessages, history);
+  assert.deepEqual(resolveSummaryScope(pending).summaryMessages, [call, result]);
+  assert.deepEqual(resolveToolLoopSummaryScope({ history: [call, result] }).summaryMessages, [
+    call,
+    result,
+  ]);
+});
+
+test("phase summary validates only the frozen, closed checkpoint targets", () => {
+  const scope = { dialogProcessId: "d1", turnScopeId: "t1" };
+  const call = msg("call", {
+    ...scope,
+    role: "assistant",
+    tool_calls: [{ id: "read", name: "read_file" }],
+  });
+  const result = msg("result", { ...scope, role: "tool", tool_call_id: "read", content: "ok" });
+  const retained = msg("other", { ...scope, role: "assistant", content: "before" });
+  const blocks = { system: [], history: [], incremental: [call, result, retained] };
+  assert.throws(() => capturePhaseSummarySnapshot(blocks, ["call"]), /canonical checkpoint/);
+  const snapshot = capturePhaseSummarySnapshot(blocks, ["call", "result"]);
+  retained.content = "after";
+  assert.equal(snapshot.incremental[2].content, "before");
+  assertPhaseSummaryTargetsUnchanged(snapshot, blocks);
+  result.content = "changed";
+  assert.throws(() => assertPhaseSummaryTargetsUnchanged(snapshot, blocks), /changed.*result/);
+  blocks.incremental.splice(1, 1);
+  assert.throws(() => assertPhaseSummaryTargetsUnchanged(snapshot, blocks), /changed.*call/);
 });
 
 test("summary checkpoint coverage excludes projections and ephemeral context while preserving model input", () => {

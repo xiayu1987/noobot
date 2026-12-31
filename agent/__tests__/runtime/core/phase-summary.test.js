@@ -8,6 +8,8 @@ import assert from "node:assert/strict";
 import { createModelRequestExecutor } from "@noobot/model-runtime";
 import { ModelProtocolError, normalizeRetryPolicy } from "@noobot/model-protocol";
 import { createModelContext } from "@noobot/context-protocol";
+import { resolveSummaryScope } from "@noobot/context-protocol/policy/summary";
+import { resolveContextMessageKey } from "@noobot/context-protocol/message/codec";
 import { projectSessionRecordToContextMessage } from "@noobot/context-protocol/message/session-projection";
 import { CONTEXT_INJECTED_MESSAGE_TYPE } from "@noobot/context-protocol/policy/injected-message";
 import { createCurrentTurnMessagesStore } from "../../../src/runtime/turn/current-turn-ledger.js";
@@ -85,6 +87,9 @@ function fixture({ streaming = false, invoke, commit, onCommitted } = {}) {
   requestMainFlowPhaseSummary(runtime, {
     source: "test.summary",
     prompt: SUMMARY_PROMPT,
+    messageKeys: resolveSummaryScope(
+      runtime.activeMessageContext.messageBlocks,
+    ).checkpointMessages.map(resolveContextMessageKey),
     onCommitted: async (receipt) => {
       if (onCommitted) await onCommitted(receipt);
       receipts.push(receipt);
@@ -92,6 +97,18 @@ function fixture({ streaming = false, invoke, commit, onCommitted } = {}) {
   });
   return { runtime, modelState, calls, checkpoints, controller, receipts };
 }
+
+test("a missing scheduled target stops summary before model invocation or commit", async () => {
+  const f = fixture();
+  f.runtime.activeMessageContext.messageBlocks.history.pop();
+  await assert.rejects(
+    consumePhaseSummaryCommand({ modelState: f.modelState, turn: 1 }),
+    /canonical checkpoint targets/,
+  );
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.checkpoints.length, 0);
+  assert.equal(f.receipts.length, 0);
+});
 
 for (const streaming of [false, true]) {
   test(`summary uses complete context, no tools and streaming when frontend streaming=${streaming}`, async () => {

@@ -251,6 +251,7 @@ test("summary checkpoint and phase-summary requests retain separate acknowledgem
   mainFlowControl.requestMainFlowPhaseSummary(runtime, {
     source: "plugin.summary",
     prompt: "summarize",
+    messageKeys: ["m1"],
     onCommitted: () => {},
   });
 

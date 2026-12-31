@@ -74,6 +74,7 @@ for (const command of ["phaseSummary", "checkpoint"]) {
       port.requestPhaseSummary({
         source: "plugin.summary",
         prompt: "summarize",
+        messageKeys: ["work"],
         onCommitted: () => {},
       });
     else

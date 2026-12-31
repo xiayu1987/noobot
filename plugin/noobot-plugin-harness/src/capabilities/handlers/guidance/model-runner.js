@@ -510,6 +510,7 @@ async function invokeGuidanceModel({
     ctx.agentContext.bindings.mainFlowControl.requestPhaseSummary({
       source: "plugin.summary",
       prompt: phaseSummaryPrompt,
+      messageKeys: state.pending.summaryCheckpointMessageKeys,
       onCommitted: () => commitGuidanceSummary(ctx, state),
     });
     appendCapabilityLog(ctx, {
@@ -605,7 +606,12 @@ export async function runGuidanceBySeparateModel(ctx = {}, meta = {}, { action =
   });
   const relayCorrelationId = `rc_${randomUUID()}`;
   const summarySnapshot =
-    purpose === "summary" ? capturePhaseSummarySnapshot(resolveModelMessageBlocks(ctx)) : null;
+    purpose === "summary"
+      ? capturePhaseSummarySnapshot(
+          resolveModelMessageBlocks(ctx),
+          state.pending.summaryCheckpointMessageKeys,
+        )
+      : null;
   const invocation = await invokeGuidanceModel({
     ctx,
     meta,

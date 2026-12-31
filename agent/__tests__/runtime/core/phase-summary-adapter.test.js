@@ -15,18 +15,25 @@ test("summary snapshot preserves roles, multimodal content and closed tool pairs
     { type: "image_url", image_url: { url: "data:image/png;base64,AA==" } },
   ];
   const args = { nested: { text: '中文 "quoted"', values: [1, null, true] } };
+  const scope = { dialogProcessId: "dialog-1", turnScopeId: "turn-1" };
   const blocks = {
     system: [new SystemMessage("system instructions")],
-    history: [new HumanMessage({ content })],
+    history: [new HumanMessage({ content, additional_kwargs: { ...scope, messageUid: "task" } })],
     incremental: [
       new AIMessage({
         content: "inspect",
+        additional_kwargs: { ...scope, messageUid: "request" },
         tool_calls: [{ id: "call-1", name: "inspect", args, type: "tool_call" }],
       }),
-      new ToolMessage({ content: "original tool result", tool_call_id: "call-1" }),
+      new ToolMessage({
+        content: "original tool result",
+        tool_call_id: "call-1",
+        additional_kwargs: { ...scope, messageUid: "result" },
+      }),
     ],
   };
-  const snapshot = capturePhaseSummarySnapshot(blocks);
+  const messageKeys = ["request", "result"];
+  const snapshot = capturePhaseSummarySnapshot(blocks, messageKeys);
   const requests = [];
   const client = createOpenAiCompatibleClient({
     modelSpec: {
@@ -70,5 +77,5 @@ test("summary snapshot preserves roles, multimodal content and closed tool pairs
   assert.deepEqual(JSON.parse(request.messages[2].tool_calls[0].function.arguments), args);
   assert.equal(request.messages[3].tool_call_id, "call-1");
   assert.equal(request.messages[3].content, "original tool result");
-  assert.deepEqual(capturePhaseSummarySnapshot(blocks), snapshot);
+  assert.deepEqual(capturePhaseSummarySnapshot(blocks, messageKeys), snapshot);
 });

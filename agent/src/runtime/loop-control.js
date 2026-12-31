@@ -17,6 +17,7 @@ import {
 } from "./main-flow-control.js";
 import { text, isObjectLike } from "@noobot/shared/value";
 import { requireActiveModelContext } from "./active-model-context.js";
+import { resolveContextMessageKey } from "@noobot/context-protocol/message/codec";
 import {
   countSummaryMessageChars,
   resolveToolLoopSummaryScope,
@@ -52,7 +53,7 @@ export async function maybeRequestPhaseSummary({ modelState, loopState }) {
   const charsThreshold = Number(loopState?.phaseSummaryMessageCharsThreshold || 0);
   const charsThresholdEnabled = Number.isFinite(charsThreshold) && charsThreshold > 0;
   if (!reachedLoopThreshold && !charsThresholdEnabled) return false;
-  const { summaryMessages } = resolveToolLoopSummaryScope(
+  const { summaryMessages, checkpointMessages } = resolveToolLoopSummaryScope(
     requireActiveModelContext(runtime).messageBlocks,
   );
   if (!summaryMessages.length) return false;
@@ -62,6 +63,7 @@ export async function maybeRequestPhaseSummary({ modelState, loopState }) {
 
   requestMainFlowPhaseSummary(runtime, {
     source: "agent.phase_summary",
+    messageKeys: checkpointMessages.map(resolveContextMessageKey),
     prompt: tEngine(runtime, "phaseSummaryPrompt"),
     onCommitted: () => {
       systemRuntime.phaseSummaryLoopCount = 0;

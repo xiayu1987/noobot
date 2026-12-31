@@ -47,29 +47,39 @@ import { serializeContextMessage } from "./snapshot.js";
 
 const summaryAlwaysRetainedInjectedTypes = new Set(SUMMARY_ALWAYS_RETAINED_INJECTED_MESSAGE_TYPES);
 
-export function capturePhaseSummarySnapshot(blocks) {
-  return Object.fromEntries(
+export function capturePhaseSummarySnapshot(blocks, messageKeys) {
+  if (!Array.isArray(messageKeys) || !messageKeys.length) {
+    throw new Error("phase summary requires canonical checkpoint targets");
+  }
+  const snapshot = Object.fromEntries(
     ["system", "history", "incremental"].map((key) => [
       key,
       blocks[key].map(serializeContextMessage),
     ]),
   );
+  const { checkpointMessages, summaryMessages } = resolveSummaryScope(snapshot, { messageKeys });
+  if (
+    checkpointMessages.length !== messageKeys.length ||
+    new Set(checkpointMessages.map(resolveContextMessageKey)).size !== messageKeys.length ||
+    !summaryMessages.length
+  ) {
+    throw new Error("phase summary requires canonical checkpoint targets");
+  }
+  return { ...snapshot, checkpointMessages };
 }
 
 export function assertPhaseSummaryTargetsUnchanged(snapshot, blocks) {
-  const candidates = resolveSummaryScope(snapshot).checkpointMessages;
-  const current = new Map(
-    resolveSummaryScope(blocks).checkpointMessages.map((message) => [
-      resolveContextMessageKey(message),
-      message,
-    ]),
-  );
-  for (const candidate of candidates) {
-    const key = resolveContextMessageKey(candidate);
-    const target = current.get(key);
+  const candidates = snapshot.checkpointMessages;
+  const messageKeys = candidates.map(resolveContextMessageKey);
+  const { checkpointMessages } = selectCheckpointScope(blocks, { messageKeys }, false);
+  for (const [index, candidate] of candidates.entries()) {
+    const target = checkpointMessages[index];
     if (!target || JSON.stringify(serializeContextMessage(target)) !== JSON.stringify(candidate)) {
-      throw new Error(`phase summary target changed during generation: ${key}`);
+      throw new Error(`phase summary target changed during generation: ${messageKeys[index]}`);
     }
+  }
+  if (checkpointMessages.length !== candidates.length) {
+    throw new Error("phase summary target changed during generation: duplicate target");
   }
 }
 
@@ -330,7 +340,7 @@ export function resolveSummaryScope(messageBlocks, options) {
   return selectSummaryScope(messageBlocks, options, false);
 }
 
-function selectSummaryScope(messageBlocks, { messageKeys = null } = {}, retainActiveToolBatch) {
+function selectCheckpointScope(messageBlocks, { messageKeys = null } = {}, retainActiveToolBatch) {
   const blocks = messageBlocks && typeof messageBlocks === "object" ? messageBlocks : {};
   const history = Array.isArray(blocks.history) ? blocks.history : [];
   const incremental = Array.isArray(blocks.incremental) ? blocks.incremental : [];
@@ -340,26 +350,34 @@ function selectSummaryScope(messageBlocks, { messageKeys = null } = {}, retainAc
     resolveContextSessionMessageUid(message),
   );
   const batches = createToolCallBatchIndex(sourceMessages);
+  const latestCompleteBatch = retainActiveToolBatch
+    ? batches.assistantBatches.findLast((batch) => batch.complete)
+    : null;
+  const frontier =
+    latestCompleteBatch && latestCompleteBatch.assistantIndex >= history.length
+      ? sourceMessages[latestCompleteBatch.assistantIndex]
+      : null;
+  const wantedKeys = messageKeys === null ? null : new Set(messageKeys);
   const checkpointMessages = enforceToolCallBatchClosure(
-    sessionMessages,
+    frontier || wantedKeys
+      ? sessionMessages.filter(
+          (message) =>
+            message !== frontier &&
+            (!wantedKeys || wantedKeys.has(resolveContextMessageKey(message))),
+        )
+      : sessionMessages,
     sessionMessages,
     sourceMessages,
     batches,
   );
-  // Keep the active tool frontier visible until the next batch supersedes it.
-  // Batch closure retains all parallel results when the assistant is excluded.
-  const latest = batches.assistantBatches.at(-1);
-  const frontier =
-    retainActiveToolBatch && latest?.complete && latest.assistantIndex >= history.length
-      ? sourceMessages[latest.assistantIndex]
-      : null;
-  const wantedKeys = messageKeys === null ? null : new Set(messageKeys);
-  const selectedCheckpointMessages = checkpointMessages.filter(
-    (message) =>
-      message !== frontier && (!wantedKeys || wantedKeys.has(resolveContextMessageKey(message))),
-  );
-  const summaryMessages = collectDialogScopedMessagesToSummarize(selectedCheckpointMessages, {
-    maxMessages: selectedCheckpointMessages.length,
+  return { history, incremental, sourceMessages, checkpointMessages, sessionMessages };
+}
+
+function selectSummaryScope(messageBlocks, options, retainActiveToolBatch) {
+  const { history, incremental, sourceMessages, checkpointMessages, sessionMessages } =
+    selectCheckpointScope(messageBlocks, options, retainActiveToolBatch);
+  const summaryMessages = collectDialogScopedMessagesToSummarize(checkpointMessages, {
+    maxMessages: checkpointMessages.length,
     limitToProvidedMessagesOnly: true,
     retentionMessages: sessionMessages,
   });

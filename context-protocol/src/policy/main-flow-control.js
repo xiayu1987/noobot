@@ -29,15 +29,24 @@ export function createSummarySchedulingClaim({ source } = {}) {
   return Object.freeze({ source: requireSource(source, "summary scheduling claim") });
 }
 
-export function createPhaseSummaryInstruction({ source, prompt, onCommitted } = {}) {
+export function createPhaseSummaryInstruction({ source, prompt, messageKeys, onCommitted } = {}) {
   if (typeof prompt !== "string" || !prompt.trim()) {
     throw new TypeError("phase summary prompt must be a non-empty string");
   }
   if (!isFunction(onCommitted)) {
     throw new TypeError("phase summary onCommitted must be a function");
   }
+  if (
+    !Array.isArray(messageKeys) ||
+    !messageKeys.length ||
+    messageKeys.some((key) => typeof key !== "string" || !key.trim()) ||
+    new Set(messageKeys).size !== messageKeys.length
+  ) {
+    throw new TypeError("phase summary requires non-empty unique messageKeys");
+  }
   return Object.freeze({
     action: MAIN_FLOW_CONTROL_ACTION.PHASE_SUMMARY,
+    messageKeys: Object.freeze([...messageKeys]),
     source: requireSource(source, "phase summary instruction"),
     prompt,
     onCommitted,

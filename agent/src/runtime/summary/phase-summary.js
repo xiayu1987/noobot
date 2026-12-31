@@ -10,12 +10,9 @@ import {
   capturePhaseSummarySnapshot,
   assertPhaseSummaryTargetsUnchanged,
   requirePhaseSummaryText,
-  resolveToolLoopSummaryScope,
+  resolveSummaryScope,
 } from "@noobot/context-protocol/policy/summary";
-import {
-  resolveContextMessageKey,
-  resolveContextSessionMessageUid,
-} from "@noobot/context-protocol/message/codec";
+import { resolveContextSessionMessageUid } from "@noobot/context-protocol/message/codec";
 import { CONTEXT_INJECTED_MESSAGE_TYPE } from "@noobot/context-protocol/policy/injected-message";
 import { tSystem } from "noobot-i18n/agent/system-text";
 import { assertNotAborted, isAbortError } from "../../shared/utils/error-utils.js";
@@ -36,15 +33,8 @@ export async function consumePhaseSummaryCommand({ modelState, turn }) {
   const { eventListener, abortSignal } = runtime;
   assertNotAborted(abortSignal);
   const blocks = requireActiveModelContext(runtime).messageBlocks;
-  const snapshot = capturePhaseSummarySnapshot(blocks);
-  const candidates = resolveToolLoopSummaryScope(snapshot).checkpointMessages;
-  const messageKeys = candidates.map(resolveContextMessageKey);
-  if (
-    !candidates.length ||
-    candidates.some((message) => !resolveContextSessionMessageUid(message))
-  ) {
-    throw new Error("phase summary requires canonical checkpoint targets");
-  }
+  const { messageKeys } = instruction;
+  const snapshot = capturePhaseSummarySnapshot(blocks, messageKeys);
   await emitEvent(eventListener, "phase_summary_model_started", {
     turn,
     source: instruction.source,
@@ -74,7 +64,7 @@ export async function consumePhaseSummaryCommand({ modelState, turn }) {
       internalType: CONTEXT_INJECTED_MESSAGE_TYPE.PHASE_SUMMARY_RESULT,
     });
 
-    const { summaryMessages } = resolveToolLoopSummaryScope(
+    const { summaryMessages } = resolveSummaryScope(
       requireActiveModelContext(runtime).messageBlocks,
       { messageKeys },
     );
