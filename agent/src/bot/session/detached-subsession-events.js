@@ -21,6 +21,9 @@ export function createScopedSubSessionEventListener(eventListener, identity) {
     );
   }
   return {
+    forwardEvent(event) {
+      return eventListener.forwardEvent(event);
+    },
     onEvent(event) {
       if (!isPlainObject(event)) {
         throw new TypeError("detached sub-session event must be an object");

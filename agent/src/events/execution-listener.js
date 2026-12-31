@@ -154,16 +154,21 @@ export function createExecutionEventListener({
 
   const stampExecutionLogTime = () => now();
 
+  const forwardsSourceRoute = isFunction(upstream?.forwardEvent);
   const forwardUpstream = ({ event, data, route: deliveryRoute }) => {
-    const transportData = projectExecutionTransportPayload({ data, route: deliveryRoute });
-    const diagnostic = summarizeDelivery(event, transportData, deliveryRoute);
+    const delivery = forwardsSourceRoute
+      ? { event, data, route: deliveryRoute }
+      : { event, data: projectExecutionTransportPayload({ data, route: deliveryRoute }) };
+    const diagnostic = summarizeDelivery(event, data, deliveryRoute);
     const enqueuedAt = deliveryTiming ? performance.now() : 0;
     const task = deliveryTail.then(async () => {
       const startedAt = deliveryTiming ? performance.now() : 0;
       deliveryTiming?.queueWaitMs.push(startedAt - enqueuedAt);
       try {
         if (!upstream) return undefined;
-        const result = await upstream.onEvent({ event, data: transportData });
+        const result = forwardsSourceRoute
+          ? await upstream.forwardEvent(delivery)
+          : await upstream.onEvent(delivery);
         if (result === false) {
           const error = new Error("upstream rejected event delivery");
           error.code = "EVENT_UPSTREAM_DELIVERY_REJECTED";
