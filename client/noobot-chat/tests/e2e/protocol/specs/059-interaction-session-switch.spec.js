@@ -83,9 +83,11 @@ test("@core PBE-063 pending interaction survives Session switching and another S
         }
 
         const otherSessionId = await createSessionThroughUi(page);
+        const pendingAtSwitch = background && pending();
         await registerSuiteSession({ userId, sessionId: otherSessionId });
+        await expect(page).toHaveURL((url) => !url.searchParams.has("session"));
         if (background)
-          expect(pending(), "A's request must arrive after B becomes active").toBeUndefined();
+          expect(pendingAtSwitch, "A's request must arrive after B becomes active").toBeUndefined();
         await expect(interaction).toBeHidden();
         const request = await waitForCaptured(pending, { timeoutMs: PROTOCOL_TIMEOUTS.model });
         expect(request.data.payload.content).toBe(label);
@@ -104,6 +106,7 @@ test("@core PBE-063 pending interaction survives Session switching and another S
           sessionId: otherSessionId,
           turnScopeId: otherCommand.identity.turnScopeId,
         });
+        await expectSelectedSession(page, otherSessionId);
         await expect(interaction).toBeHidden();
         await expect(
           page.locator(".base-message-shell.assistant .base-markdown-content").last(),
@@ -169,6 +172,9 @@ test("@core PBE-063 pending interaction survives Session switching and another S
         await expect(interaction).toBeHidden();
         await reloadAndWaitForReconnect(page, protocolCapture);
         await expectSelectedSession(page, sessionId);
+        await expect(
+          page.locator(".base-message-shell.assistant .base-markdown-content").last(),
+        ).toContainText(value);
         await expect(interaction).toBeHidden();
       },
     );

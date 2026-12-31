@@ -267,7 +267,17 @@ test("@full PBE-036 全工具、实时思考明细与交互结果闭环", async 
         `1) write_file 写 ${generatedFilePath}，content=${JSON.stringify("CASE036-TOOL-CONTENT\n")}（末尾保留换行），overwrite=true，riskLevel=low；`,
         `2) read_file 读取 ${generatedFilePath}，riskLevel=low；`,
         `3) search 在 ${generatedFilePath} 中查 CASE036-TOOL-CONTENT，riskLevel=low；`,
-        `4) patch_file 对 ${generatedFileName} 应用以下精确 unified diff。baseVersions 的唯一元素使用步骤 2 结果的 path.path 作为 filePath、baseSha256 作为 sha256，均原样传递；dryRun=false、root=${runOpsWorkdir()}、strip=1、riskLevel=low：\n--- a/${generatedFileName}\n+++ b/${generatedFileName}\n@@ -1 +1 @@\n-CASE036-TOOL-CONTENT\n+CASE036-PATCH-CONTENT\n`,
+        `4) patch_file 使用以下完整参数，仅将 baseVersions 内两个占位符替换为步骤 2 回执的对应原值。补丁已有文件头，不传顶层 filePath：${JSON.stringify(
+          {
+            format: "unified_diff",
+            patch: `--- a/${generatedFileName}\n+++ b/${generatedFileName}\n@@ -1 +1 @@\n-CASE036-TOOL-CONTENT\n+CASE036-PATCH-CONTENT\n`,
+            baseVersions: [{ filePath: "<path.path>", sha256: "<baseSha256>" }],
+            dryRun: false,
+            root: runOpsWorkdir(),
+            strip: 1,
+            riskLevel: "low",
+          },
+        )}；`,
         "5) execute_script 执行 echo CASE036-SCRIPT，riskLevel=low；",
         "6) list_skills 使用空参数；",
         ...EXTRA_SCRIPT_COMMANDS.map(
