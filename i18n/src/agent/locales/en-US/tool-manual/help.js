@@ -7,9 +7,11 @@
 export const HELP_MANUAL = {
   help: {
     summary:
-      "Look up your own runtime documentation, command-line style. Each command returns tool manuals, memory catalogs, runtime, context, attachments, or isolation facts.",
+      "Look up tool manuals, memory catalogs, runtime, context, attachments, or isolation facts, or manage background tasks in this session.",
     usage: [
       "{{tool:help}}()",
+      "{{tool:help}}({ command: '--tasks --id <taskId>' })",
+      "{{tool:help}}({ command: '--tasks --id <taskId> --stop normal' })",
       "{{tool:help}}({ command: '--tools' })",
       "{{tool:help}}({ command: '--tools --name {{tool:read_file}}' })",
       "{{tool:help}}({ command: '--tools --name {{tool:execute_native_script}} --capability browser' })",
@@ -28,7 +30,7 @@ export const HELP_MANUAL = {
         "Command-line string. The first token must be --command, the rest are --option value pairs. Omit or pass empty to list available commands.",
     },
     notes: [
-      "There are eight commands: --tools, --models, --experience, --memory, --runtime, --context, --attachs, --isolation.",
+      "--tasks lists background tasks. Check details before requesting --stop normal. Use --stop force only when allowed and necessary. Verify task status; an accepted request does not confirm exit.",
       "--tools without options lists queryable tool names; --name returns one tool's shared manual and queryable specialized capabilities; --capability returns the binding relationship and unique manual for one specialized capability.",
       "--models returns the model in use plus the models available to this session, including each model's multimodal generation and parsing capabilities. Check it before handing images, documents, audio or video to a model.",
       "--experience returns experience memory paths and --memory returns long and short memory plus daily, weekly, monthly and yearly summary paths; read both with {{tool:read_file}} or search.",

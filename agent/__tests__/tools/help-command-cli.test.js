@@ -180,6 +180,13 @@ test("command options parse and stay bound to their command", () => {
 });
 
 test("malformed commands fail with a specific reason rather than a fuzzy match", () => {
+  for (const [command, options] of Object.entries(HELP_COMMAND_OPTIONS)) {
+    for (const name of options) {
+      const parsed = parseHelpCommand(`--${command} --${name}=a --${name} b`);
+      assert.equal(parsed.reason, HELP_PARSE_ERROR.MALFORMED);
+      assert.equal(parsed.token, `--${name}`);
+    }
+  }
   assert.equal(parseHelpCommand("--nope").reason, HELP_PARSE_ERROR.UNKNOWN_COMMAND);
   assert.equal(parseHelpCommand("tools").reason, HELP_PARSE_ERROR.MALFORMED);
   assert.equal(parseHelpCommand("--tools --runtime").reason, HELP_PARSE_ERROR.MULTIPLE_COMMANDS);

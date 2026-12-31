@@ -5,7 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EventEmitter, once } from "node:events";
+import { once } from "node:events";
 import { spawn } from "node:child_process";
 import { mkdir, mkdtempDisposable, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -30,50 +30,12 @@ import { createCurrentTurnMessagesStore } from "../../src/runtime/turn/current-t
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
 import { SCRIPT_TERMINATION } from "@noobot/execution-isolation-protocol";
 import { createMessageUid } from "@noobot/session-protocol/message-identity";
-import {
-  activateRuntimeParams,
-  createDefaultRuntimeParamsDocument,
-} from "../../../shared/runtime-params.js";
-import { getRuntimeThresholdSnapshot } from "../../../shared/runtime-threshold-state.js";
+import { setup } from "./background-task-fixture.js";
 import {
   createProcessTreeResource,
   processResourceMatches,
 } from "@noobot/platform-compatibility/process";
 import { terminateExecutionResource } from "../../src/runtime/tool-tasks/execution-resource.js";
-
-if (!getRuntimeThresholdSnapshot()) activateRuntimeParams(createDefaultRuntimeParamsDocument());
-
-function setup(sessionDir, onCancel) {
-  const scope = {
-    sessionDir,
-    userId: "alice",
-    sessionId: "session",
-    turnScopeId: "first",
-    dialogProcessId: "dialog",
-    toolCallId: "call",
-    toolName: "execute_script",
-  };
-  const events = new EventEmitter();
-  const outcome = Promise.withResolvers();
-  const released = Promise.withResolvers();
-  const execution = {
-    release: released.resolve,
-    start: () => ({
-      completion: outcome.promise,
-      cancel:
-        onCancel ?? (() => outcome.resolve({ status: "cancelled", result: { reason: "stop" } })),
-    }),
-  };
-  return {
-    scope,
-    events,
-    execution,
-    outcome,
-    released: released.promise,
-    foregroundMs: 5,
-    overdueMs: TIME_THRESHOLDS.tools.backgroundOverdueMs,
-  };
-}
 
 test("short completion creates no task", async () => {
   await using directory = await mkdtempDisposable(join(tmpdir(), "task-test-"));
@@ -228,6 +190,31 @@ test("task controls deduplicate from the restored turn ledger, not process memor
   const accepted = await repo.accept(scope, { startedAt: 1, acceptedAt: 2, overdueAt: 3 });
   const record = await repo.transition(accepted, { health: "overdue" });
   const messages = [];
+  for (const locale of ["zh-CN", "en-US"]) {
+    const runtime = {
+      runConfig: { locale },
+      systemRuntime: scope,
+      currentTurnMessages: createCurrentTurnMessagesStore(messages),
+    };
+    const [pending] = await planTaskControls(runtime, { ending: true });
+    const { instruction, stop, query, tasks } = JSON.parse(pending.content);
+    assert.equal(query, "help --tasks --id <taskId>");
+    assert.equal(stop, undefined);
+    assert.ok(!tasks[0].availableActions.includes("stop"));
+    assert.match(instruction, /query/);
+    assert.match(instruction, locale === "zh-CN" ? /停止并确认/ : /confirm they stopped/);
+    assert.match(instruction, locale === "zh-CN" ? /完整、独立/ : /complete, self-contained/);
+    const [overdue] = await planTaskControls(runtime, { userMessageUid: "new" });
+    const reminder = JSON.parse(overdue.content).instruction;
+    assert.equal(JSON.parse(overdue.content).stop, stop);
+    assert.match(
+      reminder,
+      locale === "zh-CN"
+        ? /逾期未结束.*继续跟进.*停止并确认.*主任务/
+        : /overdue.*Follow up.*confirm they stopped.*resume/,
+    );
+    assert.doesNotMatch(reminder, /完整、独立|complete, self-contained/);
+  }
   async function consume(options) {
     const runtime = {
       systemRuntime: scope,
@@ -256,6 +243,21 @@ test("task controls deduplicate from the restored turn ledger, not process memor
   assert.equal(await consume({ userMessageUid: "a" }), 0);
   assert.equal(await consume({ userMessageUid: "b" }), 1);
   await repo.transition(record, "succeeded", { ok: true });
+  for (const locale of ["zh-CN", "en-US"]) {
+    const runtime = {
+      runConfig: { locale },
+      systemRuntime: scope,
+      currentTurnMessages: createCurrentTurnMessagesStore(messages),
+    };
+    const [beforeCall] = await planTaskControls(runtime);
+    const [atEnd] = await planTaskControls(runtime, { ending: true });
+    const reminder = JSON.parse(beforeCall.content).instruction;
+    assert.doesNotMatch(reminder, /完整、独立|complete, self-contained/);
+    const instruction = JSON.parse(atEnd.content).instruction;
+    assert.equal(JSON.parse(atEnd.content).stop, undefined);
+    assert.ok(instruction.startsWith(`${reminder}\n`));
+    assert.match(instruction, locale === "zh-CN" ? /完整、独立/ : /complete, self-contained/);
+  }
   assert.equal(await consume({ userMessageUid: "c" }), 0);
   assert.equal(await consume({}), 1);
   assert.equal(await consume({ ending: true }), 0);
@@ -335,41 +337,6 @@ test("forced finalization seals without requesting another model review", async 
     controls: [],
     sealed: true,
   });
-});
-
-test("real cancellation joins the child before publishing cancelled", async () => {
-  await using directory = await mkdtempDisposable(join(tmpdir(), "task-test-"));
-  const fixture = setup(directory.path);
-  const controller = new AbortController();
-  let control;
-  fixture.execution.start = ({ onResource }) => ({
-    cancel: (force) => (control ? control(force) : controller.abort()),
-    completion: run(
-      {
-        command: process.execPath,
-        args: ["-e", "console.log(process.pid);setTimeout(()=>{},10000)"],
-      },
-      directory.path,
-      12000,
-      controller.signal,
-      {
-        generatedDataRoot: directory.path,
-        onResource,
-        onControl: (fn) => {
-          control = fn;
-        },
-      },
-    ).then((result) => ({
-      status: result.termination === SCRIPT_TERMINATION.ABORTED ? "cancelled" : "failed",
-      result,
-    })),
-  });
-  const { taskId } = await superviseExecution({ ...fixture, foregroundMs: 500 });
-  await stopTask(fixture.scope, taskId);
-  const { task } = await queryTasks(fixture.scope, { id: taskId });
-  assert.equal(task.status, "cancelled");
-  assert.match(task.result.stdout, /^\d+\s*$/);
-  assert.throws(() => process.kill(Number(task.result.stdout), 0), { code: "ESRCH" });
 });
 
 test("recovery marks unowned non-terminal tasks reconciling and is idempotent", async () => {

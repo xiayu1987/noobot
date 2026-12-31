@@ -106,7 +106,7 @@ export const INVOCATION_TOOL_SCHEMA = {
       },
       outputCapture: {
         key: "tools.script.fieldOutputCapture",
-        text: "输出捕获方式。inline（默认）返回 stdout/stderr，超长输出保存为附件。file 将输出保存为附件。支持受管执行的工具超过前台等待时限后自动移交后台任务中心，可通过 help --tasks 查询。禁止在命令中使用 &/nohup/disown 脱离任务管理。",
+        text: "输出捕获方式。inline（默认）返回 stdout/stderr，超长输出保存为附件。file 将输出保存为附件。支持受管执行的工具超过前台等待时限后自动移交后台任务中心，可用回执中的 query 命令查询进度。禁止在命令中使用 &/nohup/disown 脱离任务管理。",
       },
       includeLineNumbers: {
         key: "tools.script.fieldIncludeLineNumbers",

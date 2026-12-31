@@ -11,7 +11,7 @@ export const ASSISTANCE_TOOL_SCHEMA = {
     description: {
       key: "tools.help.description",
       text:
-        "查询自身运行说明，命令行风格。不传 command 返回可用命令清单；" +
+        "查询运行说明，或用 --tasks 查询和停止会话后台任务。不传 command 返回可用命令清单；" +
         "command 形如 --tools、--tools --name {{tool:read_file}}、--tools --name {{tool:execute_native_script}} " +
         "--capability browser、--models、--runtime、--context、--attachs --id xxx。",
     },
@@ -32,7 +32,7 @@ export const ASSISTANCE_TOOL_SCHEMA = {
       "tools.help.command.runtime": "当前运行时路径上下文、工作目录与沙箱形态。",
       "tools.help.command.context": "当前轮身份与调用上下文。",
       "tools.help.command.tasks":
-        "会话后台任务。--scope turn 限当前轮，--status overdue 查后台超时；--id 查详情，可加 --wait-ms 等待状态变化（最多 30000 毫秒）。",
+        "会话后台任务。--scope turn 限当前轮，--status overdue 查逾期；--id 查详情，可加 --wait-ms 等待变化（最多 30000 毫秒）。用 --id <taskId> --stop normal 请求停止；仅在允许且必要时用 --stop force。以返回的任务状态确认结果。",
       "tools.help.command.attachs": "会话附件清单，--id 查单个附件明细，--source 按来源过滤。",
       "tools.help.command.isolation": "执行隔离模式与本会话可用工具的执行面分类。",
       "tools.help.command.models": "当前使用中的模型与本会话可用模型清单及其多模态能力。",
@@ -47,7 +47,7 @@ export const ASSISTANCE_TOOL_SCHEMA = {
       "tools.help.parseError.multiple_commands": "一次只能指定一个命令",
       "tools.help.parseError.unknown_option": "选项不存在，请参考 usage",
       "tools.help.parseError.option_not_supported": "当前命令不支持该选项",
-      "tools.help.parseError.malformed": "命令格式不正确，需以 --命令 开头",
+      "tools.help.parseError.malformed": "命令需以 --命令 开头，每个选项只能指定一次且必须提供值",
     },
   },
   do_search_web: {

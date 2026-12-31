@@ -111,7 +111,7 @@ export const INVOCATION_TOOL_SCHEMA = {
       },
       outputCapture: {
         key: "tools.script.fieldOutputCapture",
-        text: "Output capture. inline (default) returns stdout/stderr and attaches oversized output. file saves output as attachments. Managed execution automatically transfers to the background task center after the foreground wait deadline. Query with help --tasks. Keep execution managed by avoiding &/nohup/disown in the command.",
+        text: "Output capture. inline (default) returns stdout/stderr and attaches oversized output. file saves output as attachments. Managed execution automatically transfers to the background task center after the foreground wait deadline. Use the query command in the receipt to check progress. Keep execution managed by avoiding &/nohup/disown in the command.",
       },
       includeLineNumbers: {
         key: "tools.script.fieldIncludeLineNumbers",

@@ -3,7 +3,7 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { taskDescription } from "./task-presentation.js";
+import { taskDescription, taskQueryCommand } from "./task-presentation.js";
 import { EventEmitter } from "node:events";
 import { AGENT_RUN_EVENT, emitEvent } from "../../events/index.js";
 import { TIME_THRESHOLDS } from "@noobot/shared/time-thresholds";
@@ -137,7 +137,7 @@ export async function deliverManagedCall(options, settle, budget = TIME_THRESHOL
           taskId: delivery.taskId,
           acceptedAt: delivery.acceptedAt,
           message: tEngine(runtime, "managedCallTransferred"),
-          query: `help --tasks --id ${delivery.taskId}`,
+          query: taskQueryCommand(runtime, delivery.taskId),
         }),
       },
     };

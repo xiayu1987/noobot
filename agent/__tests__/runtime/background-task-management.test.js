@@ -19,6 +19,7 @@ import {
   reconcileUnownedTasks,
 } from "../../src/runtime/tool-tasks/task-supervisor.js";
 import { TaskRepository } from "../../src/runtime/tool-tasks/task-repository.js";
+import { queryTasks } from "../../src/runtime/tool-tasks/task-query.js";
 import {
   createTaskActivity,
   redactData,
@@ -215,13 +216,14 @@ test(
         ["monitor", "worker"].map(async (file) => Number(await readFile(join(root, file), "utf8"))),
       );
       for (const pid of pids) assert.ok(Number.isSafeInteger(pid) && pid > 0);
-      const task = await stopTask(scope, taskId);
+      const { task } = await queryTasks(scope, { id: taskId, stop: "normal" });
       assert.equal(task.operation, "stop_failed", JSON.stringify(task));
       assert.equal(task.health, "overdue");
       assert.equal(task.status, "running");
       assert.ok(taskActions(task).includes("force_stop"));
       for (const pid of pids) process.kill(pid, 0);
-      assert.equal((await stopTask(scope, taskId, { force: true })).status, "cancelled");
+      const forced = await queryTasks(scope, { id: taskId, stop: "force" });
+      assert.equal(forced.task.status, "cancelled");
       for (const pid of pids) assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
       await writeFile(join(root, "again"), "start");
       await delay(200);

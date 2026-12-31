@@ -11,7 +11,7 @@ export const ASSISTANCE_TOOL_SCHEMA = {
     description: {
       key: "tools.help.description",
       text:
-        "Look up your own runtime documentation, command-line style. Omit command to list " +
+        "Look up runtime documentation or use --tasks to inspect and stop session tasks. Omit command to list " +
         "available commands; command looks like --tools, --tools --name {{tool:read_file}}, " +
         "--tools --name {{tool:execute_native_script}} --capability browser, --models, --runtime, " +
         "--context, --attachs --id xxx.",
@@ -27,7 +27,7 @@ export const ASSISTANCE_TOOL_SCHEMA = {
     },
     texts: {
       "tools.help.commandIndexHint":
-        "Available help commands. Pick one and call help again with it.",
+        "Available commands. Pick one and call {{tool:help}} again with it.",
       "tools.help.command.tools":
         "Tool manuals: without options lists queryable names, --name shows shared documentation, and --capability shows one specialized capability.",
       "tools.help.capabilityRequiresToolName": "--capability must be used together with --name",
@@ -39,7 +39,7 @@ export const ASSISTANCE_TOOL_SCHEMA = {
         "Current runtime path context, working directories and sandbox shape.",
       "tools.help.command.context": "Current turn identity and call context.",
       "tools.help.command.tasks":
-        "Session background tasks. Filter by --scope turn or --status overdue. Use --id for details and optionally --wait-ms to wait for a change (up to 30000 ms).",
+        "Session background tasks. Filter by --scope turn or --status overdue. Use --id for details and optionally --wait-ms to wait for a change (up to 30000 ms). Request a stop with --id <taskId> --stop normal. Use --stop force only when allowed and necessary. Verify the returned task status.",
       "tools.help.command.attachs":
         "Session attachments; --id shows one attachment, --source filters by source.",
       "tools.help.command.isolation":
@@ -61,7 +61,8 @@ export const ASSISTANCE_TOOL_SCHEMA = {
       "tools.help.parseError.unknown_option": "Unknown option, check usage",
       "tools.help.parseError.option_not_supported":
         "The current command does not support this option",
-      "tools.help.parseError.malformed": "Malformed command, it must start with --command",
+      "tools.help.parseError.malformed":
+        "Start with --command and supply each option only once with a value",
     },
   },
   do_search_web: {

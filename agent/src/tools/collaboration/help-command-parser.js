@@ -63,6 +63,7 @@ export function parseHelpCommand(command = "") {
       options: PARSE_OPTION_CONFIG,
       strict: true,
       allowPositionals: false,
+      tokens: true,
     });
   } catch (error) {
     const token = String(error?.message || "").match(/'(--[^']+)'/)?.[1] || "";
@@ -72,8 +73,14 @@ export function parseHelpCommand(command = "") {
     return failure(HELP_PARSE_ERROR.MALFORMED, { token: rest.join(" ") });
   }
 
-  const allowedOptions = HELP_COMMAND_OPTIONS[commandName] || [];
+  const allowedOptions = HELP_COMMAND_OPTIONS[commandName];
   const usedOptions = Object.keys(parsed.values);
+  const seen = new Set();
+  for (const token of parsed.tokens) {
+    if (token.kind !== "option") continue;
+    if (seen.has(token.name)) return failure(HELP_PARSE_ERROR.MALFORMED, { token: token.rawName });
+    seen.add(token.name);
+  }
   const rejected = usedOptions.find((name) => !allowedOptions.includes(name));
   if (rejected) {
     return failure(HELP_PARSE_ERROR.OPTION_NOT_SUPPORTED, {

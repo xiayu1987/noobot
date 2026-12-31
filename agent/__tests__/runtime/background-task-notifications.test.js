@@ -170,13 +170,14 @@ test("removal joins an in-flight owner disconnect read", { timeout: 10000 }, asy
 test(
   "recovered resources get one overdue check and one execution deadline check",
   { timeout: 10000 },
-  async () => {
+  async (t) => {
     await using directory = await mkdtempDisposable(join(tmpdir(), "owner-deadlines-"));
     const scope = scopeFor(directory.path);
     const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 15000)"]);
     try {
       const repo = new TaskRepository(scope);
       const now = Date.now();
+      t.mock.timers.enable({ apis: ["Date", "setTimeout"], now });
       const task = await repo.accept(scope, {
         resource: createProcessTreeResource(child.pid),
         startedAt: now,
@@ -186,11 +187,13 @@ test(
       });
       const [running] = await reconcileUnownedTasks(scope);
       assert.equal(running.health, "healthy");
+      t.mock.timers.tick(task.overdueAt - Date.now());
       const overdue = await waitForTask(scope, task.taskId, 3000, {
         expectedRevision: running.revision,
       });
       assert.equal(overdue.health, "overdue");
       await cleanup(child);
+      t.mock.timers.tick(task.executionDeadlineAt - Date.now());
       const lost = await waitForTask(scope, task.taskId, 3000, {
         expectedRevision: overdue.revision,
       });

@@ -26,6 +26,13 @@ export const BACKEND_COMMON_EN_US = {
     "task_check must be called alone and cannot appear in the same tool-call turn as other tools.",
   "agent.managedCallTransferred":
     "Transferred to the session background task center and not yet complete. Do not execute it again.",
+  "agent.backgroundTasksPending":
+    "Check each background task using query. Do not repeat an existing operation. Wait for and verify results the request depends on. Stop unneeded tasks only when safe and permitted by availableActions and confirm they stopped. Ending the turn does not cancel tasks. For tasks that must keep running or remain unverified, state the status, reason, and next step.",
+  "agent.backgroundTasksOverdue":
+    "Some background tasks are overdue and still open. Check their status using query. Follow up on tasks still needed. Stop unneeded tasks only when safe and permitted by availableActions and confirm they stopped. Then resume the user's current main task.",
+  "agent.backgroundTaskCompleted": "Verify the background task result using query.",
+  "agent.backgroundTaskFinalReply":
+    "Correct earlier conclusions using the latest evidence. Give a complete, self-contained answer to the original request covering key findings, work done, code changes, verification results, deliverables, and open issues. Background task handling is supplementary; never report only cleanup.",
   "agent.noFinalResponseRetryPrompt": (params = {}) =>
     `[No final answer retry #${Number(params.ordinal || 0)}] The previous model response had no final answer (it was empty or contained only reasoning) and no tool call. Give the final answer directly, or call the tools needed to continue.`,
   "agent.userMetaTag": "User Metadata",

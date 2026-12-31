@@ -69,7 +69,7 @@ function buildAgentContext(basePath, userId = "u-test", overrides = {}) {
     },
   });
   return createTestAgentExecutionScope(runtime, {
-    tools: [
+    tools: overrides.tools ?? [
       { name: "read_file" },
       { name: "write_file" },
       { name: "search" },

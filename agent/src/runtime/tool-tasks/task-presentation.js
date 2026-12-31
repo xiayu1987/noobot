@@ -7,9 +7,18 @@
 import { LENGTH_THRESHOLDS } from "@noobot/shared/length-thresholds";
 import { QUANTITY_THRESHOLDS } from "@noobot/shared/quantity-thresholds";
 import { projectTaskSummary } from "@noobot/session-protocol";
+import { resolveToolBindingName } from "@noobot/model-protocol";
 import { redactText, redactData } from "./task-activity.js";
 
 import { TOOL_NAME } from "../../tools/constants/index.js";
+
+export function taskQueryCommand(runtime, taskId) {
+  const help = resolveToolBindingName(
+    TOOL_NAME.HELP,
+    runtime.configSnapshot?.config.tools?.bindings,
+  );
+  return `${help} --tasks --id ${taskId}`;
+}
 
 export function taskDescription(toolName, args) {
   const source = toolName === TOOL_NAME.EXECUTE_NATIVE_SCRIPT ? args?.script_body : args?.command;

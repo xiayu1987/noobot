@@ -25,6 +25,13 @@ export const BACKEND_COMMON_ZH_CN = {
   "agent.taskCheckSingleToolPrompt":
     "task_check 必须单独调用，不能和其它工具出现在同一轮工具调用中。",
   "agent.managedCallTransferred": "已移交会话后台任务中心，尚未完成，请勿重复执行。",
+  "agent.backgroundTasksPending":
+    "用 query 逐项核实后台任务，不要重复执行。原任务依赖的，继续等待并核验结果；不再需要、可安全停止且 availableActions 允许的，停止并确认。结束本轮不会取消任务。仍需运行或无法确认的，说明状态、原因和下一步。",
+  "agent.backgroundTasksOverdue":
+    "仍有后台任务逾期未结束。用 query 核实状态，必要的继续跟进，不再需要、可安全停止且 availableActions 允许的则停止并确认。处理后继续用户当前的主任务。",
+  "agent.backgroundTaskCompleted": "用 query 核实后台任务结果。",
+  "agent.backgroundTaskFinalReply":
+    "根据最新证据修正此前结论，完整、独立地回答用户原始请求，保留主要结论、完成事项、代码改动、验证结果、交付物和遗留问题。后台处理仅作补充，不得只汇报清理情况。",
   "agent.noFinalResponseRetryPrompt": (params = {}) =>
     `[无最终回答续写 #${Number(params.ordinal || 0)}] 上一次模型响应没有最终回答（为空或只有思考内容），也没有工具调用。请直接给出最终回答，或调用所需工具继续推进。`,
   "agent.userMetaTag": "用户元信息",

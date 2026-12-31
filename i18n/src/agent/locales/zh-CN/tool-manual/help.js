@@ -6,10 +6,11 @@
 
 export const HELP_MANUAL = {
   help: {
-    summary:
-      "查询自身运行说明，命令行风格。按命令返回工具手册、记忆目录、运行时、上下文、附件与隔离信息。",
+    summary: "查询工具手册、记忆目录、运行时、上下文、附件与隔离信息，或管理当前会话的后台任务。",
     usage: [
       "{{tool:help}}()",
+      "{{tool:help}}({ command: '--tasks --id <taskId>' })",
+      "{{tool:help}}({ command: '--tasks --id <taskId> --stop normal' })",
       "{{tool:help}}({ command: '--tools' })",
       "{{tool:help}}({ command: '--tools --name {{tool:read_file}}' })",
       "{{tool:help}}({ command: '--tools --name {{tool:execute_native_script}} --capability browser' })",
@@ -28,7 +29,7 @@ export const HELP_MANUAL = {
         "命令行字符串，首个 token 必须是 --命令，其余为 --选项 值。不传或传空返回可用命令清单。",
     },
     notes: [
-      "命令共八个：--tools、--models、--experience、--memory、--runtime、--context、--attachs、--isolation。",
+      "--tasks 列出后台任务。先查详情，必要时用 --stop normal 请求停止；仅在允许且必要时用 --stop force。以任务状态为准，请求成功不代表已停止。",
       "--tools 不带选项返回可查询的工具名清单，--name 返回指定工具的共享手册及可查询专项能力，--capability 返回该工具某项专项能力的绑定关系与独有说明。",
       "--models 返回当前使用中的模型与本会话可用模型清单，含各模型的多模态生成与解析能力，判断能否交给某模型处理图片、文档、音视频时查它。",
       "--experience 返回经验记忆路径，--memory 返回长短记忆与日周月年摘要路径，两者都需再用 {{tool:read_file}} 或 {{tool:search}} 读取具体内容。",

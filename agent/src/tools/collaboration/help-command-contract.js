@@ -24,6 +24,7 @@ export const HELP_OPTION = Object.freeze({
   CAPABILITY: "capability",
   ID: "id",
   SOURCE: "source",
+  STOP: "stop",
 });
 
 export const HELP_COMMAND_OPTIONS = Object.freeze({
@@ -32,6 +33,7 @@ export const HELP_COMMAND_OPTIONS = Object.freeze({
     HELP_OPTION.WAIT_MS,
     HELP_OPTION.STATUS,
     HELP_OPTION.SCOPE,
+    HELP_OPTION.STOP,
   ]),
   [HELP_COMMAND.TOOLS]: Object.freeze([HELP_OPTION.NAME, HELP_OPTION.CAPABILITY]),
   [HELP_COMMAND.MODELS]: Object.freeze([]),

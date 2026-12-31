@@ -3,34 +3,47 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { isBackgroundTaskTerminal } from "@noobot/session-protocol";
+import { isBackgroundTaskTerminal, taskActions } from "@noobot/session-protocol";
+import { taskQueryCommand } from "./task-presentation.js";
 import { CONTEXT_INJECTED_MESSAGE_TYPE as type } from "@noobot/context-protocol/policy/injected-message";
+import { tEngine } from "../i18n-adapter.js";
 import { appendTurnRuntimeInjectedMessage } from "../turn/turn-context-message-appender.js";
 import { readTaskSummaries, withTaskSnapshot } from "./task-repository.js";
 
-function control(internalType, key, taskControlKey, tasks) {
-  const summary = tasks.map(
-    ({ taskId, toolName, status, health, operation, startedAt, settledAt }) => ({
-      taskId,
-      toolName,
-      status,
-      health,
-      operation,
-      startedAt,
-      settledAt,
-    }),
+const instructionKeys = {
+  [type.BACKGROUND_TASKS_PENDING]: "agent.backgroundTasksPending",
+  [type.BACKGROUND_TASKS_OVERDUE]: "agent.backgroundTasksOverdue",
+  [type.BACKGROUND_TASK_COMPLETED]: "agent.backgroundTaskCompleted",
+};
+
+function control(
+  runtime,
+  tasks,
+  { internalType, taskControlKey, userMessageUid, requireFinalReply },
+) {
+  const query = taskQueryCommand(runtime, "<taskId>");
+  const summary = tasks.map((task) => {
+    const { taskId, toolName, status, health, operation, startedAt, settledAt } = task;
+    const availableActions = taskActions(task);
+    return { taskId, toolName, status, health, operation, startedAt, settledAt, availableActions };
+  });
+  const canStop = summary.some(({ availableActions }) =>
+    availableActions.some((action) => action === "stop" || action === "retry_stop"),
   );
   return {
     taskControlKey,
-    ...(internalType === type.BACKGROUND_TASKS_OVERDUE ? { taskControlUserMessageUid: key } : {}),
+    ...(userMessageUid ? { taskControlUserMessageUid: userMessageUid } : {}),
     internalType,
     content: JSON.stringify({
       controlKey: taskControlKey,
       type: internalType,
       tasks: summary,
-      query: "help --tasks --id <taskId>",
-      instruction:
-        "Do not repeat an existing operation. A pending task is not a success. Ending this turn does not cancel it.",
+      query,
+      ...(canStop ? { stop: `${query} --stop normal` } : {}),
+      instruction: [
+        tEngine(runtime, instructionKeys[internalType]),
+        ...(requireFinalReply ? [tEngine(runtime, "agent.backgroundTaskFinalReply")] : []),
+      ].join("\n"),
     }),
   };
 }
@@ -41,7 +54,10 @@ function planSnapshotControls(runtime, tasks, { ending = false, userMessageUid }
   function schedule(internalType, key, group) {
     const taskControlKey = `${internalType}:${key}`;
     if (runtime.currentTurnMessages.readByTaskControlKey(taskControlKey)) return;
-    planned.push(control(internalType, key, taskControlKey, group));
+    const requireFinalReply = ending && !userMessageUid;
+    planned.push(
+      control(runtime, group, { internalType, taskControlKey, userMessageUid, requireFinalReply }),
+    );
   }
   if (userMessageUid) {
     schedule(type.BACKGROUND_TASKS_OVERDUE, userMessageUid, tasks);
