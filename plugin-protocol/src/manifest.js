@@ -74,10 +74,12 @@ const frontendPointSchema = strictString.refine(
 );
 const hostPortSchema = z.enum(Object.values(PLUGIN_HOST_PORT));
 const permissionSchema = z.enum(Object.values(PLUGIN_PERMISSION));
-const authenticatedRouteSchema = z
+export const authenticatedRouteSchema = z
   .object({
     method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
-    path: strictString,
+    path: strictString.refine((path) => path.startsWith("/api/internal/"), {
+      message: "authenticated route must use the /api/internal/ namespace",
+    }),
   })
   .strict();
 const pluginHookRegistrationContributionSchema = z

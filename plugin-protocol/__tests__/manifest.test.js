@@ -181,6 +181,22 @@ test("authenticated browser routes declare their exact HTTP method", () => {
   );
 });
 
+test("authenticated route namespace is enforced by the manifest protocol", () => {
+  for (const path of ["/:path", "/api/public/test", "https://example.com/api/internal/test"]) {
+    assert.throws(
+      () =>
+        parsePluginManifest({
+          ...manifest,
+          requires: {
+            ...manifest.requires,
+            authenticatedRoutes: [{ method: "GET", path }],
+          },
+        }),
+      /authenticated route must use the \/api\/internal\/ namespace/,
+    );
+  }
+});
+
 test("every required host port is available on a declared entry surface", () => {
   assert.throws(
     () =>

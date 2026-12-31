@@ -5,41 +5,38 @@
  */
 import { text, isFunction } from "@noobot/shared/value";
 import { RESOURCE_ACCESS_ROUTE, RESOURCE_ACCESS_TOKEN_QUERY } from "@noobot/shared/resource-access";
+import { authenticatedRouteSchema } from "@noobot/plugin-protocol";
 
 let authenticatedFetcher = null;
 
-function compileRoutePattern(definition = {}) {
-  const method = text(definition?.method).toUpperCase();
-  const path = text(definition?.path);
+function compileRoutePattern(definition) {
+  const { method, path } = authenticatedRouteSchema.parse(definition);
   const segments = path.split("/").filter(Boolean);
-  if (!method || !segments.length || !path.startsWith("/api/internal/")) return null;
   return {
     method,
     segments: segments.map((segment) => (segment.startsWith(":") ? null : segment)),
   };
 }
 
-function matchesRoute(pathname = "", pattern = {}) {
-  const segments = String(pathname || "")
-    .split("/")
-    .filter(Boolean);
+function matchesRoute(segments, pattern) {
   return (
     segments.length === pattern.segments.length &&
     pattern.segments.every((expected, index) => expected === null || expected === segments[index])
   );
 }
 
-export function createScopedAuthenticatedHttpService({ routePatterns = [] } = {}) {
-  const allowedRoutes = routePatterns.map(compileRoutePattern).filter(Boolean);
+export function createScopedAuthenticatedHttpService({ routePatterns }) {
+  const allowedRoutes = routePatterns.map(compileRoutePattern);
   return Object.freeze({
     request(url = "", options = {}) {
       const fetcher = requireAuthenticatedFetcher();
       const parsed = new URL(String(url || ""), window.location.origin);
       const method = text(options?.method).toUpperCase();
+      const segments = parsed.pathname.split("/").filter(Boolean);
       if (
         parsed.origin !== window.location.origin ||
         !allowedRoutes.some(
-          (pattern) => pattern.method === method && matchesRoute(parsed.pathname, pattern),
+          (pattern) => pattern.method === method && matchesRoute(segments, pattern),
         )
       ) {
         throw new Error(

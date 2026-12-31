@@ -9,6 +9,8 @@ const captured = vi.hoisted(() => ({
   contexts: [],
   identities: [],
   activate: null,
+  list: vi.fn(() => []),
+  diagnostics: vi.fn(),
   publish: vi.fn(() => []),
   replacePlugin: vi.fn(() => []),
   component: Object.freeze({ name: "SecurityBoundaryCard" }),
@@ -59,7 +61,7 @@ vi.mock("../../../src/plugins/generated/external-entries.js", () => ({
 }));
 
 vi.mock("../../../src/extensions/extension-registry.js", () => ({
-  listExtensionContributions: vi.fn(() => []),
+  listExtensionContributions: captured.list,
   createExtensionRegistryGeneration: vi.fn(() => {
     const generation = {
       replacePlugin: captured.replacePlugin,
@@ -76,6 +78,10 @@ vi.mock("../../../src/infrastructure/http/authenticatedHttpService.js", () => ({
   createScopedAuthenticatedHttpService: vi.fn(() => Object.freeze({ request: vi.fn() })),
 }));
 
+vi.mock("../../../src/modules/debug/loggers/pluginRuntimeDiagnosticsLogger.js", () => ({
+  logPluginRuntimeDiagnostics: captured.diagnostics,
+}));
+
 describe("external frontend plugin service boundary", () => {
   let registerExternalFrontendPlugins;
 
@@ -86,6 +92,9 @@ describe("external frontend plugin service boundary", () => {
     captured.contexts.length = 0;
     captured.identities.length = 0;
     captured.activate = null;
+    captured.list.mockReset();
+    captured.list.mockReturnValue([]);
+    captured.diagnostics.mockReset();
     captured.publish.mockReset();
     captured.publish.mockReturnValue([]);
     captured.replacePlugin.mockReset();
@@ -110,12 +119,43 @@ describe("external frontend plugin service boundary", () => {
     expect(Object.isFrozen(captured.identities[0])).toBe(true);
   });
 
+  it("projects registration diagnostics from one registry snapshot without mixing plugin owners", async () => {
+    captured.list.mockReturnValue([
+      { id: "card", pluginId: captured.manifest.id, point: "message.card.pre" },
+      { id: "stream", pluginId: captured.manifest.id, point: "runtime.stream.route" },
+      { id: "other", pluginId: "another-plugin", point: "runtime.stream.route" },
+    ]);
+
+    await registerExternalFrontendPlugins();
+
+    expect(captured.list).toHaveBeenCalledExactlyOnceWith();
+    expect(captured.diagnostics).toHaveBeenCalledWith("frontend.pluginRuntime.pluginRegistered", {
+      pluginId: captured.manifest.id,
+      protocolVersion: 2,
+      contributionIds: ["card", "stream"],
+      runtimeContributionIds: ["stream"],
+    });
+  });
+
   it("materializes manifest component modules as async Vue components", async () => {
     await registerExternalFrontendPlugins();
     const staged = captured.replacePlugin.mock.calls[0][1];
     const asyncComponent = staged[0].contribution.component;
     expect(typeof asyncComponent.__asyncLoader).toBe("function");
     expect(await asyncComponent.__asyncLoader()).toBe(captured.component);
+  });
+
+  it("rejects duplicate contributions before commit and disposes the activation", async () => {
+    const dispose = vi.fn();
+    captured.activate = (context) => {
+      context.contributeExtension("message.card.pre", { id: "security-boundary-card" });
+      return { protocolVersion: 2, pluginId: captured.manifest.id, surface: "frontend", dispose };
+    };
+
+    await expect(registerExternalFrontendPlugins()).rejects.toThrow(/duplicate contributions/);
+    expect(captured.replacePlugin).not.toHaveBeenCalled();
+    expect(captured.publish).not.toHaveBeenCalled();
+    expect(dispose).toHaveBeenCalledTimes(1);
   });
 
   it("disposes a candidate scope when registry publication fails", async () => {

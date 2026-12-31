@@ -93,16 +93,6 @@ async function activateFrontendPluginGeneration() {
                   `plugin ${entry.pluginId} frontend components must be declared in the manifest`,
                 );
               }
-              const key = `${point}#${contribution.id}`;
-              if (
-                transaction
-                  .receipt()
-                  .some((item) => `${item.point}#${item.contribution.id}` === key)
-              ) {
-                throw new Error(
-                  `plugin ${entry.pluginId} registered duplicate frontend contribution ${key}`,
-                );
-              }
               const resolvedContribution = declaration.component
                 ? {
                     ...contribution,
@@ -142,13 +132,12 @@ async function activateFrontendPluginGeneration() {
   const previousScope = activeScope;
   activeScope = scope;
   if (previousScope) await previousScope.dispose();
+  const contributionsByPlugin = Map.groupBy(listExtensionContributions(), (item) => item.pluginId);
   for (const entry of scope.entries) {
-    const committed = listExtensionContributions().filter(
-      (item) => item.pluginId === entry.pluginId,
+    const committed = contributionsByPlugin.get(entry.pluginId) || [];
+    const runtimeContributions = committed.filter(
+      (item) => item.point === EXTENSION_POINTS.RUNTIME_STREAM_ROUTE,
     );
-    const runtimeContributions = listExtensionContributions(
-      EXTENSION_POINTS.RUNTIME_STREAM_ROUTE,
-    ).filter((item) => item.pluginId === entry.pluginId);
     logPluginRuntimeDiagnostics("frontend.pluginRuntime.pluginRegistered", {
       pluginId: entry.pluginId,
       protocolVersion: entry.manifest.protocolVersion,

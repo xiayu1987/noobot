@@ -60,14 +60,34 @@ describe("scoped authenticated HTTP service", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it("ignores manifest patterns outside the internal API namespace", () => {
-    const service = createScopedAuthenticatedHttpService({
-      routePatterns: [{ method: "GET", path: "/:path" }],
-    });
+  it.each([
+    { method: "GET", path: "/:path" },
+    { method: "TRACE", path: "/api/internal/test" },
+    { path: "/api/internal/test" },
+    null,
+  ])("rejects invalid route declarations at construction: %j", (definition) => {
+    expect(() =>
+      createScopedAuthenticatedHttpService({
+        routePatterns: [{ method: "GET", path: "/api/internal/test" }, definition],
+      }),
+    ).toThrow();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
 
-    expect(() => service.request("/api/internal/anything", { method: "GET" })).toThrow(
+  it.each([undefined, {}, { routePatterns: null }])(
+    "rejects missing route contracts: %j",
+    (input) => {
+      expect(() => createScopedAuthenticatedHttpService(input)).toThrow(TypeError);
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
+
+  it("accepts an explicitly empty route declaration and denies requests", () => {
+    const service = createScopedAuthenticatedHttpService({ routePatterns: [] });
+    expect(() => service.request("/api/internal/test", { method: "GET" })).toThrow(
       "authenticated HTTP route is not allowed",
     );
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it("fails closed when the host fetcher is unavailable", async () => {
