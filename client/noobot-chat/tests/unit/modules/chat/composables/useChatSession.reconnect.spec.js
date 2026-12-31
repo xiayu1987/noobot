@@ -405,9 +405,8 @@ describe("useChatSession reconnect replay", () => {
       },
     ];
     store.activeSessionId = "s-1";
-    store.sending = true;
-    store.pendingInteractionRequests = [{ requestId: "r1", channelSessionId: "s-1" }];
-    store.interactionSubmitting = true;
+    const request = { requestId: "r1", channelSessionId: store.activeSessionId };
+    store.replacePendingInteractions(request.channelSessionId, [request]);
 
     wsClientMock.reconnect.mockImplementationOnce(async ({ onReconnectData }) => {
       onReconnectData(
@@ -492,7 +491,11 @@ describe("useChatSession reconnect replay", () => {
 
     const session = createChatSession({ authFetch });
 
-    await session.handleReconnect();
+    await store.runInteractionSubmission(request.requestId, async () => {
+      expect(store.interactionSubmitting).toBe(true);
+      await session.handleReconnect();
+    });
+    expect(store.interactionSubmitting).toBe(false);
 
     const activeSession = store.sessions[0];
     const oldAssistant = activeSession.messages.find(
@@ -706,8 +709,6 @@ describe("useChatSession reconnect replay", () => {
         },
       ];
       store.activeSessionId = "s-cross-device";
-      store.sending = false;
-      store.canStop = false;
       wsClientMock.reconnect.mockRejectedValueOnce(new Error("socket reconnect failed"));
 
       const authFetch = vi.fn();
