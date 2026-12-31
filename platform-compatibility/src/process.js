@@ -210,12 +210,12 @@ export function readProcessStartToken(pid, platform = process.platform) {
   if (normalized !== PLATFORM.LINUX && normalized !== PLATFORM.ANDROID) return "";
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    return (
-      stat
-        .slice(stat.lastIndexOf(")") + 2)
-        .trim()
-        .split(/\s+/u)[19] || ""
-    );
+    const fields = stat
+      .slice(stat.lastIndexOf(")") + 2)
+      .trim()
+      .split(/\s+/u);
+    if (["Z", "X", "x"].includes(fields[0])) return "";
+    return fields[19] || "";
   } catch (error) {
     if (error.code === "ENOENT") return "";
     throw error;
