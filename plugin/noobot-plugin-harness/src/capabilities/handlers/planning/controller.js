@@ -308,7 +308,6 @@ function buildPlanningBeforeDecision(holder, decision, pendingSnapshot) {
     chosenReasonLabel: resolvePlanningReasonLabel(resolvePlanningLocale(holder), decision.reason),
     candidateActions,
     deferredActions: candidateActions,
-    triggeredActions: candidateActions,
     blockedActions,
     blockedReasons,
     blockedReasonLabels: blockedReasons.map((reason) =>
@@ -338,6 +337,7 @@ async function executePlanningBeforeLlm(ctx, meta, mode, setupChanged) {
         ? PLANNING_DECISION.requestedAction.planningSeparateModel
         : PLANNING_DECISION.requestedAction.planningInject,
     executedPrimary: primaryChanged === true,
+    executedFollowup: false,
     changed,
   };
 }
@@ -399,6 +399,7 @@ async function handlePlanningAfterLlmCall({ capability, point, ctx, meta }) {
       return {
         requestedAction: PLANNING_DECISION.requestedAction.planningCapture,
         executedPrimary: captureChanged === true,
+        executedFollowup: false,
         changed: captureChanged === true,
       };
     },

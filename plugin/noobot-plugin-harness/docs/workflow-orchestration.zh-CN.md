@@ -113,7 +113,6 @@ Planning / Guidance / Acceptance / Review 统一采用下表范式：
 - `deferredActions`: 本轮未执行、延后处理的动作集合
 - `blockedActions`: 当前被显式 blocker 阻塞的动作集合
 - `blockedReasons`: blocker 原因码集合
-- `triggeredActions`: 显式触发动作的投影；没有独立列表时取 `candidateActions`
 - `pending`: 状态快照
   - `summary`
   - `guidance`
@@ -129,6 +128,7 @@ Planning / Guidance / Acceptance / Review 统一采用下表范式：
 - `category`
 - `chosenAction`
 - `chosenReason`
+- `executionCompleted`：执行器是否返回有效执行结果；拒绝或返回无效结果时为 false
 - `requestedAction`
 - `executedPrimary`
 - `executedFollowup`
@@ -142,7 +142,7 @@ Planning / Guidance / Acceptance / Review 统一采用下表范式：
 - `retryCount` 来自本轮新增日志中 `capability_reasoning_retry_scheduled` 的计数。
 - `errorCode` 来自本轮新增日志中首个 `*_failed` / `*_error` 事件名（大写化）。
 
-`candidateActions`、`deferredActions` 和 `blockedReasons` 是调度事实；`triggeredActions` 只是供消费者读取触发子集的事件投影，不定义第二套调度决策。
+`candidateActions`、`deferredActions` 和 `blockedReasons` 是调度事实，不再维护候选动作的重复触发别名。`executionCompleted` 为 false 时不提供 `requestedAction`、`executedPrimary`、`executedFollowup` 和 `changed`：执行中断不能确立这些事实。
 
 ## 触发时机与阈值
 
@@ -159,7 +159,7 @@ Harness 调用 Agent 时不再维护独立上下文窗口：
 
 - `src/capabilities/handlers/shared/workflow/pattern.js`
   - `runWorkflowLifecycle(...)`：统一封装 `priority_decision -> execute -> execution_result`
-  - `captureWorkflowLogCursor(...)` + `resolveWorkflowExecutionMetrics(...)`：统一统计 `retryCount/errorCode`
+  - 生命周期内部捕获日志游标，仅扫描本轮新增事件以统计 `retryCount/errorCode`。
 
 ### Planning
 

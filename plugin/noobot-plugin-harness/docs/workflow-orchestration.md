@@ -117,7 +117,6 @@ Log detail fields:
 - `deferredActions`: actions not executed this turn and deferred
 - `blockedActions`: actions blocked by explicit blockers
 - `blockedReasons`: blocker reason code list
-- `triggeredActions`: projection of explicitly supplied triggered actions, or `candidateActions` when no separate list is supplied
 - `pending`: snapshot
   - `summary`
   - `guidance`
@@ -133,6 +132,7 @@ Execution result fields (`workflow_execution_result`):
 - `category`
 - `chosenAction`
 - `chosenReason`
+- `executionCompleted`: whether the executor returned a valid execution result; false on rejection or invalid output
 - `requestedAction`
 - `executedPrimary`
 - `executedFollowup`
@@ -146,7 +146,7 @@ Notes:
 - `retryCount` is derived from newly appended `capability_reasoning_retry_scheduled` events in the same execution window.
 - `errorCode` is derived from the first newly appended `*_failed` / `*_error` event name (uppercased).
 
-`candidateActions`, `deferredActions`, and `blockedReasons` are the scheduler facts. `triggeredActions` is an emitted projection for consumers that need the trigger subset; it does not define another scheduler decision.
+`candidateActions`, `deferredActions`, and `blockedReasons` are the scheduler facts. Candidate actions have no duplicate trigger alias. When `executionCompleted` is false, `requestedAction`, `executedPrimary`, `executedFollowup`, and `changed` are absent: an interrupted executor does not establish those facts.
 
 ## Trigger Timing And Thresholds
 
@@ -158,7 +158,7 @@ Unified observation/lifecycle entry:
 
 - `src/capabilities/handlers/shared/workflow/pattern.js`
   - `runWorkflowLifecycle(...)`: standardized `priority_decision -> execute -> execution_result`
-  - `captureWorkflowLogCursor(...)` + `resolveWorkflowExecutionMetrics(...)`: shared `retryCount/errorCode` metrics
+  - The lifecycle captures its log cursor and scans only newly appended events for `retryCount/errorCode` metrics.
 
 ### Planning
 

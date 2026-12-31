@@ -39,7 +39,7 @@ test("guidance schedules analysis by full-mode turn threshold", async () => {
     (item = {}) => item?.event === "workflow_priority_decision",
   );
   assert.equal(decisionLog?.detail?.pending?.analysis?.active, true);
-  assert.equal(decisionLog?.detail?.triggeredActions?.includes("analysis"), true);
+  assert.equal(decisionLog?.detail?.candidateActions?.includes("analysis"), true);
 });
 
 test("planning does not schedule guidance analysis", async () => {

@@ -6,104 +6,19 @@
 import { appendCapabilityLog } from "../attachment-log-utils.js";
 import { ensureHarnessBucket } from "../bucket-utils.js";
 import { WORKFLOW_PARAMS } from "../../../../core/workflow-params.js";
-import { text, isObjectLike } from "@noobot/shared/value";
+import {
+  createWorkflowDecisionDetail,
+  requireWorkflowExecution,
+} from "../../../../core/workflow-lifecycle-contract.js";
+import { text, isObjectLike, requireFunctionDependencies } from "@noobot/shared/value";
 
 const WORKFLOW_EVENTS = WORKFLOW_PARAMS.workflow.events;
 
-function appendWorkflowPriorityDecision(
-  ctx = {},
-  {
-    domain = "",
-    point = "",
-    mode = "",
-    category = "",
-    chosenAction = "none",
-    chosenReason = "idle",
-    chosenReasonLabel = "",
-    chosenStage = "",
-    candidateActions = [],
-    deferredActions = [],
-    triggeredActions = [],
-    blockedActions = [],
-    blockedReasons = [],
-    blockedReasonLabels = [],
-    pending = {},
-  } = {},
-) {
-  const normalizedCandidateActions = Array.isArray(candidateActions) ? candidateActions : [];
-  const normalizedTriggeredActions = Array.isArray(triggeredActions) ? triggeredActions : [];
-  return appendCapabilityLog(ctx, {
-    domain,
-    event: WORKFLOW_EVENTS.priorityDecision,
-    detail: {
-      point: text(point) || undefined,
-      mode: text(mode) || undefined,
-      category: text(category) || undefined,
-      chosenAction,
-      chosenReason,
-      chosenReasonLabel: text(chosenReasonLabel) || undefined,
-      chosenStage: text(chosenStage) || undefined,
-      candidateActions: normalizedCandidateActions,
-      deferredActions: Array.isArray(deferredActions) ? deferredActions : [],
-      triggeredActions: normalizedTriggeredActions.length
-        ? normalizedTriggeredActions
-        : normalizedCandidateActions,
-      blockedActions: Array.isArray(blockedActions) ? blockedActions : [],
-      blockedReasons: Array.isArray(blockedReasons) ? blockedReasons : [],
-      blockedReasonLabels: Array.isArray(blockedReasonLabels) ? blockedReasonLabels : [],
-      pending: pending && typeof pending === "object" ? pending : {},
-    },
-  });
-}
-
-function appendWorkflowExecutionResult(
-  ctx = {},
-  {
-    domain = "",
-    point = "",
-    mode = "",
-    category = "",
-    chosenAction = "none",
-    chosenReason = "idle",
-    chosenReasonLabel = "",
-    requestedAction = "none",
-    executedPrimary = false,
-    executedFollowup = false,
-    changed = false,
-    durationMs = null,
-    retryCount = null,
-    errorCode = "",
-  } = {},
-) {
-  const normalizedDuration = Number.isFinite(Number(durationMs)) ? Number(durationMs) : undefined;
-  const normalizedRetryCount = Number.isFinite(Number(retryCount)) ? Number(retryCount) : undefined;
-  const normalizedErrorCode = text(errorCode) || undefined;
-  return appendCapabilityLog(ctx, {
-    domain,
-    event: WORKFLOW_EVENTS.executionResult,
-    detail: {
-      point: text(point) || undefined,
-      mode: text(mode) || undefined,
-      category: text(category) || undefined,
-      chosenAction,
-      chosenReason,
-      chosenReasonLabel: text(chosenReasonLabel) || undefined,
-      requestedAction,
-      executedPrimary: executedPrimary === true,
-      executedFollowup: executedFollowup === true,
-      changed: changed === true,
-      durationMs: normalizedDuration,
-      retryCount: normalizedRetryCount,
-      errorCode: normalizedErrorCode,
-    },
-  });
-}
-
-function captureWorkflowLogCursor(ctx = {}, domain = "") {
+function requireWorkflowLogs(ctx, domain) {
   const holder = ensureHarnessBucket(ctx);
-  if (!holder) return 0;
-  const logs = holder?.bucket?.logs?.[domain];
-  return Array.isArray(logs) ? logs.length : 0;
+  const logs = holder?.bucket.logs[domain];
+  if (!Array.isArray(logs)) throw new TypeError(`invalid_workflow_log_domain:${domain}`);
+  return logs;
 }
 
 function resolveEventErrorCode(eventName = "") {
@@ -125,17 +40,10 @@ function resolveThrownErrorCode(error = null) {
     .toUpperCase();
 }
 
-function resolveWorkflowExecutionMetrics(ctx = {}, { domain = "", startCursor = 0 } = {}) {
-  const holder = ensureHarnessBucket(ctx);
-  if (!holder) return { retryCount: 0, errorCode: "" };
-  const logs = holder?.bucket?.logs?.[domain];
-  if (!Array.isArray(logs)) return { retryCount: 0, errorCode: "" };
-  const begin = Number.isFinite(Number(startCursor))
-    ? Math.trunc(Math.max(0, Number(startCursor)))
-    : 0;
+function resolveWorkflowExecutionMetrics(logs, startCursor) {
   let retryCount = 0;
   let errorCode = "";
-  for (let index = begin; index < logs.length; index += 1) {
+  for (let index = startCursor; index < logs.length; index += 1) {
     const eventName = text(logs[index]?.event);
     if (!eventName) continue;
     if (eventName === WORKFLOW_EVENTS.reasoningRetryScheduled) {
@@ -147,96 +55,46 @@ function resolveWorkflowExecutionMetrics(ctx = {}, { domain = "", startCursor = 
   return { retryCount, errorCode };
 }
 
-export async function runWorkflowLifecycle(
-  ctx = {},
-  {
-    domain = "",
-    point = "",
-    mode = "",
-    resolveDecision = () => ({
-      category: "",
-      chosenAction: "none",
-      chosenReason: "idle",
-      chosenReasonLabel: "",
-      candidateActions: [],
-      deferredActions: [],
-      triggeredActions: [],
-      blockedActions: [],
-      blockedReasons: [],
-      blockedReasonLabels: [],
-      pending: {},
-    }),
-    execute = async () => ({
-      requestedAction: "none",
-      executedPrimary: false,
-      executedFollowup: false,
-      changed: false,
-    }),
-  } = {},
-) {
+export async function runWorkflowLifecycle(ctx, { domain, point, mode, resolveDecision, execute }) {
+  requireFunctionDependencies("runWorkflowLifecycle", { resolveDecision, execute });
+  const logs = requireWorkflowLogs(ctx, domain);
   const startedAt = Date.now();
-  const logCursor = captureWorkflowLogCursor(ctx, domain);
-  const decision = resolveDecision() || {};
-  appendWorkflowPriorityDecision(ctx, {
+  const logCursor = logs.length;
+  const decision = resolveDecision();
+  const decisionDetail = createWorkflowDecisionDetail(decision);
+  const contextDetail = { point, mode };
+  appendCapabilityLog(ctx, {
     domain,
-    point,
-    mode,
-    category: decision.category || "",
-    chosenAction: decision.chosenAction || "none",
-    chosenReason: decision.chosenReason || "idle",
-    chosenReasonLabel: decision.chosenReasonLabel || "",
-    chosenStage: decision.chosenStage || "",
-    candidateActions: decision.candidateActions || [],
-    deferredActions: decision.deferredActions || [],
-    triggeredActions: decision.triggeredActions || [],
-    blockedActions: decision.blockedActions || [],
-    blockedReasons: decision.blockedReasons || [],
-    blockedReasonLabels: decision.blockedReasonLabels || [],
-    pending: decision.pending || {},
+    event: WORKFLOW_EVENTS.priorityDecision,
+    detail: { ...contextDetail, ...decisionDetail },
   });
-  let execution = {
-    requestedAction: "none",
-    executedPrimary: false,
-    executedFollowup: false,
-    changed: false,
-  };
+  let execution = null;
   let caughtError = null;
   let metrics;
   try {
-    execution = (await execute(decision)) || execution;
+    execution = requireWorkflowExecution(await execute(decision));
   } catch (error) {
     caughtError = error;
     throw error;
   } finally {
-    metrics = resolveWorkflowExecutionMetrics(ctx, {
+    metrics = resolveWorkflowExecutionMetrics(logs, logCursor);
+    appendCapabilityLog(ctx, {
       domain,
-      startCursor: logCursor,
-    });
-    appendWorkflowExecutionResult(ctx, {
-      domain,
-      point,
-      mode,
-      category: decision.category || "",
-      chosenAction: decision.chosenAction || "none",
-      chosenReason: decision.chosenReason || "idle",
-      chosenReasonLabel: decision.chosenReasonLabel || "",
-      requestedAction: execution.requestedAction || "none",
-      executedPrimary: execution.executedPrimary === true,
-      executedFollowup: execution.executedFollowup === true,
-      changed: execution.changed === true,
-      durationMs: Date.now() - startedAt,
-      retryCount: metrics.retryCount,
-      errorCode: metrics.errorCode || resolveThrownErrorCode(caughtError),
+      event: WORKFLOW_EVENTS.executionResult,
+      detail: {
+        ...contextDetail,
+        category: decisionDetail.category,
+        chosenAction: decisionDetail.chosenAction,
+        chosenReason: decisionDetail.chosenReason,
+        chosenReasonLabel: decisionDetail.chosenReasonLabel,
+        ...(execution === null
+          ? { executionCompleted: false }
+          : { ...execution, executionCompleted: true }),
+        durationMs: Date.now() - startedAt,
+        retryCount: metrics.retryCount,
+        errorCode: metrics.errorCode || resolveThrownErrorCode(caughtError) || undefined,
+      },
     });
   }
-  return {
-    decision,
-    execution: {
-      requestedAction: execution.requestedAction || "none",
-      executedPrimary: execution.executedPrimary === true,
-      executedFollowup: execution.executedFollowup === true,
-      changed: execution.changed === true,
-    },
-    metrics,
-  };
+  return { decision, execution, metrics };
 }

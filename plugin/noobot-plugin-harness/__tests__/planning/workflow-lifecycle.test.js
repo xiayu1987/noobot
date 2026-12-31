@@ -22,8 +22,13 @@ test("workflow metrics count current retries and retain the first current error"
   const retry = WORKFLOW_PARAMS.workflow.events.reasoningRetryScheduled;
   append("old_failed");
   append(retry);
-  const decision = { chosenAction: "guide" };
-  const execution = { requestedAction: "guide_inject", executedPrimary: true, changed: true };
+  const decision = { chosenAction: "guide", chosenReason: "test" };
+  const execution = {
+    requestedAction: "guide_inject",
+    executedPrimary: true,
+    executedFollowup: false,
+    changed: true,
+  };
   const result = await runWorkflowLifecycle(ctx, {
     domain: "guidance",
     resolveDecision: () => decision,
@@ -39,12 +44,17 @@ test("workflow metrics count current retries and retain the first current error"
     },
   });
   assert.equal(result.decision, decision);
-  assert.deepEqual(result.execution, { ...execution, executedFollowup: false });
+  assert.deepEqual(result.execution, execution);
   assert.deepEqual(result.metrics, { retryCount: 2, errorCode: "FIRST_FAILED" });
   const finalLog = logs.at(-1);
   assert.equal(finalLog.event, WORKFLOW_PARAMS.workflow.events.executionResult);
   assert.equal(finalLog.detail.retryCount, 2);
   assert.equal(finalLog.detail.errorCode, "FIRST_FAILED");
+  assert.equal(finalLog.detail.executionCompleted, true);
+  const decisionLog = logs.find(
+    (entry) => entry.event === WORKFLOW_PARAMS.workflow.events.priorityDecision,
+  );
+  assert.equal(Object.hasOwn(decisionLog.detail, "triggeredActions"), false);
 });
 
 test("workflow propagates every rejection value and still records completion", async () => {
@@ -52,6 +62,7 @@ test("workflow propagates every rejection value and still records completion", a
     const { ctx, logs } = fixture();
     const outcome = await runWorkflowLifecycle(ctx, {
       domain: "guidance",
+      resolveDecision: () => ({ chosenAction: "none", chosenReason: "idle" }),
       execute: async () => {
         throw reason;
       },
@@ -62,7 +73,10 @@ test("workflow propagates every rejection value and still records completion", a
     assert.equal(outcome.status, "rejected");
     assert.equal(outcome.error, reason);
     assert.equal(logs.at(-1).event, WORKFLOW_PARAMS.workflow.events.executionResult);
-    assert.equal(logs.at(-1).detail.executedPrimary, false);
+    assert.equal(logs.at(-1).detail.executionCompleted, false);
+    for (const field of ["requestedAction", "executedPrimary", "executedFollowup", "changed"]) {
+      assert.equal(Object.hasOwn(logs.at(-1).detail, field), false);
+    }
     assert.equal(logs.at(-1).detail.errorCode, reason instanceof Error ? "ERROR" : undefined);
     assert.equal(
       logs.filter((entry) => entry.event === WORKFLOW_PARAMS.workflow.events.executionResult)
@@ -78,6 +92,7 @@ test("workflow records thrown error codes when execution emits no error event", 
   await assert.rejects(
     runWorkflowLifecycle(ctx, {
       domain: "guidance",
+      resolveDecision: () => ({ chosenAction: "none", chosenReason: "idle" }),
       execute: async () => {
         throw reason;
       },
@@ -93,6 +108,7 @@ test("workflow event error takes priority over a later thrown error code", async
   await assert.rejects(
     runWorkflowLifecycle(ctx, {
       domain: "guidance",
+      resolveDecision: () => ({ chosenAction: "none", chosenReason: "idle" }),
       execute: async () => {
         append("first_failed");
         throw reason;
