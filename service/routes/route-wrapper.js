@@ -6,6 +6,15 @@
 
 import { HTTP_STATUS } from "#agent/constants";
 import { text } from "@noobot/shared/value";
+import { isWorkspaceMaintenanceError, WorkspaceStorageBusyError } from "@noobot/workspace-protocol";
+
+export function workspaceErrorMessage(error, translateText, locale) {
+  if (error instanceof WorkspaceStorageBusyError)
+    return translateText?.("common.workspaceBusy", locale);
+  if (isWorkspaceMaintenanceError(error))
+    return translateText?.("common.workspaceMaintenance", locale);
+  return undefined;
+}
 
 export function createBadRequestError(message, { code = "" } = {}) {
   const error = new Error(message);
@@ -59,7 +68,11 @@ export function withJsonError(
       const currentVersion = Number(error?.currentVersion);
       res.status(responseStatusCode).json({
         ok: false,
-        error: error?.message || fallbackMessage || String(error || "request failed"),
+        error:
+          workspaceErrorMessage(error, translateText, req?.locale) ||
+          error?.message ||
+          fallbackMessage ||
+          String(error || "request failed"),
         ...(errorCode ? { errorCode } : {}),
         ...(hasCurrentVersion && Number.isFinite(currentVersion) ? { currentVersion } : {}),
       });

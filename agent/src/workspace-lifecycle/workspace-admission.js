@@ -66,11 +66,12 @@ export function createWorkspaceAdmission(releaseRetainedState, verifyWorkspace) 
     }
   }
 
-  async function withMaintenance(userId, operation) {
+  async function withMaintenance(userId, operation, { waitForIdle = true } = {}) {
     const id = key(userId);
     const scope = scopes.get(id) ?? { active: 0, maintenance: null };
     if (scope.maintenance?.running || holdsScope(scope, context.getStore()))
       throw createWorkspaceMaintenanceError(id);
+    if (!waitForIdle && scope.active) throw new WorkspaceStorageBusyError();
     scopes.set(id, scope);
     const previouslyBlocked = Boolean(scope.maintenance);
     const maintenance = { running: true, drained: null };

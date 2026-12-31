@@ -103,6 +103,9 @@ export const BACKEND_COMMON_ZH_CN = {
   "common.userParentSessionSessionRequired": "userId/parentSessionId/sessionId 必填",
   "common.userSessionMessageRequired": "userId/sessionId/message 必填",
   "common.userSessionRequired": "userId/sessionId 必填",
+  "common.workspaceBusy": "工作区正在使用中，请等当前操作结束后重试。",
+  "common.workspaceMaintenance":
+    "工作区因维护暂时无法访问，请稍后重试。若仍无法连接，请联系管理员检查工作区。",
   "common.workspaceRootUserIdRequired": "workspaceRoot/userId 必填",
   "connect.codeVerifyFailed": "连接码验证失败",
   "connect.failed": "连接失败",

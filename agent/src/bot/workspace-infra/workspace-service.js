@@ -75,18 +75,18 @@ export class WorkspaceService {
   }
 
   async resetUserWorkspace(userId, { sections, workspaceStorage } = {}) {
-    return this.workspaceAdmission.withMaintenance(userId, () =>
-      resetUserWorkspace({
-        ...this.lifecycleOptions(userId),
-        sections,
-        workspaceStorage,
-      }),
+    return this.workspaceAdmission.withMaintenance(
+      userId,
+      () => resetUserWorkspace({ ...this.lifecycleOptions(userId), sections, workspaceStorage }),
+      { waitForIdle: false },
     );
   }
 
   async syncUserWorkspace(userId, { workspaceStorage } = {}) {
-    return this.workspaceAdmission.withMaintenance(userId, () =>
-      syncUserWorkspace({ ...this.lifecycleOptions(userId), workspaceStorage }),
+    return this.workspaceAdmission.withMaintenance(
+      userId,
+      () => syncUserWorkspace({ ...this.lifecycleOptions(userId), workspaceStorage }),
+      { waitForIdle: false },
     );
   }
 

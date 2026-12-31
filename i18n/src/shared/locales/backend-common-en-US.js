@@ -105,6 +105,9 @@ export const BACKEND_COMMON_EN_US = {
   "common.userParentSessionSessionRequired": "userId/parentSessionId/sessionId required",
   "common.userSessionMessageRequired": "userId/sessionId/message required",
   "common.userSessionRequired": "userId/sessionId required",
+  "common.workspaceBusy": "The workspace is in use. Try again when the current operation finishes.",
+  "common.workspaceMaintenance":
+    "The workspace is unavailable for maintenance. Try again later. If you still cannot connect, ask an administrator to check the workspace.",
   "common.workspaceRootUserIdRequired": "workspaceRoot/userId required",
   "connect.codeVerifyFailed": "connect code verification failed",
   "connect.failed": "connect failed",

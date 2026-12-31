@@ -25,6 +25,9 @@ import { quarantineMigrationUnit } from "../../agent/src/workspace-lifecycle/mig
 import { AGENT_TRANSPORT_EVENT } from "@noobot/agent-transport-protocol/events";
 import { assertWorkspaceStorageReady } from "noobot-agent/workspace-session-storage";
 import { createConfiguredSessionRuntime } from "../bootstrap/create-app-dependencies.js";
+import { emptyPreferences } from "@noobot/shared/chat-preferences";
+import { registerAuthRoutes } from "../routes/auth-routes.js";
+import { registerWorkspaceRoutes } from "../routes/workspace-routes.js";
 import {
   closeServer,
   createProtocolTestCommand,
@@ -40,6 +43,67 @@ import {
   firstSend,
   identity,
 } from "./partition-bot-assembly.test-helpers.js";
+
+test("live reset and sync refuse active work without blocking reconnection or queueing a reset", async (context) => {
+  const { service, access } = await createPartitionBotFixture(context);
+  const { bot } = await service.rebuildRuntimeConfig();
+  const { userId } = identity;
+  const account = { userId, connectCode: "test-code" };
+  await bot.session.applyTurnLifecycleEvent(firstSend());
+  const app = express();
+  app.use(express.json());
+  const dependencies = {
+    workspaceService: bot,
+    requireApiKey: (_req, _res, next) => next(),
+    requireSuperAdmin: (_req, _res, next) => next(),
+    translateText: (key) => key,
+  };
+  registerWorkspaceRoutes(app, dependencies);
+  registerAuthRoutes(app, {
+    ...dependencies,
+    runBotOperation: access.runOperation,
+    userPreferences: { load: emptyPreferences },
+    loadUserConfigForUser: async () => ({}),
+    globalConfigProvider: () => ({ superAdmin: account }),
+    issueApiKey: () => "test-key",
+    connectorRuntime: { unlockUser: async () => {} },
+  });
+  await withTestServer(app, async (url) => {
+    const entered = Promise.withResolvers();
+    const finish = Promise.withResolvers();
+    const active = bot.runWorkspaceOperation(userId, () => {
+      entered.resolve();
+      return finish.promise;
+    });
+    await entered.promise;
+    try {
+      for (const action of ["reset", "sync"]) {
+        const response = await fetch(`${url}/internal/workspace/${action}/${userId}`, {
+          method: "POST",
+          signal: AbortSignal.timeout(5000),
+        });
+        assert.equal(response.status, 409);
+        assert.deepEqual(await response.json(), {
+          ok: false,
+          errorCode: "WORKSPACE_SESSION_STORAGE_BUSY",
+          error: "common.workspaceBusy",
+        });
+        const connection = await fetch(`${url}/internal/connect`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(account),
+        });
+        assert.equal(connection.status, 200);
+        assert.equal((await connection.json()).userId, userId);
+      }
+    } finally {
+      finish.resolve();
+      await active;
+    }
+    assert.deepEqual(await bot.session.listSessionIds({ userId }), [identity.sessionId]);
+    assert.equal(await bot.syncUserWorkspace(userId), bot.getWorkspacePath(userId));
+  });
+});
 
 test("workspace maintenance drains Bot operations and revokes only its retained pages", async (t) => {
   const { service, workspaceRoot, budget, setBudget } = await createPartitionBotFixture(t);

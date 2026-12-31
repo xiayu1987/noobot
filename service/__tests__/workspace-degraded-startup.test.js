@@ -150,6 +150,16 @@ test("a healthy user can reset after startup and config reload without reopening
     const { apiKey } = await json(login);
     assert.ok(apiKey);
     const headers = { "x-api-key": apiKey };
+    const blockedLogin = await requestHttp(`${origin}/internal/connect`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "accept-language": "zh-CN" },
+      body: JSON.stringify({ userId: "broken", connectCode }),
+      signal,
+    });
+    assert.equal(blockedLogin.statusCode, 503);
+    const blockedBody = await json(blockedLogin);
+    assert.equal(blockedBody.errorCode, "WORKSPACE_MAINTENANCE");
+    assert.match(blockedBody.error, /工作区.*维护/);
     const assertWorkspaceBlocked = async () => {
       const blocked = await requestHttp(`${origin}/internal/session/broken/session`, {
         headers,

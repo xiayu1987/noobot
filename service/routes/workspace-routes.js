@@ -10,7 +10,11 @@ import { registerFileCrudRoutes } from "./file-crud-routes.js";
 import { resolveFileMutationRoot } from "noobot-agent/file-mutation-service";
 import { buildWorkspaceTree } from "../services/workspace-tree-service.js";
 import { buildDirectoryArchiveFile } from "../services/zip-service.js";
-import { createBadRequestError, createJsonRouteWrapper } from "./route-wrapper.js";
+import {
+  createBadRequestError,
+  createJsonRouteWrapper,
+  workspaceErrorMessage,
+} from "./route-wrapper.js";
 import {
   RUNTIME_EVENT_CATEGORIES,
   RUNTIME_EVENT_CHANNELS,
@@ -268,7 +272,12 @@ export function registerWorkspaceRoutes(
             const result = await workspaceService.resetUserWorkspace(userId, { sections });
             results.push(workspaceResetResult(userId, result));
           } catch (error) {
-            results.push({ userId, ok: false, errorCode: error.code, error: error.message });
+            results.push({
+              userId,
+              ok: false,
+              errorCode: error.code,
+              error: workspaceErrorMessage(error, translateText, req.locale) || error.message,
+            });
             void writeRuntimeEvent({
               scope: "system",
               source: "service",
