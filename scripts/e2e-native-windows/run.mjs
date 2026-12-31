@@ -12,7 +12,8 @@ import net from "node:net";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { isDeepStrictEqual, parseArgs } from "node:util";
+import { parseArgs } from "node:util";
+import { auditSuiteConfiguration } from "./configuration-audit.mjs";
 import { toProcessEnv } from "../../runtime-topology-protocol/src/ports.js";
 import { DEVELOPMENT_THRESHOLDS } from "../lib/development-thresholds.mjs";
 import { prepareProtocolRuntimeParams } from "../lib/prepare-protocol-runtime-params.mjs";
@@ -89,13 +90,16 @@ async function prepareRun() {
     return;
   }
   const current = readJson(values.config);
-  if (values["model-alias"] !== undefined) current.default_provider = values["model-alias"];
+  if (Object.hasOwn(values, "model-alias")) current.default_provider = values["model-alias"];
   const alias = current.default_provider;
-  assert(typeof alias === "string" && alias.trim(), "Model alias must be configured");
-  assert(current.providers[alias]?.enabled, `Model not configured or disabled: ${alias}`);
+  assert(
+    typeof alias === "string" && alias.trim() && alias === alias.trim(),
+    "Invalid model alias",
+  );
+  const model = current.providers?.[alias];
+  assert(model?.enabled === true, `Model not configured or disabled: ${alias}`);
   assert(path.isAbsolute(current.workspace_root), "Current workspace_root must be absolute");
   const sourceParams = readJson(path.join(current.workspace_root, "config-params.json"));
-  const model = current.providers[alias];
   const reference = /^\$\{([^}]+)\}$/.exec(model.base_url);
   assert(reference, "Model base_url must reference config-params.json");
   const upstream = new URL(sourceParams.values[reference[1]]);
@@ -177,7 +181,6 @@ async function prepareRun() {
     repo,
     suiteArgs,
     current,
-    alias,
     sourceParams,
     upstream,
     reference,
@@ -360,7 +363,6 @@ async function executeSuite(context) {
     upstream,
     sourceParams,
     reservations,
-    alias,
     mysqlPort,
     password,
     publicKey,
@@ -411,7 +413,7 @@ async function executeSuite(context) {
     NOOBOT_E2E_RUN_ID: status.runId,
     NOOBOT_E2E_USER_ID: "native_e2e",
     NOOBOT_E2E_CONNECT_CODE: code,
-    NOOBOT_E2E_MODEL_ALIAS: alias,
+    NOOBOT_E2E_MODEL_ALIAS: config.default_provider,
     NOOBOT_WORKSPACE_ROOT: workspace,
     NOOBOT_E2E_DESKTOP_EXECUTABLE: values.executable,
     NOOBOT_E2E_DESKTOP_USER_DATA_DIR: profile,
@@ -435,59 +437,51 @@ async function executeSuite(context) {
         ),
     ),
   );
-  const log = fs.openSync(path.join(out, "run.log"), "w");
+  let suiteError;
   try {
-    status.state = "running";
-    save();
-    const child = spawn(process.execPath, [...suiteArgs, `--output=${path.join(out, "raw")}`], {
-      cwd: repo,
-      env,
-      stdio: ["ignore", log, log],
-      windowsHide: true,
-    });
-    status.pid = child.pid;
-    save();
-    const exitCode = await new Promise((resolve, reject) => {
-      child.once("error", reject);
-      child.once("exit", (code, signal) =>
-        signal ? reject(new Error(`Suite terminated by ${signal}`)) : resolve(code),
+    const log = fs.openSync(path.join(out, "run.log"), "w");
+    try {
+      status.state = "running";
+      save();
+      const child = spawn(process.execPath, [...suiteArgs, `--output=${path.join(out, "raw")}`], {
+        cwd: repo,
+        env,
+        stdio: ["ignore", log, log],
+        windowsHide: true,
+      });
+      status.pid = child.pid;
+      save();
+      status.exitCode = await new Promise((resolve, reject) => {
+        child.once("error", reject);
+        child.once("exit", (code, signal) =>
+          signal ? reject(new Error(`Suite terminated by ${signal}`)) : resolve(code),
+        );
+      });
+      assert.equal(
+        status.exitCode,
+        0,
+        `Native protocol suite exited with ${status.exitCode}; inspect run.log`,
       );
-    });
-    status.exitCode = exitCode;
-  } finally {
-    fs.closeSync(log);
+    } finally {
+      fs.closeSync(log);
+    }
+  } catch (error) {
+    suiteError = error;
+    status.suiteError = error.stack;
   }
-  const effective = readJson(configPath);
-  const expected = { ...config, workspace_template_path: packagedTemplate };
-  assert(
-    isDeepStrictEqual(effective, expected),
-    "Desktop changed configuration beyond its documented template path",
-  );
-  assert(
-    isDeepStrictEqual(readJson(path.join(workspace, "config-params.json")), params),
-    "Unexpected runtime parameter changes",
-  );
-  const runtimeParamsPath = path.join(workspace, WORKSPACE_ROOT_LAYOUT.RUNTIME_PARAMS_FILE);
-  assert.deepEqual(
-    readJson(runtimeParamsPath),
-    runtimeParams.expected,
-    "Unexpected desktop runtime parameter document",
-  );
-  writeJson(path.join(out, "configuration-audit.json"), {
-    status: "passed",
-    model: alias,
-    providersIdentical: true,
-    multimodalIdentical: true,
-    parametersIdenticalExceptAuditProxy: true,
-    runtimeParamsSourceSchemaVersion: runtimeParams.sourceSchemaVersion,
-    runtimeParamsEffectiveSchemaVersion: runtimeParams.expected.schemaVersion,
-    templateContentsIdentical: true,
+  const audit = auditSuiteConfiguration({
+    configPath,
+    config: { ...config, workspace_template_path: packagedTemplate },
+    params,
+    runtimeParams,
   });
-  assert.equal(
-    status.exitCode,
-    0,
-    `Native protocol suite exited with ${status.exitCode}; inspect run.log`,
-  );
+  writeJson(path.join(out, "configuration-audit.json"), audit);
+  if (audit.status === "failed") {
+    throw new Error(`Configuration audit failed: ${audit.failures.join(", ")}`, {
+      cause: suiteError,
+    });
+  }
+  if (suiteError) throw suiteError;
   status.state = "passed";
 }
 

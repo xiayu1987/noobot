@@ -26,4 +26,6 @@ npm run e2e:native:windows -- --config "<当前 global.config.json 的绝对路�
 
 全量与筛选运行均在临时工作区应用与 Docker 全量套件相同的 Harness 轮次配置；其余运行参数保留。结束时审计桌面实际使用的参数文档，源工作区不写入测试参数。
 
+进入套件启动阶段后，即使子进程启动失败、被信号终止或退出码非零，也会执行配置审计。`status.json` 的 `suiteError` 保留套件错误；`configuration-audit.json` 单独记录审计结果，失败时仅列出文件名与错误类别，不输出配置内容。`--list` 不读取或校验模型配置。
+
 证据保存在每次运行独占的 `test-results/native-windows-e2e-<唯一后缀>/`（启动时输出 `RESULTS_DIR`）：`status.json`、`run.log`、`raw/`、`report/`、`model-proxy-logs/`、`configuration-audit.json`。测试失败和清理失败均返回非零退出码。结束时删除自建 MySQL 容器及临时 profile 中的全局配置、参数和测试用户配置，保留日志、会话及失败证据。不要把运行配置或凭据提交到仓库。
