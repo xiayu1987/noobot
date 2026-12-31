@@ -148,6 +148,60 @@ describe("sessionRunStateMachine message runtime", () => {
     });
   });
 
+  it.each([
+    [FrontendRunState.USER_STOP_COMPLETED, ""],
+    [AGENT_CHANNEL_STATE.USER_STOPPED, "backend_turn_lifecycle"],
+    [FrontendRunState.PROCESSING_ERROR, ""],
+    [FrontendRunState.FRONTEND_COMPLETED, "backend_turn_lifecycle"],
+  ])("projects only the snapshot event for %s", (state, sourceEvent) => {
+    const effect = resolveSessionRunMessageRuntimePatch({
+      activeSession: { sessionId: "s1" },
+      stateSnapshot: {
+        state,
+        sessionId: "s1",
+        turnScopeId: "t1",
+        sourceEvent,
+        lifecycleObserved: true,
+      },
+      messageItem: {
+        role: "assistant",
+        turnScopeId: "t1",
+        channelState: { sourceEvent: "stale" },
+      },
+    });
+    expect(effect.patch.channelState.sourceEvent).toBe(sourceEvent);
+  });
+
+  it.each([
+    ["", "turn-1"],
+    ["turn-1", ""],
+    ["turn-1", "turn-2"],
+    [" turn-1", "turn-1"],
+  ])("rejects dialog and marker ownership for %j vs %j", (turnScopeId, messageTurn) => {
+    const activeSession = { sessionId: "s1" };
+    const messageItem = {
+      role: "assistant",
+      dialogProcessId: "d1",
+      turnScopeId: messageTurn,
+      [SESSION_RUN_MESSAGE_RUNTIME_MARK]: "stale",
+    };
+    const stateSnapshot = {
+      sessionId: "s1",
+      dialogProcessId: "d1",
+      turnScopeId,
+      state: AGENT_CHANNEL_STATE.SENDING,
+    };
+    const input = { activeSession, messageItem, stateSnapshot };
+    expect(resolveSessionRunStateForMessage(input)).toBeNull();
+    expect(resolveSessionRunMessageRuntimePatch(input).action).toBe(
+      SESSION_RUN_MESSAGE_RUNTIME_ACTION.NONE,
+    );
+    stateSnapshot.state = FrontendRunState.USER_STOP_COMPLETED;
+    expect(resolveSessionRunMessageRuntimePatch(input).action).toBe(
+      SESSION_RUN_MESSAGE_RUNTIME_ACTION.NONE,
+    );
+  });
+
   it("does not resolve message runtime from the identity-free global lock", () => {
     const assistant = { role: "assistant", dialogProcessId: "d1", turnScopeId: "turn-1" };
     expect(

@@ -24,6 +24,24 @@ import { selectBranchDialogMessages } from "../src/aggregate/session-detail.js";
 
 const INVALID = { code: SESSION_ERROR_CODE.SESSION_DETAIL_PAYLOAD_INVALID };
 
+test("branch projection preserves input order across forward references and missing parents", () => {
+  const first = { dialogProcessId: "leaf", parentDialogProcessId: "child" };
+  const second = { dialogProcessId: "child", parentDialogProcessId: "root" };
+  const result = selectBranchDialogMessages({
+    sessionId: "main",
+    rootDialogProcessIds: ["root"],
+    sessions: [
+      { sessionId: "a", messages: [first, { ...first, parentDialogProcessId: "" }] },
+      { sessionId: "b", messages: [second, { dialogProcessId: "x", parentDialogProcessId: "y" }] },
+    ],
+  });
+  assert.deepEqual(result.get("root"), [
+    { sessionId: "a", message: first },
+    { sessionId: "b", message: second },
+  ]);
+  assert.equal(result.size, 1);
+});
+
 test("branch detail rejects conflicting parent and session claims", () => {
   const collect = (sessions) =>
     selectBranchDialogMessages({

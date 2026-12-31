@@ -4,7 +4,10 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { isCanonicalTurnScopeId } from "@noobot/session-protocol/turn-scope-identity";
+import {
+  areCanonicalTurnScopeIdsEqual,
+  isCanonicalTurnScopeId,
+} from "@noobot/session-protocol/turn-scope-identity";
 import { isCanonicalText } from "@noobot/shared/value";
 
 const TURN_KEY_PREFIX = "__turn__";
@@ -64,5 +67,5 @@ export function parseTurnKey(key = "") {
 }
 
 export function messageOwnsTurn(message, identity) {
-  return message.turnScopeId === identity.turnScopeId;
+  return areCanonicalTurnScopeIdsEqual(message.turnScopeId, identity.turnScopeId);
 }

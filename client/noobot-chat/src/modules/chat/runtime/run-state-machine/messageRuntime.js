@@ -3,11 +3,8 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import {
-  getMessageDialogProcessId,
-  getMessageRole,
-  getMessageTurnScopeId,
-} from "../../model/messageIdentity.js";
+import { getMessageRole } from "../../model/messageIdentity.js";
+import { messageOwnsTurn } from "../engine/turnIdentity.js";
 import {
   AGENT_CHANNEL_STATE,
   FrontendRunState,
@@ -41,17 +38,13 @@ export function isFinalizedAssistantMessage(messageItem) {
   );
 }
 
-function terminalSnapshotOwnsMessage(stateSnapshot = {}, messageItem = {}, activeSession) {
-  if (getMessageRole(messageItem) !== "assistant") return false;
-  if (!isRunStateForActiveSession(stateSnapshot, activeSession)) return false;
-  const runTurnScopeId = trim(stateSnapshot?.turnScopeId);
-  const messageTurnScopeId = getMessageTurnScopeId(messageItem);
-  return Boolean(runTurnScopeId && messageTurnScopeId && runTurnScopeId === messageTurnScopeId);
-}
-
-function isRunStateForActiveSession(stateSnapshot = {}, activeSession) {
-  const stateSessionId = stateSnapshot.sessionId;
-  return Boolean(stateSessionId) && activeSession.sessionId === stateSessionId;
+function snapshotOwnsAssistant(stateSnapshot, messageItem, activeSession) {
+  return (
+    Boolean(stateSnapshot.sessionId) &&
+    activeSession.sessionId === stateSnapshot.sessionId &&
+    getMessageRole(messageItem) === "assistant" &&
+    messageOwnsTurn(messageItem, stateSnapshot)
+  );
 }
 
 export function resolveSessionRunStateForMessage({
@@ -61,22 +54,7 @@ export function resolveSessionRunStateForMessage({
 } = {}) {
   const normalizedState = normalizeState(stateSnapshot?.state);
   if (!isInFlightSessionRunState(normalizedState)) return null;
-  if (getMessageRole(messageItem) !== "assistant") return null;
-  if (!isRunStateForActiveSession(stateSnapshot, activeSession)) return null;
-
-  const runDialogProcessId = trim(stateSnapshot?.dialogProcessId);
-  const runTurnScopeId = trim(stateSnapshot?.turnScopeId);
-  const messageDialogProcessId = getMessageDialogProcessId(messageItem);
-  const messageTurnScopeId = getMessageTurnScopeId(messageItem);
-
-  if (runTurnScopeId && messageTurnScopeId && runTurnScopeId === messageTurnScopeId) {
-    return stateSnapshot;
-  }
-  if (runDialogProcessId && messageDialogProcessId) {
-    if (runTurnScopeId && messageTurnScopeId && runTurnScopeId !== messageTurnScopeId) return null;
-    return runDialogProcessId === messageDialogProcessId ? stateSnapshot : null;
-  }
-  return null;
+  return snapshotOwnsAssistant(stateSnapshot, messageItem, activeSession) ? stateSnapshot : null;
 }
 
 function buildSessionRunMessageRuntimeKey(stateItem = {}) {
@@ -158,42 +136,16 @@ function buildInFlightMessageRuntimePatch(stateItem = {}) {
   };
 }
 
-function buildClearMessageRuntimePatch() {
+function terminalMessageEffect(state, sourceEvent, terminalOutcome) {
   return {
-    clearRuntimeMark: true,
-    pending: false,
-    channelState: {
-      state: FrontendRunState.FRONTEND_COMPLETED,
+    action: SESSION_RUN_MESSAGE_RUNTIME_ACTION.PATCH_MESSAGE,
+    reason: SESSION_RUN_MESSAGE_RUNTIME_REASON.RUNTIME_STATE_NO_LONGER_MATCHES,
+    patch: {
+      clearRuntimeMark: true,
+      pending: false,
+      channelState: { state, sourceEvent },
+      terminalOutcome,
     },
-    terminalOutcome: MESSAGE_TERMINAL_OUTCOME.GENERATED,
-  };
-}
-
-function buildFailedMessageRuntimePatch({ stateSnapshot = createInitialSessionRunState() } = {}) {
-  return {
-    clearRuntimeMark: true,
-    pending: false,
-    channelState: {
-      state: normalizeState(stateSnapshot?.state) || AGENT_CHANNEL_STATE.ERROR,
-    },
-    terminalOutcome: MESSAGE_TERMINAL_OUTCOME.FAILED,
-  };
-}
-
-function buildStoppedMessageRuntimePatch({
-  messageItem = {},
-  stateSnapshot = createInitialSessionRunState(),
-} = {}) {
-  const channelState = getMessageRuntimeChannelState(messageItem);
-  return {
-    clearRuntimeMark: true,
-    pending: false,
-    channelState: {
-      state: AGENT_CHANNEL_STATE.USER_STOPPED,
-      sourceEvent:
-        trim(stateSnapshot?.sourceEvent) || trim(channelState?.sourceEvent) || "user_stopped",
-    },
-    terminalOutcome: MESSAGE_TERMINAL_OUTCOME.STOPPED,
   };
 }
 
@@ -202,79 +154,37 @@ export function resolveSessionRunMessageRuntimePatch({
   messageItem = {},
   activeSession,
 } = {}) {
-  const stateBelongsToActiveSession = isRunStateForActiveSession(stateSnapshot, activeSession);
-  const terminalOwnsMessage = terminalSnapshotOwnsMessage(
-    stateSnapshot,
-    messageItem,
-    activeSession,
-  );
-  const stateItem = resolveSessionRunStateForMessage({
-    stateSnapshot,
-    messageItem,
-    activeSession,
-  });
-  if (
-    stateBelongsToActiveSession &&
-    terminalOwnsMessage &&
-    normalizeState(stateSnapshot?.backendState) === AGENT_CHANNEL_STATE.USER_STOPPED
-  ) {
-    return {
-      action: SESSION_RUN_MESSAGE_RUNTIME_ACTION.PATCH_MESSAGE,
-      reason: SESSION_RUN_MESSAGE_RUNTIME_REASON.RUNTIME_STATE_NO_LONGER_MATCHES,
-      patch: buildStoppedMessageRuntimePatch({ messageItem, stateSnapshot }),
-    };
+  if (!snapshotOwnsAssistant(stateSnapshot, messageItem, activeSession)) {
+    return { action: SESSION_RUN_MESSAGE_RUNTIME_ACTION.NONE };
   }
-  if (stateItem) {
+  const state = normalizeState(stateSnapshot.state);
+  const outcome = resolveStateTerminalOutcome(state);
+  if (
+    outcome === MESSAGE_TERMINAL_OUTCOME.STOPPED ||
+    normalizeState(stateSnapshot.backendState) === AGENT_CHANNEL_STATE.USER_STOPPED
+  ) {
+    return terminalMessageEffect(
+      AGENT_CHANNEL_STATE.USER_STOPPED,
+      stateSnapshot.sourceEvent,
+      MESSAGE_TERMINAL_OUTCOME.STOPPED,
+    );
+  }
+  if (isInFlightSessionRunState(state)) {
     if (isFinalizedAssistantMessage(messageItem)) {
       return { action: SESSION_RUN_MESSAGE_RUNTIME_ACTION.NONE };
     }
     return {
       action: SESSION_RUN_MESSAGE_RUNTIME_ACTION.PATCH_MESSAGE,
       reason: SESSION_RUN_MESSAGE_RUNTIME_REASON.IN_FLIGHT_MATCH,
-      stateItem,
-      patch: buildInFlightMessageRuntimePatch(stateItem),
+      stateItem: stateSnapshot,
+      patch: buildInFlightMessageRuntimePatch(stateSnapshot),
     };
   }
   if (
-    stateBelongsToActiveSession &&
-    (normalizeState(stateSnapshot?.state) === FrontendRunState.USER_STOP_COMPLETED ||
-      normalizeState(stateSnapshot?.backendState) === AGENT_CHANNEL_STATE.USER_STOPPED) &&
-    (terminalOwnsMessage ||
-      messageItem?.[SESSION_RUN_MESSAGE_RUNTIME_MARK] ||
-      resolveSessionRunStateForMessage({
-        stateSnapshot: { ...stateSnapshot, state: FrontendRunState.USER_STOPPING },
-        messageItem,
-        activeSession,
-      }))
+    outcome === MESSAGE_TERMINAL_OUTCOME.FAILED ||
+    (state === FrontendRunState.FRONTEND_COMPLETED && stateSnapshot.lifecycleObserved === true)
   ) {
-    return {
-      action: SESSION_RUN_MESSAGE_RUNTIME_ACTION.PATCH_MESSAGE,
-      reason: SESSION_RUN_MESSAGE_RUNTIME_REASON.RUNTIME_STATE_NO_LONGER_MATCHES,
-      patch: buildStoppedMessageRuntimePatch({ messageItem, stateSnapshot }),
-    };
-  }
-  if (
-    stateBelongsToActiveSession &&
-    terminalOwnsMessage &&
-    resolveStateTerminalOutcome(stateSnapshot?.state) === MESSAGE_TERMINAL_OUTCOME.FAILED
-  ) {
-    return {
-      action: SESSION_RUN_MESSAGE_RUNTIME_ACTION.PATCH_MESSAGE,
-      reason: SESSION_RUN_MESSAGE_RUNTIME_REASON.RUNTIME_STATE_NO_LONGER_MATCHES,
-      patch: buildFailedMessageRuntimePatch({ stateSnapshot }),
-    };
-  }
-  if (
-    stateBelongsToActiveSession &&
-    terminalOwnsMessage &&
-    normalizeState(stateSnapshot?.state) === FrontendRunState.FRONTEND_COMPLETED &&
-    stateSnapshot?.lifecycleObserved === true
-  ) {
-    return {
-      action: SESSION_RUN_MESSAGE_RUNTIME_ACTION.PATCH_MESSAGE,
-      reason: SESSION_RUN_MESSAGE_RUNTIME_REASON.RUNTIME_STATE_NO_LONGER_MATCHES,
-      patch: buildClearMessageRuntimePatch(),
-    };
+    return terminalMessageEffect(state, stateSnapshot.sourceEvent, outcome);
   }
   return { action: SESSION_RUN_MESSAGE_RUNTIME_ACTION.NONE };
 }

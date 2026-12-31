@@ -58,6 +58,25 @@ export function createCommittedTurnLifecycleEnvelope({ event, turn, eventId, par
   });
 }
 
+function prepareTerminalEvent(lifecycle, event, commitClock) {
+  if (!isSettlingTurnEvent(event)) {
+    if (event.terminalStatus) return { reason: "unexpected_turn_terminal_status" };
+    return { event };
+  }
+  if (!event.terminalStatus) return { reason: "missing_turn_terminal_status" };
+  const turn = lifecycle.turns[event.turnScopeId];
+  if (!turn) return { reason: "turn_not_found" };
+  const { command, ...payload } = event.terminalStatus;
+  const terminalStatus = createTurnTerminalStatus(command, {
+    ...payload,
+    turnScopeId: event.turnScopeId,
+    dialogProcessId: turn.dialogProcessId,
+    updatedAt: commitClock(),
+  });
+  if (!terminalStatus) return { reason: "invalid_turn_terminal_status" };
+  return { event: { ...event, summaryVersion: turn.summaryVersion + 1, terminalStatus } };
+}
+
 export function* prepareTurnLifecycleCommit(
   {
     lifecycle,
@@ -74,42 +93,16 @@ export function* prepareTurnLifecycleCommit(
   if (!isFunction(now)) throw new TypeError("commitTurnLifecycle requires an Authority clock");
   const requestFailure = validateTurnLifecycleRequest(event);
   if (requestFailure) return { applied: false, reason: requestFailure, lifecycle };
-  if (Object.hasOwn(event, "eventId") && !isCanonicalText(event.eventId))
-    return { applied: false, reason: "invalid_event_id", lifecycle };
 
   let committedAt = "";
   const commitClock = () => {
     if (!committedAt) committedAt = now();
     return committedAt;
   };
-  let lifecycleEvent = event;
+  const terminal = prepareTerminalEvent(lifecycle, event, commitClock);
+  if (terminal.reason) return { applied: false, reason: terminal.reason, lifecycle };
+  const lifecycleEvent = terminal.event;
   let terminalMaterialization = null;
-  const requestedTerminal =
-    event.terminalStatus && typeof event.terminalStatus === "object" ? event.terminalStatus : null;
-  const settling = isSettlingTurnEvent(event);
-  if (settling && !requestedTerminal)
-    return { applied: false, reason: "missing_turn_terminal_status", lifecycle };
-  if (!settling && requestedTerminal)
-    return { applied: false, reason: "unexpected_turn_terminal_status", lifecycle };
-
-  if (requestedTerminal) {
-    const settlingTurn = lifecycle.turns[event.turnScopeId];
-    if (!settlingTurn) return { applied: false, reason: "turn_not_found", lifecycle };
-    const { command, ...terminalPayload } = requestedTerminal;
-    const terminalStatus = createTurnTerminalStatus(command, {
-      ...terminalPayload,
-      turnScopeId: event.turnScopeId,
-      dialogProcessId: settlingTurn.dialogProcessId,
-      updatedAt: commitClock(),
-    });
-    if (!terminalStatus)
-      return { applied: false, reason: "invalid_turn_terminal_status", lifecycle };
-    lifecycleEvent = {
-      ...event,
-      summaryVersion: settlingTurn.summaryVersion + 1,
-      terminalStatus,
-    };
-  }
 
   const transition = transitionLifecycle(lifecycle, lifecycleEvent, commitClock);
   if (!transition.applied) {
@@ -124,23 +117,21 @@ export function* prepareTurnLifecycleCommit(
     };
   }
 
-  if (requestedTerminal && typeof materializeTerminal !== "function") {
+  if (lifecycleEvent.terminalStatus && !isFunction(materializeTerminal)) {
     return { applied: false, reason: "terminal_materializer_unavailable", lifecycle };
   }
 
   const { receiptDraft, ...applied } = transition;
   const turn = applied.turn;
-  const eventId = Object.hasOwn(event, "eventId")
-    ? event.eventId
-    : typeof createEventId === "function"
-      ? yield () => createEventId()
-      : "";
-  if (!isCanonicalText(eventId))
-    return { applied: false, reason: "event_id_unavailable", lifecycle };
-  if (
-    typeof isCommittedEventId === "function" &&
-    (yield () => isCommittedEventId(eventId)) === true
-  ) {
+  let eventId = event.eventId;
+  if (!Object.hasOwn(event, "eventId")) {
+    if (!isFunction(createEventId))
+      return { applied: false, reason: "event_id_unavailable", lifecycle };
+    eventId = yield () => createEventId();
+    if (!isCanonicalText(eventId))
+      return { applied: false, reason: "event_id_unavailable", lifecycle };
+  }
+  if (isFunction(isCommittedEventId) && (yield () => isCommittedEventId(eventId)) === true) {
     return { applied: false, reason: "event_id_conflict", lifecycle };
   }
   const envelope = createCommittedTurnLifecycleEnvelope({
@@ -149,7 +140,7 @@ export function* prepareTurnLifecycleCommit(
     eventId,
     parentSessionId,
   });
-  if (requestedTerminal) {
+  if (lifecycleEvent.terminalStatus) {
     const { terminalStatus, summaryVersion } = turn;
     terminalMaterialization = yield () =>
       materializeTerminal({

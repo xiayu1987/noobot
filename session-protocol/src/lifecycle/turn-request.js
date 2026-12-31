@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { isCanonicalText, isPlainObject, stableValue } from "@noobot/shared/value";
-import { projectWorkflowNodeOwnership } from "../execution-lifecycle.js";
+import { EXECUTION_KIND, projectWorkflowNodeOwnership } from "../execution-lifecycle.js";
 import { TURN_EVENT } from "./turn-event.js";
 import { isTurnEventPhase } from "./turn-transition-policy.js";
 import { TURN_ACTION } from "./turn-action.js";
@@ -12,6 +12,15 @@ import { isTurnContinuationSource } from "./turn-continuation.js";
 import { collectTurnFailureErrors } from "./turn-record.js";
 import { MESSAGE_REMOVED_FIELD_NAME } from "../identity/message-identity-schema.js";
 
+export const TURN_REQUEST_EXECUTION_FIELDS = Object.freeze([
+  "executionId",
+  "executionKind",
+  "parentExecutionId",
+  "rootExecutionId",
+  "stage",
+]);
+const executionKinds = new Set(Object.values(EXECUTION_KIND));
+const actions = new Set(Object.values(TURN_ACTION));
 const REQUEST_FIELDS = new Set([
   "eventType",
   "eventId",
@@ -24,12 +33,8 @@ const REQUEST_FIELDS = new Set([
   "action",
   "presentationMessageId",
   "dialogProcessId",
-  "executionId",
-  "executionKind",
-  "parentExecutionId",
-  "rootExecutionId",
+  ...TURN_REQUEST_EXECUTION_FIELDS,
   "origin",
-  "stage",
   "continuationSource",
   "completionCommitId",
   "summaryVersion",
@@ -38,14 +43,6 @@ const REQUEST_FIELDS = new Set([
   "expectedRevision",
   "userMessage",
   "payload",
-]);
-
-export const TURN_REQUEST_EXECUTION_FIELDS = Object.freeze([
-  "executionId",
-  "executionKind",
-  "parentExecutionId",
-  "rootExecutionId",
-  "stage",
 ]);
 
 export function selectTurnRequestExecutionIdentity(source) {
@@ -59,7 +56,7 @@ export function selectTurnRequestExecutionIdentity(source) {
   };
 }
 
-export function validateTurnLifecycleRequest(input) {
+function validateRequestIdentity(input) {
   if (!isPlainObject(input)) return "invalid_lifecycle_identity";
   if (Object.hasOwn(input, MESSAGE_REMOVED_FIELD_NAME.MESSAGE_ID))
     return "turn_message_id_noncanonical";
@@ -68,7 +65,11 @@ export function validateTurnLifecycleRequest(input) {
   for (const field of ["turnScopeId", "commandId", "causationId"]) {
     if (!isCanonicalText(input[field])) return "invalid_lifecycle_identity";
   }
-  if (!isTurnEventPhase(input.eventType, input.phase)) return "invalid_lifecycle_event_phase";
+  if (Object.hasOwn(input, "eventId") && !isCanonicalText(input.eventId)) return "invalid_event_id";
+  return "";
+}
+
+function validateRequestFields(input) {
   if (
     Object.hasOwn(input, "summaryVersion") &&
     (!Number.isSafeInteger(input.summaryVersion) || input.summaryVersion < 0)
@@ -88,10 +89,9 @@ export function validateTurnLifecycleRequest(input) {
     if (Object.hasOwn(input, field) && input[field] !== "" && !isCanonicalText(input[field]))
       return "execution_identity_invalid";
   }
-  if (Object.hasOwn(input, "executionKind") && !["agent", "workflow"].includes(input.executionKind))
+  if (Object.hasOwn(input, "executionKind") && !executionKinds.has(input.executionKind))
     return "execution_identity_invalid";
-  if (Object.hasOwn(input, "action") && !Object.values(TURN_ACTION).includes(input.action))
-    return "invalid_turn_action";
+  if (Object.hasOwn(input, "action") && !actions.has(input.action)) return "invalid_turn_action";
   if (Object.hasOwn(input, "origin")) {
     try {
       projectWorkflowNodeOwnership(input.origin);
@@ -99,6 +99,17 @@ export function validateTurnLifecycleRequest(input) {
       return "execution_identity_invalid";
     }
   }
+  return "";
+}
+
+export function validateTurnLifecycleRequest(input) {
+  const identityError = validateRequestIdentity(input);
+  if (identityError) return identityError;
+  if (!isTurnEventPhase(input.eventType, input.phase)) return "invalid_lifecycle_event_phase";
+  const fieldError = validateRequestFields(input);
+  if (fieldError) return fieldError;
+  if (Object.hasOwn(input, "terminalStatus") && !isPlainObject(input.terminalStatus))
+    return "invalid_turn_terminal_status";
   if (input.eventType === TURN_EVENT.FAILED) {
     if (collectTurnFailureErrors(input.failure).length || input.failure === null)
       return "turn_failure_incomplete";

@@ -12,6 +12,30 @@ import { commitTurnLifecycle } from "../src/application/commit-turn-lifecycle.js
 
 const TEST_AUTHORITY_CLOCK = () => "2026-07-18T00:00:00.000Z";
 
+test("malformed event identity and terminal shape are rejected before allocation", () => {
+  const lifecycle = createEmptyTurnLifecycle();
+  for (const [fields, reason] of [
+    [{ eventId: " " }, "invalid_event_id"],
+    [{ terminalStatus: [] }, "invalid_turn_terminal_status"],
+    [{ terminalStatus: false }, "invalid_turn_terminal_status"],
+  ]) {
+    const result = commitTurnLifecycle({
+      lifecycle,
+      now: () => assert.fail("must not read clock"),
+      createEventId: () => assert.fail("must not allocate"),
+      event: {
+        eventType: TURN_EVENT.COMPLETED,
+        phase: TURN_PHASE.COMPLETION,
+        commandId: "commit-1",
+        causationId: "cause-1",
+        turnScopeId: "turn-1",
+        ...fields,
+      },
+    });
+    assert.deepEqual(result, { applied: false, reason, lifecycle });
+  }
+});
+
 test("unknown terminal fields are rejected before materialization or event allocation", () => {
   const lifecycle = {
     ...createEmptyTurnLifecycle(),

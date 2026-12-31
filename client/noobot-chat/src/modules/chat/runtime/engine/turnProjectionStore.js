@@ -14,7 +14,7 @@ import {
 import { selectTurnMessageRuntime } from "../run-state-machine/turnRuntimeRegistry.js";
 import { selectMessageActivityTimeline } from "@noobot/event-protocol/activity-timeline";
 import { selectMessageToolTimeline } from "@noobot/event-protocol/tool-timeline";
-import { getMessageTurnScopeId, getMessageDialogProcessId } from "../../model/messageIdentity.js";
+import { isCanonicalTurnScopeId } from "@noobot/session-protocol/turn-scope-identity";
 import {
   applyRunStateMessagePatch,
   summarizeMessageRuntimeProjection,
@@ -28,7 +28,10 @@ export const TURN_PROJECTION_SOURCE = Object.freeze({
 });
 
 export function projectTurnRuntimeToSession({ session, stateSnapshot }) {
-  if (!stateSnapshot) {
+  if (
+    !isCanonicalTurnScopeId(stateSnapshot?.turnScopeId) ||
+    session.sessionId !== stateSnapshot.sessionId
+  ) {
     return { applied: false, patchedMessageCount: 0, reason: "turn_identity_conflict" };
   }
   const { messages } = session;
@@ -38,12 +41,7 @@ export function projectTurnRuntimeToSession({ session, stateSnapshot }) {
   let patchedMessageCount = 0;
   let matchedMessageCount = 0;
   messages.forEach((message) => {
-    const sameTurn =
-      stateSnapshot.turnScopeId && getMessageTurnScopeId(message) === stateSnapshot.turnScopeId;
-    const sameDialog =
-      stateSnapshot.dialogProcessId &&
-      getMessageDialogProcessId(message) === stateSnapshot.dialogProcessId;
-    if (stateSnapshot.turnScopeId ? !sameTurn : !sameDialog) return;
+    if (!messageOwnsTurn(message, stateSnapshot)) return;
     matchedMessageCount += 1;
     const effect = resolveSessionRunMessageRuntimePatch({
       stateSnapshot,
@@ -56,17 +54,11 @@ export function projectTurnRuntimeToSession({ session, stateSnapshot }) {
       patchedMessageCount += 1;
     }
   });
-  return {
-    applied: patchedMessageCount > 0,
-    patchedMessageCount,
-    matchedMessageCount,
-    reason:
-      patchedMessageCount > 0
-        ? "message_runtime_projected"
-        : matchedMessageCount > 0
-          ? "matching_message_requires_no_patch"
-          : "message_identity_not_found",
-  };
+  const applied = patchedMessageCount > 0;
+  let reason = "message_identity_not_found";
+  if (applied) reason = "message_runtime_projected";
+  else if (matchedMessageCount) reason = "matching_message_requires_no_patch";
+  return { applied, patchedMessageCount, matchedMessageCount, reason };
 }
 
 export function projectTurnRuntimeToMessages({ sessions, turnRuntimeRegistry, turn }) {

@@ -12,11 +12,12 @@ function invalidBranchDialog(message) {
   });
 }
 
-function captureBranchDialogs(entries, roots) {
+function captureBranchDialogs(entries, roots, sessionId) {
   const graph = { parentByDialog: new Map(), sessionByDialog: new Map(), roots };
   for (const entry of entries) {
     if (!isPlainObject(entry) || !isCanonicalText(entry.sessionId))
       throw invalidBranchDialog("Branch detail requires canonical session identities");
+    if (entry.sessionId === sessionId) continue;
     if (!Array.isArray(entry.messages))
       throw invalidBranchDialog("Branch detail requires committed messages");
     for (const message of entry.messages) recordBranchDialog(graph, entry.sessionId, message);
@@ -44,36 +45,41 @@ function recordBranchDialog(
   parentByDialog.set(dialogProcessId, parentDialogProcessId);
 }
 
-function resolveBranchDialog(start, roots, parentByDialog, resolved) {
+function resolveBranchDialog(start, parentByDialog, resolved) {
+  if (resolved.has(start)) return resolved.get(start);
   let current = start;
   const path = new Set();
-  while (current !== undefined && !roots.has(current) && !resolved.has(current)) {
+  while (current !== undefined && !resolved.has(current)) {
     if (path.has(current)) throw invalidBranchDialog(`Parent dialog cycle at ${current}`);
     path.add(current);
     current = parentByDialog.get(current);
   }
-  const root = roots.has(current) ? current : resolved.get(current);
+  const root = resolved.get(current);
   for (const dialog of path) resolved.set(dialog, root);
   return root;
 }
 
 export function selectBranchDialogMessages({ sessionId, rootDialogProcessIds, sessions }) {
-  const branches = sessions.filter((entry) => entry.sessionId !== sessionId);
   const roots = new Set(rootDialogProcessIds);
-  const parentByDialog = captureBranchDialogs(branches, roots);
+  const parentByDialog = captureBranchDialogs(sessions, roots, sessionId);
   const resolved = new Map();
+  for (const root of roots) resolved.set(root, root);
+  for (const dialog of parentByDialog.keys()) resolveBranchDialog(dialog, parentByDialog, resolved);
   const result = new Map();
-  for (const entry of branches) {
-    for (const message of entry.messages) {
-      const parent = message.parentDialogProcessId;
-      if (parent === undefined || parent === "") continue;
-      const root = resolveBranchDialog(parent, roots, parentByDialog, resolved);
-      if (root === undefined) continue;
-      const match = { sessionId: entry.sessionId, message };
-      const messages = result.get(root);
-      if (messages === undefined) result.set(root, [match]);
-      else messages.push(match);
-    }
+  for (const entry of sessions) {
+    if (entry.sessionId === sessionId) continue;
+    appendBranchMessages(entry, resolved, result);
   }
   return result;
+}
+
+function appendBranchMessages({ sessionId, messages }, resolved, result) {
+  for (const message of messages) {
+    const root = resolved.get(message.parentDialogProcessId);
+    if (root === undefined) continue;
+    const match = { sessionId, message };
+    const group = result.get(root);
+    if (group === undefined) result.set(root, [match]);
+    else group.push(match);
+  }
 }
