@@ -19,7 +19,7 @@ import { text, isObjectLike } from "@noobot/shared/value";
 import { requireActiveModelContext } from "./active-model-context.js";
 import {
   countSummaryMessageChars,
-  resolveSummaryScope,
+  resolveToolLoopSummaryScope,
 } from "@noobot/context-protocol/policy/summary";
 
 function getSystemRuntime(runtime = {}) {
@@ -52,7 +52,9 @@ export async function maybeRequestPhaseSummary({ modelState, loopState }) {
   const charsThreshold = Number(loopState?.phaseSummaryMessageCharsThreshold || 0);
   const charsThresholdEnabled = Number.isFinite(charsThreshold) && charsThreshold > 0;
   if (!reachedLoopThreshold && !charsThresholdEnabled) return false;
-  const { summaryMessages } = resolveSummaryScope(requireActiveModelContext(runtime).messageBlocks);
+  const { summaryMessages } = resolveToolLoopSummaryScope(
+    requireActiveModelContext(runtime).messageBlocks,
+  );
   if (!summaryMessages.length) return false;
   const unsummarizedChars = countSummaryMessageChars(summaryMessages);
   const reachedCharsThreshold = charsThresholdEnabled && unsummarizedChars > charsThreshold;

@@ -322,18 +322,15 @@ function enforceToolCallBatchClosure(
   );
 }
 
-function collectClosedToolCallBatchMessages(messages = [], { retentionMessages = messages } = {}) {
-  const source = Array.isArray(messages) ? messages : [];
-  const retainedMessages = Array.isArray(retentionMessages) ? retentionMessages : source;
-  return enforceToolCallBatchClosure(
-    source,
-    source,
-    retainedMessages,
-    createToolCallBatchIndex(retainedMessages),
-  );
+export function resolveToolLoopSummaryScope(messageBlocks, options) {
+  return selectSummaryScope(messageBlocks, options, true);
 }
 
-export function resolveSummaryScope(messageBlocks = {}, { messageKeys = null } = {}) {
+export function resolveSummaryScope(messageBlocks, options) {
+  return selectSummaryScope(messageBlocks, options, false);
+}
+
+function selectSummaryScope(messageBlocks, { messageKeys = null } = {}, retainActiveToolBatch) {
   const blocks = messageBlocks && typeof messageBlocks === "object" ? messageBlocks : {};
   const history = Array.isArray(blocks.history) ? blocks.history : [];
   const incremental = Array.isArray(blocks.incremental) ? blocks.incremental : [];
@@ -342,13 +339,25 @@ export function resolveSummaryScope(messageBlocks = {}, { messageKeys = null } =
   const sessionMessages = sourceMessages.filter((message) =>
     resolveContextSessionMessageUid(message),
   );
-  const checkpointMessages = collectClosedToolCallBatchMessages(sessionMessages, {
-    retentionMessages: sourceMessages,
-  });
+  const batches = createToolCallBatchIndex(sourceMessages);
+  const checkpointMessages = enforceToolCallBatchClosure(
+    sessionMessages,
+    sessionMessages,
+    sourceMessages,
+    batches,
+  );
+  // Keep the active tool frontier visible until the next batch supersedes it.
+  // Batch closure retains all parallel results when the assistant is excluded.
+  const latest = batches.assistantBatches.at(-1);
+  const frontier =
+    retainActiveToolBatch && latest?.complete && latest.assistantIndex >= history.length
+      ? sourceMessages[latest.assistantIndex]
+      : null;
   const wantedKeys = messageKeys === null ? null : new Set(messageKeys);
-  const selectedCheckpointMessages = wantedKeys
-    ? checkpointMessages.filter((message) => wantedKeys.has(resolveContextMessageKey(message)))
-    : checkpointMessages;
+  const selectedCheckpointMessages = checkpointMessages.filter(
+    (message) =>
+      message !== frontier && (!wantedKeys || wantedKeys.has(resolveContextMessageKey(message))),
+  );
   const summaryMessages = collectDialogScopedMessagesToSummarize(selectedCheckpointMessages, {
     maxMessages: selectedCheckpointMessages.length,
     limitToProvidedMessagesOnly: true,

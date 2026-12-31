@@ -10,7 +10,7 @@ import {
   capturePhaseSummarySnapshot,
   assertPhaseSummaryTargetsUnchanged,
   requirePhaseSummaryText,
-  resolveSummaryScope,
+  resolveToolLoopSummaryScope,
 } from "@noobot/context-protocol/policy/summary";
 import {
   resolveContextMessageKey,
@@ -37,7 +37,7 @@ export async function consumePhaseSummaryCommand({ modelState, turn }) {
   assertNotAborted(abortSignal);
   const blocks = requireActiveModelContext(runtime).messageBlocks;
   const snapshot = capturePhaseSummarySnapshot(blocks);
-  const candidates = resolveSummaryScope(snapshot).checkpointMessages;
+  const candidates = resolveToolLoopSummaryScope(snapshot).checkpointMessages;
   const messageKeys = candidates.map(resolveContextMessageKey);
   if (
     !candidates.length ||
@@ -74,7 +74,7 @@ export async function consumePhaseSummaryCommand({ modelState, turn }) {
       internalType: CONTEXT_INJECTED_MESSAGE_TYPE.PHASE_SUMMARY_RESULT,
     });
 
-    const { summaryMessages } = resolveSummaryScope(
+    const { summaryMessages } = resolveToolLoopSummaryScope(
       requireActiveModelContext(runtime).messageBlocks,
       { messageKeys },
     );

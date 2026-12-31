@@ -13,6 +13,7 @@ import {
   collectScopedMessagesToSummarize,
   countSummaryMessageChars,
   resolveSummaryScope,
+  resolveToolLoopSummaryScope,
   requirePhaseSummaryText,
   markScopedMessagesSummarized,
 } from "../src/policy/summary.js";
@@ -298,6 +299,25 @@ test("summary scope is the protocol-owned history plus incremental closed bounda
   assert.deepEqual(scope.sourceMessages, [history[0], call, result]);
   assert.deepEqual(scope.checkpointMessages, [history[0], call, result]);
   assert.deepEqual(scope.summaryMessages, [call, result]);
+  assert.deepEqual(
+    resolveToolLoopSummaryScope({ history, incremental: [call, result] }).summaryMessages,
+    [],
+  );
+  const next = assistantCalls("next", [
+    { id: "a", name: "read_file" },
+    { id: "b", name: "read_file" },
+  ]);
+  const parallel = [
+    next,
+    toolResult("ra", "a", "read_file", "A"),
+    toolResult("rb", "b", "read_file", "B"),
+  ];
+  for (const message of parallel) {
+    message.additional_kwargs.dialogProcessId = "d1";
+    message.additional_kwargs.turnScopeId = "t1";
+  }
+  const blocks = { history, incremental: [call, result, ...parallel] };
+  assert.deepEqual(resolveToolLoopSummaryScope(blocks).summaryMessages, [call, result]);
 });
 
 test("summary checkpoint coverage excludes projections and ephemeral context while preserving model input", () => {
