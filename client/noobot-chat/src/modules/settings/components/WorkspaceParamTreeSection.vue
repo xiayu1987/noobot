@@ -25,6 +25,7 @@ const emit = defineEmits(["insert-param"]);
       <el-tree
         v-else
         :data="treeData"
+        :empty-text="translate('settings.noParams')"
         node-key="key"
         :props="{ label: 'label', children: 'children' }"
         class="custom-tree param-tree"
@@ -39,9 +40,6 @@ const emit = defineEmits(["insert-param"]);
           </span>
         </template>
       </el-tree>
-      <div v-if="!treeData.length && !loading" class="empty-tip left-empty">
-        <p>{{ translate("settings.noParams") }}</p>
-      </div>
     </el-scrollbar>
   </el-collapse-item>
 </template>
@@ -68,10 +66,5 @@ const emit = defineEmits(["insert-param"]);
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 120px;
-}
-
-.left-empty {
-  position: static;
-  min-height: 80px;
 }
 </style>

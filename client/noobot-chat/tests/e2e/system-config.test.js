@@ -258,6 +258,7 @@ test(
       import { createApp, h } from 'vue';
       import ElementPlus from 'element-plus';
       import 'element-plus/dist/index.css';
+      import '/src/shared/styles/style.css';
       import Panel from '/src/modules/settings/panels/ConfigParamsPanel.vue';
       import { useLocale } from '/src/shared/i18n/useLocale.js';
       import { activateRuntimeParams, createDefaultRuntimeParamsDocument } from '@noobot/shared/runtime-params';
@@ -348,6 +349,15 @@ test(
       partial = false;
       activation = ACTIVATION.APPLIED;
       await expect(page.getByRole("status")).toContainText("was confirmed active");
+      for (const width of [1280, 375, 1280]) {
+        await page.setViewportSize({ width, height: 600 });
+        const status = page.getByRole("status");
+        const row = page.locator(".param-row").first();
+        const bounds = await status.boundingBox();
+        expect(bounds.y + bounds.height).toBeLessThanOrEqual((await row.boundingBox()).y);
+        expect(await status.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await status.getByRole("button").click({ trial: true });
+      }
       await user.click();
       await expect(value).toHaveValue("user-current");
       await value.fill("user-draft");

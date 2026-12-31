@@ -86,6 +86,25 @@ const observeActivation = computed(
     !saving.value,
 );
 
+const activationSummary = computed(() => {
+  if (revisionChanged.value) {
+    return { tone: "warning", key: "settings.systemParamsRevisionChanged" };
+  }
+  if (activationReadFailed.value) {
+    return { tone: "error", key: "settings.systemParamsActivationReadFailed" };
+  }
+  const state = activation.value;
+  if (!state) return null;
+  const key = `settings.systemParamsActivation.${state}`;
+  if (state === SYSTEM_CONFIG_PARAMS_ACTIVATION.PENDING) {
+    return {
+      tone: "warning",
+      key: modelRevision.value === paramsRevision.value ? "settings.modelParamsApplied" : key,
+    };
+  }
+  return { tone: state === SYSTEM_CONFIG_PARAMS_ACTIVATION.APPLIED ? "success" : "error", key };
+});
+
 watch([observeActivation, paramsRevision, activationRefresh], ([observe, revision]) => {
   activation.value = null;
   modelRevision.value = null;
@@ -462,59 +481,62 @@ watch(
         @editor-command="handleEditorAction"
       >
         <template #list>
-          <div v-if="observeActivation" class="empty-tip" role="status">
-            <template v-if="revisionChanged">
-              <p>{{ translate("settings.systemParamsRevisionChanged") }}</p>
-              <el-button text @click="paramsRefresh++">
-                {{ translate("settings.reloadSystemParams") }}
-              </el-button>
-            </template>
-            <p v-else-if="activationReadFailed">
-              {{ translate("settings.systemParamsActivationReadFailed") }}
-            </p>
-            <p
-              v-else-if="
-                activation === SYSTEM_CONFIG_PARAMS_ACTIVATION.PENDING &&
-                modelRevision === paramsRevision
-              "
-            >
-              {{ translate("settings.modelParamsApplied") }}
-            </p>
-            <p v-else-if="activation">
-              {{ translate(`settings.systemParamsActivation.${activation}`) }}
-            </p>
-            <p v-if="activeRevision && modelRevision && !revisionChanged && !activationReadFailed">
-              {{
-                translate("settings.activeParamsVersions", {
-                  model: modelRevision.slice(0, 8),
-                  runtime: activeRevision.slice(0, 8),
-                })
-              }}
-            </p>
-            <p v-if="activation && !revisionChanged && !activationReadFailed">
-              {{
-                translate("settings.savedParamsVersion", { revision: paramsRevision.slice(0, 8) })
-              }}
-              <span
-                v-if="
-                  modelRevision === paramsRevision &&
-                  activation === SYSTEM_CONFIG_PARAMS_ACTIVATION.FAILED
-                "
-                >{{ translate("settings.modelParamsStillActive") }}</span
-              >
-            </p>
-            <el-button
-              v-if="
-                !revisionChanged &&
-                (activationReadFailed ||
-                  (activation && activation !== SYSTEM_CONFIG_PARAMS_ACTIVATION.PENDING))
-              "
-              text
-              @click="activationRefresh++"
-              >{{ translate("common.refresh") }}</el-button
-            >
-          </div>
           <div class="users-list">
+            <div
+              v-if="observeActivation && activationSummary"
+              class="activation-status noobot-flat-card noobot-list-row"
+              role="status"
+            >
+              <div class="row-header activation-header">
+                <strong :data-tone="activationSummary.tone">{{
+                  translate(activationSummary.key)
+                }}</strong>
+                <el-button
+                  v-if="revisionChanged"
+                  type="primary"
+                  link
+                  size="small"
+                  @click="paramsRefresh++"
+                >
+                  {{ translate("settings.reloadSystemParams") }}
+                </el-button>
+                <el-button
+                  v-else-if="
+                    activationReadFailed || activation !== SYSTEM_CONFIG_PARAMS_ACTIVATION.PENDING
+                  "
+                  type="primary"
+                  link
+                  size="small"
+                  @click="activationRefresh++"
+                >
+                  {{ translate("common.refresh") }}
+                </el-button>
+              </div>
+              <template v-if="!revisionChanged && !activationReadFailed">
+                <p v-if="activeRevision && modelRevision">
+                  {{
+                    translate("settings.activeParamsVersions", {
+                      model: modelRevision.slice(0, 8),
+                      runtime: activeRevision.slice(0, 8),
+                    })
+                  }}
+                </p>
+                <p>
+                  {{
+                    translate("settings.savedParamsVersion", {
+                      revision: paramsRevision.slice(0, 8),
+                    })
+                  }}
+                  <span
+                    v-if="
+                      modelRevision === paramsRevision &&
+                      activation === SYSTEM_CONFIG_PARAMS_ACTIVATION.FAILED
+                    "
+                    >{{ translate("settings.modelParamsStillActive") }}</span
+                  >
+                </p>
+              </template>
+            </div>
             <div
               v-for="(item, idx) in params"
               :key="idx"
@@ -544,6 +566,51 @@ watch(
 </template>
 
 <style scoped>
+.activation-status {
+  color: var(--noobot-text-secondary);
+  font-size: var(--noobot-font-size-sm);
+  line-height: var(--noobot-line-height-body);
+  overflow-wrap: anywhere;
+}
+
+.activation-header {
+  flex-wrap: wrap;
+  gap: var(--noobot-space-xs) var(--noobot-space-sm);
+}
+
+.activation-header strong {
+  flex: 1 1 12em;
+  color: var(--noobot-text-strong);
+  font-size: var(--noobot-font-size-md);
+  font-weight: var(--noobot-font-weight-bold);
+}
+
+.activation-header strong::before {
+  content: "";
+  display: inline-block;
+  width: var(--noobot-space-sm);
+  height: var(--noobot-space-sm);
+  margin-inline-end: var(--noobot-space-xs);
+  border-radius: var(--noobot-radius-circle);
+  background: var(--indicator-color);
+}
+
+[data-tone="success"] {
+  --indicator-color: var(--noobot-status-success);
+}
+
+[data-tone="warning"] {
+  --indicator-color: var(--noobot-status-warning);
+}
+
+[data-tone="error"] {
+  --indicator-color: var(--noobot-status-error);
+}
+
+.activation-status p {
+  margin: 0;
+}
+
 .param-row {
   gap: var(--noobot-space-sm);
 }
