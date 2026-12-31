@@ -2,7 +2,9 @@
 
 从仓库根目录用原生 Windows Node.js 运行。客户端、后端均由打包版 Electron 启动；MySQL 是专用测试容器。复用协议测试的 Electron fixture、`full` 套件、模型观测和会话清理报告器，单 worker、零重试，排除性能项目。
 
-前置条件：安装仓库依赖和 MCP 测试服务依赖；Docker 可用且能够运行 `mysql:8.0`；当前全局配置的默认模型已启用，模型地址引用当前工作区 `config-params.json`。
+前置条件：安装仓库依赖和 MCP 测试服务依赖；Docker 可用且能够运行 `mysql:8.0`；所选模型在当前全局配置中已启用，模型地址引用当前工作区 `config-params.json`。
+
+不指定模型时使用当前 `default_provider`。追加 `--model-alias <providers 中的键>` 可仅在隔离测试配置中指定默认模型，模型观测与配置审计使用同一选择。未配置或未启用的模型会在创建测试资源前报错。
 
 先构建与源码一致的 Windows 解包程序：
 

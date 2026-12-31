@@ -22,6 +22,7 @@ import { WORKSPACE_ROOT_LAYOUT } from "@noobot/workspace-protocol/layout";
 const { values } = parseArgs({
   options: {
     config: { type: "string" },
+    "model-alias": { type: "string" },
     executable: { type: "string" },
     "wsl-distribution": { type: "string" },
     grep: { type: "string" },
@@ -88,9 +89,10 @@ async function prepareRun() {
     return;
   }
   const current = readJson(values.config);
+  if (values["model-alias"] !== undefined) current.default_provider = values["model-alias"];
   const alias = current.default_provider;
-  assert(typeof alias === "string" && alias.trim(), "Current default model must be configured");
-  assert(current.providers[alias]?.enabled, "Current model must be enabled");
+  assert(typeof alias === "string" && alias.trim(), "Model alias must be configured");
+  assert(current.providers[alias]?.enabled, `Model not configured or disabled: ${alias}`);
   assert(path.isAbsolute(current.workspace_root), "Current workspace_root must be absolute");
   const sourceParams = readJson(path.join(current.workspace_root, "config-params.json"));
   const model = current.providers[alias];
@@ -455,11 +457,6 @@ async function executeSuite(context) {
   } finally {
     fs.closeSync(log);
   }
-  assert.equal(
-    status.exitCode,
-    0,
-    `Native protocol suite exited with ${status.exitCode}; inspect run.log`,
-  );
   const effective = readJson(configPath);
   const expected = { ...config, workspace_template_path: packagedTemplate };
   assert(
@@ -486,6 +483,11 @@ async function executeSuite(context) {
     runtimeParamsEffectiveSchemaVersion: runtimeParams.expected.schemaVersion,
     templateContentsIdentical: true,
   });
+  assert.equal(
+    status.exitCode,
+    0,
+    `Native protocol suite exited with ${status.exitCode}; inspect run.log`,
+  );
   status.state = "passed";
 }
 
@@ -591,7 +593,7 @@ async function run() {
 
 if (values.help) {
   process.stdout.write(
-    "npm run e2e:native:windows -- --config <absolute global.config.json> --executable <absolute Noobot.exe> [--wsl-distribution <name>] [--grep <pattern>] [--list]\n",
+    "npm run e2e:native:windows -- --config <absolute global.config.json> --executable <absolute Noobot.exe> [--model-alias <alias>] [--wsl-distribution <name>] [--grep <pattern>] [--list]\n",
   );
 } else {
   await run();
