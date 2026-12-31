@@ -23,6 +23,22 @@ describe("config params catalog state", () => {
     ]);
   });
 
+  it.each([
+    undefined,
+    {},
+    { values: {} },
+    { catalog: [] },
+    { catalog: null, values: {} },
+    { catalog: [], values: null },
+    { catalog: [], values: [] },
+  ])("rejects incomplete or malformed projection inputs: %j", (input) => {
+    expect(() => configParamsFromCatalog(input)).toThrow(TypeError);
+  });
+
+  it("preserves explicitly empty catalogs and values", () => {
+    expect(configParamsFromCatalog({ catalog: [], values: {} })).toEqual([]);
+  });
+
   it("rejects JSON editor keys outside the authoritative catalog", () => {
     try {
       assertConfigParamListMatchesCatalog(

@@ -16,6 +16,7 @@ import { isPluginQuickSettingsSelection } from "@noobot/plugin-protocol";
 import { selectedPluginsStorageKey } from "../state/pluginSelectionState.js";
 import {
   UI_PREFERENCE_STORAGE_KEYS as keys,
+  DEFAULT_SCENARIO_PREFERENCE_KEY,
   LEGACY_PLUGIN_PREFERENCE_STORAGE_KEYS,
   bindPreferenceStorage,
   readLegacyPluginPreferences,
@@ -227,9 +228,13 @@ export function createPreferenceSession(hydrate, onFailure) {
         const delta = changedScenarios(values[field], next);
         if (Object.keys(delta).length) changes[field] = delta;
       }
-      if (key === keys.selectedModelSelectionByScenario) add("models", parsed);
-      else if (key === keys.memoryModelByScenario) add("memoryModels", parsed);
-      else if (key === keys.pluginPreferences) {
+      if (key === keys.selectedModelSelectionByScenario || key === keys.memoryModelByScenario) {
+        const field = key === keys.selectedModelSelectionByScenario ? "models" : "memoryModels";
+        add(field, parsed);
+        const scenarios = Object.keys(changes[field] ?? {});
+        if (scenarios.length === 1 && scenarios[0] !== DEFAULT_SCENARIO_PREFERENCE_KEY)
+          changes.botScenario = scenarios[0];
+      } else if (key === keys.pluginPreferences) {
         add("pluginOptions", parsed.scenarios);
         add("quickSettings", parsed.quickSettings);
       } else throw new Error("unknown_preference");

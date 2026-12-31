@@ -121,6 +121,58 @@ it("never cleans up migration data on an unrelated successful response", async (
   });
   expect(s.streamOutput.value).toBe(true);
 });
+it("keeps the chosen model and its scenario together across a concurrent scenario switch", async () => {
+  const s = setup();
+  const initial = {
+    botScenario: "programming",
+    models: { text: { value: "other", source: "user" } },
+  };
+  let record = snapshot(2, { ...initial, botScenario: "text", streamOutput: false });
+  const send = vi.fn(async (_, options) => {
+    const { revision, changes } = JSON.parse(options.body);
+    if (revision !== record.revision) return reply(record, 409);
+    record = snapshot(revision + 1, mergePreferences(record.values, changes));
+    return reply(record);
+  });
+  s.preferences.connect("a", snapshot(1, initial), send);
+  s.onSelectedModelUpdate("chosen");
+  expect(s.selectedModel.value).toBe("chosen");
+  await s.preferences.settled();
+  expect(s.selectedModel.value).toBe("chosen");
+  expect(s.botScenario.value).toBe("programming");
+  expect(record.values.botScenario).toBe("programming");
+  expect(record.values.models.text.value).toBe("other");
+  expect(s.streamOutput.value).toBe(false);
+  expect(s.error).not.toHaveBeenCalled();
+});
+it("keeps the last rapid selection across config refresh, queued writes and reload", async () => {
+  const s = setup();
+  const pending = Promise.withResolvers();
+  let record = snapshot();
+  const send = vi.fn(async (_, options) => {
+    const { changes, revision } = JSON.parse(options.body);
+    if (!revision) await pending.promise;
+    record = snapshot(revision + 1, mergePreferences(record.values, changes));
+    return reply(record);
+  });
+  s.preferences.connect("a", record, send);
+  s.onSelectedModelUpdate("first");
+  s.onSelectedModelUpdate("last");
+  s.onMemoryModelUpdate("memory");
+  s.bindScenarioConfig(
+    ref({ default: "text", definitions: { programming: { model: "updated" }, text: {} } }),
+  );
+  await nextTick();
+  expect(s.selectedModel.value).toBe("last");
+  pending.resolve();
+  await s.preferences.settled();
+  expect(s.error).not.toHaveBeenCalled();
+  expect(s.selectedModel.value).toBe("last");
+  const fresh = setup();
+  fresh.preferences.connect("a", record, send);
+  expect(fresh.selectedModel.value).toBe("last");
+  expect(fresh.memoryModel.value).toBe("memory");
+});
 it("uses the newest reconnect snapshot even when an older write returns later", async () => {
   const s = setup();
   const pending = Promise.withResolvers();

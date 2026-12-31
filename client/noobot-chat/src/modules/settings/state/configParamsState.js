@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { text } from "@noobot/shared/value";
+import { isPlainObject, text } from "@noobot/shared/value";
 
 export function normalizeConfigParamList(input = []) {
   const source = Array.isArray(input) ? input : [];
@@ -19,11 +19,13 @@ export function normalizeConfigParamList(input = []) {
     .sort((left, right) => left.key.localeCompare(right.key));
 }
 
-export function configParamsFromCatalog({ catalog = [], values = {} } = {}) {
+export function configParamsFromCatalog({ catalog, values }) {
+  if (!Array.isArray(catalog) || !isPlainObject(values))
+    throw new TypeError("Config parameter projection requires a catalog and persisted values");
   return normalizeConfigParamList(
-    (Array.isArray(catalog) ? catalog : []).map((item) => ({
+    catalog.map((item) => ({
       key: text(item?.key),
-      value: text(values?.[item?.key]),
+      value: text(values[item?.key]),
     })),
   );
 }

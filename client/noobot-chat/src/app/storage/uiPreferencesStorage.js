@@ -57,8 +57,10 @@ function normalizePreferenceString(value = "") {
   return text(value);
 }
 
+export const DEFAULT_SCENARIO_PREFERENCE_KEY = "__default__";
+
 function normalizeScenarioPreferenceKey(value = "") {
-  return normalizePreferenceString(value) || "__default__";
+  return normalizePreferenceString(value) || DEFAULT_SCENARIO_PREFERENCE_KEY;
 }
 
 function normalizeSelectedModelByScenarioPreference(value = {}) {
