@@ -1,4 +1,3 @@
-
 body > [id^="el-popper-container-"] {
   position: absolute;
   inset: 0;
@@ -45,8 +44,8 @@ body > [id^="el-popper-container-"] > * {
   color: var(--noobot-text-secondary);
 }
 
-.el-input-number__increase:hover,
-.el-input-number__decrease:hover {
+.el-input-number:not(.is-disabled) .el-input-number__increase:not(.is-disabled):hover,
+.el-input-number:not(.is-disabled) .el-input-number__decrease:not(.is-disabled):hover {
   color: var(--noobot-text-accent);
 }
 
@@ -57,18 +56,18 @@ body > [id^="el-popper-container-"] > * {
   min-height: var(--noobot-control-height-md);
 }
 
-.el-input__wrapper:hover,
-.el-textarea__inner:hover,
-.el-select__wrapper:hover,
+.el-input:not(.is-disabled) .el-input__wrapper:hover,
+.el-textarea:not(.is-disabled) .el-textarea__inner:hover,
+.el-select__wrapper:not(.is-disabled):hover,
 .noobot-choice-control:hover:not(:disabled),
-.el-input-number:hover .el-input__wrapper {
+.el-input-number:not(.is-disabled):hover .el-input__wrapper {
   border-color: var(--noobot-accent-border);
 }
 
 .el-select__wrapper .el-select__placeholder,
 .el-select__wrapper .el-select__selected-item,
 .el-select__wrapper .el-select__selected-item span {
-  color: var(--noobot-text-main);
+  color: inherit;
 }
 
 .el-select__wrapper .el-select__placeholder.is-transparent {
@@ -132,7 +131,7 @@ body > [id^="el-popper-container-"] > * {
 
 .el-input.is-disabled .el-input__wrapper,
 .el-textarea.is-disabled .el-textarea__inner,
-.el-select.is-disabled .el-select__wrapper,
+.el-select .el-select__wrapper.is-disabled,
 .noobot-choice-control:disabled,
 .el-input-number.is-disabled .el-input__wrapper {
   background: var(--noobot-panel-muted);
@@ -140,6 +139,7 @@ body > [id^="el-popper-container-"] > * {
   color: var(--noobot-text-secondary);
   cursor: not-allowed;
   opacity: var(--noobot-control-disabled-opacity);
+  box-shadow: none;
 }
 
 .el-form-item {
@@ -204,8 +204,8 @@ body > [id^="el-popper-container-"] > * {
   background: var(--noobot-control-bg);
 }
 
-.el-checkbox__input:hover .el-checkbox__inner,
-.el-radio__input:hover .el-radio__inner {
+.el-checkbox__input:not(.is-disabled):hover .el-checkbox__inner,
+.el-radio__input:not(.is-disabled):hover .el-radio__inner {
   border-color: var(--noobot-accent-border);
 }
 
@@ -238,6 +238,11 @@ body > [id^="el-popper-container-"] > * {
 .el-checkbox.is-disabled,
 .el-radio.is-disabled {
   opacity: var(--noobot-control-disabled-opacity);
+}
+
+.el-checkbox__input.is-disabled .el-checkbox__inner,
+.el-radio__input.is-disabled .el-radio__inner {
+  border-color: var(--noobot-panel-border);
 }
 
 .el-slider {

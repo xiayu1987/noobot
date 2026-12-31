@@ -4,7 +4,13 @@
  * SPDX-License-Identifier: MIT
  */
 import { text } from "@noobot/shared/value";
-import TYPOGRAPHY_TOKENS from "@noobot/client-shared/styles/typography.css?raw";
+import BASE_TOKENS from "@noobot/client-shared/styles/tokens/base.css?raw";
+import TYPOGRAPHY_TOKENS from "@noobot/client-shared/styles/tokens/typography.css?raw";
+import SURFACE_TOKENS from "@noobot/client-shared/styles/tokens/core/surface.css?raw";
+import ACCENT_TOKENS from "@noobot/client-shared/styles/tokens/core/accent.css?raw";
+import LAYOUT_TOKENS from "@noobot/client-shared/styles/tokens/core/layout.css?raw";
+import BUTTON_TOKENS from "@noobot/client-shared/styles/tokens/core/button.css?raw";
+import PANEL_TOKENS from "@noobot/client-shared/styles/tokens/core/panel.css?raw";
 
 export const MARKDOWN_COPY_ERROR_CODES = Object.freeze({
   noCopyableContent: "noCopyableContent",
@@ -42,28 +48,15 @@ function stripBackgroundStylesFromHtml(htmlContent = "") {
   return wrapper.innerHTML;
 }
 
-const MARKDOWN_EXPORT_TOKENS = `
-${TYPOGRAPHY_TOKENS}
-    :root {
-      --noobot-base-white: #ffffff;
-      --noobot-base-blue-400: #3b82f6;
-      --noobot-base-blue-500: #3b82f6;
-      --noobot-base-blue-600: #3b82f6;
-      --noobot-base-slate-50: #f8fafc;
-      --noobot-base-slate-100: #f8fafc;
-      --noobot-base-slate-200: #e2e8f0;
-      --noobot-base-slate-500: #64748b;
-      --noobot-base-slate-800: #334155;
-      --noobot-base-slate-900: #0f172a;
-      --noobot-base-indigo-50: color-mix(in srgb, var(--noobot-base-blue-500) 8%, var(--noobot-base-white));
-      --noobot-base-red-500: #ef4444;
-      --noobot-base-red-100: color-mix(in srgb, var(--noobot-base-red-500) 8%, var(--noobot-base-white));
-      --noobot-base-red-200: color-mix(in srgb, var(--noobot-base-red-500) 24%, var(--noobot-base-white));
-      --noobot-base-rose-50: var(--noobot-base-red-100);
-      --noobot-radius-xs: 8px;
-      --noobot-radius-sm: 10px;
-    }
-`;
+const MARKDOWN_EXPORT_TOKENS = [
+  BASE_TOKENS,
+  TYPOGRAPHY_TOKENS,
+  SURFACE_TOKENS,
+  ACCENT_TOKENS,
+  LAYOUT_TOKENS,
+  BUTTON_TOKENS,
+  PANEL_TOKENS,
+].join("\n");
 
 function applyInlineStylesForCopy(htmlContent = "") {
   const wrapper = document.createElement("div");
@@ -189,7 +182,7 @@ ${MARKDOWN_EXPORT_TOKENS}
     ol li::marker { color: var(--noobot-base-blue-400); font-weight: var(--noobot-font-weight-semibold); }
     .mermaid { margin: 12px 0; padding: 10px; border: 1px solid var(--noobot-base-slate-200); border-radius: var(--noobot-radius-xs); background: var(--noobot-base-white); overflow-x: auto; max-width: 760px; }
     .mermaid svg { width: 100%; max-width: 760px; height: auto; display: block; }
-    .mermaid-render-error { color: var(--noobot-base-red-500); background: var(--noobot-base-rose-50); border: 1px solid var(--noobot-base-red-200); border-radius: var(--noobot-radius-xs); padding: 10px; white-space: pre-wrap; }
+    .mermaid-render-error { color: var(--noobot-base-red-500); background: var(--noobot-base-red-100); border: 1px solid var(--noobot-base-red-200); border-radius: var(--noobot-radius-xs); padding: 10px; white-space: pre-wrap; }
   </style>
 </head>
 <body>

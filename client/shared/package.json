@@ -14,6 +14,13 @@
     "./styles/app.css": "./styles/app.css",
     "./styles/responsive-breakpoints": "./styles/responsive-breakpoints.js",
     "./styles/typography.css": "./styles/tokens/typography.css",
+    "./styles/tokens/base.css": "./styles/tokens/base.css",
+    "./styles/tokens/typography.css": "./styles/tokens/typography.css",
+    "./styles/tokens/core/accent.css": "./styles/tokens/core/accent.css",
+    "./styles/tokens/core/layout.css": "./styles/tokens/core/layout.css",
+    "./styles/tokens/core/button.css": "./styles/tokens/core/button.css",
+    "./styles/tokens/core/panel.css": "./styles/tokens/core/panel.css",
+    "./styles/tokens/core/surface.css": "./styles/tokens/core/surface.css",
     "./electron-main": "./electron/main.js"
   },
   "scripts": {
