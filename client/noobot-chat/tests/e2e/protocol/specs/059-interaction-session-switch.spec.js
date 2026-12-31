@@ -14,12 +14,17 @@ import { reloadAndWaitForReconnect } from "../helpers/reconnect-scenarios.js";
 import { PROTOCOL_TIMEOUTS } from "../helpers/protocol-timeouts.js";
 import { registerSuiteSession } from "../suite-session-cleanup.js";
 
-async function selectSession(page, sessionId) {
-  await page.locator(`.session-item[data-session-id="${sessionId}"]`).click();
+async function expectSelectedSession(page, sessionId) {
   await expect(page.locator('.session-item[aria-current="true"]')).toHaveAttribute(
     "data-session-id",
     sessionId,
   );
+  await expect(page).toHaveURL((url) => url.searchParams.get("session") === sessionId);
+}
+
+async function selectSession(page, sessionId) {
+  await page.locator(`.session-item[data-session-id="${sessionId}"]`).click();
+  await expectSelectedSession(page, sessionId);
 }
 
 test("@core PBE-063 pending interaction survives Session switching and another Session completing", async ({
@@ -43,7 +48,7 @@ test("@core PBE-063 pending interaction survives Session switching and another S
             testInfo,
             [
               background
-                ? "先仅调用一次 execute_script 执行 node -e 'setTimeout(() => process.stdout.write(\"READY\\n\"), 8000)'，等待成功后再进行下一步。"
+                ? "先仅调用一次 execute_script 执行 node -e \"setTimeout(() => console.log('READY'), 8000)\"，等待成功后再进行下一步。"
                 : "不要调用 execute_script。",
               `只调用一次 user_interaction，完整参数为 ${JSON.stringify({
                 content: label,
@@ -163,6 +168,7 @@ test("@core PBE-063 pending interaction survives Session switching and another S
         await selectSession(page, sessionId);
         await expect(interaction).toBeHidden();
         await reloadAndWaitForReconnect(page, protocolCapture);
+        await expectSelectedSession(page, sessionId);
         await expect(interaction).toBeHidden();
       },
     );
