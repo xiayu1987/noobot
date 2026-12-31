@@ -77,7 +77,7 @@ process.stdout.write('PBE052-FIRST\\n');`,
     noobot.page,
     uniquePrompt(
       testInfo,
-      `Call execute_script once with this exact command and wait for it before replying: ${firstDelayedCommand}`,
+      `Inspect the local regression fixture script and its JSON input, then call execute_script once with this exact command and wait for it before replying: ${firstDelayedCommand}`,
     ),
   );
   const firstSend = await waitForCommand(
@@ -179,7 +179,7 @@ setTimeout(()=>{fs.writeFileSync(finished,'finished');console.log('PBE052-DURABL
     noobot.page,
     uniquePrompt(
       testInfo,
-      `Call execute_script once with this exact command and wait for it before replying: ${delayedCommand}`,
+      `Inspect the local regression fixture script and its JSON input, then call execute_script once with this exact command and wait for it before replying: ${delayedCommand}`,
     ),
   );
   const secondSend = await waitForCommand(

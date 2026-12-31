@@ -200,7 +200,7 @@ test(
       window.showWorkspace = () => { view.value = 'workspace'; };
       window.showInvalid = () => { view.value = 'invalid'; };
       const events = [['report', 'report.pdf', 'application/pdf', ${pdf.length}], ['notes', 'notes.txt', 'text/plain', 20]].map(([attachmentId, name, mimeType, size]) => ({
-        envelope: { payload: { attachment: { attachmentId, sessionId: 'session-one', attachmentSource: 'session-artifact' } } },
+        envelope: { identity: { turnScopeId: 'preview-turn' }, payload: { attachment: { attachmentId, sessionId: 'session-one', attachmentSource: 'session-artifact' } } },
         file: { name, mimeType, size },
       }));
       createApp({ render: () => {
@@ -209,6 +209,11 @@ test(
         return h(Panel, { sessionId: scope.value });
       } })
         .provide(SESSION_DISPLAY_CONTROLLER, {
+          bindArtifactFiles: files => {
+            window.artifactFiles = files;
+            return () => { window.artifactFiles = null; };
+          },
+          backgroundTasks: { list: () => [] },
           getArtifactDirectoryScope: sessionId => ({ sessionId, ownerId: 'account', generation: 1 }),
           createArtifactReader: sessionId => ({ next: async () => ({ events: sessionId === 'session-one' ? events : [], nextCursor: null }), dispose: async () => {} }),
         })
@@ -222,6 +227,9 @@ test(
     t.after(() => browser.close());
     const page = await browser.newPage();
     const { expect } = await import("@playwright/test");
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    t.after(() => assert.deepEqual(errors, []));
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__artifact_preview`);
     const panel = page.getByTestId("session-artifact-panel");
     await panel.getByText("notes.txt", { exact: true }).click();

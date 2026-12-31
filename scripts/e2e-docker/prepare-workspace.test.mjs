@@ -40,13 +40,19 @@ test("Docker workspace refresh isolates MCP configuration and preserves runtime 
   await mkdir(path.join(target, "admin", "runtime"), { recursive: true });
   const sourceConfig = JSON.stringify({
     mcp_servers: { remote: { baseUrl: "https://example.com" } },
-    tools: { bindings: { read_file: { bindingName: "nb_read_file" } } },
+    tools: {
+      bindings: { read_file: { bindingName: "nb_read_file" } },
+      do_search_web: { mode: "model_web_search", model_web_search: { model: "source-user" } },
+    },
   });
   const sourceGlobal = {
     super_admin: { user_id: "admin" },
     workspace_root: path.join(directory, "outside-container", "workspace"),
     workspace_template_path: path.join(directory, "outside-container", "template"),
     partitionSessionStorage: { journalLimits: { batchWaitMs: 2 } },
+    tools: {
+      do_search_web: { mode: "model_web_search", model_web_search: { model: "source-global" } },
+    },
   };
   const example = JSON.parse(
     await readFile(
@@ -71,7 +77,11 @@ test("Docker workspace refresh isolates MCP configuration and preserves runtime 
       process.execPath,
       [prepareScript, source, target, globalPath, pass === 0 ? "full" : "perf"],
       {
-        env: { ...process.env, NOOBOT_E2E_PERF: String(pass) },
+        env: {
+          ...process.env,
+          NOOBOT_E2E_PERF: String(pass),
+          NOOBOT_E2E_MODEL_ALIAS: "selected-e2e-model",
+        },
       },
     );
     assert.equal(await readFile(path.join(source, runtimeFile), "utf8"), originalRuntime);
@@ -137,6 +147,7 @@ test("Docker workspace refresh isolates MCP configuration and preserves runtime 
         assert.equal(config.tools.bindings.read_file.bindingName, "read_file");
       } else {
         assert.equal(config.providers?.[MOCK_MODEL.alias], undefined);
+        assert.equal(config.tools.do_search_web.model_web_search.model, "selected-e2e-model");
       }
     }
     assert.equal(await readFile(evidencePath, "utf8"), "preserve-session-and-audit");

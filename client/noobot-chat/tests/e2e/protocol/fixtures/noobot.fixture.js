@@ -52,6 +52,7 @@ function baselinePreferences(scenarios) {
     selectedPlugins: [],
     models: byScenario({ value, source: "user" }),
     memoryModels: { __default__: value, ...byScenario(value) },
+    quickSettings: byScenario({}),
     pluginOptions: byScenario({ harness: { stepModels }, workflow: { semanticModel: value } }),
   };
 }

@@ -29,6 +29,14 @@ function configureTestServices(config, fixtures) {
   config.services = { ...config.services, ...fixtures.services };
 }
 
+function configureTestModel(config) {
+  const model = text(process.env.NOOBOT_E2E_MODEL_ALIAS);
+  const search = config.tools?.do_search_web;
+  if (model && search?.mode === "model_web_search") {
+    search.model_web_search = { ...search.model_web_search, model };
+  }
+}
+
 function configurePerformance(config) {
   if (process.env.NOOBOT_E2E_PERF !== "1") return;
   config.providers = {
@@ -136,6 +144,7 @@ async function prepareE2eWorkspace({ sourceRoot, targetRoot, globalConfigPath })
   const weather = example.services.weather_service;
   const fixtures = protocolTestServiceConfig(weather, DOCKER_TEST_SERVICE_ORIGIN);
   configureTestServices(globalConfig, fixtures);
+  configureTestModel(globalConfig);
   configurePerformance(globalConfig);
   const targetGlobalConfigPath = path.join(target, "global.config.json");
   await writeFile(targetGlobalConfigPath, JSON.stringify(globalConfig, null, 2), {
@@ -154,6 +163,7 @@ async function prepareE2eWorkspace({ sourceRoot, targetRoot, globalConfigPath })
     const userConfigPath = path.join(target, userConfigRelative);
     const userConfig = JSON.parse(await readFile(userConfigPath, "utf8"));
     configureTestServices(userConfig, fixtures);
+    configureTestModel(userConfig);
     configurePerformance(userConfig);
     await writeFile(userConfigPath, JSON.stringify(userConfig, null, 2), { mode: 0o600 });
     const servicesPath = path.join(target, userId, WORKSPACE_LAYOUT.SERVICES_DIR);
