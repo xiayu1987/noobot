@@ -6,6 +6,7 @@
 package dev.noobot.mobile
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
@@ -23,7 +24,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -34,8 +34,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
@@ -57,9 +57,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.Proxy
@@ -269,7 +272,7 @@ private enum class Capability(val field: String, val type: String, @androidx.ann
     }
 }
 
-private class FilterGroup<T : Any>(val choices: List<T>, val wrap: Boolean) {
+private class FilterGroup<T : Any>(val choices: List<T>) {
     var active by mutableStateOf<T?>(null)
 }
 
@@ -279,24 +282,21 @@ private fun <T : Any> SetupForm.filters(
     title: String, group: FilterGroup<T>, label: (T) -> String,
 ) {
     val chip: @Composable (T?) -> Unit = { choice ->
-        FilterChip(group.active == choice, { group.active = if (group.active == choice) null else choice }, {
-            Text(if (choice == null) Strings.text(R.string.all) else label(choice))
-        })
+        val selected = group.active == choice
+        val colors = MaterialTheme.colorScheme
+        FilterChip(selected, { group.active = if (selected) null else choice }, label = {
+            Text(if (choice == null) Strings.text(R.string.all) else label(choice),
+                style = MaterialTheme.typography.labelMedium)
+        }, colors = FilterChipDefaults.filterChipColors(containerColor = colors.surface,
+            selectedContainerColor = colors.primaryContainer, selectedLabelColor = colors.onPrimaryContainer),
+            border = BorderStroke(1.dp, if (selected) colors.primary else colors.outlineVariant))
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.padding(end = Spacing.item), style = MaterialTheme.typography.labelMedium,
+    Column {
+        Text(title, style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val spacing = Arrangement.spacedBy(Spacing.item)
-        if (group.wrap) {
-            FlowRow(Modifier.weight(1f), horizontalArrangement = spacing) {
-                chip(null)
-                group.choices.forEach { chip(it) }
-            }
-        } else {
-            LazyRow(horizontalArrangement = spacing) {
-                item { chip(null) }
-                items(group.choices) { chip(it) }
-            }
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.compact)) {
+            chip(null)
+            group.choices.forEach { chip(it) }
         }
     }
 }
@@ -325,15 +325,15 @@ private class ModelIndex(private val models: List<JSONObject>) {
 private fun SetupForm.modelPicker(close: () -> Unit) {
     var query by remember { mutableStateOf("") }
     val index = remember(setup) { ModelIndex(setup.models) }
-    val providers = remember(index) { FilterGroup(index.providers, wrap = true) }
-    val capabilities = remember(index) { FilterGroup(index.capabilities, wrap = false) }
+    val providers = remember(index) { FilterGroup(index.providers) }
+    val capabilities = remember(index) { FilterGroup(index.capabilities) }
     var provider by providers::active
     var capability by capabilities::active
     val matches = remember(index, query, provider, capability) {
         index.matches(query, provider, capability)
     }
     panelDialog(Strings.text(R.string.choose_model), Strings.text(R.string.cancel), close) {
-        Column(Modifier.fillMaxSize().padding(horizontal = Spacing.inset, vertical = Spacing.row),
+        Column(Modifier.fillMaxSize().padding(Spacing.row),
             verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
                 shape = MaterialTheme.shapes.medium,
@@ -343,12 +343,17 @@ private fun SetupForm.modelPicker(close: () -> Unit) {
                     { TextButton({ query = "" }) { Text(Strings.text(R.string.clear)) } }
                 })
             BoxWithConstraints {
-                Column(Modifier.heightIn(max = maxHeight / 2).verticalScroll(rememberScrollState())) {
-                    filters(Strings.text(R.string.provider), providers) {
-                        it.ifBlank { Strings.text(R.string.unknown) }
-                    }
-                    if (capabilities.choices.isNotEmpty()) {
-                        filters(Strings.text(R.string.capability), capabilities) { Strings.text(it.label) }
+                val colors = MaterialTheme.colorScheme
+                Surface(Modifier.heightIn(max = maxHeight / 2), shape = MaterialTheme.shapes.medium,
+                    color = colors.surfaceContainerLow, border = BorderStroke(1.dp, colors.outlineVariant)) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(Spacing.item),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.compact)) {
+                        filters(Strings.text(R.string.provider), providers) {
+                            it.ifBlank { Strings.text(R.string.unknown) }
+                        }
+                        if (capabilities.choices.isNotEmpty()) {
+                            filters(Strings.text(R.string.capability), capabilities) { Strings.text(it.label) }
+                        }
                     }
                 }
             }
@@ -375,6 +380,7 @@ private fun SetupForm.modelPicker(close: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SetupForm.modelRow(item: JSONObject, close: () -> Unit) {
     val selected = model == item
@@ -388,26 +394,41 @@ private fun SetupForm.modelRow(item: JSONObject, close: () -> Unit) {
             }
             close()
         }) {
-            Column(Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(Spacing.compact)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(item.getString("alias"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    if (selected) Icon(Icons.Filled.CheckCircle, null, tint = colors.primary)
-                }
-                val supplier = item.getString("supplier")
-                val name = item.getString("model")
-                Text(if (supplier.isBlank()) name else "$supplier  ·  $name",
-                    style = MaterialTheme.typography.labelMedium, color = colors.primary)
-                val description = item.getString("description")
-                if (description.isNotBlank()) {
-                    Text(description, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                }
-                val badges = Capability.entries.filter { it.supports(item) }
-                    .joinToString("   ·   ") { Strings.text(it.label) }
-                if (badges.isNotEmpty()) {
-                    Text(badges, style = MaterialTheme.typography.labelSmall, color = colors.secondary)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.item)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.item)) {
+                Text(item.getString("alias"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold)
+                Surface(Modifier.size(Spacing.inset), shape = CircleShape,
+                    color = if (selected) colors.primaryContainer else colors.surface,
+                    border = BorderStroke(1.dp, if (selected) colors.primary else colors.outline)) {
+                    if (selected) Icon(Icons.Filled.Check, null, tint = colors.primary)
                 }
             }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.item),
+                verticalArrangement = Arrangement.spacedBy(Spacing.compact)) {
+                Text(item.getString("supplier").ifBlank { Strings.text(R.string.unknown) },
+                    style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                val name = item.getString("model")
+                if (name.isNotBlank()) Text(name, style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace, color = colors.onSurfaceVariant)
+            }
+            val description = item.getString("description")
+            if (description.isNotBlank()) {
+                Text(description, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            val badges = Capability.entries.filter { it.field == "outputModalities" && it.supports(item) }
+            if (badges.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.compact),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.compact)) {
+                    badges.forEach { badge ->
+                        Surface(shape = MaterialTheme.shapes.extraSmall, color = colors.surfaceVariant) {
+                            Text(Strings.text(badge.label), Modifier.padding(horizontal = Spacing.item, vertical = Spacing.compact),
+                                style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
