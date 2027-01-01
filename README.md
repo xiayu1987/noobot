@@ -2,9 +2,11 @@
 
 <h1><img src="./docs/assets/noobot-banner.png" width="100%" alt="Noobot — AI agent workspace for Android, desktop and web" /></h1>
 
-**Your model. Your terminal. Your workspace.**
+**Say goodbye to the $1 Hello World.**
 
-Turn a CSV into a report, run Ubuntu on your phone, or animate a 3D character in chat.
+Noobot is an open-source, self-hosted workspace for general-purpose AI agents. Choose the model for each task and save the expensive ones for harder problems.
+
+**Multi-model routing · Tool calling · MCP · Multi-agent workflows**
 
 **[↓ Download](https://github.com/xiayu1987/noobot/releases/latest)** · [Android](#android) · [Packages](#get-noobot) · [Self-host](#quick-start) · [Docs](./docs/README.md) · [简体中文](./README.zh-CN.md)
 
@@ -16,39 +18,22 @@ Turn a CSV into a report, run Ubuntu on your phone, or animate a 3D character in
 
 </div>
 
+From software development and office automation to multimedia production, Noobot plans the work, runs tools, and checks the results. Split tasks across agents and bring your own tools through plugins, MCP, and connectors.
+
+<a id="demos"></a>
+
 ![](./docs/assets/rail-workspace.png)
-
-## From spreadsheet to report
-
-> Check this portfolio, calculate each holding’s weight, and give me a report I can download.
-
-Drop `portfolio.csv` into chat. Follow the tool calls, check the **$12,000** total, then download the Markdown report.
 
 ![Noobot tool workflow analyzing a fictional stock portfolio](./docs/assets/noobot-tool-workflow-v2.gif)
 
-<details>
-<summary>View the analysis and report attachments</summary>
-
-![Noobot completed fictional portfolio analysis](./docs/assets/noobot-agent-workspace.png)
-
-</details>
+<a id="android"></a>
 
 ![](./docs/assets/rail-android.png)
-
-## Android
-
-**A chat window and a Linux terminal, right on your phone.** No separate Noobot server required.
-
-`CHAT` Split a $900 weekend budget between a hotel, food, and fun.
-
-`SHELL` Switch from Android to Ubuntu (PRoot) and check the OS and CPU architecture.
 
 <p align="center">
   <img src="./docs/assets/noobot-android.gif" width="320" alt="Weekend budget: $450 for a hotel, $270 for food, and $180 for fun." />
   <img src="./docs/assets/noobot-android-environment.gif" width="320" alt="Switching execution environments and checking Ubuntu 24.04.5 LTS and aarch64 in the terminal." />
 </p>
-
-_Recordings skip waiting time. Both Android demos were recorded on a phone._
 
 <img src="./docs/assets/noobot-voxel.gif" width="100%" alt="The Noobot logo breaks into cubes and reassembles." />
 
@@ -130,9 +115,14 @@ chmod +x stop-services.sh
 ## Why Noobot
 
 - `MODEL` Route requests by provider or model family. Configure streaming, tool calls, and multimodal input.
-- `TOOLS` Automate a browser, process documents with LibreOffice, or edit media with FFmpeg. Save repeatable steps as skills.
-- `AGENTS` Delegate tasks, review execution history, and connect workflows to databases, terminals, or email via connectors and MCP.
-- `HOST` Keep users’ workspaces and sessions separate. Deploy with PM2 and Caddy, audit events, and replay runs.
+- `WORKSPACE` Keep each user’s workspace and sessions separate. Resume saved conversations with attachments and execution history intact.
+- `MEDIA` Analyze images, documents, audio, and video. Generate images and videos with compatible models.
+- `TOOLS` Work with files, run native or sandboxed scripts, automate browsers, and process documents and media with LibreOffice and FFmpeg. Save repeatable steps as skills.
+- `AGENTS` Delegate tasks to other agents, build semantic workflows with the Workflow plugin, and use Harness for planning, guidance, and review.
+- `MCP` Connect to MCP servers or use connectors for databases, terminals, email, and custom services.
+- `3D` Import animated GLB models with the [character plugin](./plugin/noobot-plugin-character/README.md). Direct one or more characters in plain language. Reopen the saved scene in the same conversation to adjust timing, movement, or camera angles.
+- `APPS` Use the Vue 3 web app, Electron clients for Windows and macOS, or run Noobot and Ubuntu directly on Android without a separate server.
+- `HOST` Deploy the Node.js backend and web app with PM2 and Caddy using `./start.sh`. Audit events, replay runs, and sanitize data. The interface and configuration support English and Chinese.
 
 <details>
 <summary>Developer guide · Dependencies, builds, model tests, CLI, packaging, and PM2</summary>
@@ -298,4 +288,4 @@ Co-creators: Hyler · Epicur · gonglei · Z · Y · C
 
 [MIT](./LICENSE)
 
-<p align="center"><a href="#from-spreadsheet-to-report">↑ Back to demos</a> · <a href="#get-noobot">Get Noobot</a></p>
+<p align="center"><a href="#demos">↑ Back to demos</a> · <a href="#get-noobot">Get Noobot</a></p>

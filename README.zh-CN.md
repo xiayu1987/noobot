@@ -2,9 +2,11 @@
 
 <h1><img src="./docs/assets/noobot-banner.png" width="100%" alt="Noobot 菜鸟机器人 — Android、桌面与 Web 端 AI 工作空间" /></h1>
 
-**你的模型，你的终端，你的 AI 工作空间。**
+**告别 1 美元的 Hello World 时代。**
 
-把表格变成报告，在手机上运行 Ubuntu，或在对话里导演一段 3D 动画。
+Noobot 是开源、可自托管的通用 AI Agent 工作空间。按任务选模型，把钱花在真正需要推理的地方。
+
+**多模型路由 · 工具调用 · MCP · 多智能体工作流**
 
 **[↓ 下载客户端](https://github.com/xiayu1987/noobot/releases/latest)** · [Android](#android) · [选安装包](#获取-noobot) · [自托管](#快速开始) · [文档](./docs/README.md) · [English](./README.md)
 
@@ -16,39 +18,22 @@
 
 </div>
 
+从软件开发、办公自动化到多媒体创作，Noobot 能自主拆解任务、调用工具并验证结果。你可以让多个智能体分工协作，也可以通过插件、MCP 和连接器接入自己的工具与服务。
+
+<a id="demos"></a>
+
 ![](./docs/assets/rail-workspace.png)
-
-## 从一份表格到一份报告
-
-> 核对这份持仓表，算出每只股票的占比，把分析结果整理成一份可下载的报告。
-
-把 `portfolio.csv` 拖进对话，查看工具调用，核对 **12,000 美元**的持仓总额，再下载 Markdown 报告。
 
 ![Noobot 使用工具分析虚构股票组合](./docs/assets/noobot-tool-workflow-v2.gif)
 
-<details>
-<summary>查看分析结果与报告附件</summary>
-
-![Noobot 完成虚构股票组合分析](./docs/assets/noobot-agent-workspace.png)
-
-</details>
+<a id="android"></a>
 
 ![](./docs/assets/rail-android.png)
-
-## Android
-
-**手机里既有对话窗口，也有 Linux 终端。** 无需另搭 Noobot 服务器。
-
-`CHAT` 把 900 美元的周末预算分给住宿、餐饮和娱乐。
-
-`SHELL` 从 Android 内置环境切换到 Ubuntu（PRoot），查看系统版本与处理器架构。
 
 <p align="center">
   <img src="./docs/assets/noobot-android.gif" width="320" alt="周末预算：住宿 450 美元、餐饮 270 美元、娱乐 180 美元。" />
   <img src="./docs/assets/noobot-android-environment.gif" width="320" alt="切换执行环境，在终端确认 Ubuntu 24.04.5 LTS 与 aarch64 架构。" />
 </p>
-
-_以上英文演示已略去等待时间，Android 两段均为真机实录。_
 
 <img src="./docs/assets/noobot-voxel.gif" width="100%" alt="Noobot 标识散成方块后重新组合。" />
 
@@ -130,9 +115,14 @@ chmod +x stop-services.sh
 ## 为什么选择 Noobot
 
 - `MODEL` 按服务商或模型系列路由请求，配置流式响应、工具调用和多模态输入。
-- `TOOLS` 操作浏览器，用 LibreOffice 处理文档，用 FFmpeg 剪辑音视频。重复任务可以保存为技能。
-- `AGENTS` 委派任务、回看执行记录，通过连接器和 MCP 接入数据库、终端或邮件。
-- `HOST` 隔离不同用户的工作区和会话，用 PM2 和 Caddy 部署，支持事件审计与运行回放。
+- `WORKSPACE` 隔离不同用户的工作区和会话。重新打开会话时，附件和执行记录仍在，可以接着上次的进度继续工作。
+- `MEDIA` 解析图片、文档、音频和视频，也能调用支持生成的模型创作图片和视频。
+- `TOOLS` 操作文件、运行原生或沙箱脚本、自动化操作浏览器，用 LibreOffice 处理文档，用 FFmpeg 剪辑音视频。重复任务可以保存为技能。
+- `AGENTS` 向其他智能体委派任务，用 Workflow 插件编排语义工作流，由 Harness 提供规划、指导和审查。
+- `MCP` 接入 MCP 服务器，或通过连接器使用数据库、终端、邮件和自定义服务。
+- `3D` 用[角色插件](./plugin/noobot-plugin-character/README.md)导入带动作的 GLB 模型，用自然语言编排单人或多人动画。作品随会话保存，重新打开后还能调整动作、节奏和镜头。
+- `APPS` 提供 Vue 3 Web 端、Windows 和 macOS 的 Electron 客户端。Android 端可直接在手机上运行 Noobot 和 Ubuntu，无需另设服务器。
+- `HOST` 运行 `./start.sh`，通过 PM2 和 Caddy 一键部署 Node.js 后端和 Web 端。支持运行审计、回放、数据清洗，以及中英文界面和配置。
 
 <details>
 <summary>开发者指南 · 依赖、构建、模型测试、CLI、打包与 PM2</summary>
@@ -294,4 +284,4 @@ cd model-proxy && npm run pm2:delete
 
 [MIT](./LICENSE)
 
-<p align="center"><a href="#从一份表格到一份报告">↑ 回到演示</a> · <a href="#获取-noobot">获取 Noobot</a></p>
+<p align="center"><a href="#demos">↑ 回到演示</a> · <a href="#获取-noobot">获取 Noobot</a></p>
