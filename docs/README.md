@@ -10,6 +10,8 @@ Superseded task records, audits, and measurements are available in Git history.
 ## 使用与开发 / Usage and development
 
 - 项目入口 / Project: [中文](../README.zh-CN.md) · [English](../README.md)
+- [客户端下载 / Downloads](https://github.com/xiayu1987/noobot/releases/latest) · [Android](../client/android/README.md) · [Windows](../client/windows/README.md) · [macOS](../client/mac/README.md) · [Web](../client/noobot-chat/README.md)
+- [Android 无障碍脚本 / Android accessibility scripts](../execution-isolation-protocol/ANDROID_ACCESSIBILITY_SCRIPT.md)
 - 配置 / Configuration: [中文](../CONFIGURATION.zh-CN.md) · [English](../CONFIGURATION.md)
 - 贡献 / Contributing: [中文](../CONTRIBUTING.zh-CN.md) · [English](../CONTRIBUTING.md)
 - [编码规范 / Coding standard](../CODING-STANDARD.md)
@@ -33,6 +35,7 @@ Superseded task records, audits, and measurements are available in Git history.
 - [插件协议 / Plugin protocol](../plugin-protocol/README.md)
 - [工作区协议 / Workspace protocol](../workspace-protocol/README.md)
 - [会话存储架构 / Session storage architecture](session-storage-architecture.md)
+- [存储引擎 / Storage engine](../storage-engine/README.md)
 - [前端架构 / Frontend architecture](../client/noobot-chat/src/README.md)
 
 ## 测试 / Testing

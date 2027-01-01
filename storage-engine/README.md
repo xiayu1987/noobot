@@ -36,4 +36,4 @@ npm run -w storage-engine test
 node scripts/run-with-isolated-tmp.mjs node --test agent/__tests__/session/storage-engine-extraction.test.js
 ```
 
-命令从仓库根执行。完整提取范围、性能对照和平台验收边界见[验收记录](../docs/storage-engine-extraction.md)。
+命令从仓库根执行。引擎在会话中的读写、快照与恢复流程见[会话存储架构](../docs/session-storage-architecture.md)。
