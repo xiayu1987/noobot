@@ -31,7 +31,7 @@ Noobot 是开源、可自托管的通用 AI Agent 工作空间。你可以在电
 ![](./docs/assets/rail-android.png)
 
 <p align="center">
-  <img src="./docs/assets/noobot-android.gif" width="320" alt="周末预算：住宿 450 美元、餐饮 270 美元、娱乐 180 美元。" />
+  <img src="./docs/assets/noobot-android.gif" width="320" alt="在 Android 上启用 Ubuntu，让 Noobot 生成一页英文 Word 产品介绍，再用手机打开查看。" />
   <img src="./docs/assets/noobot-android-environment.gif" width="320" alt="切换执行环境，在终端确认 Ubuntu 24.04.5 LTS 与 aarch64 架构。" />
 </p>
 

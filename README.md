@@ -31,7 +31,7 @@ Give Noobot a goal. It can edit files, run commands, and use the results to deci
 ![](./docs/assets/rail-android.png)
 
 <p align="center">
-  <img src="./docs/assets/noobot-android.gif" width="320" alt="Weekend budget: $450 for a hotel, $270 for food, and $180 for fun." />
+  <img src="./docs/assets/noobot-android.gif" width="320" alt="Enable Ubuntu on Android, ask Noobot to create a one-page Word introduction to Noobot, then open the document on the phone." />
   <img src="./docs/assets/noobot-android-environment.gif" width="320" alt="Switching execution environments and checking Ubuntu 24.04.5 LTS and aarch64 in the terminal." />
 </p>
 
