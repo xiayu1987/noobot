@@ -4,9 +4,9 @@
 
 **Say goodbye to the $1 Hello World.**
 
-Noobot is an open-source, self-hosted workspace for general-purpose AI agents. Choose the model for each task and save the expensive ones for harder problems.
+Noobot is an open-source, self-hosted workspace for general-purpose AI agents. Run it on your desktop, host it on your server, or run it directly on Android with Ubuntu built in.
 
-**Multi-model routing · Tool calling · MCP · Multi-agent workflows**
+**Harness · Workflow · Long-running tasks · Transparent execution · Real-time monitoring**
 
 **[↓ Download](https://github.com/xiayu1987/noobot/releases/latest)** · [Android](#android) · [Packages](#get-noobot) · [Self-host](#quick-start) · [Docs](./docs/README.md) · [简体中文](./README.zh-CN.md)
 
@@ -18,7 +18,7 @@ Noobot is an open-source, self-hosted workspace for general-purpose AI agents. C
 
 </div>
 
-From software development and office automation to multimedia production, Noobot plans the work, runs tools, and checks the results. Split tasks across agents and bring your own tools through plugins, MCP, and connectors.
+Give Noobot a goal. It can edit files, run commands, and use the results to decide what to do next. For larger tasks, use Workflow to split the work across agents and Harness to plan and check the results against your requirements. Set a default model and choose a different one for skills that need it.
 
 <a id="demos"></a>
 
@@ -114,7 +114,7 @@ chmod +x stop-services.sh
 
 ## Why Noobot
 
-- `MODEL` Route requests by provider or model family. Configure streaming, tool calls, and multimodal input.
+- `MODEL` Choose models from multiple providers and override the default per skill. Noobot adapts requests to the model family and supports streaming, tool calls, and multimodal input.
 - `WORKSPACE` Keep each user’s workspace and sessions separate. Resume saved conversations with attachments and execution history intact.
 - `MEDIA` Analyze images, documents, audio, and video. Generate images and videos with compatible models.
 - `TOOLS` Work with files, run native or sandboxed scripts, automate browsers, and process documents and media with LibreOffice and FFmpeg. Save repeatable steps as skills.
