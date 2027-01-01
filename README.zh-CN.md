@@ -1,87 +1,94 @@
-# 菜鸟机器人（Noobot）
+<div align="center">
 
-告别 1 美元的 hello world 时代。
+<h1><img src="./docs/assets/noobot-banner.png" width="100%" alt="Noobot 菜鸟机器人 — Android、桌面与 Web 端 AI 工作空间" /></h1>
 
-**便宜 省钱 支持工具调用、多模型路由、MCP 与多智能体工作流的自托管 AI Agent 工作空间。**
+**你的模型，你的终端，你的 AI 工作空间。**
 
-中文 | [English](./README.md)
+把表格变成报告，在手机上运行 Ubuntu，或在对话里导演一段 3D 动画。
 
-[![Release](https://img.shields.io/github/v/release/xiayu1987/noobot)](https://github.com/xiayu1987/noobot/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/xiayu1987/noobot/total)](https://github.com/xiayu1987/noobot/releases)
-[![Stars](https://img.shields.io/github/stars/xiayu1987/noobot?style=flat)](https://github.com/xiayu1987/noobot/stargazers)
+**[↓ 下载客户端](https://github.com/xiayu1987/noobot/releases/latest)** · [Android](#android) · [3D 演示](#像素动画) · [选安装包](#获取-noobot) · [自托管](#快速开始) · [文档](./docs/README.md) · [English](./README.md)
+
+[![Release](https://img.shields.io/github/v/release/xiayu1987/noobot?labelColor=101d34&color=51f6cf)](https://github.com/xiayu1987/noobot/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/xiayu1987/noobot/total?labelColor=101d34&color=85baff)](https://github.com/xiayu1987/noobot/releases)
+[![Stars](https://img.shields.io/github/stars/xiayu1987/noobot?labelColor=101d34&color=51f6cf)](https://github.com/xiayu1987/noobot/stargazers)
 [![Quality Checks](https://github.com/xiayu1987/noobot/actions/workflows/quality-checks.yml/badge.svg)](https://github.com/xiayu1987/noobot/actions/workflows/quality-checks.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
-![Node](https://img.shields.io/badge/node-24.21.0_LTS-blue)
+[![License: MIT](https://img.shields.io/badge/License-MIT-85baff?labelColor=101d34)](./LICENSE)
 
-[Windows 安装程序](https://github.com/xiayu1987/noobot/releases/latest)（选择 `Noobot.Setup.<版本>.exe`）· [macOS 客户端](https://github.com/xiayu1987/noobot/releases/latest)（选择 `Noobot-<版本>-mac.zip`）· [配置文档](./CONFIGURATION.zh-CN.md) · [参与讨论](https://github.com/xiayu1987/noobot/discussions)
+</div>
 
-Noobot 是基于 Node.js、Vue 3 和 Electron 构建的开源 Web 与桌面 AI Agent 应用。它在一个自托管部署中提供隔离用户工作区、持久会话、可扩展工具、语义工作流，以及跨兼容模型供应商的模型系列路由。
+![](./docs/assets/rail-workspace.png)
 
-共创者：Hyler · Epicur · gonglei · Z · Y · C
+## 从一份表格到一份报告
 
-## Noobot 实际运行效果
+> 核对这份持仓表，算出每只股票的占比，把分析结果整理成一份可下载的报告。
 
-全英文虚构股票组合分析演示：Noobot 验证源数据、串联四次文件工具调用、实时展示分析过程，并将结果发布为可复用的报告附件。
+把 `portfolio.csv` 拖进对话，查看工具调用，核对 **12,000 美元**的持仓总额，再下载 Markdown 报告。
 
 ![Noobot 使用工具分析虚构股票组合](./docs/assets/noobot-tool-workflow-v2.gif)
 
-### 用一句话制作 3D 角色动画
-
-导入一个带基础动作的 3D 角色，告诉 Noobot 你想让它做什么，就能看到角色按你的
-描述连续表演。你可以制作单人或多人动画，让角色挥手、行走、跳跃和互动，也可以
-在后续对话中继续调整动作、节奏与位置，无需编写动画代码。
-
-![Noobot AI 角色动画功能演示](./docs/assets/noobot-character-animation.gif)
-
-下面是 Noobot 真实系统录制：从导入并选择角色，到用自然语言生成一段连续动画，
-再到角色完成待机、挥手、跳跃、行走和收尾动作。整个创作和播放过程都在会话中完成：
-
-![Noobot 真实生成并播放角色动画](./docs/assets/noobot-character-animation-runtime.gif)
-
-生成的动画会保存为当前会话的作品。刷新页面后仍能查看，也可以在任意后续对话中
-接着修改，不必向上查找最初的消息。
-
-开始制作只需三步：打开“角色功能”并导入角色，在“更多操作”中勾选一个或多个
-角色，然后用自然语言描述你想看到的动作。
-
 <details>
-<summary>查看完成后的分析结果</summary>
+<summary>查看分析结果与报告附件</summary>
 
 ![Noobot 完成虚构股票组合分析](./docs/assets/noobot-agent-workspace.png)
 
 </details>
 
-## 为什么选择 Noobot
+![](./docs/assets/rail-android.png)
 
-- **Agent 工作空间：** 多用户工作区和会话隔离，支持持久附件与执行历史。
-- **工具与技能：** 文件操作、原生/沙箱脚本、浏览器自动化、LibreOffice、FFmpeg、多模态解析与生成、服务和可复用技能。
-- **模型互操作：** 兼容模型接口，按运营商/模型系列路由，支持工具调用、流式响应与多模态能力配置。
-- **多智能体编排：** 任务委派、语义工作流、Workflow 插件，以及 Harness 规划/指导/审查。
-- **MCP 与连接器：** 支持 MCP Server，以及数据库、终端、邮件和自定义服务连接器。
-- **AI 角色动画：** 导入 3D 角色后用自然语言制作、预览并持续修改单人或多人动画。
-- **Web 与桌面端：** Vue 3 Web 客户端，以及 Windows 和 macOS Electron 客户端。
-- **自托管运维：** PM2 + Caddy 一键部署，提供运行审计、重放、数据清洗和中英文配置。
+## Android
+
+**手机里既有对话窗口，也有 Linux 终端。** 无需另搭 Noobot 服务器。
+
+`CHAT` 把 900 美元的周末预算分给住宿、餐饮和娱乐。
+
+`SHELL` 从 Android 内置环境切换到 Ubuntu（PRoot），查看系统版本与处理器架构。
+
+<p align="center">
+  <img src="./docs/assets/noobot-android.gif" width="320" alt="周末预算：住宿 450 美元、餐饮 270 美元、娱乐 180 美元。" />
+  <img src="./docs/assets/noobot-android-environment.gif" width="320" alt="切换执行环境，在终端确认 Ubuntu 24.04.5 LTS 与 aarch64 架构。" />
+</p>
+
+_以上英文演示已略去等待时间，Android 两段均为真机实录。_
+
+![](./docs/assets/rail-motion.png)
+
+## 像素动画
+
+> 让标识散成一颗颗方块。镜头绕过去，再让每个像素回到原位。
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="./docs/assets/noobot-voxel.png" />
+  <img src="./docs/assets/noobot-voxel.gif" width="100%" alt="镜头环绕 Noobot 标识，254 个立方体散开后重新组合。" />
+</picture>
+
+**[原始 SVG](./noobot.svg) → 254 个立方体 → [高清静帧](./docs/assets/noobot-voxel.png)**
+
+这段 4 秒循环动画由手工编排的关键帧驱动，使用 Noobot [角色插件](./plugin/noobot-plugin-character/README.md)渲染。想自己导演一段？在“角色功能”导入带动画的 GLB，从“更多操作”选中角色，描述动作，再在同一会话里调整节奏和镜头。
+
+![](./docs/assets/rail-install.png)
 
 ## 获取 Noobot
 
-| 方式             | 下载或命令                                                                                          | 说明                        |
-| ---------------- | --------------------------------------------------------------------------------------------------- | --------------------------- |
-| Windows 安装程序 | 进入[最新版本](https://github.com/xiayu1987/noobot/releases/latest)，选择 `Noobot.Setup.<版本>.exe` | Windows 推荐下载方式        |
-| Windows 打包归档 | 进入[最新版本](https://github.com/xiayu1987/noobot/releases/latest)，选择 `Noobot-<版本>-win.zip`   | 不使用安装向导的 ZIP 分发包 |
-| macOS 打包归档   | 进入[最新版本](https://github.com/xiayu1987/noobot/releases/latest)，选择 `Noobot-<版本>-mac.zip`   | 已打包的 macOS 桌面客户端   |
-| 自托管 Web       | [`./start.sh`](#快速开始)                                                                           | Linux 或 macOS 服务器部署   |
+在[最新版本的 Assets](https://github.com/xiayu1987/noobot/releases/latest) 中按设备选择：
 
-### 打开 macOS 客户端
+| 平台                    | 安装包或命令                                         | 如何开始                       |
+| ----------------------- | ---------------------------------------------------- | ------------------------------ |
+| **Android 12+ · ARM64** | `Noobot-<版本>-android-arm64.apk`                    | 安装后在手机上完成模型配置     |
+| **Windows**             | `Noobot.Setup.<版本>.exe` 或 `Noobot-<版本>-win.zip` | 安装向导或解压运行             |
+| **macOS**               | `Noobot-<版本>-mac.zip`                              | [首次打开](#打开-macos-客户端) |
+| **Web · Linux / macOS** | `./start.sh`                                         | [从源码部署](#快速开始)        |
+
+**Android 可以独立运行。** 正式版内置 Node.js 和 Ubuntu，无需另搭 Noobot 服务器。模型请求仍会发往你配置的服务。可选 Android、Termux 或 Ubuntu 作为执行环境；ADB Shell 和无障碍服务按需单独启用。无障碍访问按应用和能力授权，窗口文字或获批截图可能发给模型。查看 [APK 校验、构建与权限说明](./client/android/README.md)。
+
+## 打开 macOS 客户端
 
 macOS 发布包未经 Apple Developer ID 签名，也未经过 Apple 公证。解压 ZIP 后，将 `Noobot.app` 移到“应用程序”文件夹。如果 macOS 阻止打开，先尝试打开一次，再到“系统设置 > 隐私与安全性”点击“仍要打开”。详见 [Apple 的 Gatekeeper 说明](https://support.apple.com/zh-cn/102445)。
 
-也可以在确认下载的发布包可信后，在“终端”中仅移除该应用的隔离属性，再重新打开：
-
-```bash
-xattr -dr com.apple.quarantine /Applications/Noobot.app
-```
+![](./docs/assets/rail-develop.png)
 
 ## 快速开始
+
+以下步骤仅用于自托管 Web。[检查环境要求](#环境要求)后运行，启动成功后打开 [本地工作区](http://127.0.0.1:10060)。
 
 ```bash
 git clone https://github.com/xiayu1987/noobot.git
@@ -91,7 +98,8 @@ chmod +x start.sh
 ./start.sh
 ```
 
-说明：
+<details>
+<summary>首次配置、无人值守安装、端口与停止服务</summary>
 
 - `start.sh` 会先执行项目启动引导（`scripts/project-launcher.mjs`）。
 - 若 `service/config/global.config.json` 不存在，会进入交互式配置并自动生成配置文件。
@@ -124,11 +132,23 @@ chmod +x stop-services.sh
 ./stop-services.sh
 ```
 
+</details>
+
 ## 环境要求
 
 - Node.js `^24.21.0 || ^26.9.0`（推荐 Node.js 24，以根目录 `package.json` 为准）
 - npm `>=12.0.2 <13`（仓库固定使用 npm 12.0.2）
 - Linux/macOS
+
+## 为什么选择 Noobot
+
+- `MODEL` 按服务商或模型系列路由请求，配置流式响应、工具调用和多模态输入。
+- `TOOLS` 操作浏览器，用 LibreOffice 处理文档，用 FFmpeg 剪辑音视频。重复任务可以保存为技能。
+- `AGENTS` 委派任务、回看执行记录，通过连接器和 MCP 接入数据库、终端或邮件。
+- `HOST` 隔离不同用户的工作区和会话，用 PM2 和 Caddy 部署，支持事件审计与运行回放。
+
+<details>
+<summary>开发者指南 · 依赖、构建、模型测试、CLI、打包与 PM2</summary>
 
 ## Workspace 依赖管理
 
@@ -190,7 +210,11 @@ noobot -o json -p "hi"                               # text | json | stream-json
 - 退出码：`0` 完成，`1` 失败，`2` 用法或协议错误，`3` 无法交互，`130` 已停止。
 - CLI 使用独立的运行时。service 同时运行时，界面无法停止或恢复 CLI 发起的轮次。
 
-## 桌面端打包
+## 客户端打包
+
+Android 的 SDK 要求、运行时资源准备、Full 与 Lite 构建方式见 [Android 构建指南](./client/android/README.md)。
+
+### 桌面端打包
 
 先在仓库根目录安装依赖：
 
@@ -269,6 +293,18 @@ cd model-proxy && npm run pm2:stop
 cd model-proxy && npm run pm2:delete
 ```
 
+</details>
+
+![](./docs/assets/rail-community.png)
+
+## 参与项目
+
+[配置文档](./CONFIGURATION.zh-CN.md) · [贡献指南](./CONTRIBUTING.zh-CN.md) · [参与讨论](https://github.com/xiayu1987/noobot/discussions) · [安全政策](./SECURITY.zh-CN.md)
+
+共创者：Hyler · Epicur · gonglei · Z · Y · C
+
 ## 开源协议
 
 [MIT](./LICENSE)
+
+<p align="center"><a href="#从一份表格到一份报告">↑ 回到演示</a> · <a href="#获取-noobot">获取 Noobot</a></p>
