@@ -641,11 +641,11 @@ test("project launcher preserves invalid model choices, continues other users an
     ...minimalGlobalExample,
     workspace_root: "./workspace",
     multimodal: {
-      parsing: { default_models: { document: "gemini_3_7_flash", image: "gpt_6_1_sol" } },
+      parsing: { default_models: { document: "gemini_3_8_flash", image: "gpt_6_1_sol" } },
     },
     providers: {
       gpt_6_2_sol: resolveModelLibraryProvider("gpt_6_2_sol"),
-      gemini_3_7_flash: resolveModelLibraryProvider("gemini_3_7_flash"),
+      gemini_3_8_flash: resolveModelLibraryProvider("gemini_3_8_flash"),
       gpt_6_1_sol: resolveModelLibraryProvider("gpt_6_1_sol"),
     },
   };
@@ -670,7 +670,7 @@ test("project launcher preserves invalid model choices, continues other users an
   const repeated = await runLauncher(serviceRoot);
   assert.match(repeated.stderr, /MODEL_REFERENCE_CAPABILITY_MISMATCH/);
   assert.equal(await readFile(userPath, "utf8"), before);
-  user.multimodal.parsing.default_models.document = "gemini_3_7_flash";
+  user.multimodal.parsing.default_models.document = "gemini_3_8_flash";
   await writeJson(userPath, user);
   const corrected = await runLauncher(serviceRoot);
   assert.doesNotMatch(corrected.stderr, /MODEL_REFERENCE_CAPABILITY_MISMATCH/);

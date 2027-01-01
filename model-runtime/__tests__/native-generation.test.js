@@ -203,21 +203,23 @@ test("xAI native image generation preserves JPEG media type and image edit input
   assert.match(result.artifacts[0].fileName, /\.jpg$/);
 });
 
-test("DashScope native image generation maps multimodal content and size", async () => {
-  const ctx = setup("qwen_image_3_0_pro", "image", { size: "1024x1024" }, [
-    {
-      output: {
-        choices: [{ message: { content: [{ image: "https://cdn.example.test/q.png" }] } }],
+for (const alias of ["qwen_image_3_0_pro", "qwen_image_3_5"]) {
+  test(`DashScope ${alias} maps multimodal content and size`, async () => {
+    const ctx = setup(alias, "image", { size: "1024x1024" }, [
+      {
+        output: {
+          choices: [{ message: { content: [{ image: "https://cdn.example.test/q.png" }] } }],
+        },
       },
-    },
-  ]);
-  const result = await ctx.run();
-  const body = JSON.parse(ctx.calls[0].body);
-  assert.deepEqual(body.input.messages[0].content, [{ text: "a red bird" }]);
-  assert.equal(body.parameters.size, "1024*1024");
-  assert.match(ctx.calls[0].url, /services\/aigc\/multimodal-generation\/generation$/);
-  assert.equal(result.artifacts[0].url, "https://cdn.example.test/q.png");
-});
+    ]);
+    const result = await ctx.run();
+    const body = JSON.parse(ctx.calls[0].body);
+    assert.deepEqual(body.input.messages[0].content, [{ text: "a red bird" }]);
+    assert.equal(body.parameters.size, "1024*1024");
+    assert.match(ctx.calls[0].url, /services\/aigc\/multimodal-generation\/generation$/);
+    assert.equal(result.artifacts[0].url, "https://cdn.example.test/q.png");
+  });
+}
 
 test("Gemini generateContent returns only non-thought native images", async () => {
   const ctx = setup("gemini_3_pro_image", "image", { size: "1:1", resolution: "2K" }, [
@@ -332,6 +334,8 @@ test("xAI native video creates once, polls status, and maps reference images", a
 
 test("DashScope video uses the unified native media input for every declared mode", async () => {
   for (const [alias, imageUrls, mediaType] of [
+    ["happywan", [], undefined],
+    ["happywan_prime", ["https://cdn.example.test/a.jpg"], "first_frame"],
     ["wan3_0_video", [], undefined],
     ["wan3_0_video_prime", ["https://cdn.example.test/a.jpg"], "first_frame"],
     ["happyhorse_1_1_t2v", [], undefined],

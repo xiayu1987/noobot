@@ -9,20 +9,23 @@ button,
   isolation: isolate;
 }
 
+.noobot-action-btn,
 .el-button {
   border-radius: var(--noobot-btn-radius);
+  transition: var(--noobot-btn-transition);
+}
+
+.el-button {
   min-height: var(--noobot-control-height-sm);
-  transition: var(--noobot-transition-colors);
 }
 
 .el-button:focus-visible,
 .el-button.is-text:not(.is-disabled):focus-visible {
   outline: var(--noobot-focus-outline);
-  outline-offset: var(--noobot-focus-outline-offset);
-  transition: var(--noobot-transition-colors);
+  outline-offset: var(--noobot-focus-current-offset);
 }
 
-.el-button:not(:disabled):hover {
+.el-button:hover:not(:disabled, .is-disabled, .is-loading) {
   transform: none;
   filter: none;
 }
@@ -34,17 +37,15 @@ button,
 }
 
 .noobot-action-btn {
-  border-radius: var(--noobot-btn-radius);
   font-weight: var(--noobot-btn-font-weight);
-  transition: var(--noobot-btn-transition);
 }
 
-.noobot-action-btn:disabled {
+.noobot-action-btn:is(:disabled, .is-disabled) {
   opacity: var(--noobot-btn-disabled-opacity);
+  cursor: not-allowed;
 }
 
-.noobot-action-btn:not(:disabled):hover,
-.noobot-action-btn:not(:disabled):active {
+.noobot-action-btn:is(:hover, :active):not(:disabled, .is-disabled, .is-loading) {
   transform: none;
 }
 
@@ -70,15 +71,25 @@ button,
   min-width: 0;
 }
 
-.el-button.noobot-toggle-button {
+.el-button.noobot-toggle-button,
+.noobot-pill-option.el-button--default,
+.noobot-flat-soft-btn {
   color: var(--noobot-btn-secondary-text);
-  border: 1px solid var(--noobot-btn-secondary-border);
   background: var(--noobot-btn-secondary-bg);
 }
 
-.el-button.noobot-toggle-button:hover:not(:disabled):not([aria-pressed="true"]) {
+.el-button.noobot-toggle-button {
+  border: 1px solid var(--noobot-btn-secondary-border);
+}
+
+.el-button.noobot-toggle-button:hover:not(
+    :disabled,
+    .is-disabled,
+    .is-loading,
+    [aria-pressed="true"]
+  ) {
   border-color: var(--noobot-text-secondary);
-  background: var(--noobot-panel-muted);
+  background: var(--noobot-btn-secondary-bg-hover);
 }
 
 .el-button.noobot-toggle-button[aria-pressed="true"] {
@@ -96,34 +107,33 @@ button,
   font-weight: var(--noobot-font-weight-semibold);
   line-height: var(--noobot-line-height-none);
   transition:
-    var(--noobot-transition-colors),
+    var(--noobot-btn-transition),
     box-shadow var(--noobot-motion-normal);
 }
 
 .noobot-pill-option.el-button--default {
-  color: var(--noobot-btn-secondary-text);
   border-color: color-mix(in srgb, var(--noobot-btn-secondary-border) 82%, transparent);
-  background: var(--noobot-btn-secondary-bg);
 }
 
-.noobot-pill-option.el-button--default:hover,
-.noobot-pill-option.el-button--default:focus {
+.noobot-pill-option.el-button--default:is(:hover, :focus):not(
+    :disabled,
+    .is-disabled,
+    .is-loading
+  ) {
   color: var(--noobot-text-accent);
   border-color: color-mix(in srgb, var(--noobot-accent) 48%, var(--noobot-btn-secondary-border));
   background: color-mix(in srgb, var(--noobot-accent) 9%, var(--noobot-btn-secondary-bg));
 }
 
 .noobot-pill-option.el-button--primary {
-  border-color: color-mix(in srgb, var(--noobot-accent) 72%, var(--noobot-panel-border));
-  background: color-mix(in srgb, var(--noobot-accent) 88%, var(--noobot-panel-bg));
+  border-color: color-mix(in srgb, var(--noobot-btn-primary-bg) 72%, var(--noobot-btn-secondary-border));
+  background: color-mix(in srgb, var(--noobot-btn-primary-bg) 88%, var(--noobot-panel-bg));
 }
 
-.noobot-pill-option.is-disabled,
-.noobot-pill-option.is-disabled:hover,
-.noobot-pill-option.is-disabled:focus {
-  color: var(--noobot-text-secondary);
-  border-color: color-mix(in srgb, var(--noobot-panel-border) 58%, transparent);
-  background: color-mix(in srgb, var(--noobot-control-bg) 72%, transparent);
+.el-button.noobot-pill-option:is(:disabled, .is-disabled) {
+  color: var(--noobot-btn-soft-text);
+  border-color: color-mix(in srgb, var(--noobot-btn-secondary-border) 58%, transparent);
+  background: color-mix(in srgb, var(--noobot-btn-secondary-bg) 72%, transparent);
 }
 
 .el-button.noobot-floating-action-btn {
@@ -134,11 +144,9 @@ button,
 
 .noobot-flat-soft-btn {
   border: 1px solid color-mix(in srgb, var(--noobot-btn-secondary-border) 42%, transparent);
-  background: var(--noobot-btn-secondary-bg);
-  color: var(--noobot-btn-secondary-text);
 }
 
-.noobot-flat-soft-btn:hover:not(:disabled) {
+.noobot-flat-soft-btn:hover:not(:disabled, .is-disabled, .is-loading) {
   background: var(--noobot-btn-secondary-bg-hover);
   border-color: color-mix(in srgb, var(--noobot-btn-secondary-border) 68%, transparent);
   color: var(--noobot-text-strong);
@@ -204,17 +212,16 @@ button,
   .noobot-tail-btn
 ) {
   --noobot-icon-hover-bg: var(--noobot-panel-muted);
-  --noobot-icon-hover-color: var(--noobot-text-main);
+  --noobot-icon-color: var(--noobot-text-main);
+  --noobot-icon-hover-color: var(--noobot-icon-color);
   border: 0;
   background: transparent;
   color: var(--noobot-icon-color);
   cursor: pointer;
-  transition: var(--noobot-transition-colors);
-  --noobot-icon-color: var(--noobot-text-main);
+  transition: var(--noobot-btn-transition);
 
   &.noobot-tail-btn {
     --noobot-icon-color: var(--noobot-btn-soft-text);
-    --noobot-icon-hover-color: var(--noobot-btn-soft-text);
   }
 
   &.is-primary {
@@ -227,12 +234,12 @@ button,
     --noobot-icon-hover-color: var(--noobot-status-error);
   }
 
-  &:hover:not(:disabled, .is-loading) {
+  &:hover:not(:disabled, .is-disabled, .is-loading) {
     background: var(--noobot-icon-hover-bg);
     color: var(--noobot-icon-hover-color);
   }
 
-  &:disabled {
+  &:is(:disabled, .is-disabled) {
     cursor: not-allowed;
     opacity: var(--noobot-btn-muted-disabled-opacity);
   }

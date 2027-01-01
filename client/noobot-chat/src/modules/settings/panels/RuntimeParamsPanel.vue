@@ -87,9 +87,15 @@ const rows = computed(() => {
   );
 });
 const actions = computed(() => [
-  { command: "reload", label: translate("runtimeParams.reload"), disabled: busy.value },
+  {
+    command: "reload",
+    label: translate("runtimeParams.reload"),
+    type: "default",
+    disabled: busy.value,
+  },
   {
     command: "restoreAll",
+    type: "default",
     label: translate("runtimeParams.restoreAll"),
     disabled: busy.value || !state.value,
   },
@@ -97,7 +103,6 @@ const actions = computed(() => [
     command: "save",
     label: translate("runtimeParams.save", { count: changes.value.length }),
     type: "primary",
-    className: "primary-btn",
     loading: busy.value,
     disabled: !changes.value.length || invalidKeys.value.size > 0 || !props.connected,
   },

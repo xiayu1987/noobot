@@ -2,33 +2,6 @@
   font-size: var(--noobot-font-size-lg);
 }
 
-.noobot-workspace-layout .primary-btn {
-  background: var(--noobot-btn-primary-bg);
-  border: none;
-}
-
-.noobot-workspace-layout .primary-btn:hover:not(:disabled) {
-  filter: brightness(1.05);
-}
-
-.noobot-workspace-layout .danger-btn {
-  background: color-mix(in srgb, var(--noobot-danger-soft) 65%, transparent);
-  border: 1px solid color-mix(in srgb, var(--noobot-status-error) 45%, transparent);
-  color: color-mix(in srgb, var(--noobot-status-error) 80%, var(--noobot-text-strong));
-}
-
-.noobot-workspace-layout .danger-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--noobot-status-error) 22%, transparent);
-  border-color: color-mix(in srgb, var(--noobot-status-error) 65%, transparent);
-  color: var(--noobot-text-strong);
-}
-
-.noobot-workspace-layout .primary-btn:disabled,
-.noobot-workspace-layout .dark-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 .noobot-workspace-layout .custom-tree {
   background: transparent;
   padding: var(--noobot-space-xs);

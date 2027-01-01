@@ -15,6 +15,13 @@ import {
 } from "../src/index.js";
 
 const additions = {
+  gemini_helium: "gemini-helium",
+  claude_opus_5_6: "claude-opus-5-6",
+  claude_sonnet_5_6: "claude-sonnet-5-6",
+  kimi_k3_2_flash: "kimi-k3.2-flash",
+  qwen_image_3_5: "qwen-image-3.5",
+  happywan: "happywan",
+  happywan_prime: "happywan-prime",
   qwen4_35b_a3b: "qwen4-35b-a3b",
   minimax_m4: "MiniMax-M4",
   glm_5_4: "glm-5.4",
@@ -36,7 +43,6 @@ const additions = {
   kimi_k3_1_pro_highspeed: "kimi-k3.1-pro-highspeed",
   minimax_m3_1_flash: "MiniMax-M3.1-Flash",
   gemini_3_8_flash: "gemini-3.8-flash",
-  gemini_4_argon: "gemini-4-argon",
   qwen3_7_flash: "qwen3.7-flash",
   qwen3_8_omni_flash: "qwen3.8-omni-flash",
   deepseek_flash: "deepseek-flash",
@@ -70,6 +76,8 @@ test("released catalog additions use exact API IDs and project to the global con
 
 test("retirement and generation cleanup preserves independent active product lines", () => {
   for (const [alias, id] of [
+    ["gemini_3_7_flash", "gemini-3.7-flash"],
+    ["gemini_4_argon", "gemini-4-argon"],
     ["gpt_6_sol", "gpt-6-sol"],
     ["gpt_6_astra", "gpt-6-astra"],
     ["gpt_6_luna", "gpt-6-luna"],
@@ -96,6 +104,18 @@ test("retirement and generation cleanup preserves independent active product lin
 });
 
 test("recent catalog entries declare the released transport and reasoning controls", () => {
+  for (const [alias, releaseDate] of [
+    ["qwen_image_3_5", "2026-12-30"],
+    ["happywan", "2026-12-07"],
+    ["happywan_prime", "2026-12-07"],
+  ]) {
+    assert.equal(resolveModelRelease(additions[alias]).date, releaseDate);
+  }
+  for (const alias of ["claude_opus_5_6", "claude_sonnet_5_6", "kimi_k3_2_flash"]) {
+    const provider = resolveModelLibraryProvider(alias);
+    assert.equal(resolveModelRelease(provider.model).date, "2026-12-21");
+    assert.deepEqual(provider.reasoning_effort_options, ["low", "medium", "high", "xhigh", "max"]);
+  }
   for (const [alias, releaseDate] of [
     ["gpt_6_3_astra", "2026-12-11"],
     ["gpt_6_2_sol", "2026-11-17"],
@@ -160,12 +180,11 @@ test("October catalog additions preserve reasoning, transport and credential bou
 
 test("Gemini catalog covers flagship and Flash with compatible effort controls", () => {
   for (const alias of [
+    "gemini_helium",
     "gemini_4_neon",
     "gemini_4_hydrogen",
     "gemini_4_carbon",
-    "gemini_4_argon",
     "gemini_3_8_flash",
-    "gemini_3_7_flash",
   ]) {
     const provider = resolveModelLibraryProvider(alias);
     assert.equal(provider.reasoning_effort_parameter, "reasoning_effort");
@@ -178,12 +197,8 @@ test("Gemini catalog covers flagship and Flash with compatible effort controls",
     ]);
     assert.deepEqual(provider.prompt_cache_fields, []);
   }
-  assert.deepEqual(resolveModelLibraryProvider("gemini_4_argon").reasoning_effort_options, [
-    "low",
-    "medium",
-    "high",
-  ]);
   for (const [alias, date, options] of [
+    ["gemini_helium", "2026-12-18", ["minimal", "low", "medium", "high", "xhigh"]],
     ["gemini_4_neon", "2026-11-18", ["low", "medium", "high", "xhigh"]],
     ["gemini_4_hydrogen", "2026-11-12", ["low", "medium", "high", "xhigh"]],
     ["gemini_4_carbon", "2026-11-10", ["low", "medium", "high"]],
@@ -254,6 +269,7 @@ test("native generation catalog declares executable APIs while excluding chat se
       "gemini_3_1_flash_lite_image",
       "gemini_3_pro_image",
       "grok_imagine_image_2_0",
+      "qwen_image_3_5",
       "qwen_image_3_0_pro",
       "wan2_7_image_pro",
       "wan2_7_image",
@@ -262,6 +278,8 @@ test("native generation catalog declares executable APIs while excluding chat se
       "gemini_omni_1_2_flash",
       "grok_imagine_video_1_5",
       "grok_imagine_video_1_5_lite",
+      "happywan",
+      "happywan_prime",
       "wan3_0_video",
       "wan3_0_video_prime",
       "happyhorse_1_1_t2v",

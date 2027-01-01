@@ -8,21 +8,21 @@ import assert from "node:assert/strict";
 
 import { normalizeKnownConfigKeys } from "@noobot/agent-config-protocol";
 
-test("normalizeKnownConfigKeys: 应将已知 snake_case 键转换为 camelCase", () => {
+test("normalizeKnownConfigKeys: 只转换协议路径下声明的 snake_case 键", () => {
   const input = {
     workspace_root: "/tmp/workspace",
     default_provider: "openai",
     runTimeoutMs: 120000,
-    nested: {
-      max_tool_loop_turns: 8,
-    },
+    attachments: { max_file_count: 8 },
+    nested: { max_file_count: 9, max_tool_loop_turns: 8 },
   };
 
   const out = normalizeKnownConfigKeys(input);
   assert.equal(out.workspaceRoot, "/tmp/workspace");
   assert.equal(out.defaultProvider, "openai");
   assert.equal(out.runTimeoutMs, 120000);
-  assert.equal(out.nested.maxToolLoopTurns, 8);
+  assert.deepEqual(out.attachments, { maxFileCount: 8 });
+  assert.deepEqual(out.nested, { max_file_count: 9, max_tool_loop_turns: 8 });
 });
 
 test("normalizeKnownConfigKeys: mcp_servers 子树内键名应保持原样", () => {
@@ -39,17 +39,15 @@ test("normalizeKnownConfigKeys: mcp_servers 子树内键名应保持原样", () 
   assert.equal(out.mcpServers.my_server.keep_snake_key, true);
 });
 
-test("normalizeKnownConfigKeys: 数组和基础类型应被安全处理", () => {
+test("normalizeKnownConfigKeys: 挂载项仅在隔离沙箱路径转换，基础类型保持原值", () => {
   const input = {
     mounts: [{ source: "/a", target: "/b", read_only: true }, "plain"],
     value: 1,
   };
   const out = normalizeKnownConfigKeys(input);
-  assert.equal(Array.isArray(out.mounts), true);
-  assert.equal(out.mounts[0].source, "/a");
-  assert.equal(out.mounts[0].target, "/b");
-  assert.equal(out.mounts[0].readOnly, true);
-  assert.equal(out.mounts[1], "plain");
+  assert.deepEqual(out.mounts, [{ source: "/a", target: "/b", read_only: true }, "plain"]);
+  const sandbox = normalizeKnownConfigKeys(input, ["security", "execution_isolation", "sandbox"]);
+  assert.deepEqual(sandbox.mounts, [{ source: "/a", target: "/b", readOnly: true }, "plain"]);
   assert.equal(out.value, 1);
 });
 

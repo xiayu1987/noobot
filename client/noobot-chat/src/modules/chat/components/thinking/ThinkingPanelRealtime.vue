@@ -203,12 +203,15 @@ watch(
       </div>
       <div class="thinking-execution-actions">
         <BasePillButton
-          class="thinking-execution-action-button thinking-detail-action-button noobot-primary-pill-action"
+          class="thinking-execution-action-button thinking-detail-action-button"
+          primary
+          tall
           :label="thinkingDetailLabel"
           @click="emit('open-thinking-details')"
         />
         <BasePillButton
           class="thinking-execution-action-button execution-report-action-button"
+          tall
           :label="translate('message.executionReport')"
           :disabled="isRunning"
           @click="executionReportVisible = true"
@@ -285,8 +288,5 @@ watch(
 .thinking-execution-action-button {
   flex: 1 1 0;
   min-width: 0;
-  min-height: 42px;
-  padding: 0 var(--noobot-space-lg);
-  justify-content: center;
 }
 </style>

@@ -13,26 +13,41 @@ import ConfigSectionEditor from "../../../src/modules/settings/components/Config
 import { createClientModelOptions } from "@noobot/agent-config-protocol";
 
 const slotStub = { template: "<div><slot /></div>" };
+const formStubs = {
+  ElTag: true,
+  ElTooltip: true,
+  ElAlert: true,
+  ElIcon: true,
+  ElButton: { template: "<button><slot /></button>" },
+  ElScrollbar: slotStub,
+  ElBreadcrumb: true,
+  ElBreadcrumbItem: true,
+};
+
+async function openDiagnostics(document, declarations, activePath) {
+  const wrapper = shallowMount(ConfigDocumentForm, {
+    props: { document, declarations, activePath },
+    global: {
+      stubs: {
+        SettingsTreeWorkspace: { template: '<div><slot name="editor-right"/><slot /></div>' },
+        ConfigIssueList: false,
+        ...formStubs,
+      },
+    },
+  });
+  await wrapper.get(".issue-toggle").trigger("click");
+  return wrapper;
+}
 
 describe("model selection entry contracts", () => {
   it("keeps invalid tool bindings editable and clears their diagnosis after correction", async () => {
     const document = reactive({ tools: { bindings: { read_file: { bindingName: "bad.name" } } } });
-    const wrapper = shallowMount(ConfigDocumentForm, {
-      props: { document, activePath: "tools" },
-      global: {
-        stubs: {
-          SettingsTreeWorkspace: slotStub,
-          ElScrollbar: slotStub,
-          ElBreadcrumb: true,
-          ElBreadcrumbItem: true,
-        },
-      },
-    });
-    expect(wrapper.get('[role="alert"]').text()).toContain("tools.bindings.read_file.bindingName");
+    const wrapper = await openDiagnostics(document, {}, "tools");
+    expect(wrapper.get(".issue-path").text()).toBe("tools.bindings.read_file.bindingName");
     expect(document.tools.bindings.read_file.bindingName).toBe("bad.name");
     document.tools.bindings.read_file.bindingName = "valid_read";
     await nextTick();
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(wrapper.find(".issue-toggle, .config-issue").exists()).toBe(false);
     wrapper.unmount();
   });
 
@@ -50,24 +65,13 @@ describe("model selection entry contracts", () => {
         },
       },
     };
-    const wrapper = shallowMount(ConfigDocumentForm, {
-      props: { document, declarations, activePath: "default_provider" },
-      global: {
-        stubs: {
-          SettingsTreeWorkspace: slotStub,
-          ElScrollbar: slotStub,
-          ElBreadcrumb: true,
-          ElBreadcrumbItem: true,
-        },
-      },
-    });
-    expect(wrapper.get('[role="alert"]').text()).toContain(
-      "multimodal.parsing.defaultModels.document",
-    );
+    const wrapper = await openDiagnostics(document, declarations, "default_provider");
+    expect(wrapper.get(".issue-path").text()).toBe("multimodal.parsing.default_models.document");
+    expect(wrapper.get(".issue-alias").text()).toBe("primary");
     expect(document.multimodal.parsing.default_models.document).toBe("primary");
     document.multimodal.parsing.default_models.document = "reader";
     await nextTick();
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(wrapper.find(".issue-toggle, .config-issue").exists()).toBe(false);
     wrapper.unmount();
   });
 
@@ -143,9 +147,7 @@ describe("model selection entry contracts", () => {
       global: {
         stubs: {
           SettingsTreeWorkspace: slotStub,
-          ElScrollbar: slotStub,
-          ElBreadcrumb: true,
-          ElBreadcrumbItem: true,
+          ...formStubs,
         },
       },
     });

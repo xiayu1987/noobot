@@ -15,6 +15,7 @@ export const zhCNMessages = {
   },
   runtimeParams: runtimeParamsZhCN,
   configDiagnostics: {
+    count: "{count} 个问题",
     correctionHint: "以下配置需要修正，原值已保留，仅影响依赖它的操作。修正后保存即可恢复。",
     INVALID_TOOL_BINDING_CONFIG: "工具名称绑定无效，请检查名称格式和重复绑定",
     MODEL_REFERENCE_NOT_FOUND: "模型不可用（要求：{requirement}）",

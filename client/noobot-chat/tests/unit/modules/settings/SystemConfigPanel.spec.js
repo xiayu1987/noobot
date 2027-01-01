@@ -4,17 +4,21 @@
  * SPDX-License-Identifier: MIT
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { flushPromises, shallowMount } from "@vue/test-utils";
+import { nextTick, reactive } from "vue";
+import { flushPromises, mount, shallowMount } from "@vue/test-utils";
+import { ElAlert } from "element-plus";
 import SystemConfigPanel from "../../../../src/modules/settings/panels/SystemConfigPanel.vue";
 import ConfigParamsPanel from "../../../../src/modules/settings/panels/ConfigParamsPanel.vue";
 import ConfigDocumentForm from "../../../../src/modules/settings/components/ConfigDocumentForm.vue";
 import {
   CONFIG_DOCUMENT_SCOPE,
   CONFIG_STRUCTURE,
+  diagnoseConfigDocument,
   isConfigNodeEditable,
 } from "@noobot/agent-config-protocol";
 import {
   buildConfigNavTree,
+  indexConfigIssues,
   findConfigNavTrail,
   ensureConfigNavContainer,
   resolveConfigNavContainer,
@@ -53,6 +57,155 @@ async function setup(fetcher, active = true) {
 }
 
 describe("system configuration", () => {
+  it("separates notices from actionable diagnostics and clears resolved issues", async () => {
+    const document = reactive({
+      default_provider: "retired",
+      tools: { bindings: { read_file: { bindingName: "bad.name" } } },
+    });
+    const scope = CONFIG_DOCUMENT_SCOPE.GLOBAL;
+    const activePath = "workspace_root";
+    const slot = { template: "<div><slot /></div>" };
+    wrapper = mount(ConfigDocumentForm, {
+      props: { document, scope, activePath, notice: "Restart required" },
+      global: {
+        components: { ElAlert },
+        stubs: {
+          transition: false,
+          SettingsTreeWorkspace: { template: '<div><slot name="editor-right"/><slot /></div>' },
+          SettingsActionGroup: true,
+          ElTooltip: slot,
+          ElIcon: slot,
+          ElButton: slot,
+          ElScrollbar: slot,
+          ElBreadcrumb: true,
+          ElBreadcrumbItem: true,
+          BaseModelPicker: true,
+          ElTag: true,
+          ElCheckbox: true,
+          ElInputNumber: true,
+          ElSelect: true,
+          ElOption: true,
+          ElSwitch: true,
+          ElInput: true,
+          ConfigValueEditor: true,
+        },
+      },
+    });
+    expect(wrapper.get('[role="status"]').attributes("aria-label")).toBe("Restart required");
+    expect(wrapper.find('.section-body [role="alert"]').exists()).toBe(false);
+    expect(wrapper.findAll(".config-issue")).toHaveLength(0);
+    await wrapper.get(".issue-toggle").trigger("click");
+    const issues = wrapper.findAll(".config-issue");
+    expect(issues).toHaveLength(2);
+    expect(issues[0].text()).toContain("retired");
+    expect(issues[0].text()).toContain("default_provider");
+    expect(issues[1].text()).toContain("configDiagnostics.INVALID_TOOL_BINDING_CONFIG");
+    expect(issues[1].findAll("code")).toHaveLength(1);
+    await issues[0].trigger("click");
+    expect(wrapper.emitted("select-path").at(-1)).toEqual(["default_provider"]);
+    await wrapper.setProps({ activePath: "default_provider" });
+    expect(wrapper.findAll('.config-field [role="alert"]')).toHaveLength(1);
+    expect(wrapper.get(".field-issue").text()).toContain("retired");
+    const providerEditor = wrapper.getComponent({ name: "ConfigSectionEditor" });
+    await wrapper.setProps({
+      scope: CONFIG_DOCUMENT_SCOPE.USER,
+      declarations: {},
+      activePath: "tools/bindings/read_file",
+    });
+    expect(wrapper.get(".field-issue").text()).toContain("INVALID_TOOL_BINDING_CONFIG");
+    expect(wrapper.findAll('.section-body [role="alert"]')).toHaveLength(1);
+    expect(providerEditor.exists()).toBe(false);
+    const binding = wrapper.getComponent({ name: "ConfigSectionEditor" }).props("container");
+    binding.bindingName = "read_file";
+    await nextTick();
+    expect(wrapper.find(".field-issue").exists()).toBe(false);
+    await wrapper.get(".issue-toggle").trigger("click");
+    expect(wrapper.findAll(".config-issue")).toHaveLength(1);
+    expect(wrapper.get(".config-issue").text()).toContain("retired");
+    await wrapper.setProps({
+      declarations: { providers: { retired: { model: "restored", used_for_conversation: true } } },
+    });
+    expect(wrapper.find(".issue-toggle").exists()).toBe(false);
+    expect(document.default_provider).toBe("retired");
+    expect(wrapper.find(".config-issue, .field-issue").exists()).toBe(false);
+    expect(wrapper.find('[role="status"]').exists()).toBe(true);
+    const draft = {};
+    const activeSection = "multimodal/parsing/default_models";
+    await wrapper.setProps({ document: draft, scope, activePath: activeSection });
+    expect(draft).toEqual({});
+    const editor = wrapper.getComponent({ name: "ConfigSectionEditor" });
+    editor.props("container").audio = "chosen";
+    expect(draft).toEqual({ multimodal: { parsing: { default_models: { audio: "chosen" } } } });
+  });
+
+  it("counts ancestors and preserves dotted IDs and scalar collection keys", () => {
+    const tree = buildConfigNavTree(
+      {
+        scenarios: { definitions: { a: {}, "a.b": {} } },
+        plugins: { harness: { stepModels: { "x.y": "missing" } } },
+        tools: { bindings: { read_file: {} } },
+      },
+      CONFIG_DOCUMENT_SCOPE.GLOBAL,
+    );
+    const { counts, entries } = indexConfigIssues(
+      tree,
+      [
+        ["scenarios", "definitions", "a.b", "model"],
+        ["plugins", "harness", "stepModels", "x.y"],
+        ["tools", "bindings", "read_file", "bindingName"],
+        ["multimodal", "parsing", "default_models", "audio"],
+        ["multimodal", "parsing", "default_models", "video"],
+      ].map((segments) => ({ segments })),
+    );
+    expect(entries[0]).toMatchObject({ section: "scenarios/definitions/a.b", field: "model" });
+    expect(entries[1]).toMatchObject({ section: "plugins/harness/stepModels", field: "x.y" });
+    expect(entries[2]).toMatchObject({ section: "tools/bindings/read_file", field: "bindingName" });
+    expect(counts.get("multimodal")).toBe(2);
+    expect(counts.get("multimodal/parsing/default_models")).toBe(2);
+    expect(counts.has("scenarios/definitions/a")).toBe(false);
+  });
+
+  it("only targets scalar rows present in the editable collection", () => {
+    const stepModels = { active: "missing" };
+    const document = { plugins: { harness: { stepModels } } };
+    const issues = [{ segments: ["plugins", "harness", "stepModels", "active"] }];
+    const locate = () =>
+      indexConfigIssues(buildConfigNavTree(document, CONFIG_DOCUMENT_SCOPE.GLOBAL), issues)
+        .entries[0];
+    expect(locate().field).toBe("active");
+    delete stepModels.active;
+    expect(locate()).toMatchObject({ section: "plugins/harness/stepModels", field: null });
+  });
+
+  it("routes escaped binding IDs to their own draft and rechecks only remaining issues", () => {
+    const bindings = { "a/b": { bindingName: "bad.name" }, "a~1b": {} };
+    const document = { tools: { bindings } };
+    const tree = buildConfigNavTree(document, CONFIG_DOCUMENT_SCOPE.GLOBAL);
+    const { entries } = indexConfigIssues(tree, diagnoseConfigDocument(document));
+    expect(entries.map(({ section }) => section)).toEqual([
+      "tools/bindings/a~1b",
+      "tools/bindings/a~01b",
+    ]);
+    const trail = findConfigNavTrail(tree, entries[0].section);
+    const draft = resolveConfigNavContainer(document, trail);
+    expect(draft).toBe(bindings["a/b"]);
+    draft.bindingName = "valid_name";
+    expect(diagnoseConfigDocument(document).map(({ segments }) => segments)).toEqual([
+      ["tools", "bindings", "a~1b"],
+    ]);
+  });
+
+  it("distinguishes a binding field from a tool ID with the same display path", () => {
+    const bindings = { a: { bindingName: "bad.name" }, "a.bindingName": {} };
+    const document = { tools: { bindings } };
+    const tree = buildConfigNavTree(document, CONFIG_DOCUMENT_SCOPE.GLOBAL);
+    const { entries } = indexConfigIssues(tree, diagnoseConfigDocument(document));
+    expect(entries[0].path).toBe(entries[1].path);
+    expect(entries[0].id).not.toBe(entries[1].id);
+    expect(entries[0]).toMatchObject({ section: "tools/bindings/a", field: "bindingName" });
+    expect(entries[1]).toMatchObject({ section: "tools/bindings/a.bindingName", field: null });
+  });
+
   it("loads on activation and saves the complete global document with version and tool catalog", async () => {
     const fetcher = vi
       .fn()

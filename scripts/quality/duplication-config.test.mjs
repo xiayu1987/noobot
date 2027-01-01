@@ -22,7 +22,7 @@ test("duplication ignore rules retain configured file types and source exclusion
   );
 });
 
-test("duplication scans skip package and import declarations while retaining Kotlin implementation clones", async () => {
+test("duplication scans skip declarations and label padding but detect Kotlin and batch clones", async () => {
   const root = path.resolve(import.meta.dirname, "../..");
   const config = JSON.parse(await readFile(path.join(root, "jscpd-config.json"), "utf8"));
   const require = createRequire(import.meta.url);
@@ -57,9 +57,24 @@ test("duplication scans skip package and import declarations while retaining Kot
       execFileSync(process.execPath, [cli, source, "--config", configFile], { stdio: "pipe" });
       return JSON.parse(await readFile(path.join(output, "jscpd-report.json"), "utf8"));
     };
+    const padding = `${":".repeat(78)}\r\n`.repeat(20);
+    await writeFile(path.join(source, "wrapper.bat"), `goto run\r\n${padding}:run\r\n`);
     await writeFile(path.join(source, "First.kt"), `${declarations}\nclass First\n`);
     await writeFile(path.join(source, "Second.kt"), `${declarations}\nclass Second\n`);
     assert.equal((await scan()).statistics.total.clones, 0);
+    const commands = Array.from({ length: 24 }, (_, i) => `set variable${i}=value${i}`).join(
+      "\r\n",
+    );
+    for (const name of ["first.bat", "second.bat"]) {
+      await writeFile(path.join(source, name), `${padding}${commands}\r\n`);
+    }
+    const batch = await scan();
+    assert.ok(
+      batch.duplicates.some(
+        ({ firstFile, secondFile }) =>
+          firstFile.name.endsWith(".bat") && firstFile.name !== secondFile.name,
+      ),
+    );
     const implementation = Array.from(
       { length: 24 },
       (_, index) => `    println("operation ${index}")`,
@@ -73,11 +88,10 @@ test("duplication scans skip package and import declarations while retaining Kot
       `${declarations}\nfun second() {\n${implementation}\n}\n`,
     );
     const report = await scan();
-    assert.ok(report.statistics.total.clones > 0);
+    const kotlin = report.duplicates.filter(({ firstFile }) => firstFile.name.endsWith(".kt"));
+    assert.ok(kotlin.length > 0);
     assert.ok(
-      report.duplicates.every(
-        ({ firstFile, secondFile }) => firstFile.start > 26 && secondFile.start > 26,
-      ),
+      kotlin.every(({ firstFile, secondFile }) => firstFile.start > 26 && secondFile.start > 26),
     );
   } finally {
     await rm(temporary, { recursive: true, force: true });

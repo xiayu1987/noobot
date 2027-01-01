@@ -40,21 +40,23 @@ export function resolveToolBindingName(toolId, bindings = {}) {
 
 export function diagnoseToolBindingConfig(bindings = {}) {
   const issues = [];
-  const invalid = (path, message) =>
+  const root = ["tools", "bindings"];
+  const invalid = (segments, message) =>
     issues.push(
       Object.freeze({
         code: "INVALID_TOOL_BINDING_CONFIG",
-        path,
+        segments: Object.freeze(segments),
+        path: segments.join("."),
         message,
       }),
     );
   if (!isPlainObject(bindings)) {
-    invalid("tools.bindings", "tools.bindings must be an object");
+    invalid(root, "tools.bindings must be an object");
     return Object.freeze(issues);
   }
   const names = new Map();
   for (const [toolId, entry] of Object.entries(bindings)) {
-    const path = `tools.bindings.${toolId}`;
+    const path = [...root, toolId];
     if (!toolId.trim()) {
       invalid(path, "tool identity must be a non-empty string");
       continue;
@@ -64,17 +66,17 @@ export function diagnoseToolBindingConfig(bindings = {}) {
       Object.keys(entry).length !== 1 ||
       !Object.hasOwn(entry, "bindingName")
     ) {
-      invalid(path, `${path} requires only bindingName`);
+      invalid(path, `${path.join(".")} requires only bindingName`);
       continue;
     }
     const name = entry.bindingName;
     if (typeof name !== "string" || !NAME_PATTERN.test(name)) {
-      invalid(`${path}.bindingName`, `invalid tool bindingName for ${toolId}`);
+      invalid([...path, "bindingName"], `invalid tool bindingName for ${toolId}`);
       continue;
     }
     if (names.has(name)) {
       invalid(
-        `${path}.bindingName`,
+        [...path, "bindingName"],
         `duplicate tool bindingName ${name}: ${names.get(name)}, ${toolId}`,
       );
     }

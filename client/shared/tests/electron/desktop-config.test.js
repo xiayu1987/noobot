@@ -355,14 +355,14 @@ test("packaged desktop setup selects library models and new users inherit them f
       userDataPath: fixture.userDataPath,
     });
     assert.equal(
-      state.superAdmin.modelOptions.some((item) => item.alias === "gemini_3_7_flash"),
+      state.superAdmin.modelOptions.some((item) => item.alias === "gemini_3_8_flash"),
       true,
     );
     assert.equal(
       state.superAdmin.modelOptions.some((item) => item.alias === "openai" && !item.library),
       true,
     );
-    const gemini = state.superAdmin.modelOptions.find((item) => item.alias === "gemini_3_7_flash");
+    const gemini = state.superAdmin.modelOptions.find((item) => item.alias === "gemini_3_8_flash");
     assert.equal(gemini.supplier, "Google");
     assert.ok(gemini.inputModalities.includes("audio"));
     assert.equal(Object.hasOwn(gemini, "api_key"), false);
@@ -376,7 +376,7 @@ test("packaged desktop setup selects library models and new users inherit them f
       userId: "owner",
       connectCode: "secret",
       language: "en-US",
-      model: "gemini_3_7_flash",
+      model: "gemini_3_8_flash",
     });
     const newUserConfigPath = path.join(state.workspaceRootPath, "owner", "config.json");
     await mkdir(path.dirname(newUserConfigPath), { recursive: true });
@@ -389,9 +389,9 @@ test("packaged desktop setup selects library models and new users inherit them f
     const globalConfig = JSON.parse(await readFile(state.globalConfigPath, "utf8"));
     const defaultUserConfig = JSON.parse(await readFile(newUserConfigPath, "utf8"));
     for (const config of [globalConfig, defaultUserConfig]) {
-      assert.equal(config.default_provider, "gemini_3_7_flash");
-      assert.equal(config.providers["gemini_3_7_flash"].model, "gemini-3.7-flash");
-      assert.equal(config.providers["gemini_3_7_flash"].api_key, "${GEMINI_API_KEY}");
+      assert.equal(config.default_provider, "gemini_3_8_flash");
+      assert.equal(config.providers["gemini_3_8_flash"].model, "gemini-3.8-flash");
+      assert.equal(config.providers["gemini_3_8_flash"].api_key, "${GEMINI_API_KEY}");
     }
     assert.equal(globalConfig.providers.openai.model, "gpt");
     assert.equal(defaultUserConfig.providers.openai, undefined);

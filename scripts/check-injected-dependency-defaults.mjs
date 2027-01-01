@@ -8,7 +8,7 @@ import path from "node:path";
 import {
   addHit,
   defineCheck,
-  emptyMeasurement,
+  emptyRuleMeasurements,
   runCheckWhenMain,
 } from "./quality/check-protocol.mjs";
 import { parseSource, snippet, walk } from "./quality/source-ast.mjs";
@@ -35,43 +35,29 @@ function isEmptyDependencyBag(param) {
   );
 }
 
-export function findEmptyDependencyBags(source, filename = "source.js") {
-  const hits = [];
-  walk(parseSource(source, filename), null, (node) => {
-    if (!FUNCTION_TYPES.has(node.type)) return;
-    for (const param of node.params) {
-      if (isEmptyDependencyBag(param)) hits.push(snippet(source, param));
+export function measureSource(source, filename, measurements = emptyRuleMeasurements(CHECK)) {
+  function record(rule, node) {
+    const { line, code } = snippet(source, node);
+    addHit(measurements[rule], { file: filename, line, message: code });
+  }
+  function inspectParameters(params) {
+    for (const param of params) {
+      if (isEmptyDependencyBag(param)) record("emptyDependencyBag", param);
     }
-  });
-  return hits;
-}
-
-export function findOptionalDependencyCalls(source, filename = "source.js") {
-  const hits = [];
+  }
   walk(parseSource(source, filename), null, (node) => {
+    if (FUNCTION_TYPES.has(node.type)) return inspectParameters(node.params);
     if (node.type === "CallExpression" && node.optional && node.callee.type === "Identifier") {
-      hits.push(snippet(source, node));
+      record("optionalDependencyCall", node);
+      return;
     }
-  });
-  return hits;
-}
-
-export function findFetcherFallbacks(source, filename = "source.js") {
-  const hits = [];
-  walk(parseSource(source, filename), null, (node) => {
     const isFallback = node.type === "LogicalExpression" && ["||", "??"].includes(node.operator);
     if (isFallback && node.left.type === "Identifier" && FETCHER_NAME.test(node.left.name)) {
-      hits.push(snippet(source, node));
+      record("fetcherFallback", node);
     }
   });
-  return hits;
+  return measurements;
 }
-
-const RULE_FINDERS = Object.freeze({
-  emptyDependencyBag: findEmptyDependencyBags,
-  optionalDependencyCall: findOptionalDependencyCalls,
-  fetcherFallback: findFetcherFallbacks,
-});
 
 export function includesFile(file) {
   return file.startsWith(CLIENT_SOURCE_PREFIX) && !isTestFilePath(file);
@@ -82,16 +68,10 @@ async function measure() {
     repositoryRoot: root,
     extensions: [".js", ".mjs", ".vue"],
   });
-  const measurements = Object.fromEntries(
-    Object.keys(RULE_FINDERS).map((rule) => [rule, emptyMeasurement()]),
-  );
+  const measurements = emptyRuleMeasurements(CHECK);
   for (const file of files.filter(includesFile)) {
     const source = await readFile(path.join(root, file), "utf8");
-    for (const [rule, find] of Object.entries(RULE_FINDERS)) {
-      for (const { line, code } of find(source, file)) {
-        addHit(measurements[rule], { file, line, message: code });
-      }
-    }
+    measureSource(source, file, measurements);
   }
   return measurements;
 }

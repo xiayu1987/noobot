@@ -168,7 +168,6 @@ const editorActions = computed(() => [
     command: "save",
     label: translate("settings.save"),
     type: "primary",
-    className: "primary-btn",
     loading: saving.value,
     disabled: !paramsReady.value || !props.connected || revisionChanged.value,
   },

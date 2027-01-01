@@ -378,7 +378,13 @@ describe("useMessagePreview markdown copy", () => {
   });
 
   it("renders message rich copy with the same options as the message body", () => {
-    document.execCommand = vi.fn(() => true);
+    const setData = vi.fn();
+    document.execCommand = (command) => {
+      const event = new Event(command, { cancelable: true });
+      event.clipboardData = { setData };
+      document.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
     const renderMarkdown = vi.fn(() => "<p>body</p>");
     const notify = vi.fn();
     const attachmentRefIndex = new Map();
@@ -397,6 +403,8 @@ describe("useMessagePreview markdown copy", () => {
       ...context,
       translate: expect.any(Function),
     });
+    expect(setData).toHaveBeenCalledWith("text/plain", "body");
+    expect(setData).toHaveBeenCalledWith("text/html", expect.stringContaining("body</p>"));
     expect(notify).toHaveBeenCalledWith({ type: "success", message: "Copied as HTML page" });
   });
 

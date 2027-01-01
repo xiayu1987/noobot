@@ -25,26 +25,3 @@
   font-size: var(--noobot-font-size-xs);
   line-height: var(--noobot-line-height-compact);
 }
-
-.noobot-primary-pill-action {
-  border: 1px solid color-mix(in srgb, var(--noobot-accent) 42%, transparent);
-  background: color-mix(in srgb, var(--noobot-accent) 10%, transparent);
-  color: var(--noobot-accent);
-  font-weight: var(--noobot-font-weight-semibold);
-  filter: none;
-  transition:
-    border-color var(--noobot-motion-fast),
-    background var(--noobot-motion-fast),
-    box-shadow var(--noobot-motion-fast);
-}
-
-.noobot-primary-pill-action:hover {
-  filter: none;
-  border-color: color-mix(in srgb, var(--noobot-accent) 62%, transparent);
-  background: color-mix(in srgb, var(--noobot-accent) 16%, transparent);
-}
-
-.noobot-primary-pill-action:active {
-  filter: none;
-  background: color-mix(in srgb, var(--noobot-accent) 12%, transparent);
-}

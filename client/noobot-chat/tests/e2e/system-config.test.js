@@ -25,6 +25,7 @@ import {
   SYSTEM_CONFIG_PARAMS_ACTIVATION as ACTIVATION,
   SYSTEM_CONFIG_PARAMS_ACTIVATION_API,
 } from "@noobot/agent-config-protocol";
+import { resolveModelLibraryProvider } from "@noobot/model-protocol";
 
 test(
   "system config edits persist through the real API in both languages",
@@ -42,7 +43,10 @@ test(
       JSON.stringify({
         workspaceRoot: "/initial",
         partitionSessionStorage: createTestPartitionStorageBudget(),
-        providers: { gpt_6_2_sol: { model: "gpt-6.2-sol" } },
+        providers: {
+          gpt_6_2_sol: { model: "gpt-6.2-sol" },
+          happywan: resolveModelLibraryProvider("happywan"),
+        },
         multimodal,
         security: {
           execution_isolation: { sandbox: { image: "noobot:initial" } },
@@ -102,7 +106,7 @@ test(
     await server.listen();
     const browser = await chromium.launch({ headless: true });
     try {
-      const page = await browser.newPage();
+      const page = await browser.newPage({ hasTouch: true });
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__system-config`);
@@ -173,11 +177,51 @@ test(
         await field("connect_code").locator(".el-input__password").click();
         await expect(code).toHaveAttribute("type", "password");
         await code.fill(password);
-        const diagnostics = page.getByRole("alert").filter({ hasText: "gpt_6_2_sol" });
+        await expect(page.locator(".section-body [role=alert]")).toHaveCount(0);
+        const summary = page.getByRole("button", {
+          name: locale === "zh-CN" ? "4 个问题" : "Issues: 4",
+        });
+        const desktop = page.viewportSize();
+        await page.setViewportSize({ width: locale === "zh-CN" ? 320 : 390, height: 720 });
+        const theme = locale === "zh-CN" ? "light" : "dark";
+        await page.evaluate((value) => {
+          document.documentElement.dataset.theme = value;
+        }, theme);
+        await expect(summary).toHaveAttribute("aria-expanded", "false");
+        await summary.tap();
+        const inline = page.locator(".editor-body .inline-issues");
+        await expect(inline.locator(".config-issue")).toHaveCount(4);
+        await expect(page.locator(".el-popper .config-issue:visible")).toHaveCount(0);
+        assert.ok((await summary.boundingBox()).height >= 44);
+        await inline
+          .locator(".issue-alias")
+          .first()
+          .evaluate((el) => {
+            el.textContent = "long_alias_".repeat(20);
+          });
+        assert.ok(await inline.evaluate((el) => el.scrollWidth <= el.clientWidth));
+        await summary.tap();
+        await expect(inline).toHaveCount(0);
+        await summary.tap();
+        await inline.getByText("missing_model", { exact: true }).tap();
+        await expect(inline).toHaveCount(0);
+        await expect(field("video").getByRole("alert")).toBeInViewport();
+        await page.setViewportSize(desktop);
+        await expect(page.locator(".issue-toggle")).toHaveCount(1);
+        await expect(page.locator(".inline-issues")).toHaveCount(0);
+        await summary.click();
+        const diagnostics = page.locator(".config-issue");
         const capabilityMismatch =
           locale === "zh-CN" ? "模型能力不匹配" : "Model capability mismatch";
         await expect(diagnostics.getByText(capabilityMismatch)).toHaveCount(3);
-        await expect(diagnostics).toContainText("missing_model");
+        await diagnostics.filter({ hasText: "missing_model" }).click();
+        await expect(field("video").getByRole("alert")).toContainText("missing_model");
+        await expect(field("image").getByRole("alert")).toContainText(capabilityMismatch);
+        await expect(
+          page.locator(
+            '.el-tree-node[data-key="multimodal"] > .el-tree-node__content .issue-count',
+          ),
+        ).toHaveText("4");
         const saved = page.waitForResponse((response) => response.request().method() === "PUT");
         await page.getByRole("button", { name: saveLabel, exact: true }).click();
         const response = await saved;
@@ -213,7 +257,9 @@ test(
         await page.reload();
         await selectSection("workspace_root");
         await expect(input).toHaveValue(nextPath);
+        await summary.click();
         await expect(diagnostics.getByText(capabilityMismatch)).toHaveCount(3);
+        await summary.click();
         await selectSection("security/execution_isolation/sandbox");
         await expect(field("image").locator("input")).toHaveValue(image);
         await selectSection("partitionSessionStorage/journalLimits");
@@ -228,6 +274,25 @@ test(
         await selectSection("security/path_policy/roles/super_admin/host");
         await expect(field("access").locator(".el-select")).toContainText(hostAccess);
       }
+      await page.locator(".issue-toggle").click();
+      await page.locator(".config-issue").filter({ hasText: "missing_model" }).click();
+      await field("video").locator(".model-picker-trigger").click();
+      await page
+        .locator(".model-picker-option strong")
+        .filter({ hasText: /^happywan$/ })
+        .click();
+      await expect(field("video").getByRole("alert")).toHaveCount(0);
+      const saved = page.waitForResponse((response) => response.request().method() === "PUT");
+      await page.getByRole("button", { name: /^(保存|Save)$/ }).click();
+      assert.equal((await saved).status(), 200);
+      const persisted = JSON.parse(await readFile(filePath, "utf8"));
+      assert.equal(persisted.multimodal.generation.default_models.video, "happywan");
+      await page.reload();
+      await page.locator(".issue-toggle").click();
+      await expect(page.locator(".config-issue")).toHaveCount(3);
+      await expect(page.locator(".issue-alias")).toHaveText(Array(3).fill("gpt_6_2_sol"));
+      await selectSection("multimodal/generation/default_models");
+      await expect(field("video").locator(".model-picker-trigger")).toContainText("happywan");
       assert.deepEqual(errors, []);
     } finally {
       await browser.close();

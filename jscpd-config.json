@@ -17,6 +17,7 @@
     "**/service/config/global.config.example.json"
   ],
   "ignorePattern": [
+    "(?m)^:{2,}\\r?$",
     "(?m)^[ \\t]*(?:package|import)[ \\t]+[A-Za-z_`][A-Za-z0-9_`]*(?:\\.[A-Za-z_`*][A-Za-z0-9_`*]*)*(?:[ \\t]+as[ \\t]+[A-Za-z_`][A-Za-z0-9_`]*)?[ \\t]*;?[ \\t]*\\r?$"
   ],
   "minLines": 5,

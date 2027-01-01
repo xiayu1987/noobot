@@ -107,14 +107,13 @@ const editorActions = computed(() => [
   {
     command: "download",
     label: translate("settings.download"),
-    className: "dark-btn noobot-flat-soft-btn",
+    type: "default",
     disabled: !activePath.value,
   },
   {
     command: "save",
     label: translate("settings.save"),
     type: "primary",
-    className: "primary-btn",
     loading: saving.value,
     disabled: !activePath.value || !isTextFile.value,
   },

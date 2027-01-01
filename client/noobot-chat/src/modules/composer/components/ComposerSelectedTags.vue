@@ -32,10 +32,7 @@ function onRemoveUpload(clientAttachmentId) {
     "
     class="selected-connectors-row"
   >
-    <span
-      v-if="selectedScenarioLabel"
-      class="selected-connector-name selected-scenario-name noobot-inline-pill is-primary"
-    >
+    <span v-if="selectedScenarioLabel" class="selected-connector-name noobot-soft-badge is-primary">
       {{ translate("composer.botScenario") }}: {{ selectedScenarioLabel }}
     </span>
     <span
@@ -48,7 +45,7 @@ function onRemoveUpload(clientAttachmentId) {
     <span
       v-for="(pluginLabel, pluginIndex) in selectedPluginLabels"
       :key="`plugin-${pluginLabel}-${pluginIndex}`"
-      class="selected-connector-name selected-plugin-name noobot-inline-pill is-plugin"
+      class="selected-connector-name noobot-soft-badge is-warning"
     >
       {{ pluginLabel }}
     </span>
@@ -88,19 +85,13 @@ function onRemoveUpload(clientAttachmentId) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--noobot-text-secondary);
   padding: var(--noobot-space-2xs) var(--noobot-space-lg);
   font-size: var(--noobot-font-size-md);
   font-weight: var(--noobot-font-weight-medium);
 }
 
-.selected-scenario-name {
-  border-color: color-mix(in srgb, var(--noobot-accent) 28%, transparent);
-}
-
-.selected-plugin-name {
-  border-color: color-mix(in srgb, var(--noobot-accent) 32%, transparent);
-  background: color-mix(in srgb, var(--noobot-accent) 10%, transparent);
+.selected-connector-name.noobot-inline-pill {
+  color: var(--noobot-text-secondary);
 }
 
 .selected-attachment-name {

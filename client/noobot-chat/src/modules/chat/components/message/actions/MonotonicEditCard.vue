@@ -537,14 +537,14 @@ button.monotonic-attachment-preview {
   gap: var(--noobot-space-xs);
   width: 100%;
   padding: var(--noobot-space-md);
-  border-radius: var(--noobot-radius-sm);
+  border-radius: var(--noobot-btn-radius);
   border: 1px dashed var(--noobot-panel-border);
   background: transparent;
   color: var(--noobot-text-main);
   font-size: var(--noobot-font-size-md);
-  font-weight: var(--noobot-font-weight-medium);
+  font-weight: var(--noobot-btn-font-weight);
   cursor: pointer;
-  transition: var(--noobot-transition-colors);
+  transition: var(--noobot-btn-transition);
 }
 
 .monotonic-add-attachment-btn:hover:not(:disabled) {
@@ -555,8 +555,7 @@ button.monotonic-attachment-preview {
 
 .monotonic-add-attachment-btn:disabled {
   cursor: not-allowed;
-  opacity: 0.6;
-  border-color: var(--noobot-panel-border);
+  opacity: var(--noobot-btn-disabled-opacity);
 }
 
 .monotonic-edit-footer {

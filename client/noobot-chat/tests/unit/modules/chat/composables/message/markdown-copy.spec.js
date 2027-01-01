@@ -25,6 +25,38 @@ afterEach(() => {
 });
 
 describe("handleCopyMarkdown", () => {
+  it("命令返回成功但没有触发复制事件时不报告成功", () => {
+    document.execCommand = () => true;
+    const notify = vi.fn();
+    handleCopyMarkdown({ markdownText: "abc", translate, notify, rich: false });
+    expect(notify).toHaveBeenCalledExactlyOnceWith({
+      type: "error",
+      message: "t:message.clipboardUnavailable",
+    });
+    expect(document.querySelector("textarea")).toBeNull();
+  });
+
+  it("富文本写入中断时透传失败并释放监听器和选区节点", () => {
+    const event = new Event("copy", { cancelable: true });
+    const setData = vi.fn((type) => {
+      if (type === "text/html") throw new Error("HTML rejected");
+    });
+    event.clipboardData = { setData };
+    document.execCommand = () => {
+      document.dispatchEvent(event);
+      return true;
+    };
+    const notify = vi.fn();
+    handleCopyMarkdown({ markdownText: "x", html: "<p>x</p>", translate, notify, rich: true });
+    expect(notify).toHaveBeenCalledExactlyOnceWith({
+      type: "error",
+      message: "t:message.copyFormatFailed: HTML rejected",
+    });
+    document.dispatchEvent(event);
+    expect(setData).toHaveBeenCalledTimes(2);
+    expect(document.querySelector("textarea")).toBeNull();
+  });
+
   it("text/plain 写入原始 Markdown，text/html 写入渲染结果", () => {
     const written = installExecCommand({ succeeded: true });
     const notify = vi.fn();

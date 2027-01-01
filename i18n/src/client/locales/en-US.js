@@ -15,6 +15,7 @@ export const enUSMessages = {
   },
   runtimeParams: runtimeParamsEnUS,
   configDiagnostics: {
+    count: "Issues: {count}",
     correctionHint:
       "These settings need correction. Values are preserved; only dependent operations are blocked. Correct and save to restore them.",
     INVALID_TOOL_BINDING_CONFIG:

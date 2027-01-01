@@ -71,16 +71,8 @@
     "date": "2026-10-07",
     "source": "https://www.anthropic.com/claude-haiku-5-5"
   },
-  "gemini-4-argon": {
-    "date": "2026-10-13",
-    "source": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-argon/"
-  },
   "gemini-3.8-flash": {
     "date": "2026-09-02",
-    "source": "https://ai.google.dev/gemini-api/docs/deprecations"
-  },
-  "gemini-3.7-flash": {
-    "date": "2026-08-13",
     "source": "https://ai.google.dev/gemini-api/docs/deprecations"
   },
   "deepseek-v4-pro": {
@@ -226,5 +218,41 @@
   "gemini-nano-banana-3": {
     "date": "2026-12-08",
     "source": "https://ai.google.dev/gemini-api/docs/changelog"
+  },
+  "gemini-helium": {
+    "date": "2026-12-18",
+    "source": "https://aistudio.google.com/docs/changelog"
+  },
+  "glm-5.4": {
+    "date": "2026-12-02",
+    "source": "https://docs.bigmodel.cn/cn/update/new-releases"
+  },
+  "deepseek-flash": {
+    "date": "2026-09-10",
+    "source": "https://www.deepseek.com/en/news/deepseek-v4-1-flash/"
+  },
+  "claude-opus-5-6": {
+    "date": "2026-12-21",
+    "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6"
+  },
+  "claude-sonnet-5-6": {
+    "date": "2026-12-21",
+    "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6"
+  },
+  "kimi-k3.2-flash": {
+    "date": "2026-12-21",
+    "source": "https://www.kimi.com/code/docs/en/kimi-code/whats-new.html"
+  },
+  "qwen-image-3.5": {
+    "date": "2026-12-30",
+    "source": "https://help.aliyun.com/zh/model-studio/newly-released-models"
+  },
+  "happywan": {
+    "date": "2026-12-07",
+    "source": "https://help.aliyun.com/zh/model-studio/newly-released-models"
+  },
+  "happywan-prime": {
+    "date": "2026-12-07",
+    "source": "https://help.aliyun.com/zh/model-studio/newly-released-models"
   }
 }

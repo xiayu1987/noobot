@@ -139,11 +139,14 @@ function emitPreview() {
         </span>
         <span
           v-else-if="showPluginBadge"
-          class="attachment-owner-badge noobot-soft-badge is-plugin"
+          class="attachment-owner-badge noobot-soft-badge is-warning"
         >
           {{ translate("message.pluginAttachment") }}
         </span>
-        <span v-else-if="showAgentBadge" class="attachment-owner-badge noobot-soft-badge is-agent">
+        <span
+          v-else-if="showAgentBadge"
+          class="attachment-owner-badge noobot-soft-badge is-primary"
+        >
           {{ translate("message.agentAttachment") }}
         </span>
       </div>

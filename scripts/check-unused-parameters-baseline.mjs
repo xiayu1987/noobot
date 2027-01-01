@@ -29,13 +29,18 @@ export function createUnusedParameterLinter(repositoryRoot = root) {
   });
 }
 
+function measureFile(measurement, file, messages) {
+  for (const { fatal, ruleId, line, message } of messages) {
+    if (fatal) throw new SyntaxError(`${file}:${line} ${message}`);
+    if (ruleId === UNUSED_VARS_RULE_ID) addHit(measurement, { file, line, message });
+  }
+}
+
 export function measureLintResults(results, repositoryRoot = root) {
   const measurement = emptyMeasurement();
   for (const result of results) {
     const file = qualityReportPath(repositoryRoot, result.filePath);
-    for (const { ruleId, line, message } of result.messages) {
-      if (ruleId === UNUSED_VARS_RULE_ID) addHit(measurement, { file, line, message });
-    }
+    measureFile(measurement, file, result.messages);
   }
   return measurement;
 }

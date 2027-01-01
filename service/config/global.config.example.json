@@ -1,5 +1,5 @@
 {
-  "model_library_version": 6,
+  "model_library_version": 8,
   "workspace_root": "../workspace",
   "workspace_template_path": "../user-template/default-user",
   "partitionSessionStorage": {
@@ -326,31 +326,6 @@
           "support_scope": []
         }
       }
-    },
-    "gemini_3_7_flash": {
-      "is_custom": false,
-      "enabled": true,
-      "used_for_conversation": true,
-      "api_key": "${GEMINI_API_KEY}",
-      "base_url": "${GEMINI_API_ADDRESS}",
-      "model": "gemini-3.7-flash",
-      "prompt_cache_fields": [],
-      "reasoning_effort": "medium",
-      "tool_reasoning_effort": "medium",
-      "reasoning_effort_options": ["low", "medium", "high"],
-      "reasoning_effort_parameter": "reasoning_effort",
-      "description": "Google's stable Flash model for coding, agentic workflows, and multimodal analysis",
-      "multimodal_parsing": {
-        "enabled": true,
-        "input_modalities": ["image", "document", "audio", "video"]
-      },
-      "multimodal_generation": {
-        "support_generation": {
-          "enabled": false,
-          "support_scope": []
-        }
-      },
-      "supplier": "Google"
     },
     "deepseek_v4_pro": {
       "is_custom": false,
@@ -967,6 +942,31 @@
       },
       "supplier": "MiniMax"
     },
+    "gemini_helium": {
+      "supplier": "Google",
+      "is_custom": false,
+      "enabled": true,
+      "used_for_conversation": true,
+      "api_key": "${GEMINI_API_KEY}",
+      "base_url": "${GEMINI_API_ADDRESS}",
+      "model": "gemini-helium",
+      "prompt_cache_fields": [],
+      "reasoning_effort": "high",
+      "tool_reasoning_effort": "high",
+      "reasoning_effort_options": ["minimal", "low", "medium", "high", "xhigh"],
+      "reasoning_effort_parameter": "reasoning_effort",
+      "description": "Google Gemini Helium for multimodal reasoning and tool use",
+      "multimodal_parsing": {
+        "enabled": true,
+        "input_modalities": ["image", "document", "audio", "video"]
+      },
+      "multimodal_generation": {
+        "support_generation": {
+          "enabled": false,
+          "support_scope": []
+        }
+      }
+    },
     "gemini_4_neon": {
       "supplier": "Google",
       "is_custom": false,
@@ -1041,31 +1041,6 @@
           "support_scope": []
         }
       }
-    },
-    "gemini_4_argon": {
-      "is_custom": false,
-      "enabled": true,
-      "used_for_conversation": true,
-      "api_key": "${GEMINI_API_KEY}",
-      "base_url": "${GEMINI_API_ADDRESS}",
-      "model": "gemini-4-argon",
-      "prompt_cache_fields": [],
-      "reasoning_effort": "medium",
-      "tool_reasoning_effort": "medium",
-      "reasoning_effort_options": ["low", "medium", "high"],
-      "reasoning_effort_parameter": "reasoning_effort",
-      "description": "Google Gemini 4 Argon flagship reasoning model with a unified 1M context window",
-      "multimodal_parsing": {
-        "enabled": true,
-        "input_modalities": ["image", "document", "audio", "video"]
-      },
-      "multimodal_generation": {
-        "support_generation": {
-          "enabled": false,
-          "support_scope": []
-        }
-      },
-      "supplier": "Google"
     },
     "qwen3_7_flash": {
       "is_custom": false,
@@ -1827,6 +1802,167 @@
           "enabled": true,
           "support_scope": ["image"],
           "api_type": "gemini_interactions"
+        }
+      },
+      "reasoning_effort": "none",
+      "tool_reasoning_effort": "none",
+      "reasoning_effort_options": ["none"],
+      "reasoning_effort_parameter": "reasoning_effort"
+    },
+    "claude_opus_5_6": {
+      "supplier": "Anthropic",
+      "is_custom": false,
+      "enabled": true,
+      "used_for_conversation": true,
+      "api_key": "${ANTHROPIC_API_KEY}",
+      "base_url": "${ANTHROPIC_API_ADDRESS}",
+      "model": "claude-opus-5-6",
+      "prompt_cache_fields": ["cache_control"],
+      "reasoning_effort": "medium",
+      "tool_reasoning_effort": "medium",
+      "reasoning_effort_options": ["low", "medium", "high", "xhigh", "max"],
+      "reasoning_effort_parameter": "reasoning_effort",
+      "description": "Anthropic Claude Opus 5.6 for coding and visual reasoning",
+      "capabilities": {
+        "web_search": true
+      },
+      "multimodal_parsing": {
+        "enabled": true,
+        "input_modalities": ["image", "document"]
+      },
+      "multimodal_generation": {
+        "support_generation": {
+          "enabled": false,
+          "support_scope": []
+        }
+      }
+    },
+    "claude_sonnet_5_6": {
+      "supplier": "Anthropic",
+      "is_custom": false,
+      "enabled": true,
+      "used_for_conversation": true,
+      "api_key": "${ANTHROPIC_API_KEY}",
+      "base_url": "${ANTHROPIC_API_ADDRESS}",
+      "model": "claude-sonnet-5-6",
+      "prompt_cache_fields": ["cache_control"],
+      "reasoning_effort": "medium",
+      "tool_reasoning_effort": "medium",
+      "reasoning_effort_options": ["low", "medium", "high", "xhigh", "max"],
+      "reasoning_effort_parameter": "reasoning_effort",
+      "description": "Anthropic Claude Sonnet 5.6 for coding and visual reasoning",
+      "capabilities": {
+        "web_search": true
+      },
+      "multimodal_parsing": {
+        "enabled": true,
+        "input_modalities": ["image", "document"]
+      },
+      "multimodal_generation": {
+        "support_generation": {
+          "enabled": false,
+          "support_scope": []
+        }
+      }
+    },
+    "kimi_k3_2_flash": {
+      "supplier": "Moonshot",
+      "is_custom": false,
+      "enabled": true,
+      "used_for_conversation": true,
+      "api_key": "${MOONSHOT_API_KEY}",
+      "base_url": "${MOONSHOT_API_ADDRESS}",
+      "model": "kimi-k3.2-flash",
+      "prompt_cache_fields": [],
+      "reasoning_effort": "max",
+      "tool_reasoning_effort": "max",
+      "reasoning_effort_options": ["low", "medium", "high", "xhigh", "max"],
+      "reasoning_effort_parameter": "reasoning_effort",
+      "description": "Moonshot Kimi K3.2 Flash for fast multimodal agent workflows",
+      "multimodal_parsing": {
+        "enabled": true,
+        "input_modalities": ["image", "video"]
+      },
+      "multimodal_generation": {
+        "support_generation": {
+          "enabled": false,
+          "support_scope": []
+        }
+      }
+    },
+    "qwen_image_3_5": {
+      "supplier": "Alibaba",
+      "is_custom": false,
+      "enabled": true,
+      "used_for_conversation": false,
+      "api_key": "${DASHSCOPE_API_KEY}",
+      "base_url": "${DASHSCOPE_NATIVE_API_ADDRESS}",
+      "model": "qwen-image-3.5",
+      "prompt_cache_fields": [],
+      "description": "Alibaba Qwen Image 3.5 for image generation and editing",
+      "multimodal_parsing": {
+        "enabled": false,
+        "input_modalities": []
+      },
+      "multimodal_generation": {
+        "support_generation": {
+          "enabled": true,
+          "support_scope": ["image"],
+          "api_type": "dashscope_multimodal"
+        }
+      },
+      "reasoning_effort": "none",
+      "tool_reasoning_effort": "none",
+      "reasoning_effort_options": ["none"],
+      "reasoning_effort_parameter": "reasoning_effort"
+    },
+    "happywan": {
+      "supplier": "Alibaba",
+      "is_custom": false,
+      "enabled": true,
+      "used_for_conversation": false,
+      "api_key": "${DASHSCOPE_API_KEY}",
+      "base_url": "${DASHSCOPE_NATIVE_API_ADDRESS}",
+      "model": "happywan",
+      "prompt_cache_fields": [],
+      "description": "Alibaba HappyWan for text and image to video generation",
+      "multimodal_parsing": {
+        "enabled": false,
+        "input_modalities": []
+      },
+      "multimodal_generation": {
+        "support_generation": {
+          "enabled": true,
+          "support_scope": ["video"],
+          "api_type": "dashscope_video",
+          "input_mode": "auto"
+        }
+      },
+      "reasoning_effort": "none",
+      "tool_reasoning_effort": "none",
+      "reasoning_effort_options": ["none"],
+      "reasoning_effort_parameter": "reasoning_effort"
+    },
+    "happywan_prime": {
+      "supplier": "Alibaba",
+      "is_custom": false,
+      "enabled": true,
+      "used_for_conversation": false,
+      "api_key": "${DASHSCOPE_API_KEY}",
+      "base_url": "${DASHSCOPE_NATIVE_API_ADDRESS}",
+      "model": "happywan-prime",
+      "prompt_cache_fields": [],
+      "description": "Alibaba HappyWan Prime for text and image to video generation",
+      "multimodal_parsing": {
+        "enabled": false,
+        "input_modalities": []
+      },
+      "multimodal_generation": {
+        "support_generation": {
+          "enabled": true,
+          "support_scope": ["video"],
+          "api_type": "dashscope_video",
+          "input_mode": "auto"
         }
       },
       "reasoning_effort": "none",

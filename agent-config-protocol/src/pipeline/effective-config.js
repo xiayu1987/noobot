@@ -8,11 +8,13 @@ import {
   resolveDefaultModelLibraryProvider,
   resolveModelLibraryProvider,
 } from "@noobot/model-protocol";
-import { normalizeKnownConfigKeys } from "../normalization/keys.js";
 import { resolveBuiltinScenarios } from "../policy/scenario-policy.js";
 import { sanitizeUserConfig } from "../policy/user-override.js";
 import { CONFIG_NODE_ACCESS, USER_CONFIG_MERGE_MODE } from "../contract/repair.js";
-import { MODEL_PROVIDER_AGENT_CONFIG_CONTRACT } from "../contract/config-structure.js";
+import {
+  MODEL_PROVIDER_AGENT_CONFIG_CONTRACT,
+  normalizeKnownConfigKeys,
+} from "../contract/config-structure.js";
 import { isFunction, text } from "@noobot/shared/value";
 
 function projectProviderFields(provider, access) {

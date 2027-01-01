@@ -28,7 +28,7 @@ test(
         `<!doctype html>
       <div id="app"></div><script type="module">
       import { createApp, h, ref } from 'vue';
-      import { ElInput, ElSelect, ElOption, ElInputNumber, ElCheckbox, ElRadio } from 'element-plus';
+      import { ElInput, ElSelect, ElOption, ElInputNumber, ElCheckbox, ElRadio, ElSlider, ElFormItem } from 'element-plus';
       import 'element-plus/dist/index.css';
       import '${req.url.includes("startup") ? "fixture-startup-style" : "/src/shared/styles/style.css"}';
       createApp({ setup() {
@@ -38,14 +38,18 @@ test(
           h('div', { id: 'tokens', style: {
             backgroundColor: 'var(--noobot-panel-muted)', color: 'var(--noobot-text-secondary)',
             border: '1px solid var(--noobot-panel-border)', opacity: 'var(--noobot-control-disabled-opacity)',
+            boxShadow: 'var(--noobot-focus-ring)', outlineColor: 'var(--noobot-status-error)',
           }}),
-          h(ElInput, { id: 'input', modelValue: 'Value', disabled: disabled.value }),
+          h(ElFormItem, { error: disabled.value ? '' : 'Invalid' }, () =>
+            h(ElInput, { id: 'input', modelValue: 'Value', disabled: disabled.value })),
           h(ElInput, { id: 'textarea', type: 'textarea', modelValue: 'Value', disabled: disabled.value }),
           h(ElSelect, { id: 'select', modelValue: 'value', disabled: disabled.value }, () =>
             h(ElOption, { label: 'Value', value: 'value' })),
           h(ElInputNumber, { id: 'number', modelValue: 1, min: 1, max: 2, disabled: disabled.value }),
           h(ElCheckbox, { id: 'checkbox', modelValue: false, disabled: disabled.value }, () => 'Checkbox'),
           h(ElRadio, { id: 'radio', modelValue: '', value: 'value', disabled: disabled.value }, () => 'Radio'),
+          h(ElSlider, { modelValue: 50 }),
+          h(ElSlider, { modelValue: 50, class: 'noobot-slider--compact' }),
         ]);
       }}).mount('#app');
       </script>`,
@@ -80,6 +84,8 @@ test(
               color: style.color,
               border: style.borderColor,
               opacity: style.opacity,
+              ring: style.boxShadow,
+              error: style.outlineColor,
             };
           });
           for (const selector of [
@@ -105,9 +111,22 @@ test(
           }
           await page.locator("#toggle").click();
           const input = page.locator("#input");
-          await input.focus();
           const wrapper = page.locator(".el-input__wrapper").filter({ has: input });
-          await expect(wrapper).not.toHaveCSS("box-shadow", "none");
+          for (const selector of [
+            ".el-input__wrapper",
+            ".el-textarea__inner",
+            ".el-select__wrapper",
+          ]) {
+            for (const control of await page.locator(selector).all()) {
+              await control.hover();
+              await expect(control).toHaveCSS("box-shadow", "none");
+            }
+          }
+          await wrapper.hover();
+          await expect(wrapper).toHaveCSS("border-color", tokens.error);
+          await input.focus();
+          await expect(wrapper).toHaveCSS("border-color", tokens.error);
+          await expect(wrapper).toHaveCSS("box-shadow", tokens.ring);
           await expect(page.locator(".el-select__wrapper")).toHaveCSS("opacity", "1");
           const decrease = page.locator(".el-input-number__decrease");
           assert.ok(
@@ -115,6 +134,21 @@ test(
           );
           await decrease.hover();
           await expect(decrease).toHaveCSS("color", tokens.color);
+          const number = page.locator(".el-input-number .el-input__wrapper");
+          await expect(number).toHaveCSS("box-shadow", "none");
+          await page.locator("#number").focus();
+          await expect(number).toHaveCSS("box-shadow", tokens.ring);
+          await page.keyboard.press("Tab");
+          const sliders = page.getByRole("slider");
+          await expect(sliders).toHaveCount(2);
+          for (const slider of await sliders.all()) {
+            const thumb = slider.locator(".el-slider__button");
+            await expect(thumb).toHaveCSS("box-shadow", "none");
+            await slider.focus();
+            await expect(thumb).toHaveCSS("box-shadow", tokens.ring);
+            await slider.blur();
+            await expect(thumb).toHaveCSS("box-shadow", "none");
+          }
         }
       }
     }

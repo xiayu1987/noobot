@@ -5,7 +5,7 @@
  */
 import { afterEach, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
-import ElementPlus from "element-plus";
+import ElementPlus, { ElDropdownItem } from "element-plus";
 import ChatMainHeader from "../../../src/app/shell/ChatMainHeader.vue";
 import SettingsActionGroup from "../../../src/modules/settings/components/SettingsActionGroup.vue";
 import WorkspaceResourceToolbar from "../../../src/modules/settings/components/WorkspaceResourceToolbar.vue";
@@ -25,13 +25,32 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("shares settings commands and busy states between buttons and menu items", async () => {
+  const actions = [
+    { command: "reload", label: "Reload", type: "default" },
+    { command: "save", label: "Save", type: "primary", loading: true },
+    { command: "download", label: "Download", type: "default", disabled: true },
+  ];
+  wrapper = mount(SettingsActionGroup, { props: { actions }, global: { plugins: [ElementPlus] } });
+  const buttons = wrapper.findAll(".desktop-actions button");
+  expect(buttons[0].classes()).toContain("noobot-flat-soft-btn");
+  expect(buttons[1].classes()).toContain("el-button--primary");
+  expect(buttons[1].classes()).not.toContain("noobot-flat-soft-btn");
+  expect(buttons.map((button) => button.element.disabled)).toEqual([false, true, true]);
+  await buttons[0].trigger("click");
+  expect(wrapper.emitted("command")).toEqual([["reload"]]);
+  const items = wrapper.findAllComponents(ElDropdownItem);
+  expect(items.map((item) => item.props("command"))).toEqual(actions.map((a) => a.command));
+  expect(items.map((item) => item.props("disabled"))).toEqual([false, true, true]);
+});
+
 it.each([
   ["desktop settings", ChatMainHeader, {}, ".settings-dropdown button", "width"],
   ["mobile settings", ChatMainHeader, {}, ".mobile-header-actions button", "height"],
   [
     "settings actions",
     SettingsActionGroup,
-    { actions: [{ command: "save", label: "Save" }] },
+    { actions: [{ command: "save", label: "Save", type: "primary" }] },
     ".mobile-actions button",
     "width",
   ],

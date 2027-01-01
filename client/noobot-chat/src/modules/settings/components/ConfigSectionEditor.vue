@@ -28,7 +28,7 @@ const props = defineProps({
   declarations: { type: Object, default: null },
 });
 
-const emit = defineEmits(["open-entry", "changed"]);
+const emit = defineEmits(["open-entry"]);
 const { translate } = useLocale();
 const KIND = CONFIG_FORM_NODE_KIND;
 const newEntryKey = ref("");
@@ -49,7 +49,6 @@ const unknownFields = computed(() => {
 const entries = computed(() => configEntryNodes(props.node, props.container));
 const scalarEntries = computed(() => entries.value.filter((item) => !isConfigGroupNode(item.node)));
 const groupEntries = computed(() => entries.value.filter((item) => isConfigGroupNode(item.node)));
-const rawFieldNode = computed(() => ({ ...props.node, key: props.node.key }));
 
 function addCollectionEntry() {
   const key = text(newEntryKey.value);
@@ -58,19 +57,16 @@ function addCollectionEntry() {
     props.container[key] = defaultValueForConfigNode(props.node.entry);
   }
   newEntryKey.value = "";
-  emit("changed");
 }
 
 function addArrayItem() {
   if (!Array.isArray(props.container)) return;
   props.container.push(defaultValueForConfigNode(props.node.item));
-  emit("changed");
 }
 
 function removeEntry(key) {
   if (Array.isArray(props.container)) props.container.splice(Number(key), 1);
   else if (props.container) delete props.container[key];
-  emit("changed");
 }
 
 function entryLabel(key) {
@@ -106,12 +102,14 @@ function entryLabel(key) {
 
     <ConfigFieldControl
       v-if="isLeaf"
-      :node="rawFieldNode"
+      :node="node"
       :container="container"
       :document="document"
       :declaration-container="declaration"
       :declarations="declarations"
-    />
+    >
+      <slot name="issues" :field="node.key" />
+    </ConfigFieldControl>
 
     <div v-if="leafFields.length" class="field-list">
       <ConfigFieldControl
@@ -122,7 +120,9 @@ function entryLabel(key) {
         :document="document"
         :declaration-container="declaration"
         :declarations="declarations"
-      />
+      >
+        <slot name="issues" :field="field.key" />
+      </ConfigFieldControl>
     </div>
 
     <div v-if="unknownFields.length" role="alert" class="entry-list">
@@ -148,7 +148,9 @@ function entryLabel(key) {
           :document="document"
           :declaration-container="declaration"
           :declarations="declarations"
-        />
+        >
+          <slot name="issues" :field="String(entry.key)" />
+        </ConfigFieldControl>
         <el-button
           class="icon-btn danger-text noobot-icon-button noobot-flat-inline-icon-btn"
           size="small"

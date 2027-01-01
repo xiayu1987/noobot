@@ -16,12 +16,12 @@ archives = root / 'build/adb-compliance'
 digests = {
     'libadb': '8cdb9b909991ab96da211b293175357345c9d727a22221f36b8d573da7bb1de8',
     'boringssl': DIGEST,
-    'conscrypt': 'accb532497f7c6479555396bb424745ff103e2fb9d50c27621a2ab5343aaeeac',
+    'conscrypt': '541aabaf6e1e5ccc51bff541fc63bacacc08c1a2510730ec83c47e82b762fa9d',
 }
 parts = ['''Noobot Android wireless debugging components
 libadb-android 3.1.1 (Apache 2.0 option, with individual notices below),
 modified by Noobot for TLS authentication, privacy and BoringSSL pairing in prepare-adb.py.
-Conscrypt Android 2.5.3 (Apache 2.0) and Bouncy Castle bcprov-jdk15to18 1.87.
+Conscrypt Android 2.10.0 (Apache 2.0) and Bouncy Castle bcprov-jdk15to18 1.87.
 ''', 'BoringSSL libcrypto (SPAKE2) ' + REVISION]
 for name, digest in digests.items():
     path = archives / (name + '.zip')

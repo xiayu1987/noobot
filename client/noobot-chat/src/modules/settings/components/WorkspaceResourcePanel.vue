@@ -103,7 +103,7 @@ const loadAllNode = (node, resolve, reject) => loadDirectoryNode(node, resolve, 
         >
           <div class="dir-inner-actions">
             <el-button
-              class="dark-btn noobot-action-btn noobot-flat-soft-btn"
+              class="noobot-action-btn noobot-flat-soft-btn"
               size="small"
               :loading="syncing"
               :disabled="loadingTree || loadingFile || saving || resetting"
@@ -113,7 +113,9 @@ const loadAllNode = (node, resolve, reject) => loadDirectoryNode(node, resolve, 
               {{ translate("settings.syncConfig") }}
             </el-button>
             <el-button
-              class="danger-btn noobot-action-btn"
+              class="noobot-action-btn"
+              type="danger"
+              plain
               size="small"
               :loading="resetting"
               :disabled="loadingTree || loadingFile || saving || syncing"
@@ -156,7 +158,7 @@ const loadAllNode = (node, resolve, reject) => loadDirectoryNode(node, resolve, 
         >
           <div class="dir-inner-actions">
             <el-button
-              class="dark-btn noobot-action-btn noobot-flat-soft-btn"
+              class="noobot-action-btn noobot-flat-soft-btn"
               size="small"
               :loading="syncingAll"
               :disabled="
@@ -168,7 +170,9 @@ const loadAllNode = (node, resolve, reject) => loadDirectoryNode(node, resolve, 
               {{ translate("settings.syncConfig") }}
             </el-button>
             <el-button
-              class="danger-btn noobot-action-btn"
+              class="noobot-action-btn"
+              type="danger"
+              plain
               size="small"
               :loading="resettingAll"
               :disabled="

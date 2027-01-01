@@ -11,7 +11,7 @@ import {
   isPlainObject,
 } from "./configStructureContract.js";
 
-export const CONFIG_NAV_SEPARATOR = "/";
+const CONFIG_NAV_SEPARATOR = "/";
 
 const GROUP_KINDS = Object.freeze([
   CONFIG_FORM_NODE_KIND.OBJECT,
@@ -70,15 +70,6 @@ export function configEntryNodes(node, value) {
   return [];
 }
 
-function configChildGroups(node, value) {
-  if (node?.kind === CONFIG_FORM_NODE_KIND.OBJECT) {
-    return (node.children || [])
-      .filter((child) => isConfigGroupNode(child))
-      .map((child) => ({ node: child, key: child.key }));
-  }
-  return configEntryNodes(node, value).filter((entry) => isConfigGroupNode(entry.node));
-}
-
 export function configLeafFields(node) {
   if (node?.kind !== CONFIG_FORM_NODE_KIND.OBJECT) return [];
   return (node.children || []).filter(
@@ -87,12 +78,23 @@ export function configLeafFields(node) {
 }
 
 function buildNavNode({ node, key, container, parentPath }) {
-  const path = parentPath ? `${parentPath}${CONFIG_NAV_SEPARATOR}${key}` : String(key);
+  const segment = String(key).replaceAll("~", "~0").replaceAll("/", "~1");
+  const path = parentPath ? `${parentPath}${CONFIG_NAV_SEPARATOR}${segment}` : segment;
   const value = readValue(container, key);
-  const children = configChildGroups(node, value).map((child) =>
-    buildNavNode({ ...child, container: value, parentPath: path }),
-  );
-  return { path, key, node, exists: value !== undefined, children };
+  const children = [];
+  const scalarKeys = new Set();
+  const entries =
+    node.kind === CONFIG_FORM_NODE_KIND.OBJECT
+      ? node.children.map((child) => ({ node: child, key: child.key }))
+      : configEntryNodes(node, value);
+  for (const entry of entries) {
+    if (isConfigGroupNode(entry.node)) {
+      children.push(buildNavNode({ ...entry, container: value, parentPath: path }));
+    } else if (isConfigContainerNode(node)) {
+      scalarKeys.add(String(entry.key));
+    }
+  }
+  return { path, key, node, exists: value !== undefined, children, scalarKeys };
 }
 
 export function buildConfigNavTree(document = {}, scope) {
@@ -106,6 +108,7 @@ export function findConfigNavTrail(tree = [], path = "") {
   if (!target) return [];
   for (const navNode of tree) {
     if (navNode.path === target) return [navNode];
+    if (!target.startsWith(navNode.path + CONFIG_NAV_SEPARATOR)) continue;
     const childTrail = findConfigNavTrail(navNode.children, target);
     if (childTrail.length) return [navNode, ...childTrail];
   }
@@ -114,6 +117,41 @@ export function findConfigNavTrail(tree = [], path = "") {
 
 export function firstConfigNavPath(tree = []) {
   return tree[0]?.path || "";
+}
+
+export function indexConfigIssues(tree, issues) {
+  const counts = new Map();
+  const children = new Map();
+  const leafKeys = new Map();
+  function hasLeaf(node, key) {
+    if (node?.kind !== CONFIG_FORM_NODE_KIND.OBJECT) return false;
+    if (!leafKeys.has(node)) leafKeys.set(node, new Set(configLeafFields(node).map((n) => n.key)));
+    return leafKeys.get(node).has(key);
+  }
+  const entries = issues.map((issue) => {
+    let nodes = tree;
+    let target;
+    let depth = 0;
+    for (const segment of issue.segments) {
+      if (!children.has(nodes)) children.set(nodes, new Map(nodes.map((n) => [String(n.key), n])));
+      const match = children.get(nodes).get(String(segment));
+      if (!match) break;
+      target = match;
+      counts.set(match.path, (counts.get(match.path) || 0) + 1);
+      depth++;
+      nodes = match.children;
+    }
+    const remaining = String(issue.segments[depth]);
+    let field = null;
+    if (target && !isConfigGroupNode(target.node)) field = target.key;
+    else if (
+      depth + 1 === issue.segments.length &&
+      (target?.scalarKeys.has(remaining) || hasLeaf(target?.node, remaining))
+    )
+      field = remaining;
+    return { ...issue, id: JSON.stringify(issue.segments), section: target?.path, field };
+  });
+  return { counts, entries };
 }
 
 export function resolveConfigNavContainer(document, trail = []) {

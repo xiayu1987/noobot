@@ -99,6 +99,9 @@ test("exemption usage is scoped by rule and kind and reports unused entries", ()
   const check = defineCheck(spec());
   const usage = createExemptionUsage(check);
   assert.equal(usage.covers("a", EXEMPTION_KINDS.PATH_PREFIX, "vendor/y.js"), true);
+  assert.equal(usage.covers("a", exemption.kind, "vendor-copy/y.js"), false);
+  assert.equal(usage.exempts("a", exemption.kind, "legacy/x.js.map"), false);
+  assert.equal(usage.covers("a", exemption.kind, "legacy/x.js"), true);
   assert.deepEqual(usage.staleEntries(), ["vendor a vendor/", "vendor a legacy/x.js"]);
   assert.equal(usage.exempts("b", EXEMPTION_KINDS.PATH_PREFIX, "vendor/y.js"), false);
   assert.equal(usage.exempts("a", EXEMPTION_KINDS.PROPERTY_NAME, "vendor/y.js"), false);

@@ -31,6 +31,14 @@ summary,
   color: var(--noobot-text-strong);
 }
 
+:focus-visible {
+  --noobot-focus-current-offset: var(--noobot-focus-outline-offset);
+}
+
+:where([role="tab"], .noobot-focus-inset):focus-visible {
+  --noobot-focus-current-offset: var(--noobot-focus-outline-inset);
+}
+
 :where(
   a,
   button,
@@ -40,9 +48,5 @@ summary,
   [tabindex]:not([tabindex="-1"])
 ):focus-visible {
   outline: var(--noobot-focus-outline);
-  outline-offset: var(--noobot-focus-outline-offset);
-}
-
-:where([role="tab"], .noobot-focus-inset):focus-visible {
-  outline-offset: var(--noobot-focus-outline-inset);
+  outline-offset: var(--noobot-focus-current-offset);
 }

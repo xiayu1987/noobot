@@ -8,42 +8,40 @@ import { execFile } from "node:child_process";
 import os from "node:os";
 import test from "node:test";
 import { promisify } from "node:util";
-import {
-  CHECK,
-  findEmptyDependencyBags,
-  findFetcherFallbacks,
-  findOptionalDependencyCalls,
-  includesFile,
-} from "./check-injected-dependency-defaults.mjs";
+import { CHECK, includesFile, measureSource } from "./check-injected-dependency-defaults.mjs";
+
+const count = (rule, source) => measureSource(source, "source.js")[rule].total;
 
 test("counts whole-bag empty object defaults on destructured parameters", () => {
-  assert.equal(findEmptyDependencyBags("function f({ a, b } = {}) {}").length, 1);
-  assert.equal(findEmptyDependencyBags("const f = ({ a } = {}) => a;").length, 1);
-  assert.equal(findEmptyDependencyBags("export function f(x, { fetcher } = {}) {}").length, 1);
+  assert.equal(count("emptyDependencyBag", "function f({ a, b } = {}) {}"), 1);
+  assert.equal(count("emptyDependencyBag", "const f = ({ a } = {}) => a;"), 1);
+  assert.equal(count("emptyDependencyBag", "export function f(x, { fetcher } = {}) {}"), 1);
 });
 
 test("ignores required bags and non-empty or non-pattern defaults", () => {
-  assert.equal(findEmptyDependencyBags("function f({ a, b }) {}").length, 0);
-  assert.equal(findEmptyDependencyBags("function f(options = {}) {}").length, 0);
-  assert.equal(findEmptyDependencyBags("function f({ a } = { a: 1 }) {}").length, 0);
+  assert.equal(count("emptyDependencyBag", "function f({ a, b }) {}"), 0);
+  assert.equal(count("emptyDependencyBag", "function f(options = {}) {}"), 0);
+  assert.equal(count("emptyDependencyBag", "function f({ a } = { a: 1 }) {}"), 0);
 });
 
 test("counts optional calls on bare identifiers only", () => {
-  assert.equal(findOptionalDependencyCalls("notify?.({ type: 'error' });").length, 1);
-  assert.equal(findOptionalDependencyCalls("navigateToLastMessage();").length, 0);
-  assert.equal(findOptionalDependencyCalls("client.log?.(record);").length, 0);
+  assert.equal(count("optionalDependencyCall", "notify?.({ type: 'error' });"), 1);
+  assert.equal(count("optionalDependencyCall", "navigateToLastMessage();"), 0);
+  assert.equal(count("optionalDependencyCall", "client.log?.(record);"), 0);
 });
 
 test("counts fetcher fallbacks that swap the request channel", () => {
-  assert.equal(findFetcherFallbacks("const run = fetcher || fetch;").length, 1);
-  assert.equal(findFetcherFallbacks("const run = authFetch ?? globalThis.fetch;").length, 1);
-  assert.equal(findFetcherFallbacks("const value = options || {};").length, 0);
+  assert.equal(count("fetcherFallback", "const run = fetcher || fetch;"), 1);
+  assert.equal(count("fetcherFallback", "const run = authFetch ?? globalThis.fetch;"), 1);
+  assert.equal(count("fetcherFallback", "const value = options || {};"), 0);
 });
 
 test("parses Vue single-file components", () => {
-  const source = "<script setup>\nfunction f({ a } = {}) { a?.(); }\n</script>\n";
-  assert.equal(findEmptyDependencyBags(source, "Panel.vue").length, 1);
-  assert.equal(findOptionalDependencyCalls(source, "Panel.vue").length, 1);
+  const source = "<script setup>\nfunction f({ a } = {}) { a?.(fetcher || fetch); }\n</script>\n";
+  const result = measureSource(source, "Panel.vue");
+  assert.deepEqual(result.emptyDependencyBag.samples, ["Panel.vue:2 { a } = {}"]);
+  assert.deepEqual(result.optionalDependencyCall.samples, ["Panel.vue:2 a?.(fetcher || fetch)"]);
+  assert.deepEqual(result.fetcherFallback.samples, ["Panel.vue:2 fetcher || fetch"]);
 });
 
 test("scopes the check to client production sources", () => {

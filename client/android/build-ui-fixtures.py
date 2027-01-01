@@ -9,8 +9,8 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parent
 SDK = Path(os.environ['ANDROID_HOME'])
-TOOLS = SDK / 'build-tools/35.0.0'
-PLATFORM = SDK / 'platforms/android-35/android.jar'
+TOOLS = SDK / 'build-tools/37.0.0'
+PLATFORM = SDK / 'platforms/android-37.0/android.jar'
 OUTPUT = ROOT / 'build/ui-fixtures'
 OUTPUT.mkdir(parents=True, exist_ok=True)
 

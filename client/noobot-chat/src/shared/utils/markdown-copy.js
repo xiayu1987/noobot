@@ -3,14 +3,10 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { text } from "@noobot/shared/value";
+import { isFunction, text } from "@noobot/shared/value";
 import BASE_TOKENS from "@noobot/client-shared/styles/tokens/base.css?raw";
 import TYPOGRAPHY_TOKENS from "@noobot/client-shared/styles/tokens/typography.css?raw";
-import SURFACE_TOKENS from "@noobot/client-shared/styles/tokens/core/surface.css?raw";
-import ACCENT_TOKENS from "@noobot/client-shared/styles/tokens/core/accent.css?raw";
 import LAYOUT_TOKENS from "@noobot/client-shared/styles/tokens/core/layout.css?raw";
-import BUTTON_TOKENS from "@noobot/client-shared/styles/tokens/core/button.css?raw";
-import PANEL_TOKENS from "@noobot/client-shared/styles/tokens/core/panel.css?raw";
 
 export const MARKDOWN_COPY_ERROR_CODES = Object.freeze({
   noCopyableContent: "noCopyableContent",
@@ -24,59 +20,25 @@ function markdownCopyError(code) {
   return error;
 }
 
-function stripBackgroundStylesFromHtml(htmlContent = "") {
+const MARKDOWN_EXPORT_TOKENS = [BASE_TOKENS, TYPOGRAPHY_TOKENS, LAYOUT_TOKENS].join("\n");
+
+function applyInlineStylesForCopy(htmlContent) {
   const wrapper = document.createElement("div");
-  wrapper.innerHTML = String(htmlContent || "");
-  const allElements = wrapper.querySelectorAll("*");
-  for (const elementNode of allElements) {
-    const styleText = text(elementNode.getAttribute("style"));
-    if (!styleText) continue;
-    const keptStyleRules = styleText
-      .split(";")
-      .map((styleRule) => styleRule.trim())
-      .filter(Boolean)
-      .filter((styleRule) => {
-        const ruleName = text(styleRule.split(":")[0]).toLowerCase();
-        return ruleName !== "background" && ruleName !== "background-color";
-      });
-    if (keptStyleRules.length) {
-      elementNode.setAttribute("style", keptStyleRules.join("; "));
-    } else {
-      elementNode.removeAttribute("style");
-    }
+  wrapper.className = "markdown-export-container";
+  wrapper.innerHTML = htmlContent;
+  for (const node of wrapper.querySelectorAll("[style]")) {
+    node.style.removeProperty("background");
+    node.style.removeProperty("background-color");
+    if (!node.style.length) node.removeAttribute("style");
   }
-  return wrapper.innerHTML;
-}
-
-const MARKDOWN_EXPORT_TOKENS = [
-  BASE_TOKENS,
-  TYPOGRAPHY_TOKENS,
-  SURFACE_TOKENS,
-  ACCENT_TOKENS,
-  LAYOUT_TOKENS,
-  BUTTON_TOKENS,
-  PANEL_TOKENS,
-].join("\n");
-
-function applyInlineStylesForCopy(htmlContent = "") {
-  const wrapper = document.createElement("div");
-  wrapper.innerHTML = String(htmlContent || "");
-  const setStyle = (elementNode, styleMap = {}) => {
-    if (!elementNode) return;
-    const mergedStyles = Object.entries(styleMap)
-      .filter(([, styleValue]) => styleValue !== null && styleValue !== undefined)
-      .map(([styleKey, styleValue]) => `${styleKey}: ${styleValue}`)
-      .join("; ");
-    if (!mergedStyles) return;
-    const originalStyles = text(elementNode.getAttribute("style"));
-    elementNode.setAttribute(
-      "style",
-      originalStyles ? `${originalStyles}; ${mergedStyles}` : mergedStyles,
-    );
+  const setStyle = (elementNode, styleMap) => {
+    for (const [property, value] of Object.entries(styleMap)) {
+      elementNode.style.setProperty(property, value);
+    }
   };
 
   wrapper.querySelectorAll("p").forEach((elementNode) => {
-    setStyle(elementNode, { margin: "0 0 12px 0" });
+    setStyle(elementNode, { margin: "0 0 var(--noobot-space-lg)" });
   });
   wrapper.querySelectorAll("a").forEach((elementNode) => {
     setStyle(elementNode, { color: "var(--noobot-base-blue-600)", "text-decoration": "none" });
@@ -87,28 +49,27 @@ function applyInlineStylesForCopy(htmlContent = "") {
       color: "var(--noobot-base-slate-200)",
       border: "1px solid var(--noobot-base-slate-200)",
       "border-radius": "var(--noobot-radius-xs)",
-      padding: "12px",
+      padding: "var(--noobot-space-lg)",
       "overflow-x": "auto",
-      margin: "12px 0",
+      margin: "var(--noobot-space-lg) 0",
     });
   });
   wrapper.querySelectorAll("code").forEach((elementNode) => {
+    const block = elementNode.closest("pre");
     setStyle(elementNode, {
-      background: "var(--noobot-base-slate-100)",
-      color: "var(--noobot-base-slate-900)",
-      padding: "2px 6px",
+      background: block ? "transparent" : "var(--noobot-base-slate-100)",
+      color: block ? "inherit" : "var(--noobot-base-slate-900)",
+      padding: block ? "0" : "var(--noobot-space-3xs) var(--noobot-space-xs)",
+      "font-size": "var(--noobot-font-size-sm)",
       "border-radius": "var(--noobot-radius-xs)",
       "font-family": "var(--noobot-font-mono)",
     });
-  });
-  wrapper.querySelectorAll("pre code").forEach((elementNode) => {
-    setStyle(elementNode, { background: "transparent", padding: "0", color: "inherit" });
   });
   wrapper.querySelectorAll("table").forEach((elementNode) => {
     setStyle(elementNode, {
       width: "100%",
       "border-collapse": "collapse",
-      margin: "12px 0",
+      margin: "var(--noobot-space-lg) 0",
       "font-size": "var(--noobot-font-size-md)",
       border: "1px solid var(--noobot-base-slate-200)",
     });
@@ -116,7 +77,7 @@ function applyInlineStylesForCopy(htmlContent = "") {
   wrapper.querySelectorAll("th, td").forEach((elementNode) => {
     setStyle(elementNode, {
       border: "1px solid var(--noobot-base-slate-200)",
-      padding: "8px 10px",
+      padding: "var(--noobot-space-sm) var(--noobot-space-md)",
       "text-align": "left",
       "vertical-align": "top",
     });
@@ -128,15 +89,22 @@ function applyInlineStylesForCopy(htmlContent = "") {
     });
   });
   wrapper.querySelectorAll("ul, ol").forEach((elementNode) => {
-    setStyle(elementNode, { margin: "8px 0 12px 20px", "padding-left": "16px" });
+    setStyle(elementNode, {
+      margin: "var(--noobot-space-sm) 0 var(--noobot-space-lg) var(--noobot-export-inset)",
+      "padding-left": "var(--noobot-space-xl)",
+    });
   });
   wrapper.querySelectorAll("li").forEach((elementNode) => {
-    setStyle(elementNode, { margin: "4px 0", "line-height": "var(--noobot-line-height-loose)" });
+    setStyle(elementNode, {
+      margin: "var(--noobot-space-2xs) 0",
+      "line-height": "var(--noobot-line-height-loose)",
+    });
   });
   wrapper.querySelectorAll(".mermaid").forEach((elementNode) => {
     setStyle(elementNode, {
-      margin: "12px 0",
-      padding: "10px",
+      margin: "var(--noobot-space-lg) 0",
+      padding: "var(--noobot-space-md)",
+      "text-align": "center",
       border: "1px solid var(--noobot-base-slate-200)",
       "border-radius": "var(--noobot-radius-xs)",
       background: "var(--noobot-base-white)",
@@ -144,15 +112,16 @@ function applyInlineStylesForCopy(htmlContent = "") {
       "max-width": "760px",
     });
   });
-  wrapper.querySelectorAll(".mermaid svg").forEach((elementNode) => {
+  wrapper.querySelectorAll("svg").forEach((elementNode) => {
     setStyle(elementNode, {
-      width: "100%",
-      "max-width": "760px",
+      "max-width": "100%",
+      margin: "0 auto",
       height: "auto",
       display: "block",
     });
+    if (elementNode.closest(".mermaid")) elementNode.style.width = "100%";
   });
-  return wrapper.innerHTML;
+  return wrapper.outerHTML;
 }
 
 function buildHtmlDocumentForCopy(htmlBodyContent = "") {
@@ -165,24 +134,22 @@ function buildHtmlDocumentForCopy(htmlBodyContent = "") {
   <title>Noobot Markdown Preview</title>
   <style>
 ${MARKDOWN_EXPORT_TOKENS}
-    body { margin: 0; padding: 16px; color: var(--noobot-base-slate-900); background: var(--noobot-base-white); line-height: var(--noobot-line-height-body); font-size: var(--noobot-font-size-md); }
-    p { margin: 0 0 12px 0; }
-    a { color: var(--noobot-base-blue-600); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-    pre { background: var(--noobot-base-slate-50); color: var(--noobot-base-slate-900); border: 1px solid var(--noobot-base-slate-200); border-radius: var(--noobot-radius-xs); padding: 12px; overflow-x: auto; margin: 12px 0; }
-    code { background: var(--noobot-base-slate-100); color: var(--noobot-base-slate-900); padding: 2px 6px; border-radius: var(--noobot-radius-xs); font-family: var(--noobot-font-mono); }
-    pre code { background: transparent; padding: 0; }
-    table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: var(--noobot-font-size-md); border: 1px solid var(--noobot-base-slate-200); }
-    th, td { border: 1px solid var(--noobot-base-slate-200); padding: 8px 10px; text-align: left; vertical-align: top; }
-    th { background: var(--noobot-base-indigo-50); font-weight: var(--noobot-font-weight-semibold); }
+    body { margin: 0; padding: var(--noobot-space-xl); background: var(--noobot-base-white); }
+    .markdown-export-container {
+      --noobot-export-inset: calc(var(--noobot-space-md) * 2);
+      color: var(--noobot-base-slate-800); font-size: var(--noobot-font-size-lg);
+      line-height: var(--noobot-line-height-loose); overflow-wrap: break-word;
+      font-family: var(--noobot-font-sans);
+      padding: var(--noobot-export-inset); max-width: 900px; margin: 0 auto;
+    }
+    hr { height: 1px; margin: var(--noobot-space-2xl) 0; background-color: var(--noobot-base-slate-200); border: 0; }
+    h1, h2, h3, h4 { margin-top: var(--noobot-space-2xl); margin-bottom: var(--noobot-space-xl); font-weight: var(--noobot-font-weight-semibold); color: var(--noobot-base-slate-900); }
+    h1, h2 { font-size: var(--noobot-font-size-lg); border-bottom: 1px solid var(--noobot-base-slate-200); padding-bottom: 0.3em; }
+    blockquote { margin: var(--noobot-space-xl) 0; padding: var(--noobot-space-lg) var(--noobot-space-xl); color: var(--noobot-base-slate-500); background-color: var(--noobot-base-slate-50); border-left: 4px solid var(--noobot-base-slate-200); font-style: italic; }
     tr:nth-child(even) td { background: var(--noobot-base-slate-50); }
-    ul, ol { margin: 8px 0 12px 20px; padding-left: 16px; }
-    li { margin: 4px 0; line-height: var(--noobot-line-height-loose); }
     ul li::marker { color: var(--noobot-base-blue-400); }
     ol li::marker { color: var(--noobot-base-blue-400); font-weight: var(--noobot-font-weight-semibold); }
-    .mermaid { margin: 12px 0; padding: 10px; border: 1px solid var(--noobot-base-slate-200); border-radius: var(--noobot-radius-xs); background: var(--noobot-base-white); overflow-x: auto; max-width: 760px; }
-    .mermaid svg { width: 100%; max-width: 760px; height: auto; display: block; }
-    .mermaid-render-error { color: var(--noobot-base-red-500); background: var(--noobot-base-red-100); border: 1px solid var(--noobot-base-red-200); border-radius: var(--noobot-radius-xs); padding: 10px; white-space: pre-wrap; }
+    .mermaid-render-error { color: var(--noobot-base-red-500); background: var(--noobot-base-red-100); border: 1px solid var(--noobot-base-red-200); border-radius: var(--noobot-radius-xs); padding: var(--noobot-space-md); white-space: pre-wrap; }
   </style>
 </head>
 <body>
@@ -192,6 +159,8 @@ ${normalizedHtmlBodyContent}
 }
 
 function writeClipboardData(clipboardEntries) {
+  if (!isFunction(document.execCommand))
+    throw markdownCopyError(MARKDOWN_COPY_ERROR_CODES.clipboardUnavailable);
   const selectionHost = document.createElement("textarea");
   selectionHost.value = clipboardEntries["text/plain"];
   selectionHost.setAttribute("readonly", "");
@@ -202,17 +171,26 @@ function writeClipboardData(clipboardEntries) {
   selectionHost.style.opacity = "0";
   selectionHost.style.pointerEvents = "none";
   const previousFocus = document.activeElement;
+  let copyEventResult;
   const writeEntries = (copyEvent) => {
     copyEvent.preventDefault();
-    for (const [mimeType, value] of Object.entries(clipboardEntries)) {
-      copyEvent.clipboardData.setData(mimeType, value);
+    if (!copyEvent.clipboardData || !copyEvent.defaultPrevented) return;
+    try {
+      for (const [mimeType, value] of Object.entries(clipboardEntries)) {
+        copyEvent.clipboardData.setData(mimeType, value);
+      }
+      copyEventResult = { ok: true };
+    } catch (error) {
+      copyEventResult = { ok: false, error };
     }
   };
   document.body.appendChild(selectionHost);
-  selectionHost.select();
-  document.addEventListener("copy", writeEntries, { capture: true });
   try {
-    if (!document.execCommand("copy"))
+    selectionHost.select();
+    document.addEventListener("copy", writeEntries, { capture: true, once: true });
+    const accepted = document.execCommand("copy");
+    if (copyEventResult && !copyEventResult.ok) throw copyEventResult.error;
+    if (!accepted || !copyEventResult)
       throw markdownCopyError(MARKDOWN_COPY_ERROR_CODES.clipboardUnavailable);
   } finally {
     document.removeEventListener("copy", writeEntries, { capture: true });
@@ -222,48 +200,9 @@ function writeClipboardData(clipboardEntries) {
 }
 
 export function copyMarkdownRichAsHtmlPage({ html, markdownText }) {
-  let rawHtml = text(html);
+  const rawHtml = text(html);
   if (!rawHtml) throw markdownCopyError(MARKDOWN_COPY_ERROR_CODES.noCopyableContent);
-
-  rawHtml = rawHtml.replace(
-    /<svg\s+/gi,
-    '<svg style="max-width: 100%; height: auto; display: block; margin: 0 auto;" ',
-  );
-  rawHtml = `<div class="markdown-export-container">${rawHtml}</div>`;
-  const normalizedHtmlContent = applyInlineStylesForCopy(stripBackgroundStylesFromHtml(rawHtml));
-
-  let htmlPageContent = buildHtmlDocumentForCopy(normalizedHtmlContent);
-
-  const exportStyles = `
-      <style>
-        .markdown-export-container {
-          color: var(--noobot-base-slate-800); font-size: var(--noobot-font-size-lg); line-height: var(--noobot-line-height-loose); word-wrap: break-word;
-          font-family: var(--noobot-font-sans);
-          padding: 20px; max-width: 900px; margin: 0 auto;
-        }
-        .markdown-export-container p { margin-top: 0; margin-bottom: 16px; }
-        .markdown-export-container a { color: var(--noobot-base-blue-500); text-decoration: none; }
-        .markdown-export-container hr { height: 1px; margin: 24px 0; background-color: var(--noobot-base-slate-200); border: 0; }
-        .markdown-export-container h1, .markdown-export-container h2, .markdown-export-container h3, .markdown-export-container h4 { margin-top: 24px; margin-bottom: 16px; font-weight: var(--noobot-font-weight-semibold); color: var(--noobot-base-slate-900); }
-        .markdown-export-container h1 { font-size: var(--noobot-font-size-lg); border-bottom: 1px solid var(--noobot-base-slate-200); padding-bottom: 0.3em; }
-        .markdown-export-container h2 { font-size: var(--noobot-font-size-lg); border-bottom: 1px solid var(--noobot-base-slate-200); padding-bottom: 0.3em; }
-        .markdown-export-container blockquote { margin: 16px 0; padding: 12px 16px; color: var(--noobot-base-slate-500); background-color: var(--noobot-base-slate-50); border-left: 4px solid var(--noobot-base-slate-200); font-style: italic; }
-        .markdown-export-container ul, .markdown-export-container ol { margin-bottom: 16px; padding-left: 2em; }
-        .markdown-export-container code { background-color: var(--noobot-base-slate-100); color: var(--noobot-base-red-500); padding: 0.2em 0.4em; border-radius: var(--noobot-radius-xs); font-family: var(--noobot-font-mono); font-size: var(--noobot-font-size-sm); }
-        .markdown-export-container pre { background-color: var(--noobot-base-slate-800); color: var(--noobot-base-slate-200); border-radius: var(--noobot-radius-xs); padding: 16px; overflow-x: auto; }
-        .markdown-export-container pre code { background-color: transparent; color: inherit; padding: 0; }
-        .markdown-export-container table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
-        .markdown-export-container th, .markdown-export-container td { border: 1px solid var(--noobot-base-slate-200); padding: 10px 14px; text-align: left; }
-        .markdown-export-container th { background-color: var(--noobot-base-slate-100); font-weight: var(--noobot-font-weight-semibold); }
-        .markdown-export-container .mermaid { margin: 20px 0; padding: 16px; border: 1px solid var(--noobot-base-slate-200); border-radius: var(--noobot-radius-xs); background: var(--noobot-base-white); overflow-x: auto; text-align: center; max-width: 760px; }
-        .markdown-export-container .mermaid svg { width: 100%; max-width: 760px; height: auto; display: block; margin: 0 auto; }
-      </style>
-    `;
-  if (htmlPageContent.includes("</head>")) {
-    htmlPageContent = htmlPageContent.replace("</head>", `${exportStyles}</head>`);
-  } else {
-    htmlPageContent = exportStyles + htmlPageContent;
-  }
+  const htmlPageContent = buildHtmlDocumentForCopy(applyInlineStylesForCopy(rawHtml));
 
   writeClipboardData({ "text/plain": String(markdownText), "text/html": htmlPageContent });
 }

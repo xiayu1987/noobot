@@ -52,18 +52,17 @@ const usersEditorActions = computed(() => [
   {
     command: "generate-empty",
     label: translate("settings.generateForEmpty"),
-    className: "dark-btn noobot-flat-soft-btn",
+    type: "default",
   },
   {
     command: "regenerate-all",
     label: translate("settings.forceRegenerateAll"),
-    className: "dark-btn noobot-flat-soft-btn",
+    type: "default",
   },
   {
     command: "save",
     label: translate("settings.save"),
     type: "primary",
-    className: "primary-btn",
     loading: saving.value,
   },
 ]);
@@ -72,7 +71,6 @@ const templateEditorActions = computed(() => [
     command: "save",
     label: translate("settings.save"),
     type: "primary",
-    className: "primary-btn",
     loading: templateSaving.value,
     disabled: !templateActivePath.value || !templateIsTextFile.value,
   },
@@ -418,7 +416,7 @@ watch(
                   class="connect-code-input"
                 />
                 <el-button
-                  class="dark-btn noobot-action-btn noobot-icon-button noobot-flat-icon-btn"
+                  class="noobot-action-btn noobot-icon-button noobot-flat-icon-btn"
                   @click="regenerateSingleUserConnectCode(idx)"
                   :title="translate('settings.regenerateConnectCode')"
                   >↻</el-button

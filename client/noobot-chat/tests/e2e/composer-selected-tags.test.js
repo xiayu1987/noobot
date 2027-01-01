@@ -71,6 +71,16 @@ test(
             assert.equal(dimension.fontSize, dimensions[0].fontSize);
             assert.ok(dimension.width <= (width === 390 ? 168 : 220));
           }
+          const tones = await page.locator(".selected-connector-name").evaluateAll((tags) =>
+            tags.map((tag) => {
+              const style = getComputedStyle(tag);
+              return [style.color, style.backgroundColor, style.borderTopColor];
+            }),
+          );
+          const [scenario, connector, plugin] = tones;
+          assert.notDeepEqual(scenario, connector);
+          assert.notDeepEqual(plugin, connector);
+          assert.notDeepEqual(plugin, scenario);
           const longText = page.locator(".selected-attachment-text").last();
           assert.ok(
             await longText.evaluate((element) => element.scrollWidth > element.clientWidth),

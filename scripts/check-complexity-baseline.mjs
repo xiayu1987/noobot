@@ -43,11 +43,18 @@ function measuredComplexity(message) {
   return value;
 }
 
-function addCountedRuleHits(measured, file, messages) {
+function measureFile(measured, file, messages) {
+  let fileMax = 0;
   for (const message of messages) {
+    if (message.fatal) throw new SyntaxError(`${file}:${message.line} ${message.message}`);
     const name = MEASUREMENT_BY_RULE.get(message.ruleId);
-    if (name) addHit(measured[name], { file, line: message.line, message: message.message });
+    if (!name) continue;
+    addHit(measured[name], { file, line: message.line, message: message.message });
+    if (name === "complexityCount") fileMax = Math.max(fileMax, measuredComplexity(message));
   }
+  if (!fileMax) return;
+  measured.maxComplexity.files[file] = fileMax;
+  measured.maxComplexity.total = Math.max(measured.maxComplexity.total, fileMax);
 }
 
 export function measureLintResults(results, repositoryRoot = root) {
@@ -56,14 +63,7 @@ export function measureLintResults(results, repositoryRoot = root) {
   );
   for (const result of results) {
     const file = qualityReportPath(repositoryRoot, result.filePath);
-    addCountedRuleHits(measured, file, result.messages);
-    const values = result.messages
-      .filter(({ ruleId }) => ruleId === "complexity")
-      .map(measuredComplexity);
-    if (!values.length) continue;
-    const fileMax = Math.max(...values);
-    measured.maxComplexity.files[file] = fileMax;
-    measured.maxComplexity.total = Math.max(measured.maxComplexity.total, fileMax);
+    measureFile(measured, file, result.messages);
   }
   return measured;
 }
@@ -112,7 +112,7 @@ export const CHECK = defineCheck({
     longFunctionCount: 46,
     maxComplexity: 31,
     nestedTernaryCount: 53,
-    deepNestingCount: 146,
+    deepNestingCount: 144,
     longParameterListCount: 24,
     exemptions: 0,
   },

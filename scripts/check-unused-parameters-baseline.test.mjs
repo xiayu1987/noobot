@@ -20,6 +20,13 @@ async function countSource(source) {
   return measureLintResults(results, repositoryRoot).total;
 }
 
+test("rejects unparseable files instead of reporting zero unused parameters", async () => {
+  await assert.rejects(countSource("export const = ;"), {
+    name: "SyntaxError",
+    message: /^scripts\/quality\/unused-parameter-fixture\.js:1 Parsing error:/,
+  });
+});
+
 test("counts leading positional parameters regardless of underscore prefix", async () => {
   assert.equal(await countSource("export const f = (_runManager, config) => config;\n"), 1);
   assert.equal(await countSource("export const f = (event, value) => value;\n"), 1);

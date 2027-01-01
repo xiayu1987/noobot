@@ -38,7 +38,7 @@ function validatePromptCacheConfiguration(provider, label) {
   normalizeModelPromptCacheSelection(provider, label);
 }
 
-export const MODEL_LIBRARY_VERSION = 6;
+export const MODEL_LIBRARY_VERSION = 8;
 
 function validateProvider(alias, provider) {
   if (!alias || text(alias) !== alias || !isPlainObject(provider)) {

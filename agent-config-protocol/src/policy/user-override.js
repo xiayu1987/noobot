@@ -3,7 +3,6 @@
  * Contact: 126240622+xiayu1987@users.noreply.github.com
  * SPDX-License-Identifier: MIT
  */
-import { normalizeKnownConfigKeys } from "../normalization/keys.js";
 import { sanitizeScenarioConfig } from "./scenario-policy.js";
 import { isPlainObject } from "../utils.js";
 import {
@@ -11,7 +10,10 @@ import {
   CONFIG_NODE_ACCESS,
   CONFIG_PATH_REPRESENTATION,
 } from "../contract/repair.js";
-import { projectConfigDocumentForAccess } from "../contract/config-structure.js";
+import {
+  normalizeKnownConfigKeys,
+  projectConfigDocumentForAccess,
+} from "../contract/config-structure.js";
 
 export function sanitizeUserConfig(input = {}) {
   const src = normalizeKnownConfigKeys(isPlainObject(input) ? input : {});

@@ -52,6 +52,10 @@ test(
           ['pill-disabled', {class: 'noobot-pill-option', type: 'primary', disabled: true}],
           ['floating', {class: 'noobot-floating-action-btn noobot-icon-button'}],
           ['soft', {class: 'noobot-flat-soft-btn'}],
+          ...['reset', 'resetDisabled', 'resetLoading'].map(id => [id, {
+            class: 'noobot-action-btn', type: 'danger', plain: true,
+            disabled: id === 'resetDisabled', loading: id === 'resetLoading',
+          }]),
         ].map(([id, props]) => h(ElButton, {id, ...props}, () => id)),
         h('div', {class: 'noobot-button-row'}, [
           ...[
@@ -60,6 +64,7 @@ test(
             ['copy', 'noobot-copy-button', {}],
             ['toolbar', 'noobot-tail-btn noobot-action-btn', {}],
             ['large', 'noobot-tail-btn noobot-icon-button--large', {}],
+            ['largeSoft', 'noobot-flat-soft-btn noobot-icon-button--large', {}],
           ].map(([id, variant, props]) => h(ElButton, {
             id, class: 'noobot-icon-button ' + variant, 'aria-label': id, ...props,
           })),
@@ -119,6 +124,8 @@ test(
                   "pill-disabled",
                   "floating",
                   "soft",
+                  "largeSoft",
+                  "reset",
                   "row-second",
                 ]) {
                   const style = getComputedStyle(document.getElementById(id));
@@ -157,7 +164,19 @@ test(
             assert.notEqual(styles["pill-disabled"].background, styles["pill-selected"].background);
             assert.equal(styles.floating.aspectRatio, "1 / 1");
             assert.equal(styles["row-second"].marginLeft, "0px");
-            const iconSizes = { flat: 30, inline: 34, copy: 28, toolbar: 32, large: 36 };
+            assert.equal(styles.largeSoft.background, styles.soft.background);
+            assert.notEqual(styles.reset.color, styles.soft.color);
+            for (const id of ["resetDisabled", "resetLoading"]) {
+              assert.equal(await page.locator(`#${id}`).isDisabled(), true);
+            }
+            const iconSizes = {
+              flat: 30,
+              inline: 34,
+              copy: 28,
+              toolbar: 32,
+              large: 36,
+              largeSoft: 36,
+            };
             for (const [id, size] of Object.entries(iconSizes)) {
               const box = await page.locator(`#${id}`).boundingBox();
               assert.deepEqual([box.width, box.height], [size, size], `${client} ${id}`);

@@ -134,7 +134,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y patchelf dpkg
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.3.13750724' 'cmake;3.22.1'
+          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.3.13750724' 'cmake;3.22.1'
       - name: Fetch pinned runtime and signed Ubuntu resources
         env:
           GH_TOKEN: ${{ secrets.ANDROID_RESOURCE_READ_TOKEN }}
@@ -180,8 +180,8 @@ jobs:
           packages: platform-tools
       - name: Check APK identity and alignment
         run: |
-          sdkmanager 'build-tools;35.0.0'
-          tools="$ANDROID_HOME/build-tools/35.0.0"
+          sdkmanager 'build-tools;37.0.0'
+          tools="$ANDROID_HOME/build-tools/37.0.0"
           version=${GITHUB_REF_NAME#v}
           IFS=. read -r major minor patch <<< "$version"
           code=$((major * 1000000 + minor * 1000 + patch))
@@ -203,7 +203,7 @@ jobs:
           key=$(mktemp "$RUNNER_TEMP/android.XXXXXXXX")
           trap 'rm -f "$key"' EXIT
           printf %s "$KEYSTORE" | base64 -d > "$key"
-          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          signer="$ANDROID_HOME/build-tools/37.0.0/apksigner"
           apk="Noobot-${GITHUB_REF_NAME#v}-android-arm64.apk"
           "$signer" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD \
             --key-pass env:KEY_PASSWORD --v4-signing-enabled false --out "$apk" unsigned/app.apk

@@ -11,31 +11,16 @@
   border-color: color-mix(in srgb, var(--noobot-accent) 28%, var(--noobot-panel-border));
 }
 
-.noobot-soft-card {
+.noobot-surface-card,
+.noobot-panel-card {
   box-sizing: border-box;
-  border: 1px solid color-mix(in srgb, var(--noobot-panel-border) 56%, transparent);
+  border: 1px solid var(--noobot-panel-border);
   border-radius: var(--noobot-radius-md);
   background: var(--noobot-panel-bg);
 }
 
 .noobot-panel-card {
-  box-sizing: border-box;
-  border: 1px solid color-mix(in srgb, var(--noobot-accent) 16%, var(--noobot-panel-border));
-  border-radius: var(--noobot-radius-md);
-  background: var(--noobot-panel-bg);
-}
-
-.noobot-overlay-card {
-  box-sizing: border-box;
-  background: var(--noobot-panel-bg);
-  border: 1px solid var(--noobot-overlay-border);
-  outline: 1px solid var(--noobot-overlay-outline);
-  border-radius: var(--noobot-radius-md);
-}
-
-.noobot-overlay-card-header {
-  background: var(--noobot-panel-head-bg);
-  border-bottom: 1px solid var(--noobot-overlay-border);
+  border-color: color-mix(in srgb, var(--noobot-accent) 16%, var(--noobot-panel-border));
 }
 
 .noobot-drop-surface {
@@ -43,13 +28,6 @@
   border-radius: var(--noobot-radius-lg);
   background: color-mix(in srgb, var(--noobot-surface-sidebar) 88%, var(--noobot-accent));
   color: var(--noobot-text-strong);
-}
-
-.noobot-surface-card {
-  box-sizing: border-box;
-  border: 1px solid var(--noobot-panel-border);
-  border-radius: var(--noobot-radius-md);
-  background: var(--noobot-panel-bg);
 }
 
 .noobot-navigation-popover__body {
@@ -70,25 +48,22 @@
   border: 0;
 }
 
-.noobot-soft-badge.is-agent,
 .noobot-soft-badge.is-primary {
-  color: color-mix(in srgb, var(--noobot-accent) 78%, var(--noobot-text-strong));
-  border: 1px solid color-mix(in srgb, var(--noobot-accent) 35%, transparent);
-  background: color-mix(in srgb, var(--noobot-accent) 14%, transparent);
+  --noobot-badge-tone: var(--noobot-accent);
 }
 
-.noobot-soft-badge.is-plugin,
 .noobot-soft-badge.is-warning {
-  color: color-mix(in srgb, var(--noobot-status-warning) 80%, var(--noobot-text-strong));
-  border: 1px solid color-mix(in srgb, var(--noobot-status-warning) 35%, transparent);
-  background: color-mix(in srgb, var(--noobot-status-warning) 14%, transparent);
+  --noobot-badge-tone: var(--noobot-status-warning);
 }
 
-.noobot-soft-badge.is-recognized,
 .noobot-soft-badge.is-success {
-  color: color-mix(in srgb, var(--noobot-status-success) 82%, var(--noobot-text-strong));
-  border: 1px solid color-mix(in srgb, var(--noobot-status-success) 35%, transparent);
-  background: color-mix(in srgb, var(--noobot-status-success) 14%, transparent);
+  --noobot-badge-tone: var(--noobot-status-success);
+}
+
+.noobot-soft-badge:is(.is-primary, .is-warning, .is-success) {
+  color: color-mix(in srgb, var(--noobot-badge-tone) 55%, var(--noobot-text-strong));
+  border: 1px solid color-mix(in srgb, var(--noobot-badge-tone) 35%, transparent);
+  background: color-mix(in srgb, var(--noobot-badge-tone) 14%, transparent);
 }
 
 .noobot-inline-pill {

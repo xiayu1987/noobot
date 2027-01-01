@@ -217,9 +217,11 @@ const invalidSelections = computed(() => {
         @update:model-value="writeScalar($event)"
       />
     </div>
-    <p v-if="invalidSelections.length" role="alert" class="field-meta">
-      {{ translate("settings.configInvalidSelection", { values: invalidSelections.join(", ") }) }}
-    </p>
+    <slot>
+      <p v-if="invalidSelections.length" role="alert" class="field-meta">
+        {{ translate("settings.configInvalidSelection", { values: invalidSelections.join(", ") }) }}
+      </p>
+    </slot>
   </div>
 </template>
 

@@ -105,7 +105,7 @@ function onInputKeydown(event) {
     <div class="send-btn-wrap">
       <el-button
         type="primary"
-        class="send-btn"
+        class="send-btn noobot-action-btn"
         :loading="sendRequesting"
         :disabled="sendDisabled"
         @click="emit('send')"
@@ -163,12 +163,9 @@ function onInputKeydown(event) {
   border: 1px solid transparent;
   background: transparent;
   color: var(--noobot-text-secondary);
-  transition:
-    background-color var(--noobot-motion-normal),
-    color var(--noobot-motion-normal);
 }
 
-.composer-icon-btn:hover {
+.composer-icon-btn:hover:not(:disabled, .is-disabled, .is-loading, .is-recording) {
   background: var(--noobot-surface-soft);
   color: var(--noobot-text-main);
 }
@@ -182,26 +179,13 @@ function onInputKeydown(event) {
   padding: 0 var(--composer-send-padding-x);
   height: var(--composer-send-height);
   border-radius: var(--composer-icon-radius);
-  font-weight: var(--noobot-font-weight-medium);
   letter-spacing: var(--noobot-letter-spacing-caps);
   flex-shrink: 0;
   border: none;
-  transition:
-    filter var(--noobot-motion-normal),
-    opacity var(--noobot-motion-normal);
 }
 
 .send-btn-wrap {
   justify-self: end;
-}
-
-.send-btn:not(:disabled):hover {
-  transform: none;
-  filter: brightness(0.95);
-}
-
-.send-btn:disabled {
-  opacity: 0.5;
 }
 
 .mic-status-row {

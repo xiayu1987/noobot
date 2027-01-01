@@ -20,8 +20,8 @@ import {
   CONFIG_NODE_POLICY,
   CONFIG_PATH_REPRESENTATION,
 } from "./repair.js";
-import { SNAKE_TO_CANONICAL_KEY_MAP, normalizeKnownConfigKeys } from "../normalization/keys.js";
-import { deepMerge } from "../utils.js";
+import { SNAKE_TO_CANONICAL_KEY_MAP } from "../normalization/keys.js";
+import { deepMerge, setConfigOwnProperty } from "../utils.js";
 import { BUILTIN_SCENARIO_KEYS } from "../policy/scenario-policy.js";
 import {
   CONTEXT_SECTION,
@@ -437,7 +437,7 @@ export const CONFIG_STRUCTURE = object(
     }),
     plugins: PLUGINS_STRUCTURE,
     services: collection(SERVICE_ENTRY_STRUCTURE),
-    mcp_servers: collection(MCP_SERVER_ENTRY_STRUCTURE),
+    mcp_servers: collection(MCP_SERVER_ENTRY_STRUCTURE, { preserveSubtreeKeys: true }),
     preferences: object({
       language: builtinUser(CONFIG_STRUCTURE_KIND.STRING, {
         nonEmpty: true,
@@ -486,9 +486,54 @@ export function isConfigNodeEditable(node = {}, scope = CONFIG_DOCUMENT_SCOPE.US
 }
 
 function configKeyForRepresentation(key, representation) {
-  return representation === CONFIG_PATH_REPRESENTATION.RUNTIME
-    ? SNAKE_TO_CANONICAL_KEY_MAP[key] || key
+  return representation === CONFIG_PATH_REPRESENTATION.RUNTIME &&
+    Object.hasOwn(SNAKE_TO_CANONICAL_KEY_MAP, key)
+    ? SNAKE_TO_CANONICAL_KEY_MAP[key]
     : key;
+}
+
+function preservesSubtreeKeys(node) {
+  return (
+    node?.open === true || Boolean(node?.delegatedContract) || node?.preserveSubtreeKeys === true
+  );
+}
+
+function childStructure(node, key) {
+  if (!node || preservesSubtreeKeys(node)) return node;
+  if (node.kind === CONFIG_STRUCTURE_KIND.COLLECTION) return node.entry;
+  if (node.kind === CONFIG_STRUCTURE_KIND.ARRAY) return node.item;
+  const field = Object.hasOwn(CANONICAL_TO_PERSISTED_KEY_MAP, key)
+    ? CANONICAL_TO_PERSISTED_KEY_MAP[key]
+    : key;
+  return node.fields && Object.hasOwn(node.fields, field) ? node.fields[field] : undefined;
+}
+
+function normalizeNodeKeys(input, node) {
+  if (Array.isArray(input)) {
+    const itemNode = node?.kind === CONFIG_STRUCTURE_KIND.ARRAY ? node.item : undefined;
+    return input.map((item) => normalizeNodeKeys(item, itemNode));
+  }
+  if (!isPlainObject(input)) return input;
+  const fields = !preservesSubtreeKeys(node) && node?.fields;
+  const out = {};
+  for (const key of Object.keys(input)) {
+    const target =
+      fields && Object.hasOwn(fields, key)
+        ? configKeyForRepresentation(key, CONFIG_PATH_REPRESENTATION.RUNTIME)
+        : key;
+    if (target !== key && Object.hasOwn(input, target)) {
+      throw new TypeError(`Configuration defines both ${key} and ${target}`);
+    }
+    setConfigOwnProperty(out, target, normalizeNodeKeys(input[key], childStructure(node, key)));
+  }
+  return out;
+}
+
+export function normalizeKnownConfigKeys(input, path = []) {
+  const node = Array.isArray(path)
+    ? path.reduce(childStructure, CONFIG_STRUCTURE)
+    : CONFIG_STRUCTURE;
+  return normalizeNodeKeys(input, node);
 }
 
 function persistConfigFieldKey(entries, key) {
@@ -505,7 +550,7 @@ function persistedNodeValue(node, value) {
   if (node.kind === CONFIG_STRUCTURE_KIND.ARRAY && Array.isArray(value) && node.item) {
     return value.map((item) => persistedNodeValue(node.item, item));
   }
-  if (!isPlainObject(value) || node.open || node.delegatedContract) return value;
+  if (!isPlainObject(value) || preservesSubtreeKeys(node)) return value;
   if (node.kind === CONFIG_STRUCTURE_KIND.COLLECTION) {
     return Object.fromEntries(
       Object.entries(value).map(([key, child]) => [key, persistedNodeValue(node.entry, child)]),
@@ -718,24 +763,36 @@ function walkStructure(node, path, visit) {
   }
 }
 
+const referenceDeclarations = new Map();
+
 export function listStructureModelReferences({
   representation = CONFIG_PATH_REPRESENTATION.PERSISTED,
+  pathRepresentation = representation,
 } = {}) {
-  if (!Object.values(CONFIG_PATH_REPRESENTATION).includes(representation)) {
-    throw new TypeError(`unsupported config path representation: ${representation}`);
+  for (const format of [representation, pathRepresentation]) {
+    if (!Object.values(CONFIG_PATH_REPRESENTATION).includes(format)) {
+      throw new TypeError(`unsupported config path representation: ${format}`);
+    }
   }
+  const cacheKey = `${representation}:${pathRepresentation}`;
+  if (referenceDeclarations.has(cacheKey)) return referenceDeclarations.get(cacheKey);
   const references = [];
   walkStructure(CONFIG_STRUCTURE, [], (node, path) => {
     if (!node.modelReference || !path.length) return;
+    const project = (format) =>
+      Object.freeze(path.map((key) => configKeyForRepresentation(key, format)));
+    const lookupPath = project(representation);
     references.push(
       Object.freeze({
-        path: Object.freeze(path.map((key) => configKeyForRepresentation(key, representation))),
+        lookupPath,
+        path: representation === pathRepresentation ? lookupPath : project(pathRepresentation),
         requirement: node.modelReference,
         nonEmpty: node.nonEmpty === true,
       }),
     );
   });
-  return Object.freeze(references);
+  referenceDeclarations.set(cacheKey, Object.freeze(references));
+  return references;
 }
 
 function assertConfigStructure(node = CONFIG_STRUCTURE, path = []) {

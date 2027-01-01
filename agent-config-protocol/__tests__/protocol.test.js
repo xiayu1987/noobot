@@ -400,6 +400,7 @@ test("config repair preserves unsupported references and reports their operation
       code: "MODEL_REFERENCE_CAPABILITY_MISMATCH",
       impact: "operation",
       autoRepair: false,
+      segments: ["multimodal", "parsing", "default_models", "document"],
       path: "multimodal.parsing.default_models.document",
       alias: "primary",
       requirement: "parse:document",
@@ -440,14 +441,14 @@ test("model provider insertion uses the model library only when the alias is mis
   assert.equal(existing.model, "configured-model");
   assert.equal(existing.api_key, "configured-key");
 
-  const inserted = ensureModelProviderInConfigFile(config, "gemini_3_7_flash");
-  assert.equal(inserted.model, "gemini-3.7-flash");
+  const inserted = ensureModelProviderInConfigFile(config, "gemini_3_8_flash");
+  assert.equal(inserted.model, "gemini-3.8-flash");
   assert.equal(inserted.api_key, "${GEMINI_API_KEY}");
   inserted.model = "locally-mutated";
   const otherConfig = {};
   assert.equal(
-    ensureModelProviderInConfigFile(otherConfig, "gemini_3_7_flash").model,
-    "gemini-3.7-flash",
+    ensureModelProviderInConfigFile(otherConfig, "gemini_3_8_flash").model,
+    "gemini-3.8-flash",
   );
   assert.throws(
     () => ensureModelProviderInConfigFile({}, "not_in_library"),

@@ -93,6 +93,8 @@ test("model library exposes copy-safe provider templates", () => {
       "claude_sonnet_5_5",
       "claude_haiku_4_5",
       "claude_haiku_5_5",
+      "claude_opus_5_6",
+      "claude_sonnet_5_6",
       "deepseek_v4_pro",
       "grok_4_7",
       "grok_4_6",
@@ -106,7 +108,7 @@ test("model library exposes copy-safe provider templates", () => {
     ],
   );
   assert.equal(
-    options.some((item) => item.key === "gemini_3_7_flash"),
+    options.some((item) => item.key === "gemini_3_8_flash"),
     true,
   );
   assert.equal(
@@ -157,8 +159,8 @@ test("model library exposes copy-safe provider templates", () => {
   assert.equal(flare.multimodal_generation.support_generation.enabled, true);
   assert.equal(Object.isFrozen(options[0]), true);
 
-  const first = resolveModelLibraryProvider("gemini_3_7_flash");
-  const second = resolveModelLibraryProvider("gemini_3_7_flash");
+  const first = resolveModelLibraryProvider("gemini_3_8_flash");
+  const second = resolveModelLibraryProvider("gemini_3_8_flash");
   first.enabled = false;
   assert.equal(second.enabled, true);
   assert.equal(resolveModelLibraryProvider("missing"), null);

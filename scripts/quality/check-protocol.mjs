@@ -114,7 +114,8 @@ export function defineCheck(spec) {
 }
 
 function exemptionEntryMatches(kind, entry, value) {
-  return kind === EXEMPTION_KINDS.PATH_PREFIX ? value.startsWith(entry) : value === entry;
+  if (kind === EXEMPTION_KINDS.PATH_PREFIX && entry.endsWith("/")) return value.startsWith(entry);
+  return value === entry;
 }
 
 function exemptionUseKey(exemption, rule, entry) {

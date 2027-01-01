@@ -50,6 +50,7 @@ export function diagnoseModelReference({ provider, alias, requirement, path }) {
     ? CONFIG_ERROR_CODE.MODEL_REFERENCE_CAPABILITY_MISMATCH
     : CONFIG_ERROR_CODE.MODEL_REFERENCE_NOT_FOUND;
   return createConfigIssue(code, {
+    segments: Object.freeze([...path]),
     path: path.join("."),
     alias,
     requirement,
@@ -92,11 +93,12 @@ export function listConfigModelReferences(document, options = {}) {
   const references = [];
   function visit(container, path, declaration) {
     if (!isPlainObject(container)) return;
-    const segment = declaration.path[path.length];
-    const keys = segment === CONFIG_STRUCTURE_PLACEHOLDER ? Object.keys(container) : [segment];
+    const segment = declaration.lookupPath[path.length];
+    const dynamic = segment === CONFIG_STRUCTURE_PLACEHOLDER;
+    const keys = dynamic ? Object.keys(container) : [segment];
     for (const key of keys) {
       if (!Object.hasOwn(container, key)) continue;
-      const resolvedPath = [...path, key];
+      const resolvedPath = [...path, dynamic ? key : declaration.path[path.length]];
       if (resolvedPath.length < declaration.path.length) {
         visit(container[key], resolvedPath, declaration);
         continue;
