@@ -6,7 +6,7 @@
 
 把表格变成报告，在手机上运行 Ubuntu，或在对话里导演一段 3D 动画。
 
-**[↓ 下载客户端](https://github.com/xiayu1987/noobot/releases/latest)** · [Android](#android) · [3D 演示](#像素动画) · [选安装包](#获取-noobot) · [自托管](#快速开始) · [文档](./docs/README.md) · [English](./README.md)
+**[↓ 下载客户端](https://github.com/xiayu1987/noobot/releases/latest)** · [Android](#android) · [选安装包](#获取-noobot) · [自托管](#快速开始) · [文档](./docs/README.md) · [English](./README.md)
 
 [![Release](https://img.shields.io/github/v/release/xiayu1987/noobot?labelColor=101d34&color=51f6cf)](https://github.com/xiayu1987/noobot/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/xiayu1987/noobot/total?labelColor=101d34&color=85baff)](https://github.com/xiayu1987/noobot/releases)
@@ -50,20 +50,7 @@
 
 _以上英文演示已略去等待时间，Android 两段均为真机实录。_
 
-![](./docs/assets/rail-motion.png)
-
-## 像素动画
-
-> 让标识散成一颗颗方块。镜头绕过去，再让每个像素回到原位。
-
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="./docs/assets/noobot-voxel.png" />
-  <img src="./docs/assets/noobot-voxel.gif" width="100%" alt="镜头环绕 Noobot 标识，254 个立方体散开后重新组合。" />
-</picture>
-
-**[原始 SVG](./noobot.svg) → 254 个立方体 → [高清静帧](./docs/assets/noobot-voxel.png)**
-
-这段 4 秒循环动画由手工编排的关键帧驱动，使用 Noobot [角色插件](./plugin/noobot-plugin-character/README.md)渲染。想自己导演一段？在“角色功能”导入带动画的 GLB，从“更多操作”选中角色，描述动作，再在同一会话里调整节奏和镜头。
+<img src="./docs/assets/noobot-voxel.gif" width="100%" alt="Noobot 标识散成方块后重新组合。" />
 
 ![](./docs/assets/rail-install.png)
 

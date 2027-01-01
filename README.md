@@ -6,7 +6,7 @@
 
 Turn a CSV into a report, run Ubuntu on your phone, or animate a 3D character in chat.
 
-**[↓ Download](https://github.com/xiayu1987/noobot/releases/latest)** · [Android](#android) · [3D demo](#pixel-motion) · [Packages](#get-noobot) · [Self-host](#quick-start) · [Docs](./docs/README.md) · [简体中文](./README.zh-CN.md)
+**[↓ Download](https://github.com/xiayu1987/noobot/releases/latest)** · [Android](#android) · [Packages](#get-noobot) · [Self-host](#quick-start) · [Docs](./docs/README.md) · [简体中文](./README.zh-CN.md)
 
 [![Release](https://img.shields.io/github/v/release/xiayu1987/noobot?labelColor=101d34&color=51f6cf)](https://github.com/xiayu1987/noobot/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/xiayu1987/noobot/total?labelColor=101d34&color=85baff)](https://github.com/xiayu1987/noobot/releases)
@@ -50,20 +50,7 @@ Drop `portfolio.csv` into chat. Follow the tool calls, check the **$12,000** tot
 
 _Recordings skip waiting time. Both Android demos were recorded on a phone._
 
-![](./docs/assets/rail-motion.png)
-
-## Pixel motion
-
-> Break the logo into cubes. Swing the camera around and bring every pixel back home.
-
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="./docs/assets/noobot-voxel.png" />
-  <img src="./docs/assets/noobot-voxel.gif" width="100%" alt="The Noobot logo scatters into 254 cubes and reassembles as the camera arcs around it." />
-</picture>
-
-**[Original SVG](./noobot.svg) → 254 cubes → [Still frame](./docs/assets/noobot-voxel.png)**
-
-This four-second loop uses hand-authored keyframes rendered in Noobot’s [Character viewer](./plugin/noobot-plugin-character/README.md). To direct your own scene, import an animated GLB under **Character**, select it in **More actions**, and describe the movement. Refine it in the same chat.
+<img src="./docs/assets/noobot-voxel.gif" width="100%" alt="The Noobot logo breaks into cubes and reassembles." />
 
 ![](./docs/assets/rail-install.png)
 
